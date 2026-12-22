@@ -81,7 +81,7 @@ pub(crate) struct Removing {
     done: usize,
     failed: Option<(String, String)>,
     /// What restores from another drive left in the bin and the failures Skip All passed over.
-    left_out: reprisefs::ops::Told,
+    pub(crate) left_out: reprisefs::ops::Told,
     /// What a Rotate turned and left.
     turned: reprisefs::turn::Turned,
     /// Keeps other windows' Undo off until a Rotate's own entry is in the history.
@@ -470,17 +470,19 @@ impl Explorer {
                             ),
                         ),
                     };
+                    let why = reprisekit::ioerr::why(&error);
+                    let why = match r.purpose {
+                        Purpose::Restore => Reason::Restore(why),
+                        _ => Reason::Delete(why),
+                    };
                     if r.progress.meter.cancelled() || r.purpose == Purpose::Empty {
                         r.failed.get_or_insert(failure);
                     } else if r.progress.meter.skips_all() {
-                        let why = reprisekit::ioerr::why(&error);
-                        let why = match r.purpose {
-                            Purpose::Restore => Reason::Restore(why),
-                            _ => Reason::Delete(why),
-                        };
                         r.left_out.failed(failure, name, why);
                         (r.progress.meter).decide(reprisefs::progress::Decision::Skip);
                     } else {
+                        let item = (failure.clone(), name.clone(), why);
+                        r.left_out.asks(Some(item));
                         ask = Some(failure);
                     }
                 }

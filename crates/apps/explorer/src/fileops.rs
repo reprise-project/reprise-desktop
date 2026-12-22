@@ -86,7 +86,7 @@ pub(crate) struct Put {
     /// The last failure; `Failed` and `Finished` can arrive in different polls.
     failed: Option<(String, String)>,
     /// What the items that landed left out and the failures Skip All passed over.
-    left_out: reprisefs::ops::Told,
+    pub(crate) left_out: reprisefs::ops::Told,
     pub(crate) progress: crate::copydlg::Progress,
 }
 
@@ -1666,19 +1666,21 @@ impl Explorer {
                     index,
                     error,
                     merged,
+                    inside,
                 } => {
                     put.replaced |= merged;
                     let (_, op, name, _) = &put.ops[index];
                     let failure = op.failure(name, &error);
-                    let failure = (failure.0.to_string(), failure.1);
+                    let why = Reason::Put(*op, error.to_string());
                     let meter = &put.progress.meter;
                     if meter.cancelled() {
                         put.failed = Some(failure);
                     } else if meter.skips_all() {
-                        let why = Reason::Put(*op, error.to_string());
                         put.left_out.failed(failure, name, why);
                         meter.decide(reprisefs::progress::Decision::Skip);
                     } else {
+                        let item = (!inside).then(|| (failure.clone(), name.clone(), why));
+                        put.left_out.asks(item);
                         ask = Some(failure);
                     }
                 }

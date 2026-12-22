@@ -48,7 +48,7 @@ pub(crate) struct Extracting {
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
     unkept: Option<reprisefs::zipwrite::NoUndo>,
     /// Why each archive Skip All passed over failed, told at the end.
-    skipped: reprisefs::ops::Told,
+    pub(crate) skipped: reprisefs::ops::Told,
     /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
     /// once the job lands and that folder is listed again.
     select: Option<(Place, PathBuf)>,
@@ -533,15 +533,20 @@ impl Explorer {
                         ForUndo::Nothing => {}
                     }
                 }
-                ArchiveEvent::Failed { index, text, why } if ex.job.meter().skips_all() => {
+                ArchiveEvent::Failed { index, text, why } => {
                     let name = (ex.sources.get(index).and_then(|zip| zip.file_name()))
-                        .map(|name| name.to_string_lossy())
+                        .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     let why = Reason::Extract(why.unwrap_or_else(|| text.clone()));
-                    (ex.skipped).failed((extract::failure_title(), text), &name, why);
-                    (ex.job.meter()).decide(reprisefs::progress::Decision::Skip);
+                    let failure = (extract::failure_title(), text.clone());
+                    if ex.job.meter().skips_all() {
+                        ex.skipped.failed(failure, &name, why);
+                        (ex.job.meter()).decide(reprisefs::progress::Decision::Skip);
+                    } else {
+                        ex.skipped.asks(Some((failure, name, why)));
+                        ask = Some(text);
+                    }
                 }
-                ArchiveEvent::Failed { text, .. } => ask = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
                 ArchiveEvent::Finished => finished = true,

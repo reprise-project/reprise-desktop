@@ -879,7 +879,12 @@ impl Explorer {
         };
         if let Some(Dialog::Confirm(Confirm { job: Some(m), .. })) = self.take_up() {
             match all {
-                true => m.skip_all(),
+                true => {
+                    if let Some(told) = self.told_of(&m) {
+                        told.skipped_all();
+                    }
+                    m.skip_all();
+                }
                 false => m.answer(decision),
             }
         }
@@ -887,6 +892,15 @@ impl Explorer {
             self.show_progress_dialogs();
         }
         Reply::redraw_all()
+    }
+
+    /// What the end of the job `asked` is about tells.
+    fn told_of(&mut self, asked: &reprisefs::progress::Asked) -> Option<&mut reprisefs::ops::Told> {
+        let put = (self.put.as_mut()).map(|p| (&p.progress.meter, &mut p.left_out));
+        let removing = (self.removing.as_mut()).map(|r| (&r.progress.meter, &mut r.left_out));
+        let extracting = (self.extracting.as_mut()).map(|e| (e.job.meter(), &mut e.skipped));
+        ([put, removing, extracting].into_iter().flatten())
+            .find_map(|(meter, told)| asked.is_for(meter).then_some(told))
     }
 
     /// Ask, on the consent box `ask`, whether to allow the launcher at `path` to launch: its

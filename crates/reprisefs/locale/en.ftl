@@ -289,6 +289,8 @@ left-out-copy =
 
     { $items }
 left-out-skipped = { $path }
+# The same in a box that names other items with their reasons.
+left-out-skipped-among = { $path } (skipped)
 left-out-special = { $path } (only files and folders can be copied)
 left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })

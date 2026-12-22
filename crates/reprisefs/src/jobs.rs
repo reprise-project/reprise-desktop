@@ -65,11 +65,13 @@ pub enum PutEvent {
         relinked: Option<PathBuf>,
     },
     /// `merged`: a folder merge had merged part of the item before the error. That part stays, and
-    /// like a landing that `replaced` it has nothing to undo.
+    /// like a landing that `replaced` it has nothing to undo. `inside`: the question is about an
+    /// entry in the item, which the item's [`ops::LeftOut`] names once it lands without it.
     Failed {
         index: usize,
         error: ops::PutError,
         merged: bool,
+        inside: bool,
     },
     /// The drive did not confirm writing what landed: a flush of it failed or stopped answering.
     /// Comes just before [`PutEvent::Finished`].
@@ -239,6 +241,7 @@ impl PutJob {
                     index: m.at(),
                     error,
                     merged: give_up.merged,
+                    inside: false,
                 },
             });
             let _ = watch_tx.send(PutEvent::Finished);
@@ -416,6 +419,7 @@ impl PutJob {
                                 index,
                                 error: met(error, &into, &it.src),
                                 merged,
+                                inside: false,
                             }
                         }
                     };
@@ -507,6 +511,7 @@ impl PutJob {
                             index,
                             error: ops::PutError::NotResponding,
                             merged: false,
+                            inside: false,
                         });
                     }
                 }
@@ -637,6 +642,7 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
             index,
             error,
             merged: false,
+            inside: true,
         };
         let d = match failures.send(failed, cause, &m) {
             true => {
@@ -648,7 +654,10 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         if matches!(d, Decision::Abort | Decision::Pending) {
             declined.set(true);
         }
-        (d, ops::Why::Skipped)
+        match m.skips(cause) {
+            true => (d, ops::Why::Failed(why)),
+            false => (d, ops::Why::Skipped),
+        }
     }))
 }
 
@@ -1585,6 +1594,7 @@ mod tests {
                         index: 0,
                         error: ops::PutError::NotResponding,
                         merged: true,
+                        ..
                     },
                     PutEvent::Finished,
                 ]
@@ -2244,6 +2254,7 @@ mod tests {
                 index: 0,
                 error: ops::PutError::NotResponding,
                 merged: false,
+                inside: false,
             };
             for ev in [landed, not_responding, PutEvent::Finished] {
                 tx.send(ev).unwrap();
