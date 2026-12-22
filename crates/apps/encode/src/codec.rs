@@ -11,14 +11,15 @@ use crate::{Format, Reply, Request};
 pub const LIBRARY: &str = "libreprise_encode_jxl.so";
 /// Where the package installs [`LIBRARY`]; a build tree keeps it beside `reprise-encode`.
 pub const INSTALLED: &str = "/usr/lib/reprise";
-const SYMBOL: &CStr = c"reprise_encode_jxl_v2";
+const SYMBOL: &CStr = c"reprise_encode_jxl_v3";
 
 /// Takes the file, or the error text, once.
 pub type Sink = unsafe extern "C" fn(ctx: *mut c_void, bytes: *const u8, len: usize);
 
-/// `reprise_encode_jxl_v2` of [`LIBRARY`]: returns [`crate::REPLY_FILE`] after passing the file
-/// to `sink`, [`crate::REPLY_MEMORY`] past `budget`, or [`crate::REPLY_CODEC`] after passing the
-/// error text to `sink`.
+/// `reprise_encode_jxl_v3` of [`LIBRARY`]: returns [`crate::REPLY_FILE`] after passing the file
+/// to `sink`, [`crate::REPLY_UNTAGGED`] after passing one without `profile`, which libjxl refused,
+/// [`crate::REPLY_MEMORY`] past `budget`, or [`crate::REPLY_CODEC`] after passing the error text to
+/// `sink`.
 pub type EncodeFn = unsafe extern "C" fn(
     px: *const u8,
     channels: u32,
@@ -27,6 +28,8 @@ pub type EncodeFn = unsafe extern "C" fn(
     lossless: bool,
     quality: u8,
     effort: u8,
+    profile: *const u8,
+    profile_len: usize,
     budget: u64,
     threads: u32,
     sink: Sink,
@@ -55,8 +58,16 @@ impl JxlCodec {
         JxlCodec(f)
     }
 
-    /// `px`, the pixels of JPEG XL request `r`, as a JPEG XL.
-    pub fn encode(&self, r: Request, px: &[u8], budget: u64, threads: u32) -> Reply {
+    /// `px`, the pixels of JPEG XL request `r` in its color `profile` (empty for sRGB), as a JPEG
+    /// XL.
+    pub fn encode(
+        &self,
+        r: Request,
+        profile: &[u8],
+        px: &[u8],
+        budget: u64,
+        threads: u32,
+    ) -> Reply {
         unsafe extern "C" fn collect(ctx: *mut c_void, bytes: *const u8, len: usize) {
             // SAFETY: ctx is the Vec passed below, and the codec passes `len` live bytes.
             unsafe {
@@ -68,8 +79,8 @@ impl JxlCodec {
         let Format::Jxl(s) = r.format;
         let n = r.channels.count();
         assert_eq!(Some(px.len()), r.pixels_len());
-        // SAFETY: the pointer has EncodeFn's contract; px holds w * h * n bytes and `out`
-        // outlives the call.
+        // SAFETY: the pointer has EncodeFn's contract; px holds w * h * n bytes, `profile`
+        // its length, and `out` outlives the call.
         let code = unsafe {
             (self.0)(
                 px.as_ptr(),
@@ -79,6 +90,8 @@ impl JxlCodec {
                 s.lossless,
                 s.quality,
                 s.effort,
+                profile.as_ptr(),
+                profile.len(),
                 budget,
                 threads,
                 collect,
@@ -87,6 +100,7 @@ impl JxlCodec {
         };
         match code {
             crate::REPLY_FILE => Reply::File(out),
+            crate::REPLY_UNTAGGED => Reply::Untagged(out),
             crate::REPLY_MEMORY => Reply::Memory,
             crate::REPLY_CODEC => Reply::Codec(String::from_utf8_lossy(&out).into_owned()),
             other => Reply::Codec(format!("the JPEG XL codec returned {other}")),
@@ -148,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_entry_type_is_the_codecs_signature() {
-        let _: EncodeFn = reprise_encode_jxl::reprise_encode_jxl_v2;
+        let _: EncodeFn = reprise_encode_jxl::reprise_encode_jxl_v3;
     }
 
     #[test]

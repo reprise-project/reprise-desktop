@@ -621,7 +621,9 @@ fn paste_floats_a_copied_picture_file_when_the_clipboard_holds_no_picture() {
 fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG, None)
+        .unwrap()
+        .bytes;
     p.event(MAIN, Event::PastedImage(png), &mut ctx);
     assert!(!p.doc.dirty);
     assert!(p.unsaved.load(Ordering::Relaxed), "a floating paste holds");
@@ -1257,7 +1259,9 @@ fn edited_picture(dir: &Path, ctx: &mut Ctx) -> Paint {
 impl Paint {
     /// Writes this picture to `dir` as the recovery file process `pid` left for `stem`.
     fn keep_for_recovery(&self, dir: &Path, pid: u32, stem: &str) {
-        let bytes = file::encode(&self.doc.img, &crate::files::RECOVERY).expect("encoded");
+        let bytes = file::encode(&self.doc.img, &crate::files::RECOVERY, None)
+            .expect("encoded")
+            .bytes;
         reprisefs::recovery::write(dir, pid, stem, "png", &bytes).expect("written");
     }
 }
@@ -1458,7 +1462,7 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, how| Ok(format!("{how:?}").into_bytes());
+    p.encoder = |_, how, _| Ok(format!("{how:?}").into_bytes().into());
     p.doc.dirty = true;
     p.saveas_dialog();
     p.saveas.as_mut().unwrap().set_filter(2);
@@ -1494,7 +1498,7 @@ fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_mean
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, _| Ok(b"jxl".to_vec());
+    p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
     pick(&mut p, &mut ctx, Tool::Pencil);
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     let jxl = dir.path().join("cat.jxl");
@@ -1524,7 +1528,7 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, _| panic!("the codec broke");
+    p.encoder = |_, _, _| panic!("the codec broke");
     let jxl = dir.path().join("cat.jxl");
     p.path = Some(jxl.clone());
     p.doc.dirty = true;
@@ -1672,7 +1676,7 @@ fn a_jpeg_xl_copy_to_encodes_the_selection_on_the_worker() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |img, _| Ok(format!("{}x{}", img.w, img.h).into_bytes());
+    p.encoder = |img, _, _| Ok(format!("{}x{}", img.w, img.h).into_bytes().into());
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (2, 2), (5, 3), BTN_LEFT);
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
@@ -1774,7 +1778,9 @@ fn a_copy_to_that_cannot_write_keeps_save_as_up_and_the_picture_as_it_was() {
 
 /// A 2x1 black picture as the clipboard gives it.
 fn black_png() -> Vec<u8> {
-    file::encode(&Bitmap::new(2, 1, BLACK), &PNG).unwrap()
+    file::encode(&Bitmap::new(2, 1, BLACK), &PNG, None)
+        .unwrap()
+        .bytes
 }
 
 /// A paste is answered whenever the clipboard's owner writes it, so it can land while a box over
@@ -2277,7 +2283,7 @@ fn a_pasted_logo_with_soft_edges_saves_as_jpeg_without_a_light_ring() {
     let mut logo = Bitmap::new(24, 24, TRANSPARENT);
     logo.fill_rect(Rect::new(4, 4, 16, 16), 0x8000_00FF);
     logo.fill_rect(Rect::new(8, 8, 8, 8), 0xFF00_00FF);
-    let png = file::encode(&logo, &PNG).unwrap();
+    let png = file::encode(&logo, &PNG, None).unwrap().bytes;
     for opaque in [true, false] {
         let mut ctx = test_ctx();
         let mut p = Paint::new(None);
@@ -3086,7 +3092,7 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     let zip = zip_of(dir.path(), "dunes.jxl");
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, _| Ok(b"new".to_vec());
+    p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.path = Some(pic.clone());
     p.zip_entry = Some((zip.clone(), "dunes.jxl".into(), true));
     p.doc.dirty = true;
@@ -3113,7 +3119,7 @@ fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
     let zip = zip_of(dir.path(), "dunes.jxl");
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, _| Ok(b"new".to_vec());
+    p.encoder = |_, _, _| Ok(b"new".to_vec().into());
     p.path = Some(pic.clone());
     p.zip_entry = Some((zip, "dunes.jxl".into(), true));
     p.doc.dirty = true;
@@ -3129,11 +3135,44 @@ fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
 }
 
 #[test]
+fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = test_ctx();
+    let said = "Paint saved the picture without its color profile, which the JPEG XL encoder \
+                cannot read. Its colors may look different.";
+    for zipped in [false, true] {
+        let pic = dir.path().join("dunes.jxl");
+        std::fs::write(&pic, b"old").unwrap();
+        let mut p = Paint::new(None);
+        p.encoder = |_, _, _| {
+            Ok(reprisefs::stillfile::Coded {
+                bytes: b"new".to_vec(),
+                profile_refused: true,
+            })
+        };
+        p.path = Some(pic.clone());
+        if zipped {
+            let zip = zip_of(dir.path(), "dunes.jxl");
+            p.zip_entry = Some((zip, "dunes.jxl".into(), true));
+        }
+        p.doc.dirty = true;
+        p.save();
+        p.event(MAIN, Event::CloseRequest, &mut ctx);
+        let landed = match (land_encode(&mut p, &mut ctx), zipped) {
+            (reply, false) => reply,
+            (_, true) => finish_zip_save(&mut p),
+        };
+        assert!(!landed.quit && !p.doc.dirty, "zipped: {zipped}");
+        assert_eq!(prompt_text(&p).as_deref(), Some(said), "zipped: {zipped}");
+    }
+}
+
+#[test]
 fn a_second_save_while_a_jxl_encodes_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
-    p.encoder = |_, _| Ok(b"jxl".to_vec());
+    p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
     p.doc.dirty = true;
     let (first, second) = (dir.path().join("a.jxl"), dir.path().join("b.jxl"));
     p.path = Some(first.clone());
@@ -3615,7 +3654,9 @@ fn a_paste_landing_under_an_effect_dialog_closes_it_first() {
     p.open_dialog(dialogs::Kind::Effect(dialogs::Fx::Blur));
     land_effects(&mut p, &mut ctx);
     assert_ne!(p.doc.img, before, "the preview is up");
-    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG, None)
+        .unwrap()
+        .bytes;
     p.event(MAIN, Event::PastedImage(png), &mut ctx);
     assert!(p.dialog.is_none(), "the dialog closed for the paste");
     p.doc.finish();
@@ -4072,7 +4113,9 @@ fn at_fractional_scales_the_sizing_handles_draw_in_the_layer_on_the_pictures_edg
 
 #[test]
 fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
-    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG).unwrap();
+    let png = file::encode(&Bitmap::new(2, 2, BLACK), &PNG, None)
+        .unwrap()
+        .bytes;
     for off in 0..6 {
         let mut ctx = test_ctx();
         let mut p = Paint::new(None);
@@ -4801,4 +4844,44 @@ fn a_photo_whose_exif_is_broken_saves_without_it() {
         assert_eq!(stated(&path), None);
         assert_eq!(file::load(&path).unwrap().w, 2);
     }
+}
+
+#[test]
+fn a_picture_keeps_its_color_profile_when_drawn_on_saved_and_recovered() {
+    use reprisefs::stillfile::{Pixels, encode_in};
+    let dir = tempfile::tempdir().unwrap();
+    let mut icc: Vec<u8> = (0..600).map(|i| (i % 253) as u8).collect();
+    icc[..4].copy_from_slice(&600u32.to_be_bytes());
+    icc[16..20].copy_from_slice(b"RGB ");
+    icc[36..40].copy_from_slice(b"acsp");
+    let kept = |path: &Path| {
+        let bytes = std::fs::read(path).unwrap();
+        repriseapp::decode::profile(&bytes).rgb() == Some(&icc)
+    };
+    let path = dir.path().join("photo.jpg");
+    let photo = encode_in(Pixels::Rgb(&[90; 96]), 8, 4, &Still::Jpg(90), Some(&icc)).unwrap();
+    std::fs::write(&path, photo.bytes).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    p.doc.img.set(1, 1, crate::bitmap::BLACK);
+    p.doc.dirty = true;
+    p.save();
+    assert!(kept(&path), "Save");
+    p.saveas_dialog();
+    p.saveas_driven(Driven::Picked(dir.path().join("copy.png")));
+    assert!(kept(&dir.path().join("copy.png")), "Save As");
+
+    p.rescue_dir = Some(dir.path().join("recovery"));
+    p.doc.dirty = true;
+    p.emergency();
+    let left = reprisefs::recovery::found(&dir.path().join("recovery"), "png").remove(0);
+    let mut next = Paint::new(None);
+    next.recovered_answered(left, Some(0));
+    next.saveas_dialog();
+    next.saveas_driven(Driven::Picked(dir.path().join("again.png")));
+    assert!(kept(&dir.path().join("again.png")), "recovered");
+
+    next.confirm(Then::New);
+    next.saveas_dialog();
+    next.saveas_driven(Driven::Picked(dir.path().join("new.png")));
+    assert!(!kept(&dir.path().join("new.png")), "a new picture");
 }

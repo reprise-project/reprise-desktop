@@ -382,8 +382,8 @@ impl Paint {
     /// The selection as PNG bytes for the clipboard.
     fn selection_png(&self) -> Option<std::sync::Arc<Vec<u8>>> {
         let pic = self.doc.selected()?;
-        match file::encode(&pic, &Still::Png(PngLevel::Fast)) {
-            Ok(png) => Some(std::sync::Arc::new(png)),
+        match file::encode(&pic, &Still::Png(PngLevel::Fast), None) {
+            Ok(png) => Some(std::sync::Arc::new(png.bytes)),
             Err(e) => {
                 log::warn!("copy: {e}");
                 None

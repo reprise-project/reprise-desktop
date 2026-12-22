@@ -454,6 +454,7 @@ impl SettingsApp {
                     canvas,
                     width: w,
                     height: h,
+                    profile: Default::default(),
                 })
             }),
             None => self.spawn(move || {

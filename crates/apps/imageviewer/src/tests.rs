@@ -651,6 +651,8 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
             exif: save::ExifFate::None,
+            profile: Default::default(),
+            profile_lost: false,
             fingerprint: 0,
             stamp: None,
             title: None,
@@ -673,6 +675,8 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
             over: save::Over::Never,
             exif: save::ExifFate::None,
+            profile: Default::default(),
+            profile_lost: false,
             fingerprint: 0,
             stamp: None,
             title: None,
@@ -902,6 +906,8 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         rewrite: save::Rewrite::ScreenOnly(save::Why::Type),
         over: save::Over::Never,
         exif: save::ExifFate::None,
+        profile: Default::default(),
+        profile_lost: false,
         fingerprint: 0,
         stamp: None,
         title: None,
@@ -1973,10 +1979,12 @@ fn land(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
 
 mod saving {
     use super::*;
+    use crate::resize::Resize;
     use image::ImageEncoder as _;
     use reprisefs::orient::Orient;
     use reprisefs::pngturn::Encoder;
     use reprisefs::stillfile::Pixels;
+    use reprisefs::stillfile::Still;
     use std::os::unix::fs::PermissionsExt;
 
     /// A 4x2 PNG, every pixel its own colour, its left column half see-through.
@@ -2157,12 +2165,14 @@ mod saving {
         std::fs::write(&png, see_through_png()).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(png);
-        v.encoder = |px, w, h, how| {
+        v.encoder = |px, w, h, how, _| {
             let said = match px {
                 Pixels::Rgba(b) => format!("rgba {} alpha {}", b.len(), b[3]),
                 Pixels::Rgb(b) => format!("rgb {}", b.len()),
             };
-            Ok(format!("{said} {w}x{h} {}", how.extension()).into_bytes())
+            Ok(format!("{said} {w}x{h} {}", how.extension())
+                .into_bytes()
+                .into())
         };
         save_as(&mut v, &mut ctx, dir.path().join("pic"), 2);
         let out = std::fs::read_to_string(dir.path().join("pic.jxl")).unwrap();
@@ -2580,12 +2590,152 @@ mod saving {
         );
     }
 
+    /// A profile's header of color `space` and nothing read past it.
+    fn icc(space: &[u8; 4]) -> Vec<u8> {
+        let mut b: Vec<u8> = (0..70_000).map(|i| (i % 253) as u8).collect();
+        b[..4].copy_from_slice(&70_000u32.to_be_bytes());
+        b[16..20].copy_from_slice(space);
+        b[36..40].copy_from_slice(b"acsp");
+        b
+    }
+
+    fn tagged(how: &Still, icc: &[u8]) -> Vec<u8> {
+        let px: Vec<u8> = (0..6 * 4 * 3).map(|i| i * 3).collect();
+        reprisefs::stillfile::encode_in(Pixels::Rgb(&px), 6, 4, how, Some(icc))
+            .unwrap()
+            .bytes
+    }
+
+    #[test]
+    fn a_copy_keeps_the_color_profile_also_turned_resized_and_cropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let icc = icc(b"RGB ");
+        let png = Still::Png(reprisefs::stillfile::PngLevel::Fast);
+        for (name, how) in [("a.jpg", Still::Jpg(90)), ("a.png", png)] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, tagged(&how, &icc)).unwrap();
+            let resized = Resize {
+                size: (12, 8),
+                filter: repriseapp::picture::Filter::Nearest,
+            };
+            for (what, size, filter) in [
+                ("as it is", (6, 4), 0),
+                ("as it is", (6, 4), 1),
+                ("turned", (4, 6), 0),
+                ("resized", (12, 8), 1),
+                ("cropped", (2, 3), 1),
+            ] {
+                let mut v = opened(path.clone());
+                if what == "turned" {
+                    v.view.turn(true);
+                }
+                let shown = v.shown().unwrap();
+                v.saveas_of(match what {
+                    "resized" => shown.resized(resized),
+                    "cropped" => shown.cropped(Rect::new(1, 1, 2, 3)),
+                    _ => shown,
+                });
+                v.saveas.as_mut().unwrap().dlg.set_filter(filter);
+                let copy = dir.path().join(["copy.png", "copy.jpg"][filter]);
+                v.saveas_picked(copy.clone());
+                land(&mut v, &mut ctx);
+                let bytes = std::fs::read(&copy).unwrap();
+                std::fs::remove_file(&copy).unwrap();
+                let kept = repriseapp::decode::profile(&bytes);
+                assert!(kept.rgb() == Some(&icc), "{name} {what} as {filter}");
+                let got = image::load_from_memory(&bytes).unwrap();
+                assert_eq!((got.width(), got.height()), size, "{name} {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn save_as_over_the_picture_shown_names_a_color_profile_the_copy_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let jpeg = " Saving it again as a JPEG lowers its quality.";
+        let bmp = " Saving over it keeps 8 bits a channel and drops details such as text.";
+        let gone = " Its color profile is dropped.";
+        for (space, filter, coded, drops) in [
+            (b"RGB ", 1, jpeg, ""),
+            (b"GRAY", 1, jpeg, gone),
+            (b"CMYK", 1, jpeg, gone),
+            (b"RGB ", 3, bmp, gone),
+        ] {
+            let path = dir.path().join(["", "a.jpg", "", "a.bmp"][filter]);
+            std::fs::write(&path, tagged(&Still::Jpg(90), &icc(space))).unwrap();
+            let mut v = opened(path.clone());
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(filter);
+            v.saveas_picked(path.clone());
+            let name = path.file_name().unwrap().to_string_lossy();
+            let want =
+                format!("{name} is the picture shown.{coded}{drops}\nDo you want to replace it?");
+            assert_eq!(question(&v), Some(want));
+            answer(&mut v, &mut ctx, false);
+        }
+    }
+
+    #[test]
+    fn a_copy_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let path = dir.path().join("a.jpg");
+        std::fs::write(&path, tagged(&Still::Jpg(90), &icc(b"RGB "))).unwrap();
+        for refused in [false, true] {
+            let mut v = opened(path.clone());
+            v.encoder = match refused {
+                false => |_, _, _, _, _| Ok(b"jxl".to_vec().into()),
+                true => |_, _, _, _, profile| {
+                    Ok(reprisefs::stillfile::Coded {
+                        bytes: b"jxl".to_vec(),
+                        profile_refused: profile.is_some(),
+                    })
+                },
+            };
+            let copy = dir.path().join(format!("{refused}.jxl"));
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(2);
+            v.saveas_picked(copy.clone());
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert_eq!(land(&mut v, &mut ctx).quit, !refused);
+            assert_eq!(std::fs::read(&copy).unwrap(), b"jxl");
+            let said = "true.jxl was saved without its color profile, which the JPEG XL encoder \
+                        cannot read. Its colors may look different.";
+            assert_eq!(error(&v).as_deref(), refused.then_some(said));
+        }
+    }
+
+    #[test]
+    fn a_turned_copy_saved_without_its_profile_on_closing_is_shown_and_the_next_close_quits() {
+        let dir = folder(&[("a.bmp", 4, 2)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.encoder = |_, _, _, _, _| {
+            Ok(reprisefs::stillfile::Coded {
+                bytes: b"jxl".to_vec(),
+                profile_refused: true,
+            })
+        };
+        ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        v.saveas_dialog();
+        v.event(MAIN, Event::CloseRequest, &mut ctx);
+        v.saveas.as_mut().unwrap().dlg.set_filter(2);
+        let copy = dir.path().join("turned.jxl");
+        v.saveas_picked(copy.clone());
+        assert!(!land(&mut v, &mut ctx).quit, "the box is read first");
+        assert!(error(&v).unwrap().contains("without its color profile"));
+        assert_eq!(v.folder.current(), Some(copy.as_path()));
+        assert!(v.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    }
+
     #[test]
     fn save_as_over_the_png_shown_names_its_exif_only_when_the_copy_loses_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
-        let kept = "its color profile and details such as text";
-        let lost = "its color profile, its Exif and details such as text";
+        let kept = "";
+        let lost = " Its Exif is dropped.";
         for (name, bytes, drops) in [
             ("kept", exif_png(&orientation_tiff(1)), kept),
             ("lost", png_with(false, "eXIf"), lost),
@@ -2598,7 +2748,7 @@ mod saving {
             v.saveas_picked(path.clone());
             let want = format!(
                 "{name}.png is the picture shown. Saving over it keeps 8 bits a channel and drops \
-                 {drops}.\nDo you want to replace it?"
+                 details such as text.{drops}\nDo you want to replace it?"
             );
             assert_eq!(question(&v), Some(want), "{name}");
             answer(&mut v, &mut ctx, false);
@@ -2615,19 +2765,19 @@ mod saving {
                 "photo.jpg",
                 jpeg(Some(unreadable.clone())),
                 1,
-                "Saving it again as a JPEG lowers its quality and drops its Exif.",
+                "Saving it again as a JPEG lowers its quality. Its Exif is dropped.",
             ),
             (
                 "sheet",
                 png_with(false, "eXIf"),
                 3,
-                "Saving over it as a BMP draws its transparency on white and drops its Exif.",
+                "Saving over it as a BMP draws its transparency on white. Its Exif is dropped.",
             ),
             (
                 "spin.png",
                 apng_with_exif(&unreadable),
                 0,
-                "Saving over it keeps only the frame shown and drops its Exif.",
+                "Saving over it keeps only the frame shown. Its Exif is dropped.",
             ),
         ] {
             let path = dir.path().join(name);
@@ -2859,7 +3009,7 @@ mod saving {
         std::fs::write(&path, see_through_png()).unwrap();
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
-        v.encoder = |_, _, _, _| Err("the disk is full".into());
+        v.encoder = |_, _, _, _, _| Err("the disk is full".into());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         press_button(&mut v, &mut ctx, 0);
@@ -3132,9 +3282,9 @@ mod saving {
         std::fs::write(&target, b"old").unwrap();
         let mut ctx = test_ctx();
         let encoders: [(Encoder, &str); 2] = [
-            (|_, _, _, _| Err("no room".into()), "no room"),
+            (|_, _, _, _, _| Err("no room".into()), "no room"),
             (
-                |_, _, _, _| panic!("an encoder that stops"),
+                |_, _, _, _, _| panic!("an encoder that stops"),
                 "The picture stopped encoding before it was done.",
             ),
         ];
@@ -3178,9 +3328,9 @@ mod saving {
         let dir = folder(&[("a.bmp", 6, 2), ("b.bmp", 4, 4)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _| {
+        v.encoder = |_, _, _, _, _| {
             std::thread::sleep(Duration::from_millis(200));
-            Ok(b"slow".to_vec())
+            Ok(b"slow".to_vec().into())
         };
         v.saveas_dialog();
         v.saveas_picked(dir.path().join("c"));
@@ -3200,7 +3350,7 @@ mod saving {
         let dir = folder(&[("a.bmp", 6, 2)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _| {
+        v.encoder = |_, _, _, _, _| {
             std::thread::sleep(Duration::from_millis(200));
             Err("no room".into())
         };
@@ -3217,7 +3367,7 @@ mod saving {
         );
         assert_eq!(v.view.turns, 1);
         assert!(v.saveas.is_some(), "Save As stays up");
-        v.encoder = |_, _, _, _| Ok(b"saved".to_vec());
+        v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
         v.saveas_picked(dir.path().join("turned.png"));
         assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
     }
@@ -3227,7 +3377,7 @@ mod saving {
         let dir = folder(&[("a.bmp", 6, 2)]);
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
-        v.encoder = |_, _, _, _| {
+        v.encoder = |_, _, _, _, _| {
             std::thread::sleep(Duration::from_millis(200));
             Err("no room".into())
         };
@@ -3237,7 +3387,7 @@ mod saving {
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
         assert!(v.saveas.is_some(), "Save As stays up");
-        v.encoder = |_, _, _, _| Ok(b"saved".to_vec());
+        v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
         v.saveas_picked(dir.path().join("turned.png"));
         assert!(land(&mut v, &mut ctx).quit, "saved, the close goes on");
     }
@@ -3416,10 +3566,11 @@ mod resizing {
         w: u32,
         h: u32,
         _: &reprisefs::stillfile::Still,
-    ) -> Result<Vec<u8>, String> {
+        _: Option<&[u8]>,
+    ) -> Result<reprisefs::stillfile::Coded, String> {
         let (reprisefs::stillfile::Pixels::Rgb(bytes) | reprisefs::stillfile::Pixels::Rgba(bytes)) =
             px;
-        Ok(format!("{w}x{h} {}", bytes.len()).into_bytes())
+        Ok(format!("{w}x{h} {}", bytes.len()).into_bytes().into())
     }
 
     #[test]

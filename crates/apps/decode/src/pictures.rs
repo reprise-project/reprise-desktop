@@ -40,6 +40,8 @@ pub fn encode_with(
 #[derive(Clone, Copy)]
 pub enum Colour<'a> {
     Lossless,
+    /// Lossless, in this ICC profile.
+    LosslessIcc(&'a [u8]),
     /// Lossy (XYB), tagged with this ICC profile.
     Icc(&'a [u8]),
     /// Near-lossless XYB, Display P3 stated as an enum.
@@ -99,7 +101,7 @@ impl<'a> Picture<'a> {
             num_channels: 1,
             ..format
         };
-        let lossless = matches!(self.colour, Colour::Lossless);
+        let lossless = matches!(self.colour, Colour::Lossless | Colour::LosslessIcc(_));
         let animated = self.frames.len() > 1;
         // SAFETY: every pointer handed over is live for the call; the encoder is destroyed
         // last.
@@ -143,6 +145,10 @@ impl<'a> Picture<'a> {
             match self.colour {
                 Colour::Lossless => {
                     ok(enc::JxlEncoderSetColorEncoding(e, &srgb));
+                    ok(enc::JxlEncoderSetFrameLossless(settings, JxlBool::True));
+                }
+                Colour::LosslessIcc(icc) => {
+                    ok(enc::JxlEncoderSetICCProfile(e, icc.as_ptr(), icc.len()));
                     ok(enc::JxlEncoderSetFrameLossless(settings, JxlBool::True));
                 }
                 Colour::Icc(icc) => {

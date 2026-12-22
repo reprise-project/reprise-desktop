@@ -1,11 +1,15 @@
 //! ICC display profiles: the header, the description and the `vcgt` calibration curves a profile
 //! carries for the video card's gamma table. Only the tags asked for are read, each under a size
-//! cap, so a large or broken file costs a few small reads and an error.
+//! cap, so a large or broken file costs a few small reads and an error. [`Embedded`] is the profile
+//! a picture holds, for its copies.
 
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub use repriseconfine::helper::PROFILE_MAX;
 
 /// The largest profile file read at all.
 pub const MAX_FILE: u64 = 64 << 20;
@@ -17,6 +21,60 @@ const MAX_VCGT: u32 = 18 + 3 * 65535 * 2;
 const HEADER: usize = 128;
 /// How many files a profile folder listing reads.
 const MAX_LISTED: usize = 512;
+
+/// The color profile a decoded picture's pixels are in, for a copy to carry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Embedded {
+    /// The file states none, or the pixels were turned to sRGB.
+    #[default]
+    None,
+    Rgb(Arc<[u8]>),
+    /// One no copy carries: a grey or CMYK profile, as the pixels are RGB by now, one past
+    /// [`PROFILE_MAX`], one whose header is not a profile's, or one that cannot be read out.
+    Unfit,
+}
+
+impl Embedded {
+    /// The profile `icc` a picture file holds, untrusted: its size, its signature and its color
+    /// space are read, and nothing past its header.
+    pub fn of(icc: Option<Vec<u8>>) -> Embedded {
+        let Some(icc) = icc else {
+            return Embedded::None;
+        };
+        let fits = icc.len() >= HEADER + 4
+            && icc.len() <= PROFILE_MAX
+            && be32(&icc, 0) as usize == icc.len()
+            && icc[16..20] == *b"RGB "
+            && icc[36..40] == *b"acsp";
+        match fits {
+            true => Embedded::Rgb(icc.into()),
+            false => Embedded::Unfit,
+        }
+    }
+
+    pub fn rgb(&self) -> Option<&[u8]> {
+        match self {
+            Embedded::Rgb(icc) => Some(icc),
+            Embedded::None | Embedded::Unfit => None,
+        }
+    }
+}
+
+/// Whether a JPEG or TIFF `file` states a color profile, also one its decoder gives up on: a JPEG's
+/// with a part missing, repeated or misnumbered, a TIFF's larger than its decoder takes.
+pub fn stated(file: &[u8]) -> bool {
+    crate::orient::states_profile(file) || crate::imagesize::tiff_states_profile(file)
+}
+
+/// `len` bytes with a profile's header of color `space`, the rest told apart by its place.
+#[cfg(test)]
+pub(crate) fn test_profile(space: &[u8; 4], len: usize) -> Vec<u8> {
+    let mut icc: Vec<u8> = (0..len).map(|i| (i * 7 % 251) as u8).collect();
+    icc[..4].copy_from_slice(&(len as u32).to_be_bytes());
+    icc[16..20].copy_from_slice(space);
+    icc[36..40].copy_from_slice(b"acsp");
+    icc
+}
 
 /// A profile's calibration curves: device value in, device value out, both 0 to 1.
 #[derive(Clone, Debug, PartialEq)]

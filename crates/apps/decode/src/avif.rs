@@ -161,9 +161,13 @@ fn decode<D: Decoder>(
         width: w,
         height: h,
         px,
+        profile: None,
     };
     for t in &avif.transforms {
         rgba = transform(rgba, *t)?;
+    }
+    if turn.is_some_and(|t| t.to_srgb.is_none()) {
+        rgba.profile = avif.icc.map(<[u8]>::to_vec);
     }
     Ok(rgba)
 }
@@ -514,6 +518,7 @@ fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
                 width: nw as u32,
                 height: nh as u32,
                 px: turned,
+                profile: rgba.profile,
             });
         }
     }
@@ -521,6 +526,7 @@ fn transform(rgba: Rgba, t: Transform) -> Result<Rgba, Refused> {
         width: rgba.width,
         height: rgba.height,
         px,
+        profile: rgba.profile,
     })
 }
 
@@ -1068,7 +1074,9 @@ mod tests {
             ("icc", icc(&profile(p3, &srgb_para())), true),
             ("srgb icc", icc(&profile(srgb, &srgb_para())), false),
         ] {
-            let px = decoded(&single(data.clone(), vec![ispe(16, 16), colr])).px;
+            let got = decoded(&single(data.clone(), vec![ispe(16, 16), colr]));
+            assert_eq!(got.profile.is_some(), !turned, "{name}: its profile");
+            let px = got.px;
             let red = px[0] >= 247 && px[1] <= 8 && px[2] <= 8;
             let kept = off(&px[..3], &[234, 51, 36]) <= 2;
             assert!(if turned { red } else { kept }, "{name}: {:?}", &px[..3]);

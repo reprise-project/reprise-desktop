@@ -2,12 +2,16 @@
 //! show them and its Exif go along, and a PNG that holds anything else is refused.
 
 use crate::exif;
+use crate::icc::Embedded;
 use crate::orient::{self, Orient};
-use crate::stillfile::{Pixels, PngLevel, Still};
+use crate::stillfile::{Coded, Pixels, PngLevel, Still};
 use image::RgbaImage;
+use image::codecs::png::PngDecoder;
+use std::io::Cursor;
 
-/// What encodes a picture: [`crate::stillfile::encode`], or a stand-in under test.
-pub type Encoder = fn(Pixels<'_>, u32, u32, &Still) -> Result<Vec<u8>, String>;
+/// What encodes a picture in a color profile: [`crate::stillfile::encode_in`], or a stand-in under
+/// test.
+pub type Encoder = fn(Pixels<'_>, u32, u32, &Still, Option<&[u8]>) -> Result<Coded, String>;
 
 /// Why a PNG was not turned.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +43,7 @@ pub enum Over {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Losses {
     pub deep: bool,
+    /// Its color is stated by a cICP, or by an iCCP the turned RGB cannot be in ([`Embedded`]).
     pub profile: bool,
     /// An eXIf chunk the copy cannot carry as the screen shows it: the first comes after IDAT
     /// ([`exif_shown`]), or cannot be read.
@@ -48,10 +53,12 @@ pub struct Losses {
 }
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The offset of IHDR's color type in a PNG.
+const COLOR_TYPE: usize = 25;
 
 /// The chunks a turn copies into the new file as they are, but for pHYs's axes. Each says the
 /// same of the turned pixels and may stand right after IHDR.
-const CARRIED: [[u8; 4]; 4] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs"];
+const CARRIED: [[u8; 4]; 5] = [*b"sRGB", *b"gAMA", *b"cHRM", *b"pHYs", *b"iCCP"];
 
 /// One chunk of a PNG: its type, its data, and its bytes from length to CRC.
 struct Chunk<'a> {
@@ -192,13 +199,39 @@ pub fn with_chunks(png: &[u8], chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
     Some([&png[..IHDR_END], &chunks.concat(), &png[IHDR_END..]].concat())
 }
 
+/// The most bytes [`decoder`] holds of a PNG's chunks and rows: an iCCP can inflate to a
+/// thousand times its size.
+const CHUNKS_MAX: u64 = 64 << 20;
+
+/// A decoder that has read PNG `file`'s header, under [`CHUNKS_MAX`].
+pub fn decoder(file: &[u8]) -> image::ImageResult<PngDecoder<Cursor<&[u8]>>> {
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(CHUNKS_MAX);
+    PngDecoder::with_limits(Cursor::new(file), limits)
+}
+
+/// The color profile PNG `file`'s iCCP holds. A grey PNG's is [`Embedded::Unfit`]: an RGB profile
+/// is not valid there and readers pass over it.
+pub fn profile(file: &[u8]) -> Embedded {
+    use image::ImageDecoder as _;
+    if !(Chunks::of(file).into_iter().flatten()).any(|c| c.kind == *b"iCCP") {
+        return Embedded::None;
+    }
+    let grey = matches!(file.get(COLOR_TYPE), Some(0 | 4));
+    let icc = (!grey)
+        .then(|| decoder(file).and_then(|mut d| d.icc_profile()).ok())
+        .flatten();
+    icc.flatten()
+        .map_or(Embedded::Unfit, |icc| Embedded::of(Some(icc)))
+}
+
 impl Over {
     /// Reads the chunks of the file's `bytes`. Only the pixels' chunks, [`CARRIED`] ones and the
     /// first eXIf ([`Losses::exif`]) are kept by coding the picture again; every other chunk is
-    /// lost, as is a carried one out of its place (sRGB, gAMA or cHRM after PLTE, any after
-    /// IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move or
-    /// make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the file
-    /// is never written over.
+    /// lost, as is a carried one out of its place (sRGB, gAMA, cHRM or iCCP after PLTE, any
+    /// after IDAT), seen twice or with a wrong CRC, which decoders ignore and the copy would move
+    /// or make whole. An unreadable or unknown critical chunk, or bytes after the end, mean the
+    /// file is never written over.
     pub fn of(bytes: &[u8]) -> Over {
         let Some(mut all) = Chunks::of(bytes) else {
             return Over::Never;
@@ -211,7 +244,11 @@ impl Over {
             }
             if let Some(k) = CARRIED.iter().position(|k| *k == c.kind) {
                 let early = !idat && (c.kind == *b"pHYs" || !plte);
-                lost.details |= !early || !c.sound() || std::mem::replace(&mut seen[k], true);
+                let odd = !early || !c.sound() || std::mem::replace(&mut seen[k], true);
+                match &c.kind {
+                    b"iCCP" => lost.profile |= odd || profile(bytes).rgb().is_none(),
+                    _ => lost.details |= odd,
+                }
                 continue;
             }
             match &c.kind {
@@ -220,7 +257,7 @@ impl Over {
                 b"IDAT" => idat = true,
                 b"tRNS" | b"IEND" | b"eXIf" => {}
                 b"acTL" | b"fcTL" | b"fdAT" => lost.animated = true,
-                b"iCCP" | b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
+                b"cICP" | b"mDCV" | b"cLLI" => lost.profile = true,
                 k if k[0].is_ascii_lowercase() => lost.details = true,
                 _ => return Over::Never,
             }
@@ -240,16 +277,21 @@ impl Over {
     }
 }
 
-/// `img` encoded `how`: as RGBA, or RGB when every pixel is opaque.
-pub fn encode_rgba(img: &RgbaImage, how: &Still, encode: Encoder) -> Result<Vec<u8>, String> {
+/// `img` in the color `profile` encoded `how`: as RGBA, or RGB when every pixel is opaque.
+pub fn encode_rgba(
+    img: &RgbaImage,
+    how: &Still,
+    profile: Option<&[u8]>,
+    encode: Encoder,
+) -> Result<Coded, String> {
     let (w, h) = img.dimensions();
     if img.pixels().any(|p| p[3] != 0xff) {
-        return encode(Pixels::Rgba(img.as_raw()), w, h, how);
+        return encode(Pixels::Rgba(img.as_raw()), w, h, how, profile);
     }
     let rgb: Vec<u8> = (img.as_raw().as_chunks::<4>().0.iter())
         .flat_map(|&[r, g, b, _]| [r, g, b])
         .collect();
-    encode(Pixels::Rgb(&rgb), w, h, how)
+    encode(Pixels::Rgb(&rgb), w, h, how, profile)
 }
 
 /// PNG `file` turned `by` once its new coding reads back as the same pixels and [`CARRIED`] chunks.
@@ -279,9 +321,9 @@ pub fn turned_png(file: &[u8], by: Orient, encode: Encoder) -> Result<Vec<u8>, S
         carry.push(chunk(*b"eXIf", &upright).ok_or(Stuck::NotWhole)?);
     }
     let turned = RgbaImage::from_raw(w, h, px.into_flattened()).expect("4 bytes a pixel");
-    let coded =
-        encode_rgba(&turned, &Still::Png(PngLevel::Default), encode).map_err(Stuck::Coding)?;
-    let bytes = with_chunks(&coded, &carry).ok_or(Stuck::NotWhole)?;
+    let coded = encode_rgba(&turned, &Still::Png(PngLevel::Default), None, encode)
+        .map_err(Stuck::Coding)?;
+    let bytes = with_chunks(&coded.bytes, &carry).ok_or(Stuck::NotWhole)?;
     drop(coded);
     let kept = (Chunks::of(&bytes).into_iter().flatten())
         .filter(|c| c.carried() || c.kind == *b"eXIf")
@@ -290,4 +332,70 @@ pub fn turned_png(file: &[u8], by: Orient, encode: Encoder) -> Result<Vec<u8>, S
         return Err(Stuck::NotWhole);
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::icc::test_profile;
+    use image::{ExtendedColorType, ImageEncoder as _};
+
+    fn png(ty: ExtendedColorType, px: &[u8], icc: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut out);
+        enc.set_icc_profile(icc.to_vec()).unwrap();
+        enc.write_image(px, 1, 1, ty).unwrap();
+        out
+    }
+
+    fn loses_its_profile() -> Over {
+        Over::Loses(Losses {
+            profile: true,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn a_grey_png_loses_a_profile_of_either_kind() {
+        use ExtendedColorType::{L8, La8, Rgb8, Rgba8};
+        for (ty, len) in [(L8, 1), (La8, 2), (Rgb8, 3), (Rgba8, 4)] {
+            for space in [b"RGB ", b"GRAY"] {
+                let want = match (ty, space) {
+                    (Rgb8 | Rgba8, b"RGB ") => Over::Whole,
+                    _ => loses_its_profile(),
+                };
+                let file = png(ty, &vec![9; len], &test_profile(space, 600));
+                assert_eq!(Over::of(&file), want, "{ty:?} in {space:?}");
+            }
+        }
+    }
+
+    /// Names the PNG the test reads in a process of its own, whose peak memory is then the read's.
+    const BOMB: &str = "REPRISE_TEST_PNG_BOMB";
+
+    #[test]
+    fn a_profile_that_inflates_past_the_cap_is_lost_and_stays_small_in_memory() {
+        if let Some(path) = std::env::var_os(BOMB) {
+            let file = std::fs::read(path).unwrap();
+            assert_eq!(Over::of(&file), loses_its_profile());
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+            let peak = peak.unwrap().trim().trim_end_matches(" kB");
+            assert!(peak.parse::<u64>().unwrap() < 160 << 10, "{peak} kB");
+            return;
+        }
+        let file = png(ExtendedColorType::Rgb8, &[9; 3], &vec![0; 256 << 20]);
+        assert!(file.len() < 2 << 20, "{} bytes", file.len());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bomb.png");
+        std::fs::write(&path, file).unwrap();
+        let name = std::thread::current().name().unwrap().to_string();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(BOMB, &path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    }
 }

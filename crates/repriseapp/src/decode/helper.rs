@@ -9,6 +9,7 @@ use std::time::Duration;
 use reprise_decode_protocol::client::{self, NoPicture, SLACK};
 use reprise_decode_protocol::{Format, Limits, PROGRAM, Picture, Request};
 use repriseconfine::helper;
+use reprisefs::icc::Embedded;
 
 use super::{
     Budget, Decoded, HELPER_TIME_LIMIT, ImageDecoder, Unread, fit_buffer, is_avif, is_heic, is_jxl,
@@ -158,6 +159,7 @@ fn fitted(p: Picture, max: (u32, u32)) -> Result<Decoded, Unread> {
         canvas: fit_buffer(&img, fw, fh),
         width: p.width,
         height: p.height,
+        profile: Embedded::of(p.profile),
     })
 }
 
@@ -209,6 +211,26 @@ pub(crate) mod tests {
         let fitted = d.decode(FILE, (1, 1), Budget::THUMBNAIL).unwrap();
         assert_eq!((fitted.width, fitted.canvas.width), (2, 1));
         assert_eq!(fitted.canvas.get(0, 0), 0x8080_0000);
+    }
+
+    #[test]
+    fn a_picture_reply_in_a_profile_brings_it_and_one_whose_header_is_wrong_is_unfit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut icc = [&132u32.to_be_bytes()[..], &[7; 128]].concat();
+        icc[16..20].copy_from_slice(b"RGB ");
+        icc[36..40].copy_from_slice(b"acsp");
+        let px = [255, 0, 0, 255];
+        let reply = |icc: &[u8]| {
+            let mut out = Vec::new();
+            reprise_decode_protocol::write_picture(&mut out, 1, 1, &px, Some(icc)).unwrap();
+            let file = dir.path().join("reply");
+            std::fs::write(&file, out).unwrap();
+            decode(&fake(dir.path(), &format!("cat {}", file.display()))).unwrap()
+        };
+        let got = reply(&icc);
+        assert_eq!(got.profile.rgb(), Some(&icc[..]));
+        assert_eq!(got.canvas.get(0, 0), 0xffff_0000);
+        assert_eq!(reply(&icc[..131]).profile, Embedded::Unfit);
     }
 
     #[test]

@@ -265,3 +265,26 @@ fn the_list_names_display_profiles_in_folders_and_skips_the_rest() {
         "the file name stands in for a missing description; each path once"
     );
 }
+
+#[test]
+fn a_copy_carries_an_rgb_profile_as_it_is_and_no_other() {
+    let rgb = test_profile(b"RGB ", 600);
+    assert_eq!(Embedded::of(Some(rgb.clone())).rgb(), Some(&rgb[..]));
+    assert_eq!(Embedded::of(None), Embedded::None);
+    let most = test_profile(b"RGB ", PROFILE_MAX);
+    assert!(Embedded::of(Some(most)).rgb().is_some());
+    let mut unsigned = rgb.clone();
+    unsigned[36] = b'x';
+    for (name, icc) in [
+        ("grey", test_profile(b"GRAY", 600)),
+        ("CMYK", test_profile(b"CMYK", 600)),
+        ("too long", test_profile(b"RGB ", PROFILE_MAX + 1)),
+        ("cut short", rgb[..500].to_vec()),
+        ("bytes after its end", [&rgb[..], b"more"].concat()),
+        ("no signature", unsigned),
+        ("less than a header", rgb[..100].to_vec()),
+        ("empty", Vec::new()),
+    ] {
+        assert_eq!(Embedded::of(Some(icc)), Embedded::Unfit, "{name}");
+    }
+}

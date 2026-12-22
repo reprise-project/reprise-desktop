@@ -999,6 +999,7 @@ mod tests {
                     canvas: Canvas::from_pixels(2, 1, vec![0xff00_00ff, 0xff00_ff00]),
                     width: 640,
                     height: 320,
+                    profile: Default::default(),
                 })
                 .ok_or(crate::decode::Unread::Unreadable)
         }
@@ -1179,6 +1180,7 @@ mod tests {
                 canvas: Canvas::from_pixels(w, h, pixels),
                 width: 1024,
                 height: 512,
+                profile: Default::default(),
             })
         }
     }

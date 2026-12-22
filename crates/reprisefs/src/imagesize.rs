@@ -130,21 +130,37 @@ fn tiff_order(tiff: &[u8]) -> Option<bool> {
     }
 }
 
-/// The first IFD0 entry of `tiff` tagged `tag` that is one value of a type in `kinds`.
-fn ifd0_value(tiff: &[u8], tag: u16, kinds: &[u16]) -> Option<u32> {
+/// The offset of the first entry of `tiff`'s IFD0 that `is` says true to, given its tag and offset.
+fn ifd0_entry(tiff: &[u8], is: impl Fn(u16, usize) -> bool) -> Option<usize> {
     let big = tiff_order(tiff)?;
     let ifd = usize::try_from(u32_in(tiff, 4, big)?).ok()?;
     for i in 0..usize::from(u16_in(tiff, ifd, big)?) {
         let at = ifd.checked_add(2 + 12 * i)?;
-        let (named, kind) = (u16_in(tiff, at, big)?, u16_in(tiff, at + 2, big)?);
-        if named == tag && kinds.contains(&kind) && u32_in(tiff, at + 4, big)? == 1 {
-            return match kind {
-                SHORT => u16_in(tiff, at + 8, big).map(u32::from),
-                _ => u32_in(tiff, at + 8, big),
-            };
+        if is(u16_in(tiff, at, big)?, at) {
+            return Some(at);
         }
     }
     None
+}
+
+/// Whether `file` is a TIFF whose IFD0 has an ICC profile.
+pub(crate) fn tiff_states_profile(file: &[u8]) -> bool {
+    ifd0_entry(file, |tag, _| tag == 0x8773).is_some()
+}
+
+/// The first IFD0 entry of `tiff` tagged `tag` that is one value of a type in `kinds`.
+fn ifd0_value(tiff: &[u8], tag: u16, kinds: &[u16]) -> Option<u32> {
+    let big = tiff_order(tiff)?;
+    let kind = |at| u16_in(tiff, at + 2, big);
+    let at = ifd0_entry(tiff, |named, at| {
+        named == tag
+            && kind(at).is_some_and(|k| kinds.contains(&k))
+            && u32_in(tiff, at + 4, big) == Some(1)
+    })?;
+    match kind(at)? {
+        SHORT => u16_in(tiff, at + 8, big).map(u32::from),
+        _ => u32_in(tiff, at + 8, big),
+    }
 }
 
 /// IFD0's size, turned by its orientation. A camera's raw file is a TIFF whose IFD0 may be the

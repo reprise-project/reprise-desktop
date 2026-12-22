@@ -3,7 +3,6 @@
 
 use crate::wlclip;
 use image::codecs::bmp::BmpDecoder;
-use image::codecs::png::PngDecoder;
 use image::{DynamicImage, ImageDecoder, ImageFormat, RgbImage};
 use ironrdp_cliprdr::backend::{ClipboardMessage, CliprdrBackend, CliprdrBackendFactory};
 use ironrdp_cliprdr::pdu::{
@@ -613,7 +612,7 @@ const PIXELS_PER_METRE: i32 = 2835;
 
 /// A bottom-up 32-bit BI_RGB DIB, alpha in the fourth byte.
 fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
-    let decoder = PngDecoder::new(Cursor::new(png)).map_err(|e| e.to_string())?;
+    let decoder = reprisefs::pngturn::decoder(png).map_err(|e| e.to_string())?;
     let (w, h) = decoder.dimensions();
     fits(w, h)?;
     let rgba = DynamicImage::from_decoder(decoder)
