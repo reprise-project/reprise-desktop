@@ -303,9 +303,10 @@ impl State {
 
     /// Encode `picture` off the loop and offer the PNG as the clipboard; with `[screenshot] save`
     /// on, then encode it in `[screenshot] format` on a job of its own (`shotfile::plan`) and
-    /// write it to a new file on a file job.
+    /// write it to a new file on a file job. The stills' textures were just dropped.
     fn deliver(&mut self, picture: impl FnOnce() -> Canvas + Send + 'static) {
         self.event_sound(repriseaudio::sounds::Event::ScreenCapture);
+        self.free_textures();
         let shot = self.config.screenshot.clone();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

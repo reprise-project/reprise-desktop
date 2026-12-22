@@ -1028,23 +1028,33 @@ fn keep(state: &mut State, slot: Slot) {
         return;
     }
     let timer = Timer::from_duration(crate::readback::IDLE);
-    let armed = state.handle.insert_source(timer, |_, _, state| {
-        let next = match capture_renderer(&mut state.backend, &mut state.captures) {
-            Ok((renderer, readbacks)) => readbacks.expire(renderer, Instant::now()),
-            Err(_) => None,
-        };
-        match next {
-            Some(at) => TimeoutAction::ToInstant(at),
-            None => {
-                state.captures.readbacks.disarm();
-                TimeoutAction::Drop
-            }
-        }
-    });
+    let armed =
+        state
+            .handle
+            .insert_source(timer, |_, _, state| match expire(state, Instant::now()) {
+                Some(at) => TimeoutAction::ToInstant(at),
+                None => TimeoutAction::Drop,
+            });
     if let Err(e) = armed {
         log::warn!("capture buffers: no expiry timer: {e}");
         state.captures.readbacks.disarm();
     }
+}
+
+/// Frees the pool's slots idle by `now`; when the next is due. Once the last is gone the driver gives
+/// their memory back too, but not under a recording or share, whose next frame takes a new slot.
+fn expire(state: &mut State, now: Instant) -> Option<Instant> {
+    let next = match capture_renderer(&mut state.backend, &mut state.captures) {
+        Ok((renderer, readbacks)) => readbacks.expire(renderer, now),
+        Err(_) => None,
+    };
+    if next.is_none() {
+        state.captures.readbacks.disarm();
+        if crate::captureborder::ongoing(state).is_empty() {
+            state.free_textures();
+        }
+    }
+    next
 }
 
 /// The output under `w`'s frame's centre, which its captures take their scale and glass from.
@@ -2234,7 +2244,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{Fresh, Kept, SessionDamage, View};
+    use super::{Fresh, Instant, Kept, SessionDamage, View, expire};
     use crate::harness::{Harness, Presented};
     use crate::render::{OutputElement, Parts, output_elements};
 
@@ -2956,6 +2966,32 @@ mod tests {
             pictures.push(picture);
         }
         assert_eq!(pictures[0], pictures[1], "both ways copy the same picture");
+    }
+
+    #[test]
+    fn a_screenshots_memory_is_given_back_once_its_buffers_expire_but_not_under_a_share() {
+        let later = || Instant::now() + crate::readback::IDLE;
+        let Some(mut h) = drawing() else { return };
+        h.output("TEST-1", 64, 48);
+        let mut client = h.connect_capture((64, 48));
+        let mut session = client.ext_session(&mut h);
+        client.ext_frame(&mut h, &mut session);
+        land(&mut h);
+        assert!(expire(&mut h.state, Instant::now()).is_some(), "still kept");
+        assert!(h.state.freeing.is_none(), "nothing is freed yet");
+        crate::backend::take_asked_outputs();
+        assert_eq!(expire(&mut h.state, later()), None);
+        assert!(h.state.freeing.is_some(), "a single frame is a screenshot");
+        assert!(
+            crate::backend::take_asked_outputs().is_empty(),
+            "no output draws for it"
+        );
+
+        h.state.keep_textures();
+        client.ext_frame(&mut h, &mut session);
+        land(&mut h);
+        assert_eq!(expire(&mut h.state, later()), None);
+        assert!(h.state.freeing.is_none(), "a second frame is a share");
     }
 
     #[test]
