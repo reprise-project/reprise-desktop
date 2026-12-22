@@ -73,6 +73,8 @@ pub struct GlassCtx {
     /// Private backdrops by output and glass (a resize makes the glass a new node); the entry's
     /// `Weak` keeps the glass's address from being reused while it lives.
     beneath: RefCell<HashMap<BeneathKey, Beneath>>,
+    /// The nodes of the pass's glass that its output draws none of ([`GlassCtx::find_unseen`]).
+    unseen: RefCell<Vec<NodeId>>,
     /// The elements being made are a backdrop of its own for glass above, this many output pixels
     /// per texel: glass draws into it at that resolution.
     drawing_beneath: Cell<Option<i32>>,
@@ -104,6 +106,14 @@ impl Beneath {
     /// Whether it is output-sized and stays so at `now`.
     fn output_sized(&self, now: Instant) -> bool {
         self.backdrop.within.is_some() && moving(self.moved, now)
+    }
+
+    /// Whether to keep it after a frame at `now` whose glass did not draw from it. An output-sized
+    /// one goes once its glass stops moving: it comes back feed-sized.
+    fn kept(&mut self, now: Instant) -> bool {
+        self.reuse.kept(now)
+            && self.glass.strong_count() > 0
+            && (self.backdrop.within.is_none() || moving(self.moved, now))
     }
 }
 
@@ -294,6 +304,9 @@ struct OutputBackdrop {
     look: Option<(Settings, Quality)>,
     /// What its glass read at that update, output pixels: its picture holds the blur there.
     needed: Vec<Rectangle<i32, Physical>>,
+    /// The glass nodes the output drew none of at that update or in a frame since: their
+    /// pictures may be gone or old.
+    unseen: Vec<NodeId>,
     /// A held frame left it as it was: what changed since waits for the next blur.
     skipped: bool,
     /// A held frame left a window's own glass showing its program as it was: it blurs again
@@ -457,6 +470,7 @@ impl GlassCtx {
         *self.source.borrow_mut() = None;
         self.own.borrow_mut().clear();
         self.made.borrow_mut().clear();
+        self.unseen.borrow_mut().clear();
         let size = output
             .current_mode()
             .map(|m| output.current_transform().transform_size(m.size))
@@ -471,6 +485,43 @@ impl GlassCtx {
             quality,
             hold,
             lead: lead(quality, scale),
+        });
+    }
+
+    /// Find the glass `output` draws none of: opaque content hides it on the screen, and no glass
+    /// that shows reads it. It keeps no private backdrop and nothing is blurred for it.
+    fn find_unseen(&self, scene: &DeskScene, output: &Output) {
+        let unseen = scene.unseen_on(output);
+        if let Some(b) = self.backdrops.borrow_mut().get_mut(&output.name()) {
+            for n in &unseen {
+                if !b.unseen.contains(n) {
+                    b.unseen.push(*n);
+                }
+            }
+        }
+        *self.unseen.borrow_mut() = unseen;
+    }
+
+    fn sees(&self, n: &Placed) -> bool {
+        !self.unseen.borrow().contains(&n.node.into())
+    }
+
+    fn unseen_glass(&self, glass: *const Glass) -> bool {
+        (self.nodes.borrow().iter()).any(|n| Weak::as_ptr(&n.glass) == glass && !self.sees(n))
+    }
+
+    /// Whether glass that was unseen at or after the last update of `b` draws again.
+    fn uncovers(&self, scene: &DeskScene, b: &OutputBackdrop) -> bool {
+        let unseen = self.unseen.borrow();
+        (b.unseen.iter()).any(|n| scene.is_alive(*n) && !unseen.contains(n))
+    }
+
+    /// In a frame on the output named `name` that updates no backdrop: drop the private backdrops
+    /// unused for [`KEEP_IDLE`], those of unseen glass among them.
+    fn drop_idle(&self, name: &str) {
+        let now = self.now();
+        self.beneath.borrow_mut().retain(|(o, glass), b| {
+            o != name || (b.reuse.in_use() && !self.unseen_glass(*glass)) || b.kept(now)
         });
     }
 
@@ -507,6 +558,7 @@ impl GlassCtx {
         let seen = output.current_transform().transform_size(mode.size);
         let scale = output.current_scale().fractional_scale();
         let name = output.name();
+        self.find_unseen(scene, output);
         let own = match self.pass.get().settings.blur_frames {
             true => self.drawn_beneath(scene, area, seen, scale),
             false => Vec::new(),
@@ -575,6 +627,7 @@ impl GlassCtx {
             *self.source.borrow_mut() = self.redraw(renderer, b, &elements, clear, output, &needed);
             let pass = self.pass.get();
             b.look = Some((pass.settings, pass.quality));
+            b.unseen.clone_from(&self.unseen.borrow());
             b.skipped = false;
             b.owed = false;
             b.catching_up = false;
@@ -599,8 +652,7 @@ impl GlassCtx {
     ) -> Vec<Reads> {
         let pass = self.pass.get();
         let keep = |n: &Placed| {
-            !own.iter()
-                .any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
+            self.sees(n) && !(own.iter()).any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
         };
         let reads = self.reads_where(scene, area, seen, scale, &pass, keep);
         reads.into_iter().map(|(_, r)| r).collect()
@@ -656,7 +708,7 @@ impl GlassCtx {
         let mut readers = Readers::Nobody;
         let nodes = self.nodes.borrow();
         for n in nodes.iter() {
-            if n.glass.strong_count() == 0 || !scene.is_alive(n.node) {
+            if n.glass.strong_count() == 0 || !scene.is_alive(n.node) || !self.sees(n) {
                 continue;
             }
             let Some((at, true)) = scene.coords(n.node) else {
@@ -700,6 +752,7 @@ impl GlassCtx {
         let shown = scene.leaves_in(area);
         let mut stacked: Vec<(usize, &Placed)> = nodes
             .iter()
+            .filter(|n| self.sees(n))
             .filter_map(|n| Some((shown.iter().position(|&l| l == n.node.into())?, n)))
             .collect();
         // Bottom first: a lower glass's backdrop is final before glass above draws that glass.
@@ -864,14 +917,7 @@ impl GlassCtx {
                 used.push(key);
             }
         }
-        // An output-sized backdrop whose glass stopped moving goes: it comes back feed-sized.
-        beneath.retain(|k, b| {
-            k.0 != name
-                || used.contains(k)
-                || (b.reuse.kept(now)
-                    && b.glass.strong_count() > 0
-                    && (b.backdrop.within.is_none() || moving(b.moved, now)))
-        });
+        beneath.retain(|k, b| k.0 != name || used.contains(k) || b.kept(now));
     }
 
     fn now(&self) -> Instant {
@@ -995,6 +1041,20 @@ impl GlassCtx {
         under: Under,
     ) {
         let name = output.name();
+        if wanted {
+            self.find_unseen(scene, output);
+        }
+        let mut uncovers = false;
+        if let Some(b) = self.backdrops.borrow_mut().get_mut(&name) {
+            uncovers = self.uncovers(scene, b);
+            b.hidden &= !uncovers;
+        }
+        if uncovers {
+            // Glass that shows again shows its blur as it is now.
+            let mut pass = self.pass.get();
+            pass.hold = Hold::No;
+            self.pass.set(pass);
+        }
         let pass = self.pass.get();
         let same = |b: &OutputBackdrop| {
             let seen = pass.output;
@@ -1025,6 +1085,7 @@ impl GlassCtx {
             && let Under::Within(d) = under
             && let Some(b) = self.backdrops.borrow().get(&name)
             && !b.hidden
+            && !uncovers
             && b.drawn
             && same(b)
             && !self.owes_blur(&name, b)
@@ -1085,6 +1146,7 @@ impl GlassCtx {
     /// Have the frame begun for the output named `name` draw its glass from `b`'s picture and the
     /// private ones its glass drew from, as they stand.
     fn show_pictures(&self, name: &str, b: &OutputBackdrop) {
+        self.drop_idle(name);
         *self.source.borrow_mut() = b.picture.source();
         let mut own = self.own.borrow_mut();
         for ((o, _), b) in self.beneath.borrow().iter() {
@@ -1119,11 +1181,13 @@ impl GlassCtx {
         let name = output.name();
         let pass = self.pass.get();
         let scale = output.current_scale().fractional_scale();
+        self.find_unseen(scene, output);
         let backdrops = self.backdrops.borrow();
         let Some(b) = backdrops.get(&name) else {
             return false;
         };
         let fits = !b.hidden
+            && !self.uncovers(scene, b)
             && b.drawn
             && b.key == OutputBackdrop::key(pass.output, scale)
             && b.look.is_some_and(|(s, _)| s == pass.settings)
@@ -1197,7 +1261,7 @@ impl GlassCtx {
         })
     }
 
-    /// What each glass shown on `output` reads where it is now, the lead aside, with the private
+    /// What each glass drawn on `output` reads where it is now, the lead aside, with the private
     /// backdrop it draws from (`beneath`'s key); None draws from the output's.
     fn reads_now(
         &self,
@@ -1216,7 +1280,7 @@ impl GlassCtx {
             lead: 0,
             ..self.pass.get()
         };
-        let reads = self.reads_where(scene, area, seen, scale, &pass, |_| true);
+        let reads = self.reads_where(scene, area, seen, scale, &pass, |n| self.sees(n));
         (reads.into_iter())
             .map(|(glass, reads)| {
                 let key = (name.clone(), glass);
@@ -1447,6 +1511,7 @@ impl OutputBackdrop {
             hidden: false,
             look: None,
             needed: Vec::new(),
+            unseen: Vec::new(),
             skipped: false,
             owed: false,
             catching_up: false,
@@ -1595,8 +1660,8 @@ fn held_texel(s: &Settings, scale: f64) -> i32 {
 
 /// What `pane` reads beneath it at `scale`, pane-local and logical: each shape's part outside the
 /// holes grown by what its picture's texels read (one texel, then the blur's reach) at either
-/// quality, the lens's reach and the lookups' move out from the first hole, a pixel more for
-/// rounding.
+/// quality, the lens's reach, the lookups' move out from the first hole and the pass's lead, a pixel
+/// more for rounding.
 fn reads_beneath(pane: &Pane, pass: &Pass, scale: f64) -> Vec<Rectangle<i32, Logical>> {
     let s = &pass.settings;
     let blur = [Quality::Full, Quality::Coarse]
@@ -1618,7 +1683,7 @@ fn reads_beneath(pane: &Pane, pass: &Pass, scale: f64) -> Vec<Rectangle<i32, Log
         .flat_map(|shape| {
             let r = physical(shape.rect, Point::default(), Scale::from(scale));
             let bend = Lens::new(s.material, r, pass.output, scale).map_or(0, |l| l.reach());
-            let g = (f64::from(blur + bend) / scale).ceil() as i32 + 1;
+            let g = (f64::from(blur + bend + pass.lead) / scale).ceil() as i32 + 1;
             (logical(shape.rect).subtract_rects(holes.iter().copied()))
                 .into_iter()
                 .map(move |p| {
@@ -2010,6 +2075,10 @@ impl CustomNode<GlesRenderer> for GlassNode {
         // In a backdrop beneath other glass the shapes are laid out on the output and drawn whole:
         // stepped corner rows would be half a pixel tall.
         let beneath = self.ctx.drawing_beneath.get();
+        // Its picture is not kept, and the glass this backdrop is for reads none of it.
+        if beneath.is_some() && self.ctx.unseen_glass(Rc::as_ptr(&self.glass)) {
+            return Vec::new();
+        }
         let pane = self.pane.borrow();
         let (glass, downscale, location, scale, drawn) = if let Some(d) = beneath {
             let k = f64::from(d);
