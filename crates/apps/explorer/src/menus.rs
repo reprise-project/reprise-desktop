@@ -105,7 +105,7 @@ pub struct MenuState {
     /// Every item picked is a local picture, a JPEG or PNG among them: the menu has Rotate Clockwise and
     /// Rotate Counterclockwise.
     pub rotate: bool,
-    /// The selection is photos, or a folder of them, to sort by date
+    /// The selection holds photos, or is a folder of them, to sort by date
     /// ([`Explorer::offers_sort_photos`]).
     pub sort_photos: bool,
     /// The folder shown holds a photo to sort.
@@ -699,6 +699,18 @@ fn eject_row(m: &mut Menu, state: &MenuState) {
     m.row(row(label, true), Command::Eject);
 }
 
+/// Sort into Folders in a menu of the folder shown, when that holds photos: on several picked
+/// photos, else on all of them. Whether it is there.
+fn sort_photos_row(m: &mut Menu, state: &MenuState) -> bool {
+    if state.sort_photos_here {
+        m.row(
+            row(reprisefs::itemmenu::sort_photos_label(), !state.read_only),
+            Command::SortPhotosHere,
+        );
+    }
+    state.sort_photos_here
+}
+
 /// The six menus of the bar with their commands, greyed and checked for
 /// `state`. [`menu_bar`] draws them and [`command_for`] resolves a row.
 pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
@@ -872,6 +884,9 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let mut tools = Menu::default();
     tools.row(row(tr!("menu-bar-synchronize"), false), Command::Nothing);
     tools.sep();
+    if sort_photos_row(&mut tools, state) {
+        tools.sep();
+    }
     tools.row(
         row(tr!("menu-bar-folder-options"), true),
         Command::FolderOptions,
@@ -955,6 +970,7 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         worn(row(tr!("organize-layout"), true), CmdGlyph::Layout),
         layout_menu(state, glyph),
     );
+    sort_photos_row(&mut m, state);
     m.row(
         row(tr!("organize-folder-and-search-options"), true),
         Command::FolderOptions,
@@ -1283,12 +1299,7 @@ pub fn background_menu(state: &MenuState) -> Menu {
     if writable {
         m.row(row(terminal(), true), Command::OpenTerminalHere);
     }
-    if state.sort_photos_here {
-        m.row(
-            row(reprisefs::itemmenu::sort_photos_label(), writable),
-            Command::SortPhotos,
-        );
-    }
+    sort_photos_row(&mut m, state);
     m.sep();
     m.row(
         row(
