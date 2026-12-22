@@ -18,6 +18,7 @@ Minimized windows and hidden tabs receive the xdg-shell `suspended` state unless
 | Screenshot tools (grim) | `wlr-screencopy`, `ext-image-copy-capture` |
 | Virtual input (wtype, wlrctl) | `virtual-keyboard`, `wlr-virtual-pointer` |
 | Input methods (fcitx5, ibus) | `input-method-v2`, `text-input-v3` |
+| On-screen keyboard (squeekboard) | `input-method-v2`, `virtual-keyboard`, `layer-shell` |
 
 Sandboxed apps (via `security-context-v1` or Flatpak) do not see privileged protocols: layer-shell, session lock, idle notifications, foreign-toplevel, workspaces, output management, gamma, screen capture, data control, virtual input and input methods. To grant clipboard protocols to a Flatpak, see [flatpak-clipboard.md](flatpak-clipboard.md). See [security.md](security.md) for what each protocol allows.
 

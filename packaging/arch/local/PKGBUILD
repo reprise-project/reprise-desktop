@@ -81,6 +81,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'libx11: the Compose files behind dead keys and the Compose key in the lock screen password'
             'fcitx5: input methods'
             'ibus: input methods, started with ibus start --type wayland'
+            'squeekboard: an on-screen keyboard'
             'hwdata: graphics card names in About Reprise and Task Manager (pci.ids)'
             'geoclue: the location prompt and the location indicator (Reprise is the geoclue agent)'
             'dconf: GNOME settings in Import from Another Desktop (dconf dump)'

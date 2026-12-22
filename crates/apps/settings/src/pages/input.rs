@@ -42,7 +42,7 @@ fn layouts(a: Area) -> Rect {
 
 /// The Keyboard page: the layouts, the Compose and Caps Lock drop-downs, the keyboard model
 /// picked from `models`, the other xkb options typed with a hint under them, the repeat rate and
-/// delay, then the on-screen display.
+/// delay, the on-screen display, then the on-screen keyboard that works here.
 pub fn keyboard(a: Area, models: &[Model]) -> Form {
     let mut items = vec![group(
         a,
@@ -222,6 +222,19 @@ pub fn keyboard(a: Area, models: &[Model]) -> Form {
         GX,
         y + 38,
         &tr!("pages-input-show-layout"),
+    ));
+    let y = y + 68;
+    items.push(group(
+        a,
+        "osk_group",
+        y,
+        40,
+        &tr!("pages-input-on-screen-keyboard"),
+    ));
+    items.push(Item::new(
+        "osk_note",
+        Rect::new(GX, y + 18, a.gw(), LINE_H),
+        Control::Lines(vec![tr!("pages-input-osk-note")]),
     ));
     Form::new(items)
 }

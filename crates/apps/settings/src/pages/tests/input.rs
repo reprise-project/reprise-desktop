@@ -489,6 +489,10 @@ fn the_keyboard_page_geometry() {
         rect(&s, Page::Keyboard, "osd_layout"),
         Rect::new(32, 345, 13, 13)
     );
+    assert_eq!(
+        rect(&s, Page::Keyboard, "osk_group"),
+        Rect::new(20, 375, 358, 40)
+    );
     inside_page(&s, Page::Keyboard);
 }
 
