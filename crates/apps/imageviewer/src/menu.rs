@@ -288,6 +288,9 @@ impl Viewer {
                 *enabled = on;
             }
         }
+        if let MenuItem::Entry { detail, .. } = &mut self.bar.menus[title::FILE][row::BACKGROUND] {
+            *detail = (shown && !background).then(|| tr!("menu-set-background-other-type"));
+        }
         self.sync_toolbar();
         self.sync_commands();
     }

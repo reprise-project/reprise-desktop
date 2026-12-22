@@ -206,6 +206,30 @@ fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_mi
 }
 
 #[test]
+fn spawned_a_tiff_webp_and_gif_decode_through_the_confined_helper() {
+    use image::ImageFormat::{Gif, Tiff, WebP};
+    let (w, h) = (640, 480);
+    let px = |x: u32, y: u32| image::Rgba([(x / 160 * 60) as u8, (y / 120 * 60) as u8, 200, 255]);
+    let picture = image::RgbaImage::from_fn(w, h, px);
+    for format in [Tiff, WebP, Gif] {
+        let mut file = io::Cursor::new(Vec::new());
+        picture.write_to(&mut file, format).unwrap();
+        let file = file.into_inner();
+        let (reply, ran) = decode_as(Format::Photo, &file);
+        let Reply::Picture(p) = reply else {
+            panic!("{format:?}: {reply:?}, said {}", ran.said)
+        };
+        assert_eq!((p.width, p.height), (w, h), "{format:?}");
+        assert!(
+            p.rgba() == picture.as_raw(),
+            "{format:?}: the pixels differ"
+        );
+        let (cut, _) = decode_as(Format::Photo, &file[..file.len() / 2]);
+        assert!(matches!(cut, Reply::Unreadable(_)), "{format:?}: {cut:?}");
+    }
+}
+
+#[test]
 fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
     let file = encode(64, 48, &[&noise(64, 48)], false);
     assert!(matches!(

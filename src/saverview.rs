@@ -32,6 +32,7 @@ use smithay::{
 use crate::compositor::State;
 use crate::glass::GlassCtx;
 use crate::raster::Canvas;
+use crate::wallpaper::{Missed, Wanted};
 use repriseconf::config::ScreensaverConfig;
 
 /// Input this soon after Preview starts a saver is the click that asked for it, not a wish to stop.
@@ -60,8 +61,8 @@ struct Run {
 }
 
 /// The pictures Photos shows, listed once for a run's outputs, on the first decode thread to ask.
-/// An empty listing is not kept: a drive may come later. Dropped with the run, it ends a listing
-/// under way.
+/// An empty listing is not kept, as a drive may come later, unless its HEICs were left out.
+/// Dropped with the run, it ends a listing or a decode under way.
 #[derive(Default)]
 struct Album(Arc<Listed>);
 
@@ -70,16 +71,28 @@ struct Listed {
     pictures: Mutex<Arc<Vec<PathBuf>>>,
     /// The order the run's outputs share, so no picture comes again on any before all have shown.
     order: Mutex<reprisefs::pictures::Shuffle>,
+    /// `pictures` lacks the folder's HEICs, for want of their decoder.
+    heic_left_out: AtomicBool,
     ended: AtomicBool,
 }
 
 impl Listed {
     fn under(&self, folder: &Path) -> Arc<Vec<PathBuf>> {
         let mut pictures = self.pictures.lock().unwrap_or_else(|e| e.into_inner());
-        if pictures.is_empty() {
+        if pictures.is_empty() && !self.heic_left_out.load(Ordering::Relaxed) {
             let go_on = || !self.ended.load(Ordering::Relaxed);
-            *pictures = Arc::new(reprisefs::pictures::under(folder, go_on));
+            *pictures = Arc::new(reprisefs::pictures::photos_under(folder, go_on));
         }
+        pictures.clone()
+    }
+
+    /// Leaves the HEICs out for the rest of the run, which without their decoder would each cost a
+    /// round one of its tries. What stays.
+    fn without_heic(&self) -> Arc<Vec<PathBuf>> {
+        let mut pictures = self.pictures.lock().unwrap_or_else(|e| e.into_inner());
+        let stays = |p: &&PathBuf| !reprisefs::pictures::is_heic(p);
+        *pictures = Arc::new(pictures.iter().filter(stays).cloned().collect());
+        self.heic_left_out.store(true, Ordering::Relaxed);
         pictures.clone()
     }
 }
@@ -100,8 +113,10 @@ struct Decoded {
 struct Round {
     /// The folder listed: the one set, or Pictures.
     folder: Option<PathBuf>,
-    /// The folder held no pictures at all, as opposed to none that decoded in time.
+    /// There was no picture to try, as opposed to none that decoded in time.
     empty: bool,
+    /// The folder's HEICs were left out for want of their decoder.
+    heic_left_out: bool,
     path: Option<PathBuf>,
     picture: Option<Canvas>,
 }
@@ -498,8 +513,12 @@ fn listen_for_photos(state: &mut State) {
                 return;
             }
             log::info!("screen saver: no pictures to show");
-            let folder = d.round.folder.map(|f| f.display().to_string());
-            o.saver.no_photos(&state.text, folder.as_deref());
+            if d.round.heic_left_out {
+                o.saver.no_heic_decoder(&state.text);
+            } else {
+                let folder = d.round.folder.map(|f| f.display().to_string());
+                o.saver.no_photos(&state.text, folder.as_deref());
+            }
             if let (Some(note), Some((x, y))) = (o.saver.note(), o.saver.note_at()) {
                 let buf = state.scene.buffer_create(o.tree);
                 crate::output::upload_scaled(&mut state.scene, buf, note, o.saver.scale());
@@ -572,7 +591,8 @@ fn request_photos(state: &mut State) {
 
 /// On a thread: pick the picture after `current` under `folder` (Pictures when None) in `album`'s
 /// random order and decode it fitted to `w` x `h`. A file that does not decode is skipped, up to 8
-/// tries within one [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
+/// tries within one [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE), and every HEIC
+/// once one finds its decoder missing.
 fn decode_next(
     album: &Listed,
     folder: Option<&Path>,
@@ -583,47 +603,45 @@ fn decode_next(
     let folder = folder
         .map(Path::to_path_buf)
         .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
-    let list = folder
+    let mut list = folder
         .as_deref()
         .map(|f| album.under(f))
         .unwrap_or_default();
     let (path, picture) = pick_fitted(
-        &list,
-        &album.order,
+        &mut list,
+        album,
         current,
         reprisekit::wallpaper::DECODE_DEADLINE,
-        |path, deadline| {
-            let wanted = crate::wallpaper::Wanted {
-                deadline,
-                ..crate::wallpaper::Wanted::WHOLE
-            };
-            crate::wallpaper::load_fit(path, w, h, wanted)
-        },
+        |path, wanted| crate::wallpaper::load_fit(path, w, h, wanted),
     );
     Round {
         folder,
         empty: list.is_empty(),
+        heic_left_out: album.heic_left_out.load(Ordering::Relaxed),
         path,
         picture,
     }
 }
 
-/// The first of up to 8 picks of `order` from `list` after `current` that `load` decodes, given
-/// what is left of `budget` as its deadline; no try starts with under a second left.
+/// The first of up to 8 picks of `album`'s order from `list` after `current` that `load` decodes,
+/// given what is left of `budget` as its deadline and the run's end as its stop; no try starts with
+/// under a second left or after that end. The HEICs leave `list` and `album` once their decoder is
+/// missing.
 fn pick_fitted(
-    list: &[PathBuf],
-    order: &Mutex<reprisefs::pictures::Shuffle>,
+    list: &mut Arc<Vec<PathBuf>>,
+    album: &Listed,
     current: Option<&Path>,
     budget: Duration,
-    mut load: impl FnMut(&Path, Duration) -> Option<Canvas>,
+    mut load: impl FnMut(&Path, Wanted) -> Result<Canvas, Missed>,
 ) -> (Option<PathBuf>, Option<Canvas>) {
     let by = Instant::now() + budget;
+    let ended = || album.ended.load(Ordering::Relaxed);
     for _ in 0..list.len().min(8) {
         let left = by.saturating_duration_since(Instant::now());
-        if left < Duration::from_secs(1) {
+        if left < Duration::from_secs(1) || ended() {
             break;
         }
-        let picked = (order.lock().unwrap_or_else(|e| e.into_inner())).next(
+        let picked = (album.order.lock().unwrap_or_else(|e| e.into_inner())).next(
             list,
             current,
             reprisefs::pictures::roll(),
@@ -631,8 +649,14 @@ fn pick_fitted(
         let Some(path) = picked else {
             break;
         };
-        if let Some(picture) = load(&path, left) {
-            return (Some(path), Some(picture));
+        let wanted = Wanted {
+            deadline: left,
+            stop: &ended,
+        };
+        match load(&path, wanted) {
+            Ok(picture) => return (Some(path), Some(picture)),
+            Err(Missed::NoHeicDecoder) => *list = album.without_heic(),
+            Err(Missed::Undecoded) => {}
         }
     }
     (None, None)
@@ -667,38 +691,83 @@ mod tests {
 
     #[test]
     fn photo_tries_share_one_deadline() {
-        let list: Vec<PathBuf> = (0..8).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
-        let order = Mutex::default();
+        let mut list = Arc::new((0..8).map(|i| format!("{i}.jxl").into()).collect());
+        let album = Listed::default();
         let mut given = Vec::new();
         let budget = Duration::from_millis(2500);
-        let picked = pick_fitted(&list, &order, None, budget, |_, deadline| {
-            given.push(deadline);
+        let picked = pick_fitted(&mut list, &album, None, budget, |_, wanted| {
+            given.push(wanted.deadline);
             std::thread::sleep(Duration::from_millis(800));
-            None
+            Err(Missed::Undecoded)
         });
         assert_eq!(picked, (None, None));
         assert_eq!(given.len(), 2, "two tries fit in 2.5 s: {given:?}");
         assert!(given[0] <= budget && given[1] < given[0], "{given:?}");
         let mut tries = 0;
-        let picked = pick_fitted(&list, &order, None, budget, |_, _| {
+        let picked = pick_fitted(&mut list, &album, None, budget, |_, _| {
             tries += 1;
-            (tries == 3).then(|| Canvas::new(1, 1))
+            match tries {
+                3 => Ok(Canvas::new(1, 1)),
+                _ => Err(Missed::Undecoded),
+            }
         });
         assert_eq!(tries, 3);
         assert!(picked.0.is_some() && picked.1.is_some());
     }
 
     #[test]
+    fn the_runs_end_stops_the_decode_under_way_and_the_round() {
+        let mut list = Arc::new((0..8).map(|i| format!("{i}.tif").into()).collect());
+        let album = Album::default();
+        let listed = album.0.clone();
+        let mut run = Some(album);
+        let mut tries = 0;
+        let budget = Duration::from_secs(60);
+        let picked = pick_fitted(&mut list, &listed, None, budget, |_, wanted| {
+            tries += 1;
+            assert!(!(wanted.stop)());
+            run.take();
+            assert!((wanted.stop)());
+            Err(Missed::Undecoded)
+        });
+        assert_eq!((picked, tries), ((None, None), 1));
+    }
+
+    #[test]
+    fn a_missing_heic_decoder_costs_one_try_and_the_run_goes_on_without_heics() {
+        let heics = (0..50).map(|i| PathBuf::from(format!("{i}.HEIC")));
+        let all: Vec<PathBuf> = heics.chain(["a.jpg".into()]).collect();
+        let album = Listed::default();
+        for round in 0..20 {
+            let mut list = Arc::new(all.clone());
+            *album.pictures.lock().unwrap() = list.clone();
+            let load = |p: &Path, _: Wanted| match p.ends_with("a.jpg") {
+                true => Ok(Canvas::new(1, 1)),
+                false => Err(Missed::NoHeicDecoder),
+            };
+            let (path, _) = pick_fitted(&mut list, &album, None, Duration::from_secs(60), load);
+            assert_eq!(path, Some("a.jpg".into()), "round {round}");
+        }
+        *album.pictures.lock().unwrap() = Arc::new(all);
+        album.without_heic();
+        assert_eq!(**album.pictures.lock().unwrap(), [PathBuf::from("a.jpg")]);
+    }
+
+    #[test]
     fn a_run_shows_every_picture_before_one_comes_again_past_one_that_does_not_decode() {
-        let list: Vec<PathBuf> = (0..6).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
-        let order = Mutex::default();
+        let all: Vec<PathBuf> = (0..6).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
+        let (mut list, album) = (Arc::new(all.clone()), Listed::default());
         let budget = Duration::from_secs(60);
         let mut current: Option<PathBuf> = None;
         for round in 0..5 {
             let mut shown: Vec<PathBuf> = (0..5)
                 .map(|_| {
-                    let load = |p: &Path, _| (p != list[2]).then(|| Canvas::new(1, 1));
-                    let (path, _) = pick_fitted(&list, &order, current.as_deref(), budget, load);
+                    let load = |p: &Path, _: Wanted| match p == all[2] {
+                        true => Err(Missed::Undecoded),
+                        false => Ok(Canvas::new(1, 1)),
+                    };
+                    let (path, _) =
+                        pick_fitted(&mut list, &album, current.as_deref(), budget, load);
                     assert_ne!(path, current, "round {round}: never twice in a row");
                     current = path;
                     current.clone().expect("a picture decodes")
@@ -727,6 +796,53 @@ mod tests {
             generation: 1,
             holds_keys: false,
         }
+    }
+
+    #[test]
+    fn a_folder_of_heics_without_their_decoder_is_listed_once_and_names_the_library() {
+        let folder = crate::harness::scratch().join("saver-heics");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.heic"), b"").unwrap();
+        let album = Listed::default();
+        let mut list = album.under(&folder);
+        let budget = Duration::from_secs(60);
+        let picked = pick_fitted(&mut list, &album, None, budget, |_, _| {
+            Err(Missed::NoHeicDecoder)
+        });
+        assert_eq!(picked, (None, None));
+        assert!(list.is_empty());
+        std::fs::write(folder.join("b.jpg"), b"").unwrap();
+        assert!(album.under(&folder).is_empty(), "not read again");
+        let round = decode_next(&album, Some(&folder), None, 8, 6);
+        assert!(round.empty && round.heic_left_out);
+    }
+
+    #[test]
+    fn a_round_that_left_the_heics_out_says_what_to_install() {
+        let mut h = photos_harness();
+        start(&mut h.state, Kind::Photos);
+        let note = |s: &State| Some(s.saver.run.as_ref()?.outs[0].saver.note()?.pixels.clone());
+        h.until("the empty folder's line", |s| note(s).is_some());
+        let options = &h.state.config.screensaver.options;
+        let mut says = Saver::new(Kind::Photos, options, 800, 600, 1, &h.state.text);
+        says.no_heic_decoder(&h.state.text);
+        let want = says.note().map(|n| n.pixels.clone());
+        assert_ne!(note(&h.state), want);
+        let run = h.state.saver.run.as_ref().unwrap();
+        let round = Round {
+            folder: None,
+            empty: true,
+            heic_left_out: true,
+            path: None,
+            picture: None,
+        };
+        let decoded = Decoded {
+            generation: run.generation,
+            out: 0,
+            round,
+        };
+        run.photo_tx.as_ref().unwrap().send(decoded).unwrap();
+        h.until("the line on HEICs", |s| note(s) == want);
     }
 
     fn photos_harness() -> crate::harness::Harness {
@@ -793,6 +909,7 @@ mod tests {
         send(Round {
             folder: Some(folder.clone()),
             empty: false,
+            heic_left_out: false,
             path: Some(shown.clone()),
             picture: Some(Canvas::new(800, 600)),
         });
@@ -815,6 +932,7 @@ mod tests {
             send(Round {
                 folder: Some(folder.clone()),
                 empty,
+                heic_left_out: false,
                 path: None,
                 picture: None,
             });

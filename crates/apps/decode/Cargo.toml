@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "Reprise's picture decoder: a confined process that turns a JPEG XL, AVIF or HEIC file, or an SVG icon, into its pixels for a program that opens one"
+description = "Reprise's picture decoder: a confined process that turns a JPEG XL, AVIF, HEIC, TIFF, WebP or GIF file, or an SVG icon, into its pixels for a program that opens one"
 
 [lints]
 workspace = true
@@ -16,6 +16,7 @@ name = "reprise-decode"
 path = "src/main.rs"
 
 [dependencies]
+image = { workspace = true, features = ["gif", "tiff", "webp"] }
 jxl.workspace = true
 libc.workspace = true
 rav1d.workspace = true

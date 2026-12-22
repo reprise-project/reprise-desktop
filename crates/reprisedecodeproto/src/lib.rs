@@ -1,4 +1,4 @@
-//! What a program and reprise-decode say to each other. For a JPEG XL or AVIF picture the program
+//! What a program and reprise-decode say to each other. For a picture of a [`Format`] the program
 //! starts `reprise-decode --file BYTES --pixels BYTES --deadline SECONDS`, writes a [`Request`] and
 //! the file to its stdin, and reads a [`Reply`] from its stdout; [`client`] is that program's side.
 //! SVG icons go to `reprise-decode --serve`, which answers request after request ([`serve`]);
@@ -26,6 +26,8 @@ pub enum Format {
     Avif = 2,
     // 3 is [`serve::SVG`].
     Heic = 4,
+    /// A TIFF, WebP or GIF, told apart by its content.
+    Photo = 5,
 }
 
 impl Format {
@@ -34,6 +36,7 @@ impl Format {
             1 => Some(Format::Jxl),
             2 => Some(Format::Avif),
             4 => Some(Format::Heic),
+            5 => Some(Format::Photo),
             _ => None,
         }
     }
