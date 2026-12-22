@@ -9,6 +9,19 @@ use crate::theme::{ColorScheme, Theme};
 
 use super::widgets::draw_focus_ring;
 
+/// Whether Start shows its label: a side bar too narrow for the whole button and its label leaves
+/// the picture alone, centred.
+fn start_labelled(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> bool {
+    let room = layout.start.width - 21 * theme.scale.max(1);
+    layout.start.width >= theme.metrics.start_button_width
+        || !text.cuts(
+            &tr!("classic-taskbar-start"),
+            room,
+            true,
+            theme.fonts.size_px,
+        )
+}
+
 /// The dotted ring of a focused Start; it may reach past Start's cell.
 pub(crate) fn start_ring(
     theme: &Theme,
@@ -19,6 +32,9 @@ pub(crate) fn start_ring(
     let s = theme.scale.max(1);
     let st = layout.start;
     let o = if pressed { s } else { 0 };
+    if !start_labelled(theme, text, layout) {
+        return Rect::new(st.x + o, st.y + o, st.width, st.height).inset(3 * s);
+    }
     let tw = text.measure(&tr!("classic-taskbar-start"), true, theme.fonts.size_px);
     Rect::new(
         st.x + 19 * s + o,
@@ -55,15 +71,22 @@ pub fn draw_taskbar(
     };
     canvas.edge_t(st, style, cs, s);
     let o = if state.start_pressed { s } else { 0 };
+    let labelled = start_labelled(theme, text, layout);
+    let icon_x = |w: i32| {
+        o + match labelled {
+            true => st.x + 2 * s,
+            false => st.x + (st.width - w) / 2,
+        }
+    };
     match &state.start_icon {
         Some(icon) => canvas.blit_over(
-            st.x + 2 * s + o,
+            icon_x(icon.width as i32),
             st.y + (st.height - icon.height as i32) / 2 + o,
             icon,
         ),
         None => logo::draw(
             canvas,
-            st.x + 2 * s + o,
+            icon_x(16 * s),
             st.y + (st.height - 16 * s) / 2 + o,
             16 * s,
             cs.active_title,
@@ -75,15 +98,17 @@ pub fn draw_taskbar(
         (st.width - 21 * s).max(0),
         st.height,
     );
-    text.draw(
-        canvas,
-        label,
-        &tr!("classic-taskbar-start"),
-        true,
-        cs.button_text,
-        Align::Left,
-        size,
-    );
+    if labelled {
+        text.draw(
+            canvas,
+            label,
+            &tr!("classic-taskbar-start"),
+            true,
+            cs.button_text,
+            Align::Left,
+            size,
+        );
+    }
     if state.start_focus || state.focus == Some(crate::taskbar::TaskbarHit::Start) {
         let ring = start_ring(theme, text, layout, state.start_pressed);
         draw_focus_ring(canvas, ring, s, cs.button_text);
@@ -336,15 +361,19 @@ pub fn draw_taskbar(
             size,
             s,
         ),
-        _ => text.draw(
-            canvas,
-            layout.clock.inset(s),
-            &state.clock,
-            false,
-            cs.button_text,
-            Align::Center,
-            size,
-        ),
+        _ => {
+            let r = layout.clock.inset(s);
+            let px = crate::taskbar::clock_px(text, &state.clock, r.width, size);
+            text.draw(
+                canvas,
+                r,
+                &state.clock,
+                false,
+                cs.button_text,
+                Align::Center,
+                px,
+            )
+        }
     }
     if let (Some(r), Some(lines)) = (layout.meter, &state.meter) {
         let px = crate::netmeter::font_px(text, size, r.height, s);

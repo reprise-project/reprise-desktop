@@ -18,7 +18,7 @@ pub use attention::{Attention, FLASH_HALF};
 pub use badge::BadgeArt;
 pub(crate) use draw::{ButtonFade, draw_ghosts, draw_tray};
 pub use draw::{
-    draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
+    clock_px, draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
     draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
 };
 pub use hit::slot_at;
@@ -943,7 +943,7 @@ pub struct TaskbarLayout {
     pub resize: Option<Rect>,
     pub clock_lines: Option<ClockLines>,
     /// Rows past the bar's screen-side edge covered by the orb's art, and the disc's box when it
-    /// reaches past the bar or, on a bar of rows, stands whole inside it.
+    /// reaches past the bar or, on a bar of rows or a side bar, stands whole inside it.
     pub start_above: Option<Rect>,
     pub start_disc: Option<Rect>,
     /// Disc rows past the bar's edge; 0 without a disc.

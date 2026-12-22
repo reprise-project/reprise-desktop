@@ -348,3 +348,98 @@ fn a_200_px_bar_pins_in_every_interface_along_the_bottom_and_down_the_side() {
     }
     crate::pins::check("taskbar/narrow", &got);
 }
+
+/// Start's pixels on a side bar `width` px wide, with the layout and state it was drawn from.
+fn side_start(theme: &Theme, width: i32) -> (crate::raster::Canvas, TaskbarLayout) {
+    let text = crate::text::TextRenderer::load(&theme.fonts);
+    let start = crate::text::TextRenderer::load(
+        &(theme.look.style()).map_or(theme.fonts.clone(), |s| s.start_text.font()),
+    );
+    let span = BarSpan {
+        edge: Edge::Left,
+        length: 600,
+        thickness: width,
+    };
+    let l = TaskbarLayout::compute_on(
+        &theme.metrics,
+        &theme.taskbar_shape(),
+        span,
+        true,
+        TaskbarCounts::default(),
+        ClockText::default(),
+        Bands::default(),
+    );
+    let mut c = crate::raster::Canvas::new(l.width as u32, l.height as u32);
+    crate::look::draw_taskbar(&mut c, theme, &text, &start, &l, &TaskbarState::default());
+    (c.copy_rect(l.start), l)
+}
+
+#[test]
+fn a_side_bars_orb_looks_the_same_in_rows_of_any_height() {
+    for (name, theme) in every_bar() {
+        if !theme.taskbar_shape().orb {
+            continue;
+        }
+        let mut tall = theme.clone();
+        let (want, _) = side_start(&theme, 60);
+        for h in [30, 60, 120] {
+            tall.metrics.taskbar_height = h;
+            let (got, _) = side_start(&tall, 60);
+            assert!(got == want, "{name}: Start in {h} px rows");
+        }
+    }
+}
+
+#[test]
+fn a_side_bar_too_narrow_for_starts_label_centres_its_picture_alone() {
+    for (name, theme) in every_bar() {
+        let shape = theme.taskbar_shape();
+        if shape.orb {
+            continue;
+        }
+        let whole = theme.metrics.start_button_width;
+        for width in [shape.side_slot(&theme.metrics), whole * 3 / 5, whole] {
+            let (got, l) = side_start(&theme, width);
+            let mut bare = got.clone();
+            match theme.look.style() {
+                Some(s) => s.draw(
+                    &mut bare,
+                    Rect::new(0, 0, l.start.width, l.start.height),
+                    crate::style::Part::StartButton,
+                    crate::style::State::Normal,
+                    1,
+                ),
+                None => bare.fill_rect(bare.bounds().inset(2), theme.colors.button_face),
+            }
+            let inked: Vec<i32> = (4..l.start.width - 4)
+                .filter(|&x| (6..l.start.height - 6).any(|y| got.get(x, y) != bare.get(x, y)))
+                .collect();
+            let (a, b) = (inked[0], *inked.last().unwrap());
+            let picture = b - a < 20;
+            assert_eq!(picture, width < whole, "{name}: {width} px, ink {a} to {b}");
+            if picture {
+                let off = (a + b + 1 - l.start.width).abs();
+                assert!(off <= 2, "{name}: {width} px, ink {a} to {b} centred");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_side_bar_too_narrow_for_its_clock_shows_it_whole_in_smaller_text() {
+    let clock = "10:58 PM";
+    for (name, theme) in every_bar() {
+        let theme = theme.with_text_size(200);
+        let text = crate::text::TextRenderer::load(&theme.fonts);
+        let size = theme.fonts.size_px;
+        let (_, l) = side_start(&theme, 66);
+        let w = l.width - 7;
+        let px = super::super::clock_px(&text, clock, w, size);
+        assert!(
+            px < size && !text.cuts(clock, w, false, px),
+            "{name}: {px} px"
+        );
+        let whole = text.measure(clock, false, size);
+        assert_eq!(super::super::clock_px(&text, clock, whole, size), size);
+    }
+}

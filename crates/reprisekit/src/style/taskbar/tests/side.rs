@@ -719,19 +719,10 @@ fn a_small_glass_side_bar_draws_its_whole_disc_inside_the_column() {
     let mut small = theme_for(Interface::Glass);
     crate::interfaces::small_bar(&mut small, &Default::default());
     let s = small.look.style().unwrap();
-    let size = |p: Part| {
-        let f = s.part(p).unwrap().frame(State::Normal);
-        (f.width, f.height)
-    };
-    assert_eq!(
-        (size(Part::StartButton), size(Part::StartAbove)),
-        ((54, 30), (54, 13)),
-        "the small orb's button art and the 13 rows over it"
-    );
     for edge in [Edge::Left, Edge::Right] {
         let (c, l) = side_bar_in(&small, s, edge, &[1], None);
         let st = l.start;
-        assert_eq!(st, Rect::new(0, 0, 44, 35), "{edge:?}");
+        assert_eq!(st, Rect::new(0, 0, 44, 40), "{edge:?}");
         let bar = || {
             let mut b = Canvas::new(l.width as u32, l.height as u32);
             b.with_transposed(
@@ -751,20 +742,8 @@ fn a_small_glass_side_bar_draws_its_whole_disc_inside_the_column() {
         };
         let mut want = bar();
         want.with_clip(st, |w| {
-            s.draw(
-                w,
-                Rect::new(-5, -8, 54, 13),
-                Part::StartAbove,
-                State::Normal,
-                1,
-            );
-            s.draw(
-                w,
-                Rect::new(-5, 5, 54, 30),
-                Part::StartButton,
-                State::Normal,
-                1,
-            );
+            let disc = Rect::new(-5, 2, 54, 36);
+            s.draw(w, disc, Part::StartDisc, State::Normal, 1);
         });
         assert_eq!(
             pixels(&c, st),
@@ -772,10 +751,12 @@ fn a_small_glass_side_bar_draws_its_whole_disc_inside_the_column() {
             "{edge:?}: the orb at its own size, not stretched over Start"
         );
         let bare = bar();
-        let disc = (0..5).filter(|&y| c.get(22, y) != bare.get(22, y)).count();
+        let inked = |y: &i32| c.get(22, *y) != bare.get(22, *y);
+        let disc: Vec<i32> = (0..st.height).filter(inked).collect();
         assert_eq!(
-            disc, 5,
-            "{edge:?}: the disc's top five rows stand above the button art"
+            disc,
+            (2..38).collect::<Vec<_>>(),
+            "{edge:?}: all 36 rows of the disc, 2 px in"
         );
         assert_eq!(
             c.get(1, 1),

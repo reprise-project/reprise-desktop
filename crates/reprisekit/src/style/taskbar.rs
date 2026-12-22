@@ -475,7 +475,7 @@ pub(crate) fn draw_taskbar_on(
             false,
             style.bar_text,
             Align::Center,
-            size,
+            crate::taskbar::clock_px(text, &state.clock, layout.clock.width, size),
         ),
     }
     if let (Some(r), Some(lines)) = (layout.meter, &state.meter) {
