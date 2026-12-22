@@ -78,8 +78,9 @@ group-size = { $band ->
     [large] Large
    *[huge] Huge
 }
-# A view sorted by a date; $age is today, yesterday, this-week, last-week, this-month, last-month, this-year or long-ago.
+# A view sorted by a date; $age is later (than today), today, yesterday, this-week, last-week, this-month, last-month, this-year or long-ago.
 group-age = { $age ->
+    [later] Later
     [today] Today
     [yesterday] Yesterday
     [this-week] Earlier this week
