@@ -12,7 +12,7 @@ use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
 use reprisefs::apps::{AppId, DesktopId};
 use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
-use reprisekit::controls::form::Form;
+use reprisekit::controls::form::{Event as FormEvent, Form};
 use reprisekit::controls::installsheet::{self, Choice, Installed, Sheet, Stage, Verb};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
@@ -71,6 +71,8 @@ pub struct Found {
     pub icon: Option<String>,
     pub facts: Vec<(String, String)>,
     pub note: String,
+    /// The note when it installs only for this user, which the sheet then offers.
+    pub mine: Option<String>,
     pub ready: bool,
     /// It may never go ahead: the note says why.
     pub refused: bool,
@@ -89,8 +91,8 @@ enum Plan {
     Nothing,
     /// `flatpak` with these arguments, on the installation `at`.
     Flatpak { at: Installation, args: Vec<String> },
-    /// Install a `.flatpakref`'s app for every user.
-    FlatpakRef(RefInstall),
+    /// Install a `.flatpakref`'s app into the installation `at`.
+    FlatpakRef { at: Installation, job: RefInstall },
     /// Remove this snap.
     Snap(String),
     /// Remove this package id and what needs it.
@@ -112,22 +114,36 @@ impl Plan {
     /// system's packages or its Flatpak installation, not the user's own files.
     fn system(&self) -> bool {
         match self {
-            Plan::Pacman(_)
-            | Plan::Snap(_)
-            | Plan::Remove(_)
-            | Plan::InstallFile { .. }
-            | Plan::FlatpakRef(_) => true,
-            Plan::Flatpak { at, .. } => *at == Installation::System,
+            Plan::Pacman(_) | Plan::Snap(_) | Plan::Remove(_) | Plan::InstallFile { .. } => true,
+            Plan::Flatpak { at, .. } | Plan::FlatpakRef { at, .. } => *at == Installation::System,
             Plan::Nothing | Plan::Launcher(_) => false,
         }
     }
 
-    /// Whether a run of `verb` may add software sources to the system installation.
-    fn adds_sources(&self, verb: Verb) -> bool {
+    /// The Flatpak installation a run of `verb` may add software sources to.
+    fn adds_sources(&self, verb: Verb) -> Option<Installation> {
         match self {
-            Plan::FlatpakRef(_) => true,
-            Plan::Flatpak { at, .. } => *at == Installation::System && verb == Verb::Install,
-            _ => false,
+            Plan::FlatpakRef { at, .. } => Some(*at),
+            Plan::Flatpak { at, .. } if verb == Verb::Install => Some(*at),
+            _ => None,
+        }
+    }
+
+    /// Has the install of a Flatpak go into the user's own installation (`only_me`) or the system's.
+    fn install_into(&mut self, only_me: bool) {
+        let into = match only_me {
+            true => Installation::User,
+            false => Installation::System,
+        };
+        match self {
+            Plan::FlatpakRef { at, .. } => *at = into,
+            Plan::Flatpak { at, args } => {
+                for a in args.iter_mut().filter(|a| *a == at.flag()) {
+                    *a = into.flag().into();
+                }
+                *at = into;
+            }
+            _ => {}
         }
     }
 }
@@ -144,6 +160,8 @@ pub enum Msg {
     Download(u64),
     /// The hosts of the sources the job added, all its runs together.
     Added(Vec<String>),
+    /// The note of the page that says it went through, in place of the one it asked with.
+    DoneNote(String),
     Ended(Result<(), Failure>),
 }
 
@@ -466,8 +484,11 @@ fn remove_plan(
     Plan::Remove(id)
 }
 
-/// A `.flatpakref`'s facts. Its repository and the runtime's are added as system remotes that
-/// stay, so the note says where the runtime comes from.
+/// Who a Flatpak is installed for, as the notes' `$who` spells it: every user, then this one.
+const FOR: [&str; 2] = ["all", "me"];
+
+/// A `.flatpakref`'s facts. Its repository and the runtime's are added as remotes that stay, so the
+/// note says where the runtime comes from.
 fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
     let host = |url| reprisefs::software::source_host(url).unwrap_or_default();
     let source = host(&r.url);
@@ -488,11 +509,14 @@ fn ref_found(r: &reprisefs::software::FlatpakRef, found: &mut Found) {
             tr!("installer-source-flatpak", source = source),
         ),
     ];
-    found.note = if runtime.is_empty() || runtime == source {
-        tr!("installer-note-ref-same-source")
-    } else {
-        tr!("installer-note-ref-runtime", runtime = runtime)
-    };
+    let [all, me] = FOR.map(|who| {
+        if runtime.is_empty() || runtime == source {
+            tr!("installer-note-ref-same-source", who = who)
+        } else {
+            tr!("installer-note-ref-runtime", who = who, runtime = runtime)
+        }
+    });
+    (found.note, found.mine) = (all, Some(me));
     found.ready = true;
 }
 
@@ -545,7 +569,10 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                 Ok(r) => {
                     ref_found(&r, &mut found);
                     let dir = path.parent().unwrap_or(Path::new("/"));
-                    Plan::FlatpakRef(RefInstall::new(r, dir))
+                    Plan::FlatpakRef {
+                        at: Installation::System,
+                        job: RefInstall::new(r, dir),
+                    }
                 }
                 Err(why) => {
                     found.note = bad_ref(why);
@@ -566,7 +593,8 @@ fn read_file(path: &Path, signed: bool, conn: Option<&Connection>) -> (Found, Pl
                     tr!("installer-source-bundle"),
                 ),
             ];
-            found.note = tr!("installer-note-bundle");
+            let [all, me] = FOR.map(|who| tr!("installer-note-bundle", who = who));
+            (found.note, found.mine) = (all, Some(me));
             found.ready = true;
             let args = ["install", "--system", "--bundle", &arg];
             Plan::Flatpak {
@@ -786,20 +814,20 @@ fn run(
         (Plan::Flatpak { at, args }, _) => {
             run_flatpak(install_of(*at), args, None, verb, &mut report, poster, stop)
         }
-        (Plan::FlatpakRef(job), _) => {
+        (Plan::FlatpakRef { at, job }, _) => {
             let fetch = |url: &str| {
                 let text = flatpakrun::fetch(url, &mut |fd| stoppable(fd, poster, stop));
                 lock(stop).pidfd = None;
                 poster.post(Msg::Cancellable(false));
                 text
             };
-            let ready = (flatpak::sources().map_err(Unready::Failed))
-                .and_then(|sources| job.prepare(&sources, fetch));
+            let ready = (flatpak::sources(*at).map_err(Unready::Failed))
+                .and_then(|sources| job.prepare(*at, &sources, fetch));
             match ready {
                 _ if lock(stop).cancelled => Err(Failure::Text(String::new())),
                 Ok(r) => {
                     let source = r.source.as_deref();
-                    let at = Install::System;
+                    let at = install_of(*at);
                     run_flatpak(at, &r.args, source, verb, &mut report, poster, stop)
                 }
                 Err(Unready::Tell(host)) => Err(Failure::Source(host)),
@@ -951,9 +979,10 @@ fn copy_parent(file: &Path) -> PathBuf {
     pkgfile::copy_parent(&runtime, Path::new("/var/tmp"), size, pkgfile::free_bytes)
 }
 
-/// Read `target`, post what it is, then run it each time `go` says so, until it ends other than
+/// Read `target`, post what it is, then run it each time `go` says so and whether only for this
+/// user, until it ends other than
 /// by a dismissed password prompt or a source to name first.
-fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
+fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
     let conn = zbus::block_on(Connection::system()).ok();
     let removes = match &target {
         Target::Uninstall(file) => Some(file.clone()),
@@ -986,21 +1015,39 @@ fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stoppe
         ..found
     };
     poster.post(Msg::Found(found));
-    let mut before = None;
-    while go.recv().is_ok() {
-        if plan.adds_sources(verb) && before.is_none() {
-            before = flatpak::sources().ok();
+    // Each installation a run may have added sources to, with the ones it had before.
+    let mut before: Vec<(Installation, Vec<(String, String)>)> = Vec::new();
+    while let Ok(only_me) = go.recv() {
+        if verb == Verb::Install {
+            plan.install_into(only_me);
+        }
+        if let Some(at) = plan.adds_sources(verb)
+            && !before.iter().any(|(b, _)| *b == at)
+            && let Ok(had) = flatpak::sources(at)
+        {
+            before.push((at, had));
         }
         let copies = removes.as_deref().and_then(reprisefs::apps::Copies::of);
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
         if let (Ok(_), Some(copies)) = (&ended, copies) {
             copies.remove();
         }
-        if let (Err(_), Some(before)) = (&ended, &before) {
-            let now = flatpak::sources().unwrap_or_default();
-            poster.post(Msg::Added(added_hosts(before, &now)));
+        let added = |(at, had): &(Installation, Vec<(String, String)>)| {
+            added_hosts(had, &flatpak::sources(*at).unwrap_or_default())
+        };
+        if ended.is_err() && !before.is_empty() {
+            let added: BTreeSet<String> = before.iter().flat_map(added).collect();
+            poster.post(Msg::Added(added.into_iter().collect()));
         }
-        if let (Err(Failure::Source(host)), Plan::FlatpakRef(job)) = (&ended, &mut plan) {
+        // The note it asked with tells of the sources in the installation it went into.
+        let into = plan.adds_sources(verb);
+        let mut elsewhere = before.iter().filter(|(at, _)| Some(*at) != into);
+        if ended.is_ok()
+            && let Some(note) = elsewhere.find_map(|b| left_note(b.0, &added(b)))
+        {
+            poster.post(Msg::DoneNote(note));
+        }
+        if let (Err(Failure::Source(host)), Plan::FlatpakRef { job, .. }) = (&ended, &mut plan) {
             job.tell(host);
         }
         let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
@@ -1027,6 +1074,14 @@ fn with_added(added: &[String], why: String) -> String {
     }
     let (n, list) = named(added);
     tr!("installer-sources-stay", count = n, list = list, why = why)
+}
+
+/// What the page of an install that went through says of the sources `added` to `at`, another
+/// installation, by an earlier try; None without any.
+fn left_note(at: Installation, added: &[String]) -> Option<String> {
+    let who = FOR[usize::from(at == Installation::User)];
+    let (n, list) = named(added);
+    (n > 0).then(|| tr!("installer-sources-left", who = who, count = n, list = list))
 }
 
 /// Ask the running job to stop: SIGINT to `flatpak`, `Cancel` to the PackageKit transaction.
@@ -1059,7 +1114,10 @@ struct Installer {
     /// The fonts the form was laid out in.
     fonts: Option<FontConfig>,
     worker: Option<Receiver<Msg>>,
-    go: Option<Sender<()>>,
+    go: Option<Sender<bool>>,
+    /// The notes for every user and only for this one, and whether the first asks for an
+    /// administrator, while the sheet offers both.
+    scopes: Option<([String; 2], bool)>,
     /// The worker, joined when the program ends so the file's private copy is deleted.
     thread: Option<std::thread::JoinHandle<()>>,
     stop: Arc<Mutex<Stopper>>,
@@ -1098,6 +1156,7 @@ impl Installer {
             stage: Stage::Reading,
             installed: Installed::No,
             shield: false,
+            only_me: None,
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -1108,6 +1167,7 @@ impl Installer {
             fonts: None,
             worker: None,
             go: None,
+            scopes: None,
             thread: None,
             stop: Arc::default(),
             hosts: Vec::new(),
@@ -1146,6 +1206,12 @@ impl Installer {
             f.drawn_with(&paint);
             if let Some(old) = &self.form {
                 f.carry_gate(old);
+                let on_box = old
+                    .focus()
+                    .is_some_and(|i| old.items[i].id == installsheet::ONLY_ME);
+                if on_box && f.item(installsheet::ONLY_ME).is_some() {
+                    f.focus_id(installsheet::ONLY_ME);
+                }
             }
             self.form = Some(f);
         }
@@ -1183,6 +1249,8 @@ impl Installer {
                 if !f.facts.is_empty() {
                     self.sheet.facts = f.facts;
                 }
+                self.sheet.only_me = f.mine.is_some().then_some(false);
+                self.scopes = (f.mine).map(|mine| ([f.note.clone(), mine], f.shield));
                 self.sheet.note = f.note;
                 self.sheet.installed = f.installed;
                 self.sheet.shield = f.shield;
@@ -1222,10 +1290,21 @@ impl Installer {
                 }
             }
             Msg::Added(hosts) => self.added = hosts,
+            Msg::DoneNote(note) => self.sheet.note = note,
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
                 if let Err(Failure::Source(host)) = &ended {
-                    self.sheet.note = tr!("installer-note-ref-new-source", runtime = host.as_str());
+                    let notes = FOR.map(|who| {
+                        tr!(
+                            "installer-note-ref-new-source",
+                            who = who,
+                            runtime = host.as_str()
+                        )
+                    });
+                    self.sheet.note = notes[usize::from(self.sheet.only_me == Some(true))].clone();
+                    if let Some(scopes) = &mut self.scopes {
+                        scopes.0 = notes;
+                    }
                     self.hosts.push(host.clone());
                 }
                 let stage = match ended {
@@ -1238,6 +1317,15 @@ impl Installer {
                 };
                 self.set_stage(stage);
             }
+        }
+    }
+
+    /// The note and the shield say what the "Only for me" box picks.
+    fn follow_scope(&mut self) {
+        if let (Some(only_me), Some((notes, shield))) = (self.sheet.only_me, &self.scopes) {
+            self.sheet.note = notes[usize::from(only_me)].clone();
+            self.sheet.shield = *shield && !only_me;
+            self.stale = true;
         }
     }
 
@@ -1267,7 +1355,7 @@ impl Installer {
                     cancellable: false,
                 });
                 if let Some(go) = &self.go {
-                    let _ = go.send(());
+                    let _ = go.send(self.sheet.only_me == Some(true));
                 }
                 Reply::redraw()
             }
@@ -1298,17 +1386,21 @@ impl Installer {
             return Reply::redraw();
         }
         if matches!(ev, Event::CloseRequest) {
-            let choice = self
-                .sheet
-                .choice(&reprisekit::controls::form::Event::Cancel);
+            let choice = self.sheet.choice(&FormEvent::Cancel);
             return choice.map_or_else(Reply::none, |c| self.choose(c));
         }
         let Some(fev) = form_input(self.form(ctx), &ev, ctx) else {
             return Reply::none();
         };
+        if fev == FormEvent::Changed(installsheet::ONLY_ME) {
+            let on = (self.form.as_ref()).and_then(|f| f.checked(installsheet::ONLY_ME));
+            self.sheet.only_me = on;
+            self.follow_scope();
+            return Reply::redraw();
+        }
         match self.sheet.choice(&fev) {
             Some(c) => self.choose(c),
-            None if fev == reprisekit::controls::form::Event::None => Reply::none(),
+            None if fev == FormEvent::None => Reply::none(),
             None => Reply::redraw(),
         }
     }
@@ -1449,6 +1541,77 @@ mod tests {
         let grown = ctx.forms().text.size(client);
         assert_ne!(grown, client);
         assert_eq!(reply.size, Some(grown));
+    }
+
+    #[test]
+    fn only_for_me_installs_a_flatpak_into_the_users_own_installation() {
+        let bundle = Plan::Flatpak {
+            at: Installation::System,
+            args: ["install", "--system", "--bundle", "/d/x.flatpak"]
+                .map(String::from)
+                .to_vec(),
+        };
+        let text = "[Flatpak Ref]\nName=org.example.Pinball\nUrl=https://dl.example.org/repo/\n\
+                    GPGKey=a2V5\n";
+        let app = reprisefs::software::flatpak_ref(text).unwrap();
+        let dir = std::env::temp_dir().join(format!("reprise-only-me-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let link = Plan::FlatpakRef {
+            at: Installation::System,
+            job: RefInstall::new(app, &dir),
+        };
+        for mut plan in [bundle, link] {
+            for (only_me, at) in [(true, Installation::User), (false, Installation::System)] {
+                plan.install_into(only_me);
+                assert_eq!(plan.system(), !only_me, "{plan:?}");
+                assert_eq!(plan.adds_sources(Verb::Install), Some(at));
+                let args = match &plan {
+                    Plan::Flatpak { args, .. } => args.clone(),
+                    Plan::FlatpakRef { at, job } => {
+                        let ready = job.prepare(*at, &[], |_| unreachable!("no runtime source"));
+                        ready.unwrap().args
+                    }
+                    plan => panic!("{plan:?}"),
+                };
+                assert_eq!(args[..2], ["install", at.flag()]);
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_only_for_me_box_drops_the_shield_names_the_user_and_reaches_the_worker() {
+        let mut app = Installer::new(Target::Install("/d/x.flatpak".into()));
+        let (go, asked) = channel();
+        app.go = Some(go);
+        let [all, me] = FOR.map(|who| tr!("installer-note-bundle", who = who));
+        app.worker_msg(Msg::Found(Found {
+            note: all.clone(),
+            mine: Some(me.clone()),
+            ready: true,
+            shield: true,
+            ..Found::default()
+        }));
+        assert_eq!(app.sheet.only_me, Some(false), "every user by default");
+        assert_eq!((&app.sheet.note, app.sheet.shield), (&all, true));
+        let mut ctx = test_ctx(100);
+        app.form(&ctx).focus_id(installsheet::ONLY_ME);
+        app.sheet.only_me = Some(true);
+        app.follow_scope();
+        assert_eq!((&app.sheet.note, app.sheet.shield), (&me, false));
+        let f = app.form(&ctx);
+        let focus = f.focus().map(|i| f.items[i].id);
+        assert_eq!(focus, Some(installsheet::ONLY_ME), "the focus stays on it");
+        app.choose(Choice::Go);
+        assert_eq!(asked.try_recv(), Ok(true));
+        app.worker_msg(Msg::Ended(Err(Failure::Source("dl.example.org".into()))));
+        assert!(
+            app.sheet.note.contains("to add it for you."),
+            "{}",
+            app.sheet.note
+        );
+        app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        assert_eq!(app.sheet.only_me, Some(true), "it asks again with the pick");
     }
 
     #[test]
@@ -1842,6 +2005,18 @@ mod tests {
         assert!(!app.choose(Choice::Cancel).quit, "it tells first");
         assert_eq!(app.sheet.stage, Stage::Failed(stays.into()));
         assert!(app.choose(Choice::Close).quit);
+
+        let left = left_note(Installation::System, &hosts).unwrap();
+        assert_eq!(
+            left,
+            "An earlier try added a source for every user of this computer, which stays: \
+             apps.example.org."
+        );
+        assert_eq!(left_note(Installation::User, &[]), None);
+        let mut app = asking();
+        app.worker_msg(Msg::DoneNote(left.clone()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        assert_eq!((&app.sheet.stage, &app.sheet.note), (&Stage::Done, &left));
     }
 
     #[test]

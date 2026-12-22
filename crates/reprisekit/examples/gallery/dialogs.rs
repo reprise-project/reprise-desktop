@@ -125,7 +125,8 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
 
 /// The location prompt for a program called Maps, focus on Deny.
 /// The install sheet asking, running and refusing an uninstall, then asking to reinstall the
-/// installed version of a package file, plain and wearing the administrator shield, in each look.
+/// installed version of a package file, plain and wearing the administrator shield, and to install a
+/// Flatpak only for this user, in each look.
 pub fn render_install_sheet(with_blue: bool) -> Canvas {
     use installsheet::{Sheet, Stage, Verb};
     let mut icon = Canvas::new(32, 32);
@@ -144,6 +145,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         stage,
         installed: installsheet::Installed::No,
         shield: false,
+        only_me: None,
     };
     let reinstall = Sheet {
         verb: Verb::Install,
@@ -165,6 +167,11 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         reinstall.clone(),
         Sheet {
             shield: true,
+            ..reinstall.clone()
+        },
+        Sheet {
+            only_me: Some(true),
+            installed: installsheet::Installed::No,
             ..reinstall
         },
     ];

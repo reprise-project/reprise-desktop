@@ -12,6 +12,8 @@ use crate::theme::TextUnits;
 pub const ACT: &str = "act";
 pub const CANCEL: &str = "cancel";
 pub const CLOSE: &str = "close";
+/// The check box of [`Sheet::only_me`].
+pub const ONLY_ME: &str = "only_me";
 const HEAD: &str = "head";
 const NOTE: &str = "note";
 const DOING: &str = "doing";
@@ -93,6 +95,8 @@ pub struct Sheet {
     pub installed: Installed,
     /// Going ahead asks for an administrator: the act button wears the shield.
     pub shield: bool,
+    /// "Only for me" while asking, and whether it is checked; None where it can't be picked.
+    pub only_me: Option<bool>,
 }
 
 impl Sheet {
@@ -313,6 +317,10 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             true => button.shielded(),
             false => button,
         });
+        if let (true, Some(on)) = (ready, s.only_me) {
+            let y = by + (BUTTON_H - LINE_H) / 2;
+            items.push(Item::check(ONLY_ME, MARGIN, y, &tr!("installsheet-only-me")).checked(on));
+        }
         items.push(Item::button(
             CANCEL,
             right,

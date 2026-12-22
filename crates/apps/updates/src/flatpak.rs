@@ -1,6 +1,7 @@
 //! The Flatpak side: application and runtime updates in the system and user installation, through the `flatpak`
 //! command (it does the pull, signature checks and polkit prompt itself). Output is read in the C locale.
 
+use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -59,12 +60,11 @@ fn run(args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// The sources of the system installation: their names and addresses. A bundle's own source
-/// has none.
-pub fn sources() -> Result<Vec<(String, String)>, String> {
+/// The sources of the installation `at`: their names and addresses. A bundle's own source has none.
+pub fn sources(at: Installation) -> Result<Vec<(String, String)>, String> {
     let args = [
         "remotes",
-        "--system",
+        at.flag(),
         "--show-disabled",
         "--columns=name,url",
     ];

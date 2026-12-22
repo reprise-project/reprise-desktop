@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use reprisefs::software::{FlatpakRef, source_host};
+use reprisefs::software::{FlatpakRef, Installation, source_host};
 use reprisekit::tr;
 
 use crate::flatpak::{self, Follow, Pidfd};
@@ -287,10 +287,11 @@ impl RefInstall {
         self.told.insert(host.into());
     }
 
-    /// Write the files Flatpak reads, with `fetch` reading a web address. `sources` are the names
-    /// and addresses of the ones already added.
+    /// Write the files Flatpak reads to install into `at`, with `fetch` reading a web address.
+    /// `sources` are the names and addresses of the ones `at` already has.
     pub fn prepare(
         &self,
+        at: Installation,
         sources: &[(String, String)],
         fetch: impl FnOnce(&str) -> Result<String, String>,
     ) -> Result<Ready, Unready> {
@@ -310,7 +311,7 @@ impl RefInstall {
             if !self.told.contains(host) {
                 return Err(Unready::Tell(host.into()));
             }
-            // The file also brings the key everyone's later installs from there are checked by.
+            // The file also brings the key later installs from there are checked by.
             let from = source_host(&self.app.runtime_repo).unwrap_or_default();
             if host.eq_ignore_ascii_case(FLATHUB_HOST)
                 && !["flathub.org", FLATHUB_HOST].contains(&from)
@@ -325,7 +326,7 @@ impl RefInstall {
             source = Some(url);
         }
         let path = write("install.flatpakref", &text)?;
-        let args = ["install", "--system", "--from", &path.to_string_lossy()];
+        let args = ["install", at.flag(), "--from", &path.to_string_lossy()];
         Ok(Ready {
             args: args.map(String::from).to_vec(),
             source,
@@ -565,7 +566,7 @@ mod tests {
         let job = RefInstall::new(app, dir.0.as_path());
         let text = repo("https://dl.flathub.org/repo/");
         let ready = job
-            .prepare(&[], |url| {
+            .prepare(Installation::System, &[], |url| {
                 assert_eq!(url, "https://dl.flathub.org/repo/flathub.flatpakrepo");
                 Ok(text.clone())
             })
@@ -589,14 +590,14 @@ mod tests {
         let mut job = RefInstall::new(app, dir.0.as_path());
         let elsewhere = |_: &str| Ok(repo("https://flathub.example.net/repo/"));
         assert_eq!(
-            job.prepare(&[], elsewhere),
+            job.prepare(Installation::System, &[], elsewhere),
             Err(Unready::Tell("flathub.example.net".into()))
         );
         job.tell("flathub.example.net");
-        assert!(job.prepare(&[], elsewhere).is_ok());
+        assert!(job.prepare(Installation::System, &[], elsewhere).is_ok());
         let unsigned = |_: &str| Ok("[Flatpak Repo]\nUrl=https://dl.flathub.org/repo/\n".into());
         assert_eq!(
-            job.prepare(&[], unsigned),
+            job.prepare(Installation::System, &[], unsigned),
             Err(Unready::Failed(tr!("installer-runtime-source-bad")))
         );
     }
@@ -609,7 +610,7 @@ mod tests {
             let app = reprisefs::software::flatpak_ref(&text).unwrap();
             let mut job = RefInstall::new(app, dir.0.as_path());
             job.tell(source_host(url).unwrap());
-            job.prepare(&[], |_| Ok(repo(url)))
+            job.prepare(Installation::System, &[], |_| Ok(repo(url)))
         };
         let flathub = "https://dl.flathub.org/repo/";
         for (address, url) in [
