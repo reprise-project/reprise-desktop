@@ -348,10 +348,10 @@ pub async fn while_reading<S: Stream + Unpin, T>(
 
 /// Awaits `call` while handing each item of `items` to `take`, so no queue of theirs fills and
 /// holds the connection's reader ahead of the call's reply.
-async fn draining<T>(
-    items: &mut SelectAll<BoxStream<'static, Item>>,
+pub async fn draining<S: Stream + Unpin, T>(
+    items: &mut S,
     call: impl Future<Output = T>,
-    mut take: impl FnMut(Item),
+    mut take: impl FnMut(S::Item),
 ) -> T {
     use futures_util::future::{Either, select};
     let mut call = std::pin::pin!(call);

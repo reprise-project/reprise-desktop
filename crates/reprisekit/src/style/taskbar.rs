@@ -574,7 +574,9 @@ struct BackKey {
 }
 
 impl BackKey {
-    /// The same bar and look, its label row and notification area aside.
+    /// The same bar and look, its label row and notification area aside. Bars of one size on two
+    /// screens count as one, so where their notification areas differ each paints its background
+    /// again after the other.
     fn same_bar(&self, o: &BackKey) -> bool {
         let art = self.art.iter().zip(&o.art).all(|pair| match pair {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
