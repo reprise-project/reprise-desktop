@@ -87,34 +87,19 @@ impl Uploads {
     /// `canvas` in a new linear ARGB8888 dma-buf; None when one cannot be made or mapped.
     pub fn fill(&self, canvas: &Canvas) -> Option<Dmabuf> {
         let (w, h) = (canvas.width, canvas.height);
-        if canvas.pixels.len() != (w * h) as usize {
+        if w == 0 || h == 0 || canvas.pixels.len() != (w * h) as usize {
             return None;
         }
-        self.fill_rows(w, h, |y, line| {
+        if self.refused.load(Ordering::Relaxed) {
+            return None;
+        }
+        let row = |y: usize, line: &mut [u8]| {
             let src = &canvas.pixels[y * w as usize..][..w as usize];
             // ARGB8888 is the canvas's pixels in little-endian byte order.
             for (d, p) in line.as_chunks_mut::<4>().0.iter_mut().zip(src) {
                 *d = p.to_le_bytes();
             }
-        })
-    }
-
-    /// `bytes`, `w`x`h` ARGB8888 pixels in rows of `w * 4` bytes, in a new linear dma-buf; None
-    /// when one cannot be made or mapped.
-    pub fn fill_bytes(&self, bytes: &[u8], (w, h): (u32, u32)) -> Option<Dmabuf> {
-        let row = w as usize * 4;
-        if bytes.len() != row * h as usize {
-            return None;
-        }
-        self.fill_rows(w, h, |y, line| {
-            line.copy_from_slice(&bytes[y * row..][..row])
-        })
-    }
-
-    fn fill_rows(&self, w: u32, h: u32, row: impl Fn(usize, &mut [u8])) -> Option<Dmabuf> {
-        if w == 0 || h == 0 || self.refused.load(Ordering::Relaxed) {
-            return None;
-        }
+        };
         match self.try_fill(w, h, row) {
             Ok(d) => Some(d),
             Err(Failed::Size(e)) => {
@@ -386,26 +371,23 @@ mod tests {
             *p = 0xff00_0000 | ((i as u32 * 0x0001_0305) & 0x00ff_ffff);
         }
         let expected = canvas.pixels.clone();
-        let bytes: Vec<u8> = canvas.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
         let mut dmabufs = Vec::new();
         for gl in ["", "Mesa Intel(R) Graphics"] {
             let uploads = Uploads::new(node.clone(), gl);
             assert_eq!(uploads.pad_rows, !gl.is_empty());
-            let (canvas, bytes) = (canvas.clone(), bytes.clone());
-            let filled = std::thread::spawn(move || {
-                Some([uploads.fill(&canvas)?, uploads.fill_bytes(&bytes, (w, h))?])
-            });
-            let Some(filled) = filled.join().unwrap() else {
+            let canvas = canvas.clone();
+            let filled = std::thread::spawn(move || uploads.fill(&canvas));
+            let Some(dmabuf) = filled.join().unwrap() else {
                 assert!(gl.is_empty(), "padded rows fill where unpadded ones did");
                 // A virtual GPU may refuse linear buffers: they then show as copies.
                 eprintln!("skipped: no linear dma-buf");
                 return;
             };
-            for dmabuf in filled.iter().filter(|_| !gl.is_empty()) {
+            if !gl.is_empty() {
                 let stride = dmabuf.strides().next().unwrap();
                 assert!(stride >= 272 * 4, "rows padded to 272 px, not {stride} B");
             }
-            dmabufs.extend(filled);
+            dmabufs.push(dmabuf);
         }
         for dmabuf in dmabufs {
             let texture = renderer.import_dmabuf(&dmabuf, None).unwrap();

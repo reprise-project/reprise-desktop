@@ -7,6 +7,7 @@
 //! (`EXTERNAL`, `NO_ALPHA`, `DEBUG_FLAGS`) and every variant must compile, so
 //! each shader declares the sampler and uniforms those defines expect.
 
+use reprisekit::glass::streak::ROW_STEPS;
 use smithay::backend::renderer::gles::{
     GlesError, GlesRenderer, GlesTexProgram, UniformName, UniformType,
 };
@@ -213,9 +214,9 @@ void main() {
 }
 "#;
 
-/// Streaks laid over drawn glass (`reprisekit::glass::streak::over`): the output-wide streak
-/// picture inside the shape's rounded rectangle, anti-aliased as the glass is, blended over what
-/// the glass drew (premultiplied, its light may exceed its alpha).
+/// Streaks inside the shape's rounded rectangle, anti-aliased as the glass is, blended over what was
+/// drawn there (premultiplied, their light may exceed their alpha). The texture is their one row
+/// (`reprisekit::glass::streak::Row`), laid over the output a texel a pixel.
 const STREAK_SRC: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
@@ -232,11 +233,13 @@ varying vec2 v_coords;
 #if defined(DEBUG_FLAGS)
 uniform float tint;
 #endif
-// Where the streak picture lies, in the shape's own pixels: top-left (xy) and size (zw).
+// Where the texture lies, in the shape's own pixels: top-left (xy) and size (zw).
 uniform vec4 cap;
 uniform vec2 size;
 // Corner radii: top-left, top-right, bottom-right, bottom-left.
 uniform vec4 radii;
+// Where along the row (v_coords, 1) reads.
+uniform vec3 along;
 
 float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
     float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
@@ -248,7 +251,8 @@ void main() {
     vec2 p = cap.xy + v_coords * cap.zw;
     float d = sd_round_box(p - size * 0.5, size * 0.5, radii);
     float cover = clamp(0.5 - d, 0.0, 1.0);
-    gl_FragColor = texture2D(tex, v_coords) * cover * alpha;
+    float u = dot(along, vec3(v_coords, 1.0));
+    gl_FragColor = texture2D(tex, vec2(u, 0.5)) * cover * alpha / ROW_STEPS;
 }
 "#;
 
@@ -669,11 +673,12 @@ impl Programs {
             ],
         )?;
         let streak = renderer.compile_custom_texture_shader(
-            STREAK_SRC,
+            STREAK_SRC.replace("ROW_STEPS", &format!("{ROW_STEPS:.1}")),
             &[
                 UniformName::new("cap", UniformType::_4f),
                 UniformName::new("size", UniformType::_2f),
                 UniformName::new("radii", UniformType::_4f),
+                UniformName::new("along", UniformType::_3f),
             ],
         )?;
         Ok(Programs {

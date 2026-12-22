@@ -14,7 +14,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reprisefx::{Glass, GlassFrame, GlassFx, Lens, Picture, Quality, Shape, Source, Update};
@@ -59,9 +58,6 @@ pub struct GlassCtx {
     fx: OnNeed<GlassFx>,
     flip: OnNeed<reprisefx::FlipFx>,
     strokes: OnNeed<reprisefx::StrokeFx>,
-    /// What `on_streaks` and `fill_streaks` hand `fx` once it is made.
-    streaks_wake: RefCell<Option<Arc<dyn Fn() + Send + Sync>>>,
-    streaks_fill: RefCell<Option<reprisefx::Fill>>,
     pass: Cell<Pass>,
     /// The backdrop the frame being built blurs; None blurs the frame beneath each piece of glass.
     source: RefCell<Option<Source>>,
@@ -410,36 +406,9 @@ impl GlassCtx {
     }
 
     pub fn glass_fx(&self, renderer: &mut GlesRenderer) -> Option<GlassFx> {
-        let make = |r: &mut GlesRenderer| {
-            let fx = GlassFx::new(r)?;
-            if let Some(wake) = self.streaks_wake.borrow().clone() {
-                fx.on_streaks(move || wake());
-            }
-            if let Some(fill) = self.streaks_fill.borrow().clone() {
-                fx.fill_streaks(fill);
-            }
-            Ok(fx)
-        };
-        self.fx.get(renderer, "glass", make, |e| {
+        self.fx.get(renderer, "glass", GlassFx::new, |e| {
             log::warn!("glass: no blur, the shaders did not compile: {e}")
         })
-    }
-
-    /// See [`GlassFx::on_streaks`]; shaders made later get it too.
-    pub fn on_streaks(&self, wake: impl Fn() + Send + Sync + 'static) {
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
-        *self.streaks_wake.borrow_mut() = Some(wake.clone());
-        if let Some(fx) = self.fx.made() {
-            fx.on_streaks(move || wake());
-        }
-    }
-
-    /// See [`GlassFx::fill_streaks`]; shaders made later get it too.
-    pub fn fill_streaks(&self, fill: reprisefx::Fill) {
-        *self.streaks_fill.borrow_mut() = Some(fill.clone());
-        if let Some(fx) = self.fx.made() {
-            fx.fill_streaks(fill);
-        }
     }
 
     pub fn flip_fx(&self, renderer: &mut GlesRenderer) -> Option<reprisefx::FlipFx> {
@@ -526,8 +495,7 @@ impl GlassCtx {
     }
 
     /// Draw what changed in `output`'s backdrop, blur what that changed, and have the frame begun
-    /// for it draw its glass from the picture. With `wanted` false every backdrop is dropped, and the
-    /// streaks once no glass is left on the scene.
+    /// for it draw its glass from the picture. With `wanted` false every backdrop is dropped.
     pub fn update_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -542,13 +510,6 @@ impl GlassCtx {
         if !wanted {
             self.backdrops.borrow_mut().clear();
             self.beneath.borrow_mut().clear();
-            // A window animating across an interface switch still draws glass: without its streaks
-            // each of its frames would start making them again.
-            if self.nodes.borrow().is_empty()
-                && let Some(fx) = self.fx.made()
-            {
-                fx.forget_streaks();
-            }
             return;
         }
         let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())

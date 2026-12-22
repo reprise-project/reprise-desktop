@@ -518,57 +518,6 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
     assert_eq!(ctx.nodes.borrow().len(), 0);
 }
 
-#[test]
-fn glass_left_by_a_switch_keeps_its_streaks_and_the_last_glass_takes_them() {
-    let mut renderer = match reprisefx::headless::renderer() {
-        Ok(r) => r,
-        Err(e) => {
-            reprisekit::pins::skipped(&e);
-            return;
-        }
-    };
-    let ctx = GlassCtx::new();
-    let (tx, woken) = std::sync::mpsc::channel();
-    ctx.on_streaks(move || _ = tx.send(()));
-    let mut scene = DeskScene::new();
-    let root = scene.root();
-    let (w, h) = (640, 360);
-    let output = test_output_of(w, h);
-    let mut frame = |scene: &DeskScene, wanted: bool, streaks: bool| {
-        let settings = Settings {
-            streaks,
-            ..Settings::default()
-        };
-        let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-        ctx.begin(&output, settings, Quality::Full, Hold::No);
-        ctx.update_backdrop(&mut renderer, scene, &output, clear, wanted);
-        let elements = scene.render_elements_for(&mut renderer, &output);
-        let mut target = crate::offscreen::Target::new(&mut renderer, (w, h).into(), 1.0).unwrap();
-        target.render(&mut renderer, &elements).unwrap();
-        target.read(&mut renderer).unwrap().pixels
-    };
-    let (window, _glass) = glass_window(&mut scene, &ctx, root, (0, 0), (w, h), None);
-    frame(&scene, true, true);
-    woken
-        .recv_timeout(Duration::from_secs(10))
-        .expect("woken once the streaks are made");
-    let bare = frame(&scene, false, false);
-    for n in 0..2 {
-        assert!(
-            frame(&scene, false, true) != bare,
-            "frame {n} after the switch draws the streaks"
-        );
-    }
-
-    scene.destroy(window);
-    frame(&scene, false, true);
-    let (_window, _glass) = glass_window(&mut scene, &ctx, root, (0, 0), (w, h), None);
-    assert!(
-        frame(&scene, false, true) == bare,
-        "the streaks went with the last glass"
-    );
-}
-
 /// A wallpaper-like node that counts the walks asking for its elements.
 struct Counted(Rc<Cell<u32>>);
 
