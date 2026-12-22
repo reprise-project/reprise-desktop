@@ -1827,6 +1827,22 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
 }
 
 #[test]
+fn a_line_break_in_a_name_is_written_out_in_the_failure_at_a_jobs_end() {
+    let error = std::io::Error::other("line\nbreak.jpg: no");
+    let (_, text) = put_ending_with(vec![
+        PutEvent::Failed {
+            index: 0,
+            error: reprisefs::ops::PutError::Io(error),
+            merged: false,
+            inside: true,
+        },
+        PutEvent::Finished,
+    ])
+    .expect("an error box");
+    assert_eq!(text, "Cannot copy a.txt: line\\u{a}break.jpg: no");
+}
+
+#[test]
 fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
     let ended = put_ending_with(vec![
         PutEvent::Unfinished {

@@ -139,16 +139,18 @@ impl LeftOut {
 
     /// The box naming what was left out of putting `name` ([`Why`] for each line).
     pub(crate) fn text(&self, name: &str, moving: bool) -> Message {
+        let shown = on_a_line(name);
+        let shown = shown.as_str();
         if let [Left { path, why }] = &self.named[..]
             && path.as_os_str().is_empty()
             && self.stayed == Stayed::Whole
         {
             match why {
-                Why::Changed => return tr!("left-out-kept-changed", name = name).into(),
+                Why::Changed => return tr!("left-out-kept-changed", name = shown).into(),
                 Why::Stuck(why) => {
-                    return tr!("left-out-kept-stuck", name = name, why = why.as_str()).into();
+                    return tr!("left-out-kept-stuck", name = shown, why = why.as_str()).into();
                 }
-                Why::LinkedBack => return tr!("left-out-kept-linked", name = name).into(),
+                Why::LinkedBack => return tr!("left-out-kept-linked", name = shown).into(),
                 Why::Skipped
                 | Why::Special
                 | Why::Stopped
@@ -159,12 +161,12 @@ impl LeftOut {
         let mut items = ByReason::default();
         items.left(name, self, |why| Reason::Left(Why::Failed(why)));
         let items = items.message();
-        let about = |name: &str, items: &str| match moving {
-            true => tr!("left-out-move", name = name, items = items),
-            false => tr!("left-out-copy", name = name, items = items),
+        let about = |items: &str| match moving {
+            true => tr!("left-out-move", name = shown, items = items),
+            false => tr!("left-out-copy", name = shown, items = items),
         };
-        let whole = about(&copied(name), &items.whole);
-        items.within(|items| about(name, items)).whole(whole)
+        let whole = about(&items.whole);
+        items.within(about).whole(whole)
     }
 }
 
@@ -235,10 +237,13 @@ impl Shared {
 /// a paste takes ([`crate::pipe::MAX_PASTE_BYTES`]).
 const COPIED: usize = crate::pipe::MAX_PASTE_BYTES / 2;
 
-/// `text`, a line to copy, with the control characters of the names in it written out: a name's
-/// line break would read as another name.
-fn copied(text: &str) -> String {
-    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+/// `text`, a line of a box, with the control characters of the names in it written out: a name's
+/// line break would read as another name, and its bidi control could turn round what follows.
+pub fn on_a_line(text: &str) -> String {
+    let breaks = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
     match text.contains(breaks) {
         true => reprisekit::text::shown_exact(text),
         false => text.to_string(),
@@ -292,7 +297,7 @@ impl ByReason {
         // Room for one of each reason and its share of the rest.
         most = most.max(2 * self.shared.len());
         let whole = loop {
-            let whole = self.naming(most, copied);
+            let whole = self.naming(most);
             match whole.len() > COPIED && most > 1 {
                 true => {
                     most = (most - 1)
@@ -302,12 +307,11 @@ impl ByReason {
                 false => break whole.text,
             }
         };
-        self.naming(LeftOut::NAMED, str::to_string).whole(whole)
+        self.naming(LeftOut::NAMED).whole(whole)
     }
 
-    /// The message naming at most `most` items, at least one for each reason it has room for,
-    /// each line of it as `written` gives it.
-    fn naming(&self, most: usize, written: impl Fn(&str) -> String) -> Message {
+    /// The message naming at most `most` items, at least one for each reason it has room for.
+    fn naming(&self, most: usize) -> Message {
         let many = self.shared.partition_point(|s| s.count() > 1);
         let (many, lone) = self.shared.split_at(many);
         let (many, past) = many.split_at(many.len().min(most.div_ceil(2)));
@@ -320,8 +324,8 @@ impl ByReason {
                 let shown = s.names.len().min(room / (before + 1));
                 room -= shown;
                 msgbox::Reason {
-                    line: written(&s.reason.heading(s.count())),
-                    names: s.names[..shown].iter().map(|n| written(n)).collect(),
+                    line: on_a_line(&s.reason.heading(s.count())),
+                    names: s.names[..shown].iter().map(|n| on_a_line(n)).collect(),
                     more: s.count() - shown,
                 }
             })
@@ -342,7 +346,7 @@ impl ByReason {
                 _ => s.line.clone(),
             };
             msgbox::Reason {
-                line: written(&line),
+                line: on_a_line(&line),
                 ..Default::default()
             }
         }));
@@ -487,14 +491,24 @@ mod tests {
     }
 
     #[test]
-    fn a_names_line_break_is_written_out_in_the_copy() {
-        let (_, text) = told([("a\nb", "no"), ("c", "no"), ("d\u{1b}", "gone")])
+    fn a_names_control_characters_are_written_out_in_the_box_and_its_copy() {
+        let (_, text) = told([("a\nb", "no"), ("c\u{202e}gpj", "no"), ("d\u{1b}", "gone")])
             .into_box()
             .unwrap();
         assert_eq!(
-            text.whole,
-            "Cannot copy 2 items: no\na\\u{a}b\nc\n\nCannot copy d\\u{1b}: gone"
+            text,
+            "Cannot copy 2 items: no\na\\u{a}b\nc\\u{202e}gpj\n\nCannot copy d\\u{1b}: gone"
         );
+        assert_eq!(text.whole, text.text);
+        let mut left = LeftOut::default();
+        left.add("x\ny".into(), Why::Special);
+        let text = left.text("a\nb", false);
+        assert_eq!(
+            text,
+            "These items of a\\u{a}b were not copied:\n\n\
+             a\\u{a}b/x\\u{a}y (only files and folders can be copied)"
+        );
+        assert_eq!(text.whole, text.text);
     }
 
     #[test]

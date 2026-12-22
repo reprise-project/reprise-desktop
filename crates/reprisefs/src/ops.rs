@@ -38,7 +38,7 @@ pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
 };
 pub(crate) use left::ByReason;
-pub use left::{Left, LeftOut, Reason, Stayed, Told, Why};
+pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
 pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::{Part, collect_left, settle_left};
