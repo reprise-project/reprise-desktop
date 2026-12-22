@@ -100,8 +100,7 @@ impl Launcher {
     }
 
     /// The symlink at `link`, its target typed against `db`; None when
-    /// `link` is no symlink. A target that is not there types as a file
-    /// named so would.
+    /// `link` is no symlink. A target that is gone has no type but "Not found".
     pub fn symlink(link: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
         Launcher::symlink_typed(link, db, |to, is_dir, mime| {
             crate::listing::kind_text_in(db, to, is_dir, mime)
@@ -117,15 +116,21 @@ impl Launcher {
         use std::os::unix::fs::PermissionsExt;
         let target = std::fs::read_link(link).ok()?;
         let to = resolve(link, &target);
-        let meta = std::fs::metadata(&to).ok();
+        let (meta, gone) = match std::fs::metadata(&to) {
+            Ok(m) => (Some(m), false),
+            Err(e) => (None, crate::listing::is_gone(&e)),
+        };
         let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
-        let mime = (!is_dir)
+        let mime = (!is_dir && !gone)
             .then(|| crate::apps::mime_of_in(db, &to))
             .flatten();
         Some(Launcher {
             kind: Kind::Symlink,
             target: target.to_string_lossy().into_owned(),
-            target_type: kind(&to, is_dir, mime.as_deref()),
+            target_type: match gone {
+                true => tr!("type-target-gone"),
+                false => kind(&to, is_dir, mime.as_deref()),
+            },
             location: folder_name(&to),
             runs: meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0),
             ..Launcher::default()
@@ -668,6 +673,11 @@ Exec=firefox --new-window %u
             "a link to a program"
         );
         assert_eq!(folder_name(Path::new("/etc")), "/");
+        std::fs::remove_file(&tool).unwrap();
+        assert_eq!(
+            Launcher::symlink(&run, &db).unwrap().target_type,
+            "Not found"
+        );
     }
 
     #[test]

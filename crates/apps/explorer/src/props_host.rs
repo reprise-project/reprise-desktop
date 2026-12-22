@@ -722,10 +722,13 @@ impl Explorer {
         let rows = rows(&info, reprisefs::locale::is_12h());
         let u = ctx.forms().text;
         let icon = props_icon(&glanced.icon, &info.path, u.icon(ICON_PX), waits, ctx);
-        let icon = match info.is_shortcut {
+        let mut icon = match info.is_shortcut {
             true => icon.map(iconview::with_shortcut_arrow),
             false => icon,
         };
+        if let Some(c) = icon.as_mut().filter(|_| info.broken_link) {
+            reprisekit::art::brokenmark::put_on(c);
+        }
         let app_px = u.icon(filesheet::APP_ICON_PX);
         let app = (info.opens_with_icon.as_deref())
             .and_then(|n| waits.first(&mut ctx.icons, &[n], app_px));
