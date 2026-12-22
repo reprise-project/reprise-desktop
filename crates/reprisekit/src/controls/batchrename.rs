@@ -22,7 +22,9 @@ const COMPANIONS: &str = "companions";
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
-pub const CLIENT: (i32, i32) = (360, 394);
+/// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
+/// scroll bar and notes.
+pub const CLIENT: (i32, i32) = (450, 394);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
@@ -264,6 +266,7 @@ pub fn set_status(form: &mut Form, why: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::listbox;
     use crate::interface::Interface;
     use crate::interfaces;
     use crate::raster::Canvas;
@@ -432,6 +435,32 @@ mod tests {
             "{}",
             cut.text
         );
+    }
+
+    #[test]
+    fn names_by_date_renamed_again_show_whole_in_every_look() {
+        crate::pins::fonts();
+        let mut f = form(&sample());
+        let name = "2024-07-15 20.05.00 (12).jpg";
+        let again = Row {
+            old: name.into(),
+            new: name.into(),
+            problem: None,
+            note: None,
+        };
+        let mut rows = vec![again; 20];
+        rows.extend(dated_rows());
+        set_preview(&mut f, &rows, true);
+        let item = f.item(PREVIEW).expect("the list");
+        let Control::ListBox { list, icons } = &item.control else {
+            unreachable!()
+        };
+        for (look, theme) in looks() {
+            let text = TextRenderer::load(&theme.fonts);
+            let lay = listbox::layout(list, item.rect, &theme.controls());
+            let cut = listbox::cut_rows(&text, list, &lay, icons, 1, theme.fonts.size_px);
+            assert!(cut.is_empty(), "{look}: {cut:?}");
+        }
     }
 
     #[test]

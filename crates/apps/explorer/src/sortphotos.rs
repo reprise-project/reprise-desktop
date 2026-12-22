@@ -236,7 +236,7 @@ impl Explorer {
             Photos::In(dir) => (dir, None),
         };
         let stop = Arc::new(AtomicBool::new(false));
-        let form = self.built(sortbox::form(false));
+        let form = self.built(sortbox::form(self.settings.sort_photos_by_month));
         let reply = self.raise(Dialog::SortPhotos(Box::new(SortPhotos {
             form,
             dir: dir.clone(),
@@ -299,6 +299,9 @@ impl Explorer {
                 if moves.is_empty() {
                     return Reply::none();
                 }
+                let by_month = sortbox::by_month(&s.form);
+                self.settings_dirty |= self.settings.sort_photos_by_month != by_month;
+                self.settings.sort_photos_by_month = by_month;
                 self.take_up();
                 let at = dir.clone();
                 let check = move || -> JobDone {
@@ -589,6 +592,35 @@ pub(crate) mod tests {
             ex.run(cmd, &mut ctx);
             assert!(ex.dialog().is_none());
         }
+    }
+
+    #[test]
+    fn the_dialog_opens_on_the_choice_last_sorted_by() {
+        let mut ctx = test_ctx();
+        let (_t, mut ex) = folder(&mut ctx);
+        let mut by_month_then = |out| {
+            ex.run(Command::SortPhotosHere, &mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| {
+                shown(ex).is_some_and(|r| !r.is_empty())
+            });
+            let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() else {
+                panic!("the dialog is up");
+            };
+            let opened = sortbox::by_month(&s.form);
+            s.form = sortbox::form(true);
+            ex.dialog_outcome(out, &mut ctx);
+            wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+            (opened, ex.settings_dirty)
+        };
+        assert_eq!(by_month_then(form::Event::Cancel), (false, false));
+        assert_eq!(by_month_then(form::Event::Default), (false, true));
+        ex.run(Command::Undo, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        ex.run(Command::SortPhotosHere, &mut ctx);
+        let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
+            panic!("the dialog is up");
+        };
+        assert!(sortbox::by_month(&s.form));
     }
 
     #[test]
