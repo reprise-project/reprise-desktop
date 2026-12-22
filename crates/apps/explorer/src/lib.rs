@@ -1929,6 +1929,8 @@ impl Explorer {
             extract: None,
             archive: matches!(self.place, Place::Archive(..)),
             extract_entries: self.extract_folder().is_some(),
+            customize: !self.place.read_only()
+                && (self.place.path()).is_some_and(|p| !self.drive_mounts.contains(&p)),
             local_paths: self.selected_local().is_some(),
             compress: None,
             no_bsdtar: false,

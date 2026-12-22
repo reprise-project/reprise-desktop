@@ -508,6 +508,20 @@ fn show_in_groups_checks_its_state_and_greys_where_it_cannot_change() {
 }
 
 #[test]
+fn customize_this_folder_is_live_where_the_folder_has_that_page() {
+    for on in [false, true] {
+        let m = background_menu(&MenuState {
+            customize: on,
+            ..MenuState::default()
+        });
+        let i = (0..m.items().len())
+            .find(|&i| m.command(&[i]) == Command::Customize)
+            .expect("the row");
+        assert_eq!(enabled(m.items(), i), on);
+    }
+}
+
+#[test]
 fn a_printable_file_has_print_under_open() {
     let plain = MenuState::default();
     let printable = MenuState {

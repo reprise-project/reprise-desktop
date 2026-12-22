@@ -74,17 +74,26 @@ impl Explorer {
             None if self.sv.selection.is_empty() => self.place.clone(),
             None => return Reply::none(),
         };
+        self.place_properties(place, false, ctx)
+    }
+
+    /// `place`'s own sheet, on its Customize page when `customize`; none for a place without one.
+    pub(crate) fn place_properties(
+        &mut self,
+        place: crate::place::Place,
+        customize: bool,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.app_index.ready();
+        self.note_sheet_error_read();
         let shares = self.shares.shares.clone();
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
         let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work = move |_: &Gate| {
             let (path, name, title) = place_sheet_of(&place, &shares)?;
-            Some((
-                glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u),
-                name,
-                title,
-            ))
+            let glanced = glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
+            Some((glanced.map(|g| Glanced { customize, ..g }), name, title))
         };
         self.act(
             ctx,
@@ -688,6 +697,12 @@ impl Explorer {
                 waits,
                 ctx,
             );
+        }
+        let customize = (sheet.pages.iter())
+            .position(|page| page.item(filesheet::CUSTOM_ICON).is_some())
+            .filter(|_| glanced.customize);
+        if let Some(k) = customize {
+            sheet.open_tab(k);
         }
         let mut props = Props {
             opened_read_only: filesheet::read_only(&sheet.pages[0]),
@@ -1775,6 +1790,8 @@ pub(crate) struct Glanced {
     icon: SheetIcon,
     files: Vec<(String, i32, Option<Canvas>)>,
     scale: i32,
+    /// The sheet opens on its Customize page.
+    customize: bool,
 }
 
 /// What a sheet is built from once read, kept till the theme icons it wears are ready.
@@ -1858,6 +1875,7 @@ fn glance(
         icon,
         files,
         scale,
+        customize: false,
     })
 }
 

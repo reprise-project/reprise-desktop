@@ -77,6 +77,8 @@ pub struct MenuState {
     /// The compressed folder's own folder is known and takes writes: its item menu's Extract puts
     /// the selection there.
     pub extract_entries: bool,
+    /// The place is a folder whose sheet has a Customize page: not a drive's top.
+    pub customize: bool,
     /// Every selected item has a local path, for Copy as Path.
     pub local_paths: bool,
     /// The zip the item menu's Compress to row makes; `None` hides the row.
@@ -265,6 +267,7 @@ impl Default for MenuState {
             extract: None,
             archive: false,
             extract_entries: false,
+            customize: false,
             local_paths: false,
             compress: None,
             no_bsdtar: false,
@@ -1264,8 +1267,11 @@ pub fn background_menu(state: &MenuState) -> Menu {
     }
     m.sep();
     m.row(
-        row(tr!("menu-background-customize-this-folder"), false),
-        Command::Nothing,
+        row(
+            tr!("menu-background-customize-this-folder"),
+            state.customize,
+        ),
+        Command::Customize,
     );
     m.sep();
     m.row(row(tr!("menu-background-paste"), pasteable), Command::Paste);
