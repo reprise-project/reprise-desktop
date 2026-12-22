@@ -37,6 +37,13 @@ pub const HOLD: Duration = Duration::from_secs(1);
 pub const HOLD: Duration = Duration::from_millis(300);
 const TICK: Duration = Duration::from_millis(250);
 
+/// How long balloons wait after the last share but the remote desktop server's ended: as long as
+/// the sharing dot outlives a capture.
+#[cfg(not(test))]
+const SHARE_HOLD: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const SHARE_HOLD: Duration = Duration::from_millis(500);
+
 /// A wlr-screencopy capture: the output, for an area its output-local
 /// logical rect, and the client asking.
 pub type WlrKey = (Output, Option<Rectangle<i32, Logical>>, Option<ClientId>);
@@ -47,6 +54,17 @@ pub struct CaptureBorder {
     tick: Option<RegistrationToken>,
     ids: Vec<Id>,
     shown: Vec<Edge>,
+    share: Share,
+}
+
+/// The ongoing captures but the remote desktop server's.
+#[derive(Default)]
+enum Share {
+    #[default]
+    None,
+    Live,
+    /// They ended; the timer runs [`SHARE_HOLD`].
+    Held(RegistrationToken),
 }
 
 struct Track<K> {
@@ -211,8 +229,8 @@ fn strips(
 }
 
 /// What is being recorded or shared now: the ongoing ext sessions and
-/// wlr captures. A screenshot is neither; the border, the sharing
-/// indicator and the automatic Do Not Disturb all go by this.
+/// wlr captures. A screenshot is neither; the border and the sharing
+/// indicator go by this, the automatic Do Not Disturb by [`holds_balloons`].
 pub fn ongoing(state: &State) -> Vec<Captured<Output, WindowId>> {
     shared(state, true, None)
 }
@@ -257,6 +275,49 @@ fn current_edges(state: &State) -> Vec<Edge> {
             on_current_desktop: state.on_current_desktop(w),
         })
     })
+}
+
+/// Whether the screen is shared, or was until [`SHARE_HOLD`] ago, with anyone but the remote
+/// desktop server: its client is the user at another screen, who gets the balloons there.
+pub fn holds_balloons(state: &State) -> bool {
+    !matches!(state.capture_border.share, Share::None)
+}
+
+#[cfg(test)]
+pub fn set_shared(state: &mut State, on: bool) {
+    state.privacy.set_sharing(on);
+    state.capture_border.share = if on { Share::Live } else { Share::None };
+}
+
+/// Follows a start or an end of the captures [`holds_balloons`] goes by.
+fn follow_share(state: &mut State) {
+    let live = !shared(state, false, None).is_empty();
+    match (&state.capture_border.share, live) {
+        (Share::Live, true) | (Share::None | Share::Held(_), false) => return,
+        (Share::None, true) => state.capture_border.share = Share::Live,
+        (Share::Held(_), true) => {
+            let held = std::mem::replace(&mut state.capture_border.share, Share::Live);
+            if let Share::Held(t) = held {
+                state.handle.remove(t);
+            }
+        }
+        (Share::Live, false) => {
+            let timer = Timer::from_duration(SHARE_HOLD);
+            let held = state.handle.insert_source(timer, |_, _, state| {
+                state.capture_border.share = Share::None;
+                crate::notifyview::suppress_changed(state);
+                TimeoutAction::Drop
+            });
+            state.capture_border.share = held.map_or_else(
+                |e| {
+                    log::warn!("capture border: share timer: {e}");
+                    Share::None
+                },
+                Share::Held,
+            );
+        }
+    }
+    crate::notifyview::suppress_changed(state);
 }
 
 /// The border's elements on `output`, for the screen only; none on a locked output.
@@ -306,6 +367,7 @@ pub fn elements(state: &mut State, output: &Output) -> Vec<SolidColorRenderEleme
 
 /// Captures or the setting changed: redraw every output if the border did.
 pub fn refresh(state: &mut State) {
+    follow_share(state);
     let now = current_edges(state);
     if now != state.capture_border.shown {
         log::info!("capture border around {} rects", now.len());
@@ -578,6 +640,38 @@ mod tests {
         assert_eq!(s[0].loc, (0, 0).into());
         assert_eq!(s[1].loc.y, 1050, "below the frame, above the taskbar");
         assert_eq!(s[3].loc.x, 1917);
+    }
+
+    #[test]
+    fn balloons_wait_for_an_apps_share_and_not_for_the_remote_desktop_server() {
+        let size = (1024, 768);
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", size.0, size.1);
+        let up = |h: &crate::harness::Harness| crate::notifyview::balloon_up(&h.state);
+        let note = |id| {
+            let mut n = crate::tray::Notification::new(id, format!("n{id}"), "x".into());
+            n.app = "Mail".into();
+            n
+        };
+        let mut rdp = h.connect_remote_capture(size);
+        let mut remote = rdp.ext_session(&mut h);
+        rdp.ext_frame(&mut h, &mut remote);
+        rdp.ext_frame(&mut h, &mut remote);
+        assert!(h.state.privacy.sharing_shown(), "the dot shows");
+        crate::notifyview::show(&mut h.state, note(1));
+        assert!(up(&h), "the remote desktop server's capture holds nothing");
+        let mut app = h.connect_app_capture(size, "org.example.Call");
+        let mut call = app.ext_session(&mut h);
+        app.ext_frame(&mut h, &mut call);
+        app.ext_frame(&mut h, &mut call);
+        assert!(!up(&h), "a share joining it takes the balloon down");
+        app.ext_end(&mut h, call);
+        assert!(!up(&h), "held a moment longer");
+        h.until("the balloon comes back", |s| {
+            crate::notifyview::balloon_up(s)
+        });
+        rdp.ext_end(&mut h, remote);
+        assert!(up(&h), "the remote client leaving takes nothing down");
     }
 
     #[test]

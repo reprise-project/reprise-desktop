@@ -422,7 +422,7 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
     assert_eq!(h.state.notify.stack.len(), 2);
     h.state.notify.stack[0].clock =
         Clock::start(Some(4000), Instant::now() - Duration::from_millis(1000));
-    h.state.privacy.set_sharing(true);
+    crate::captureborder::set_shared(&mut h.state, true);
     suppress_changed(&mut h.state);
     let shown: Vec<u32> = (h.state.notify.stack.iter())
         .filter_map(|b| b.item.note().map(|n| n.id))
@@ -435,7 +435,7 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
         "it keeps about 3000 ms, got {}",
         held[0].expire_timeout
     );
-    h.state.privacy.set_sharing(false);
+    crate::captureborder::set_shared(&mut h.state, false);
     suppress_changed(&mut h.state);
     assert!(
         h.state.notify.stack.first().is_some_and(|b| b.item.is(2)),

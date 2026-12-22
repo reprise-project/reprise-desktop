@@ -508,8 +508,9 @@ suspend_after = 0            # run [power] standby
 #                            # then they show; critical ones, the shortcuts notice and the
 #                            # accessibility notice always show
 # auto_dnd = true            # balloons also wait while a full-screen window has focus and
-#                            # while the screen is shared; false shows them then. The
-#                            # shortcuts and accessibility notices never wait
+#                            # while the screen is shared (a Remote Desktop client is no
+#                            # share); false shows them then. The shortcuts and
+#                            # accessibility notices never wait
 # no_balloons = []           # programs whose balloons go to the history only, e.g.
 #                            # ["discord"]; critical ones still show. A program is the
 #                            # desktop-entry hint it sends (org.mozilla.Thunderbird), else
