@@ -161,33 +161,41 @@ impl State {
         if self.recording.is_some() {
             return self.stop_recording();
         }
-        let p = self.pointer_location();
-        let output = self
-            .output_at(p.x, p.y)
-            .or_else(|| self.scene.outputs().first().cloned());
-        if let Some(output) = output {
-            self.start_recording(Target { output, area: None });
+        if let Some(target) = self.pointed_target() {
+            self.start_recording(target);
         }
     }
 
-    /// The region picker's Record mode picked `area` (layout coordinates): record it, clipped to
-    /// the output holding most of it. A whole output's area records that output.
+    /// The screen under the pointer, else the desktop's first one.
+    fn pointed_target(&self) -> Option<Target> {
+        let p = self.pointer_location();
+        let output = (self.output_at(p.x, p.y))
+            .filter(|o| crate::console::on_desk(self, o))
+            .or_else(|| crate::console::desk_outputs(self).next().cloned())?;
+        Some(Target { output, area: None })
+    }
+
+    /// The region picker's Record mode picked `area` (layout coordinates): record it.
     pub fn record_area(&mut self, area: Rect) {
         if self.recording.is_some() {
             return;
         }
-        let outputs: Vec<(Output, Rect)> = (self.scene.outputs().iter())
-            .map(|o| (o.clone(), self.layout_box(Some(o))))
-            .collect();
-        let boxes: Vec<Rect> = outputs.iter().map(|(_, r)| *r).collect();
-        let Some((i, local)) = pick_output(area, &boxes) else {
-            return;
-        };
+        if let Some(target) = self.area_target(area) {
+            self.start_recording(target);
+        }
+    }
+
+    /// `area` (layout coordinates) clipped to the desktop's screen holding most of it. A whole
+    /// output's area is that output.
+    pub(crate) fn area_target(&self, area: Rect) -> Option<Target> {
+        let outputs: Vec<&Output> = crate::console::desk_outputs(self).collect();
+        let boxes: Vec<Rect> = outputs.iter().map(|o| self.layout_box(Some(o))).collect();
+        let (i, local) = pick_output(area, &boxes)?;
         let whole = local == Rect::new(0, 0, boxes[i].width, boxes[i].height);
-        self.start_recording(Target {
-            output: outputs[i].0.clone(),
+        Some(Target {
+            output: outputs[i].clone(),
             area: (!whole).then_some(local),
-        });
+        })
     }
 
     fn start_recording(&mut self, target: Target) {

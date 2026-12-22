@@ -77,6 +77,8 @@ pub enum Event {
     Redraw,
     Cancel,
     Region(Rect),
+    /// A window of [`RegionSelect::with_windows`], by its place in the list.
+    Window(usize),
     Point(i32, i32),
 }
 
@@ -245,6 +247,9 @@ impl RegionSelect {
 
     /// Enter: what the keys marked, if it has an area.
     fn take(&mut self) -> Event {
+        if let (Some(Keyed::Window(i)), None) = (self.keyed, self.anchor) {
+            return Event::Window(i);
+        }
         match self.selection() {
             Some(r) if self.anchor.is_none() && !r.is_empty() => Event::Region(r),
             _ => Event::None,
@@ -748,10 +753,7 @@ mod tests {
             (699, 349),
             "the size tip follows the mark"
         );
-        assert_eq!(
-            keyed(&mut m, keysym::KP_ENTER, false),
-            Event::Region(WINDOWS[1])
-        );
+        assert_eq!(keyed(&mut m, keysym::KP_ENTER, false), Event::Window(1));
         let mut m = RegionSelect::new((0, 0), false);
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "no windows");
         assert_eq!(m.selection(), None);

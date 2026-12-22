@@ -429,7 +429,8 @@ pub fn backing(s: &Settings, surface: Surface) -> [u8; 3] {
     })
 }
 
-fn opaque(px: u32, under: [u8; 3]) -> u32 {
+/// `px` over the colour `under`; a clear pixel (outside a rounded corner) stays clear.
+pub fn opaque(px: u32, under: [u8; 3]) -> u32 {
     let a = px >> 24;
     if a == 0 {
         return 0;
