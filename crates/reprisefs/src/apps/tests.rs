@@ -93,6 +93,55 @@ fn exec_argv_follows_the_spec_not_the_shell() {
     assert!(exec_argv("").is_empty());
 }
 
+/// The entries Wine writes for an installed program escape its path outside quotes.
+#[test]
+fn a_backslash_outside_quotes_takes_the_next_character_as_it_is() {
+    let text = r#"[Desktop Entry]
+Type=Application
+Name=7-Zip
+Exec=env WINEPREFIX="/home/u/.wine" wine-stable C:\\\\ProgramData\\\\Start\\ Menu\\\\7-Zip\\ File\\ Manager.lnk %f
+"#;
+    let app = parse_desktop(text, &"7zip.desktop".parse().unwrap()).unwrap();
+    let words = [
+        "env",
+        "WINEPREFIX=/home/u/.wine",
+        "wine-stable",
+        r"C:\ProgramData\Start Menu\7-Zip File Manager.lnk",
+    ];
+    assert_eq!(launch_argv(&app, "foot").unwrap(), words);
+    assert_eq!(exec_argv(&app.exec_line), words);
+    assert_eq!(exec_argv(&strip_field_codes(&app.exec_line)), words);
+    let copy = app_launcher_text("7-Zip", &app).unwrap();
+    let copy = parse_desktop(&copy, &"copy.desktop".parse().unwrap()).unwrap();
+    assert_eq!(exec_argv(&copy.exec_line), words, "a launcher made from it");
+
+    for (exec, words) in [
+        (r#"a\"b c\" d"#, &["a\"b", "c\"", "d"][..]),
+        (r#""a\b" "c\\" \\ \'"#, &["a\\b", "c\\", "\\", "'"]),
+        (r"a \ b\", &["a", " b\\"]),
+    ] {
+        assert_eq!(exec_argv(exec), words, "{exec}");
+    }
+    assert_eq!(
+        exec_program_and_rest(r"/opt/My\ App/run --go"),
+        ("/opt/My App/run".to_string(), "--go")
+    );
+}
+
+/// Every check of an entry reads the words its start runs.
+#[test]
+fn an_escaped_field_code_or_quote_hides_nothing_from_a_check() {
+    let argv = |exec: &str| split_exec(exec, |code| vec![format!("<{code}>").into()]);
+    assert_eq!(argv(r"a\%f 100\%%"), ["a<f>", "100%"]);
+    assert_eq!(file_code(r"a \%f"), Some('f'));
+    assert!(codes_its_program(r"\%f x"));
+    assert!(!codes_its_program(r"a\ b %f"));
+    assert_eq!(strip_field_codes(r"a\%f 100\%% b%"), "a 100% b");
+    // The escaped quote opens nothing, so the next one does and the code stands inside it.
+    assert!(quotes_a_field_code(r#"sh -c \""%f""#));
+    assert!(!quotes_a_field_code(r#"sh -c \"%f\""#));
+}
+
 #[test]
 fn a_quoted_program_splits_off_its_arguments_and_round_trips_through_in_terminal() {
     assert_eq!(
@@ -650,6 +699,12 @@ fn a_document_shortcut_names_its_file_in_every_form_xdg_open_takes() {
         ("xdg-open file://", "/"),
         ("xdg-open a.exe", "/d/a.exe"),
         ("xdg-open ./a:b.exe", "/d/a:b.exe"),
+        (r"xdg-open /home/u/My\\ a.exe", "/home/u/My a.exe"),
+        (r"xdg\\-open /home/u/\\a.exe", "/home/u/a.exe"),
+        (
+            r"/usr/bin/xdg-ope\\n file\\:///home/u/a.exe",
+            "/home/u/a.exe",
+        ),
         // Read line by line, as xdg-open does.
         (
             "xdg-open \"https://x\\nfile:///a.exe\"",
