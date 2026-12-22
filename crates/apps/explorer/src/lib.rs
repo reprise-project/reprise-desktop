@@ -2011,10 +2011,18 @@ impl Explorer {
     }
 
     /// Pins `dir` to the places bar, or unpins it, on the pins thread that writes Favorites too, so
-    /// neither edit undoes the other; a failure comes back as Favorites' does.
-    pub(crate) fn set_pinned(&mut self, dir: &std::path::Path, pin: bool) {
-        let dir = dir.to_path_buf();
-        self.edit_favorites(move |b| if pin { b.pin(&dir) } else { b.unpin(&dir) });
+    /// neither edit undoes the other; a failure comes back as Favorites' does. A share is pinned
+    /// under the name its title shows.
+    pub(crate) fn set_pinned(&mut self, dir: impl Into<reprisefs::pins::Target>, pin: bool) {
+        let target = dir.into();
+        let share = (self.shares.shares.iter())
+            .find(|s| target.leads_to(&(&s.path).into()))
+            .map(|s| s.name.clone());
+        self.edit_favorites(move |b| match (pin, share) {
+            (false, _) => b.unpin(&target),
+            (true, Some(name)) => !b.has(&target) && b.add(&target, &name),
+            (true, None) => b.pin(&target),
+        });
     }
 
     /// Writes changed settings [`SETTINGS_SAVE_AFTER`] after the first change since the last
@@ -2156,6 +2164,15 @@ impl Explorer {
                     self.refill_tree_node(&Place::Computer, ctx);
                     Reply::redraw()
                 }
+            };
+        }
+        if let Place::Network(uri) = &place
+            && place.connects()
+        {
+            // A share pinned or among the Favorites.
+            return match reprisefs::netshare::folder_of(uri, &self.shares.shares) {
+                Some(at) => self.go(Place::Folder(at), ctx),
+                None => self.connect_to(uri, ctx),
             };
         }
         if place == self.place {

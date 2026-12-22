@@ -1,6 +1,6 @@
 //! Pinned folders and Favorites: GTK's bookmarks file, `$XDG_CONFIG_HOME/gtk-3.0/bookmarks`, one
 //! `URI[ label]` per line, so a bookmark shows in GTK sidebars and portal dialogs too. Places bars
-//! and panes show its local folders, Explorer's Favorites every bookmark. [`Pins`] watches the
+//! and panes show its folders, those on a server too, Explorer's Favorites every bookmark. [`Pins`] watches the
 //! file and reads it off the caller's loop.
 
 use std::ffi::{OsStr, OsString};
@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use reprisebus::mutex::lock;
+use reprisekit::tr;
 
 /// The folders a places bar or a pane lists at most; the file may hold more.
 pub const MAX_SHOWN: usize = 20;
@@ -33,10 +34,11 @@ pub fn bookmarks_file() -> PathBuf {
 /// A pinned folder as a places bar or a pane shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pin {
-    pub path: PathBuf,
-    /// The bookmark's label, else the folder's name.
+    pub target: Target,
+    /// The bookmark's label, else the folder's name or a server address's ([`shown_name`]).
     pub label: String,
-    /// False for a folder that is not there (an unplugged drive's): shown greyed.
+    /// False for a folder that is not there (an unplugged drive's): shown greyed. True for one on
+    /// a server, connected or not.
     pub present: bool,
 }
 
@@ -49,7 +51,57 @@ pub enum Target {
     Uri(String),
 }
 
+impl From<&Path> for Target {
+    fn from(dir: &Path) -> Target {
+        Target::of(dir.to_path_buf())
+    }
+}
+
+impl From<&PathBuf> for Target {
+    fn from(dir: &PathBuf) -> Target {
+        Target::of(dir.clone())
+    }
+}
+
+impl From<&Target> for Target {
+    fn from(target: &Target) -> Target {
+        target.clone()
+    }
+}
+
 impl Target {
+    /// What folder `dir` is kept as: by its address on a connected share, whose folder goes when
+    /// it disconnects, else as itself.
+    pub fn of(dir: PathBuf) -> Target {
+        match crate::netshare::address_of(&dir) {
+            Some(uri) => Target::Uri(uri),
+            None => Target::Folder(dir),
+        }
+    }
+
+    /// Whether it opens `other`, a folder or address, as [`Address::leads_to`] reads two addresses.
+    ///
+    /// [`Address::leads_to`]: crate::netshare::Address::leads_to
+    pub fn leads_to(&self, other: &Target) -> bool {
+        use crate::netshare::Address;
+        match (self, other) {
+            (Target::Uri(a), Target::Uri(b)) if a != b => {
+                (Address::parse(a).zip(Address::parse(b))).is_some_and(|(a, b)| a.leads_to(&b))
+            }
+            _ => self == other,
+        }
+    }
+
+    /// Whether Places lists it: a local folder, or one on a server Explorer connects to.
+    pub fn is_folder(&self) -> bool {
+        match self {
+            Target::Folder(_) => true,
+            Target::Uri(uri) => {
+                crate::netshare::Address::parse(uri).is_some_and(|a| !a.is_server())
+            }
+        }
+    }
+
     /// The URI a line for it carries, percent-encoded as GLib writes a file URI.
     pub fn uri(&self) -> String {
         match self {
@@ -97,6 +149,22 @@ fn shown_label(target: &Target, label: Option<&str>) -> String {
     }
 }
 
+/// The name a pin or favorite of `target` shows for its `label`: a server address without one of
+/// its own is named as a share is, "user on host".
+pub fn shown_name(target: &Target, label: &str) -> String {
+    use crate::netshare::Address;
+    let Target::Uri(uri) = target else {
+        return label.to_string();
+    };
+    match Address::parse(uri) {
+        Some(a) if label == shown_label(target, None) => match a.named() {
+            Some(name) => tr!("share-on-host", name = name, host = a.host.as_str()),
+            None => a.host,
+        },
+        _ => label.to_string(),
+    }
+}
+
 /// A bookmark as Favorites shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Favorite {
@@ -138,18 +206,16 @@ struct Line {
 }
 
 impl Line {
-    fn folder(&self) -> Option<&Path> {
-        match &self.entry {
-            Some(Entry {
-                target: Target::Folder(path),
-                ..
-            }) => Some(path),
-            _ => None,
-        }
+    fn is_folder(&self) -> bool {
+        self.entry.as_ref().is_some_and(|e| e.target.is_folder())
+    }
+
+    fn holds(&self, want: &Target) -> bool {
+        self.entry.as_ref().is_some_and(|e| e.target == *want)
     }
 
     fn is(&self, want: &Target) -> bool {
-        self.entry.as_ref().is_some_and(|e| e.target == *want)
+        self.entry.as_ref().is_some_and(|e| e.target.leads_to(want))
     }
 }
 
@@ -261,44 +327,57 @@ impl Bookmarks {
         })
     }
 
-    pub fn has(&self, dir: &Path) -> bool {
-        self.position(dir).is_some()
+    pub fn has(&self, dir: impl Into<Target>) -> bool {
+        self.position(&dir.into()).is_some()
     }
 
-    fn position(&self, dir: &Path) -> Option<usize> {
-        self.lines.iter().position(|l| l.folder() == Some(dir))
+    /// The line of `target`: the one spelling it so, else the first that leads there.
+    fn position(&self, target: &Target) -> Option<usize> {
+        (self.lines.iter().position(|l| l.holds(target)))
+            .or_else(|| self.lines.iter().position(|l| l.is(target)))
     }
 
-    /// Pins `dir` last; false when it was pinned already.
-    pub fn pin(&mut self, dir: &Path) -> bool {
-        if self.has(dir) {
+    /// Pins `dir` last; false when it was pinned already. A folder on a share goes by its own name
+    /// rather than its address.
+    pub fn pin(&mut self, dir: impl Into<Target>) -> bool {
+        use crate::netshare::Address;
+        let target = dir.into();
+        if self.has(&target) {
             return false;
         }
-        self.push(Target::Folder(dir.to_path_buf()), None);
+        let label = match &target {
+            Target::Uri(uri) => Address::parse(uri).and_then(|a| a.folder_name()),
+            Target::Folder(_) => None,
+        };
+        let label = label.and_then(|name| label_for(&target, &name));
+        self.push(target, label);
         true
     }
 
-    /// Drops every line naming `dir`; false when none did.
-    pub fn unpin(&mut self, dir: &Path) -> bool {
-        let before = self.lines.len();
-        self.lines.retain(|l| l.folder() != Some(dir));
+    /// Drops every line holding `dir` itself, else every one that leads there; false when none did.
+    pub fn unpin(&mut self, dir: impl Into<Target>) -> bool {
+        let (target, before) = (dir.into(), self.lines.len());
+        match self.lines.iter().any(|l| l.holds(&target)) {
+            true => self.lines.retain(|l| !l.holds(&target)),
+            false => self.lines.retain(|l| !l.is(&target)),
+        }
         self.lines.len() != before
     }
 
-    /// Moves `dir` past the folder before it (`up`) or after it, the lines of other schemes
+    /// Moves `dir` past the folder before it (`up`) or after it, the lines Places does not list
     /// staying where they are among the rest; false at either end.
-    pub fn shift(&mut self, dir: &Path, up: bool) -> bool {
-        match self.position(dir) {
-            Some(at) => self.swap_with(at, up, |l| l.folder().is_some()),
+    pub fn shift(&mut self, dir: impl Into<Target>, up: bool) -> bool {
+        match self.position(&dir.into()) {
+            Some(at) => self.swap_with(at, up, Line::is_folder),
             None => false,
         }
     }
 
     /// Adds `dir` last named `name`, or names it `name` where it is already a bookmark; false
     /// when nothing changed. A name equal to the folder's own is left out of the line.
-    pub fn add(&mut self, dir: &Path, name: &str) -> bool {
-        let target = Target::Folder(dir.to_path_buf());
-        if let Some(at) = self.lines.iter().position(|l| l.is(&target)) {
+    pub fn add(&mut self, dir: impl Into<Target>, name: &str) -> bool {
+        let target = dir.into();
+        if let Some(at) = self.position(&target) {
             return self.rename_at(at, name);
         }
         let label = label_for(&target, name);
@@ -367,7 +446,7 @@ pub fn label_for(target: &Target, name: &str) -> Option<String> {
     (!clean.is_empty() && clean != target.default_name()).then(|| clean.to_string())
 }
 
-/// A bookmark line's target and label; None for a blank line, a `#` comment or a line with no
+/// A bookmark line's target and label, a folder on a share by its address ([`Target::of`]); None for a blank line, a `#` comment or a line with no
 /// URI (or one that is not UTF-8). The URI ends at the first space; the rest of the line is the
 /// label, its bytes that are not UTF-8 shown as U+FFFD.
 fn parse_line(line: &[u8]) -> Option<Entry> {
@@ -391,7 +470,7 @@ fn parse_line(line: &[u8]) -> Option<Entry> {
         .map(|rest| rest.strip_prefix("localhost").unwrap_or(rest))
         .filter(|rest| rest.starts_with('/'));
     let target = match local {
-        Some(rest) => Target::Folder(PathBuf::from(OsString::from_vec(
+        Some(rest) => Target::of(PathBuf::from(OsString::from_vec(
             crate::trash::percent_decode(rest),
         ))),
         None => Target::Uri(uri.to_string()),
@@ -484,12 +563,16 @@ fn present(path: &Path, network: &std::collections::HashSet<PathBuf>) -> bool {
 
 /// The shown pins of `b`, each folder looked for as [`present`] does.
 pub fn shown(b: &Bookmarks, network: &std::collections::HashSet<PathBuf>) -> Vec<Pin> {
-    b.folders()
+    b.entries()
+        .filter(|(target, _)| target.is_folder())
         .take(MAX_SHOWN)
-        .map(|(path, label)| Pin {
-            path: path.to_path_buf(),
-            label: shown_label(&Target::Folder(path.to_path_buf()), label),
-            present: present(path, network),
+        .map(|(target, label)| Pin {
+            target: target.clone(),
+            label: shown_name(target, &shown_label(target, label)),
+            present: match target {
+                Target::Folder(path) => present(path, network),
+                Target::Uri(_) => true,
+            },
         })
         .collect()
 }
@@ -749,8 +832,9 @@ impl Drop for Pins {
 }
 
 /// `true` when `dir` is pinned in `pins`.
-pub fn is_pinned(pins: &[Pin], dir: &Path) -> bool {
-    pins.iter().any(|p| p.path == dir)
+pub fn is_pinned(pins: &[Pin], dir: impl Into<Target>) -> bool {
+    let target = dir.into();
+    pins.iter().any(|p| p.target.leads_to(&target))
 }
 
 /// [`edit_at`], logging a failure.
@@ -847,6 +931,7 @@ file:///home/u/caf%C3%A9 \n";
     fn shift_swaps_with_the_next_folder_past_other_lines() {
         let mut b = Bookmarks::parse(FILE);
         assert!(b.shift(Path::new("/home/u/My Music"), false));
+        assert!(b.shift(Path::new("/home/u/My Music"), false));
         let order: Vec<&Path> = b.folders().map(|(p, _)| p).collect();
         assert_eq!(
             order,
@@ -857,8 +942,10 @@ file:///home/u/caf%C3%A9 \n";
             ]
         );
         assert!(
-            b.text()
-                .contains("sftp://h/srv/share Server\nfile://otherhost/srv/x\n\n")
+            b.text().contains(
+                "sftp://h/srv/share Server\nfile:///home/u/caf%C3%A9 \nfile://otherhost/srv/x\n\n"
+            ),
+            "past the folder on a server and then the address of no kind Places lists"
         );
         assert!(
             !b.shift(Path::new("/home/u/My Music"), false),
@@ -869,7 +956,10 @@ file:///home/u/caf%C3%A9 \n";
             "already first"
         );
         assert!(b.shift(Path::new("/home/u/Projects"), false));
-        assert_eq!(b.folders().next().unwrap().0, Path::new("/home/u/café"));
+        assert!(
+            b.text()
+                .starts_with("sftp://h/srv/share Server\nfile:///home/u/Projects\n")
+        );
     }
 
     #[test]
@@ -1030,6 +1120,56 @@ smb://nas/My%20Files\n";
         );
     }
 
+    /// A share's folder is kept by its address, which outlives the mount and which GTK reads; a pin
+    /// by the mount's own folder reads as the address, its line kept as written.
+    #[test]
+    fn a_folder_on_a_share_is_pinned_by_its_address() {
+        let share = Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=public");
+        let mut b = Bookmarks::default();
+        assert!(b.add(share, "public on nas") && b.pin(&share.join("My Letters")));
+        assert_eq!(
+            b.text(),
+            "smb://nas/public public on nas\nsmb://nas/public/My%20Letters My Letters\n"
+        );
+        assert!(b.shift(share, false) && b.has(share) && b.unpin(share));
+
+        let old = "file:///run/user/1000/gvfs/smb-share:server=nas,share=public\n";
+        let mut b = Bookmarks::parse(format!("{old}smb://NAS/public/x/\nsmb://nas\n"));
+        let pins = shown(&b, &HashSet::new());
+        assert_eq!(pins.len(), 2, "a bare server is no folder");
+        assert_eq!(pins[0].target, Target::Uri("smb://nas/public".into()));
+        let names: Vec<&str> = pins.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(names, ["public on nas", "x on NAS"]);
+        assert!(is_pinned(&pins, &share.join("x")) && !is_pinned(&pins, &share.join("y")));
+        assert!(!b.pin(share), "pinned already");
+        assert!(b.text().starts_with(old));
+        assert!(b.unpin(share) && b.text().starts_with("smb://NAS/public/x/"));
+    }
+
+    #[test]
+    fn an_edit_takes_the_pin_of_its_own_user_before_one_without_a_user() {
+        let (any, bob) = ("smb://nas/public\n", "smb://bob@nas/public\n");
+        let target = |line: &str| Target::Uri(line.trim_end().into());
+        let edited = |edit: &dyn Fn(&mut Bookmarks) -> bool| {
+            let mut b = Bookmarks::parse(format!("file:///srv/a\n{any}{bob}"));
+            assert!(edit(&mut b));
+            b.text()
+        };
+        let a = "file:///srv/a\n";
+        assert_eq!(edited(&|b| b.unpin(target(bob))), format!("{a}{any}"));
+        assert_eq!(edited(&|b| b.unpin(target(any))), format!("{a}{bob}"));
+        let up = edited(&|b| b.shift(target(bob), true));
+        assert_eq!(up, format!("{a}{bob}{any}"));
+        let named = edited(&|b| b.add(target(bob), "Bob's"));
+        assert_eq!(named, format!("{a}{any}smb://bob@nas/public Bob's\n"));
+
+        let mut b = Bookmarks::parse(any);
+        assert!(
+            b.unpin(target(bob)),
+            "with no pin of its own, the one it opens from"
+        );
+    }
+
     #[test]
     fn a_missing_file_reads_empty_and_an_edit_writes_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -1105,7 +1245,10 @@ smb://nas/My%20Files\n";
             let _ = rx.recv_timeout(std::time::Duration::from_millis(200));
         }
         assert!(pins.take_changed());
-        assert_eq!(pins.current()[0].path, dir.path());
+        assert_eq!(
+            pins.current()[0].target,
+            folder(dir.path().to_str().unwrap())
+        );
         assert!(pins.current()[0].present);
     }
 

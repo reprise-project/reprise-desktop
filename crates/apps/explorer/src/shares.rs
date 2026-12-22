@@ -271,6 +271,9 @@ impl Explorer {
         }
         self.build_address(ctx, true);
         self.label_share_tabs();
+        // A pinned share leads to its folder or its address.
+        self.refill_favorites(ctx);
+        self.pane_key = None;
         if left {
             // The share's folder is gone; its parent is gvfs's own folder, not a place to land.
             return self.go(Place::Computer, ctx);
@@ -281,7 +284,6 @@ impl Explorer {
             return self.refresh(ctx);
         }
         // A share's root now has its name and Computer above it.
-        self.pane_key = None;
         self.refresh_chrome(ctx);
         Reply::redraw_all()
     }
@@ -913,6 +915,54 @@ pub(crate) mod tests {
             ["public on nas", "Computer"],
             "the tab behind keeps its name after Disconnect"
         );
+    }
+
+    /// A pinned share keeps its name and address: the pin goes to its folder while it is
+    /// connected and connects to it after.
+    #[test]
+    fn a_pinned_share_opens_while_connected_and_connects_after() {
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let share = dir.path().join("gvfs/smb-share:server=nas,share=public");
+        std::fs::create_dir_all(&share).expect("mkdir");
+        let file = dir.path().join("bookmarks");
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let pins = reprisefs::pins::Pins::start_at(file.clone(), || {});
+        pins.wait_first(std::time::Duration::from_secs(5));
+        ex.pins = Some(pins);
+        ex.shares.shares = vec![netshare::Share {
+            name: "public on nas".into(),
+            icon: "folder-remote".into(),
+            path: share.clone(),
+            backend: "smb-share".into(),
+            host: "nas".into(),
+        }];
+        ex.set_pinned(&share, true);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.pinned().is_empty());
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("the bookmarks"),
+            "smb://nas/public public on nas\n"
+        );
+        let row = |ex: &Explorer| {
+            let s = crate::pane::pinned(&ex.pinned(), &ex.shares.shares);
+            (s.rows[0].text.clone(), s.rows[0].cmd.clone())
+        };
+        let (name, cmd) = row(&ex);
+        assert_eq!(name, "public on nas");
+        ex.run(cmd, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+            ex.place == Place::Folder(share.clone())
+        });
+
+        ex.shares_changed(Snapshot::default(), &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Computer);
+        let (name, cmd) = row(&ex);
+        assert_eq!(name, "public on nas");
+        ex.run(cmd, &mut ctx);
+        let up = matches!(ex.dialog(), Some(Dialog::Connect(b))
+            if b.form.edit_text(nc::ADDRESS) == "smb://nas/public");
+        assert!(up, "it connects");
+        assert_eq!(ex.place, Place::Computer);
     }
 
     /// Enter on a server's address keeps the keyboard in the Address while its boxes are up, and

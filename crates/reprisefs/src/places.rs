@@ -321,7 +321,7 @@ pub struct DialogPlace {
     /// and never entered.
     pub dir: Option<PathBuf>,
     /// The folder a pinned tile stands for, there or not ([`crate::pins`]).
-    pub pin: Option<PathBuf>,
+    pub pin: Option<crate::pins::Target>,
 }
 
 /// The home folder's name, its user's ([`crate::sysinfo::own_name`]): "Emma Kid's Home".
@@ -371,22 +371,30 @@ pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
         .collect()
 }
 
-/// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there.
+/// [`dialog_places_in`] and then a tile for each of `pins`, greyed where its folder is not there
+/// or its share is not among the connected `shares`.
 /// A pin of a folder a built-in tile already shows (Ubuntu's default bookmarks name Documents and
 /// Downloads) is left out.
 pub fn dialog_places_with(
     recent: bool,
     dirs: &UserDirs,
     pins: &[crate::pins::Pin],
+    shares: &[crate::netshare::Share],
 ) -> Vec<DialogPlace> {
+    use crate::pins::Target;
     let mut places = dialog_places_in(recent, dirs);
     let built_in: Vec<PathBuf> = places.iter().filter_map(|p| p.dir.clone()).collect();
-    let new = pins.iter().filter(|p| !built_in.contains(&p.path));
+    let new = pins
+        .iter()
+        .filter(|p| !matches!(&p.target, Target::Folder(dir) if built_in.contains(dir)));
     places.extend(new.map(|p| DialogPlace {
         label: p.label.clone(),
         icon: "folder",
-        dir: p.present.then(|| p.path.clone()),
-        pin: Some(p.path.clone()),
+        dir: match &p.target {
+            Target::Folder(dir) => p.present.then(|| dir.clone()),
+            Target::Uri(uri) => crate::netshare::folder_of(uri, shares),
+        },
+        pin: Some(p.target.clone()),
     }));
     places
 }
@@ -1180,12 +1188,12 @@ mod tests {
             text: String::new(),
         };
         let pin = |dir: &str, label: &str| crate::pins::Pin {
-            path: home.join(dir),
+            target: (&home.join(dir)).into(),
             label: label.into(),
             present: true,
         };
         let pins = [pin("Documents", "Documents"), pin("Music", "Music")];
-        let places = dialog_places_with(true, &dirs, &pins);
+        let places = dialog_places_with(true, &dirs, &pins, &[]);
         let pinned: Vec<&str> = places
             .iter()
             .filter(|p| p.pin.is_some())

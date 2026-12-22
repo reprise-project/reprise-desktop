@@ -45,7 +45,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
 
 fn dialog_places(dirs: &UserDirs, pins: &[Pin]) -> Vec<DialogPlace> {
-    reprisefs::places::dialog_places_with(repriseconf::current().recent_files, dirs, pins)
+    reprisefs::places::dialog_places_with(repriseconf::current().recent_files, dirs, pins, &[])
 }
 
 /// The built-in tiles, without icons or pinned folders.

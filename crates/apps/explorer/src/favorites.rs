@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use repriseapp::{Ctx, Reply};
 use reprisefs::netshare::Address;
-use reprisefs::pins::{Bookmarks, Favorite, Target};
+use reprisefs::pins::{Bookmarks, Favorite, Target, shown_name};
 use reprisekit::controls::favorites::{self as fav, NameBox, Row, State};
 use reprisekit::controls::form::{self, Form};
 
@@ -70,7 +70,7 @@ fn state(f: &Favorite) -> State {
 pub fn menu_rows(favorites: &[Favorite], specials: &[(PathBuf, &'static str)]) -> Vec<MenuRow> {
     (favorites.iter().take(MENU_ROWS))
         .map(|f| MenuRow {
-            label: menu_label(f),
+            label: shown_name(&f.target, &f.label),
             go: opening(f),
             icon: match &f.target {
                 Target::Uri(_) => RowIcon::Server,
@@ -80,20 +80,6 @@ pub fn menu_rows(favorites: &[Favorite], specials: &[(PathBuf, &'static str)]) -
             },
         })
         .collect()
-}
-
-/// A favorite's label; a server address without one is named as a share is, "user on host".
-fn menu_label(f: &Favorite) -> String {
-    let Target::Uri(uri) = &f.target else {
-        return f.label.clone();
-    };
-    match Address::parse(uri) {
-        Some(a) if f.label == f.target.default_name() => match a.named() {
-            Some(name) => tr!("favorites-on-host", name = name, host = a.host.as_str()),
-            None => a.host,
-        },
-        _ => f.label.clone(),
-    }
 }
 
 fn rows(shown: &[Favorite]) -> Vec<Row> {
@@ -143,10 +129,16 @@ impl Explorer {
         let Some(dir) = self.favorite_dir() else {
             return Reply::none();
         };
-        let target = Target::Folder(dir.clone());
+        let target = Target::from(&dir);
+        // The bookmark the edit renames: the folder's own before one that only leads there.
         let label = (self.favorites().iter())
-            .find(|f| f.target == target)
-            .map_or_else(|| target.default_name(), |f| f.label.clone());
+            .filter(|f| f.target.leads_to(&target))
+            .min_by_key(|f| f.target != target)
+            .map(|f| shown_name(&f.target, &f.label));
+        let label = label.unwrap_or_else(|| match target {
+            Target::Folder(_) => target.default_name(),
+            Target::Uri(_) => self.title_of(&self.place),
+        });
         let mut name = NameBox::new(&label);
         name.form = self.built(name.form);
         self.raise(Dialog::AddFavorite(Box::new(AddFavorite { name, dir })))
