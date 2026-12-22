@@ -1,7 +1,7 @@
 //! What the window shows of a scan: a folder's entries as rows, each with its share of the
-//! folder, and the status line.
+//! folder, and the lines over the list.
 
-use reprisefs::props::{short_size, thousands as count};
+use reprisefs::props::{short_size, short_size_floor, thousands as count};
 use reprisefs::usage::{Kind, Node, NodeId, Sort, Tree};
 use reprisekit::tr;
 
@@ -110,6 +110,19 @@ pub fn status(t: &Tree, at: NodeId, answered: bool, waited_out: bool) -> String 
     }
 }
 
+/// The free space and size of a disk of `(total, free)` bytes; empty until they are known, and for
+/// a file system that gives no size.
+pub fn disk(space: Option<(u64, u64)>) -> String {
+    match space {
+        Some((total, free)) if total > 0 => tr!(
+            "disk-space",
+            free = short_size_floor(free),
+            total = short_size(total)
+        ),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +216,22 @@ mod tests {
         }
         t.remove(anna);
         assert!(!rows(&t, 0)[0].at_least, "nothing is missed any more");
+    }
+
+    #[test]
+    fn the_disk_line_gives_the_free_space_and_the_size() {
+        assert_eq!(
+            disk(Some((64 << 30, 3 << 29))),
+            "1.50 GB free of 64.0 GB on this disk"
+        );
+        let nearly = (1 << 30) - 400 * 1024;
+        assert_eq!(
+            disk(Some((64 << 30, nearly))),
+            "0.99 GB free of 64.0 GB on this disk",
+            "free space is never rounded up"
+        );
+        assert_eq!(disk(Some((0, 0))), "", "a file system without a size");
+        assert_eq!(disk(None), "");
     }
 
     #[test]
