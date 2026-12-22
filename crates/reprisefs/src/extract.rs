@@ -97,7 +97,10 @@ fn can_extract_with<'a>(
     names: impl IntoIterator<Item = &'a OsStr>,
     installed: impl Fn(&str) -> bool,
 ) -> bool {
-    (names.into_iter()).all(|name| installed(unpacker(name).unwrap_or("bsdtar")))
+    let tools: std::collections::BTreeSet<&str> = (names.into_iter())
+        .map(|name| unpacker(name).unwrap_or("bsdtar"))
+        .collect();
+    tools.into_iter().all(installed)
 }
 
 /// An archive menu's extract rows, which Explorer's item menu and the desktop's icon menu share:
@@ -1067,7 +1070,8 @@ fn extract(
 
 /// Unpacks the lone compressed file `src` with `tool` into the new file `to`, dated as `src` is
 /// and holding at most the bytes `limits` allows. Only its owner reads `to` until it is whole and
-/// takes `src`'s permissions, less execute.
+/// takes `src`'s permissions, less execute and what the new folder holding it denies: that folder
+/// was made under the umask, and a drive without modes shows every file as open to all.
 fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Result<(), Failure> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let io = |e: std::io::Error| Failure::Tool(e.to_string());
@@ -1077,6 +1081,7 @@ fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Resul
     let from = std::fs::File::open(src).map_err(io)?;
     let meta = from.metadata().map_err(io)?;
     let date = meta.modified().map_err(io)?;
+    let folder = to.parent().unwrap_or(to).metadata().map_err(io)?;
     let mut new = std::fs::File::options();
     let out = (new.write(true).create_new(true).mode(0o600).open(to)).map_err(io)?;
     let cpu =
@@ -1106,7 +1111,8 @@ fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Resul
     if status.success() {
         out.set_modified(date).map_err(io)?;
         // Refused where the file system holds no modes (FAT); the file is no more open than it was.
-        let _ = out.set_permissions(PermissionsExt::from_mode(meta.mode() & 0o666));
+        let mode = meta.mode() & folder.mode() & 0o666;
+        let _ = out.set_permissions(PermissionsExt::from_mode(mode));
         return Ok(());
     }
     if out.metadata().map_err(io)?.len() >= limits.bytes {
@@ -2424,6 +2430,17 @@ mod tests {
         assert!(!can(&["a.zip", "notes.txt.gz"], "bsdtar"));
     }
 
+    #[test]
+    fn each_program_is_looked_up_once_however_many_files_it_extracts() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let names = ["a.gz", "b.zip", "c.gz", "d.zip", "e.gz"].map(OsStr::new);
+        assert!(can_extract_with(names, |t| {
+            asked.borrow_mut().push(t.to_string());
+            true
+        }));
+        assert_eq!(asked.into_inner(), ["bsdtar", "gzip"]);
+    }
+
     /// `name` in `dir`: `text` through `tool`.
     fn lone(dir: &Path, name: &str, tool: &str, text: &[u8]) -> PathBuf {
         use std::io::Write;
@@ -2493,6 +2510,24 @@ mod tests {
             only(&src, true);
             let meta = t.path().join("dump.sql").metadata().unwrap();
             assert_eq!(meta.permissions().mode() & 0o7777, out, "{packed:o}");
+        }
+    }
+
+    #[test]
+    fn a_lone_compressed_file_open_to_all_comes_out_no_more_open_than_its_new_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        for (folder, out) in [(0o755, 0o644), (0o700, 0o600)] {
+            let t = tempfile::tempdir().unwrap();
+            let src = lone(t.path(), "dump.sql.gz", "gzip", b"hello");
+            std::fs::set_permissions(&src, PermissionsExt::from_mode(0o777)).unwrap();
+            let into = t.path().join("into");
+            std::fs::create_dir(&into).unwrap();
+            std::fs::set_permissions(&into, PermissionsExt::from_mode(folder)).unwrap();
+            let to = into.join("dump.sql");
+            let limits = Limits::from_free(1 << 20, None);
+            unpack("gzip", &src, &to, limits, &Meter::default()).unwrap();
+            let mode = to.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o7777, out, "{folder:o}");
         }
     }
 
