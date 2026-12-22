@@ -83,6 +83,10 @@ pub struct MenuState {
     pub no_bsdtar: bool,
     /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
+    /// The selection is songs, or videos, alone: the menu has Play.
+    pub play: bool,
+    /// And their default player adds files to its playlist: the menu has Add to Playlist.
+    pub enqueue: bool,
     /// The item a menu is opened on is a local text, image or PDF file and CUPS is installed
     /// (`lp`, as the desktop asks): the menu has Print.
     pub print: bool,
@@ -173,6 +177,8 @@ impl Default for MenuState {
             compress: None,
             no_bsdtar: false,
             disk_image: false,
+            play: false,
+            enqueue: false,
             print: false,
             edit: false,
             background: false,
@@ -1005,6 +1011,8 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         terminal: writable,
         pinned: state.pinned,
         disk_image: state.disk_image,
+        play: state.play,
+        enqueue: state.enqueue,
         print: state.print,
         edit: state.edit,
         background: state.background,
@@ -1034,6 +1042,8 @@ fn item_command(verb: Verb) -> Command {
         Verb::Pin(pin) => Command::Pin(pin),
         Verb::DiskUsage => Command::DiskUsage,
         Verb::Sharing | Verb::RunAs | Verb::OpenWith | Verb::SendTo => Command::Nothing,
+        Verb::Play => Command::PlaySelection,
+        Verb::Enqueue => Command::AddToPlaylist,
         Verb::Print => Command::Print,
         Verb::Edit => Command::Edit,
         Verb::Background => Command::SetBackground,

@@ -1323,6 +1323,141 @@ fn play_selection_plays_only_the_picked_songs_in_the_shown_order() {
     assert_eq!(reply.spawn_app.as_ref().map(|a| a.as_str()), Some("player"));
 }
 
+/// The commands of the item menu's rows with `picked` picked.
+fn menu_rows(ex: &mut Explorer, picked: &[&str], ctx: &mut Ctx) -> Vec<Command> {
+    pick_names(ex, picked, ctx);
+    let i = ex.sv.selection.set.iter().next().copied().expect("one");
+    let state = ex.item_menu_state(i, &mut Default::default(), ctx);
+    let item = state.item.as_ref().expect("an item");
+    let menu = crate::menus::item_menu(&state, item.kind, &[], &[]);
+    (0..menu.items().len())
+        .map(|r| menu.command(&[r]))
+        .collect()
+}
+
+#[test]
+fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player_takes_them() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    ex.roots.music.clear();
+    let mut player = app("Audacious", "audacious", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh %U".into();
+    ex.app_index = vec![player.clone()].into();
+    let songs = ["-b one.mp3", "a10.mp3"];
+    let first = (ex.items.iter().position(|it| it.name == "a9.mp3")).expect("a9.mp3");
+    ex.items[first].name = songs[0].into();
+    ex.items[first].path = dir.path().join(songs[0]);
+    for picked in [&songs[..1], &songs] {
+        let rows = menu_rows(&mut ex, picked, &mut ctx);
+        assert_eq!(
+            rows[..3],
+            [
+                Command::Open,
+                Command::PlaySelection,
+                Command::AddToPlaylist
+            ]
+        );
+    }
+    let uris: Vec<String> = (ex.picked().map(|(_, it)| &it.path))
+        .map(|p| format!("file://{}", reprisefs::trash::percent_encode(p)))
+        .collect();
+    assert!(uris.iter().any(|u| u.ends_with("/-b%20one.mp3")));
+    let play = ex.run(Command::PlaySelection, &mut ctx);
+    assert_eq!(play.spawn.len(), 1, "one start");
+    assert_eq!(args(&play.spawn[0]), uris);
+    let add = ex.run(Command::AddToPlaylist, &mut ctx);
+    assert_eq!(add.spawn.len(), 1, "one start");
+    assert_eq!(args(&add.spawn[0])[0], "--enqueue");
+    assert_eq!(args(&add.spawn[0])[1..], uris);
+
+    player.id = "player.desktop".parse().expect("an id");
+    ex.app_index = vec![player].into();
+    let rows = menu_rows(&mut ex, &songs, &mut ctx);
+    assert!(rows.contains(&Command::PlaySelection));
+    assert!(!rows.contains(&Command::AddToPlaylist), "an unknown player");
+    let rows = menu_rows(&mut ex, &["a10.mp3", "notes.txt"], &mut ctx);
+    assert!(!rows.contains(&Command::PlaySelection), "not songs alone");
+}
+
+#[test]
+fn a_player_adds_files_by_its_enqueue_action_or_its_own_switch() {
+    use reprisefs::apps::DesktopAction;
+    use reprisekit::controls::openwith::Origin;
+    let line = |id: &str, exec: &str, origin, action: Option<&str>| {
+        let mut player = app("Player", id, &["audio/mpeg"]);
+        (player.exec_line, player.origin) = (exec.into(), origin);
+        player.actions.extend(action.map(|exec| DesktopAction {
+            id: "enqueue".into(),
+            name: "Enqueue".into(),
+            icon: None,
+            exec_line: exec.into(),
+        }));
+        crate::fileops::enqueues(&player).map(|e| e.exec_line)
+    };
+    let vlc = "/usr/bin/vlc --started-from-file";
+    let strawberry = "org.strawberrymusicplayer.strawberry";
+    for (id, exec, origin, action, expected) in [
+        (
+            "audacious",
+            "audacious %U",
+            None,
+            None,
+            Some("audacious --enqueue %U"),
+        ),
+        (
+            strawberry,
+            "strawberry %U",
+            None,
+            None,
+            Some("strawberry --append %U"),
+        ),
+        (
+            "vlc",
+            &format!("{vlc} %U"),
+            None,
+            None,
+            Some(&*format!("{vlc} --one-instance --playlist-enqueue %U")),
+        ),
+        (
+            "org.gnome.Rhythmbox3",
+            "rhythmbox %U",
+            None,
+            None,
+            Some("rhythmbox-client --enqueue %U"),
+        ),
+        (
+            "any",
+            "any %U",
+            None,
+            Some("any --add %U"),
+            Some("any --add %U"),
+        ),
+        (
+            "any",
+            "flatpak run any @@u %U @@",
+            Some(Origin::Flatpak),
+            Some("flatpak run any --add @@u %U @@"),
+            Some("flatpak run any --add @@u %U @@"),
+        ),
+        ("any", "any %U", None, Some("any --pause"), None),
+        ("any", "any %U", None, None, None),
+        ("audacious", "audacious", None, None, None),
+        (
+            strawberry,
+            "flatpak run s @@u %U @@",
+            Some(Origin::Flatpak),
+            None,
+            None,
+        ),
+    ] {
+        assert_eq!(
+            line(id, exec, origin, action).as_deref(),
+            expected,
+            "{id}: {exec}"
+        );
+    }
+}
+
 #[test]
 fn a_playlist_lists_each_song_on_a_line_of_its_own() {
     use std::os::unix::ffi::OsStrExt;

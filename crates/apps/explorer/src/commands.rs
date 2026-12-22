@@ -28,9 +28,11 @@ pub enum Command {
     SlideShow,
     /// A music or videos folder's files in the default player, by name ([`Explorer::play_all`]).
     PlayAll,
-    /// The picked files of a music or videos folder in the default player
-    /// ([`Explorer::play_selection`]).
+    /// The picked songs or videos in the default player ([`Explorer::play_selection`]).
     PlaySelection,
+    /// The picked songs or videos added to the default player's playlist
+    /// ([`Explorer::add_to_playlist`]).
+    AddToPlaylist,
     Explore,
     /// The terminal in the selected folder, or in the place shown (`OpenTerminalHere`).
     OpenTerminal,
@@ -742,6 +744,7 @@ impl Explorer {
             Command::SlideShow => self.slide_show(),
             Command::PlayAll => self.play_all(ctx),
             Command::PlaySelection => self.play_selection(ctx),
+            Command::AddToPlaylist => self.add_to_playlist(ctx),
             Command::Undo => self.undo_last(ctx),
             Command::Redo => self.redo_last(ctx),
             Command::Properties => self.properties(ctx),
