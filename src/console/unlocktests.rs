@@ -13,6 +13,7 @@ use crate::inputproto::proto::reprise_lock_screen_v1::Reason;
 use crate::raster::Rect;
 use crate::window::WindowId;
 
+const BACKSPACE: u32 = 14;
 const SHIFT: u32 = 42;
 const A: u32 = 30;
 const EDP: Rect = Rect::new(0, 0, 1920, 1080);
@@ -322,6 +323,60 @@ fn a_console_unlock_with_nothing_focused_remotely_gives_back_the_console_focus()
     assert_eq!(keyboard_window(&h), None);
     unlock_at_the_computer(&mut h);
     assert_eq!(keyboard_window(&h), Some(a.id));
+}
+
+/// The client goes, leaving the computer locked.
+fn client_leaves(h: &mut Harness, portal: &mut TestClient, lock: LockScreen) {
+    lock.object.destroy();
+    h.roundtrip(portal);
+    assert_lock_mode_over(h);
+    assert!(h.state.console_locked(), "the computer stays locked");
+}
+
+#[test]
+fn an_unlock_after_the_client_left_focuses_the_window_it_used_last() {
+    for remote_locks in [false, true] {
+        let mut h = computer();
+        let mut c = h.connect();
+        let a = mapped(&mut h, &mut c, 100, 100);
+        let b = mapped(&mut h, &mut c, 900, 500);
+        h.state.focus_window(a.id);
+        let (mut portal, lock) = begin(&mut h);
+        let (x, y) = centre(&h, b.id);
+        h.remote_click(x, y);
+        if remote_locks {
+            crate::lockview::lock_remote(&mut h.state);
+        }
+        client_leaves(&mut h, &mut portal, lock);
+        h.roundtrip(&mut c);
+        c.side.key_log.clear();
+        assert_eq!(keyboard_window(&h), None, "nothing has the keyboard yet");
+        tap(&mut h, &[A]);
+        h.roundtrip(&mut c);
+        assert!(keys_heard(&c).is_empty(), "a key goes to the lock alone");
+        tap(&mut h, &[BACKSPACE]);
+        unlock_at_the_computer(&mut h);
+        assert!(!h.state.console_locked());
+        assert_eq!(keyboard_window(&h), Some(b.id), "locked {remote_locks}");
+        assert_eq!(h.state.focused, Some(b.id));
+    }
+}
+
+#[test]
+fn a_client_that_used_nothing_leaves_the_focus_of_the_one_before_it() {
+    let mut h = computer();
+    let mut c = h.connect();
+    let a = mapped(&mut h, &mut c, 100, 100);
+    let b = mapped(&mut h, &mut c, 900, 500);
+    h.state.focus_window(a.id);
+    let (mut portal, lock) = begin(&mut h);
+    let (x, y) = centre(&h, b.id);
+    h.remote_click(x, y);
+    client_leaves(&mut h, &mut portal, lock);
+    let (mut portal, lock) = begin(&mut h);
+    client_leaves(&mut h, &mut portal, lock);
+    unlock_at_the_computer(&mut h);
+    assert_eq!(keyboard_window(&h), Some(b.id));
 }
 
 /// Sends a key, an absolute motion to (`x`, `y`) and a click from each of `peer`'s devices.

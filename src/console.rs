@@ -235,6 +235,7 @@ pub fn console_unlocked(state: &mut State) {
 
 fn leave(state: &mut State) {
     log::info!("lock mode: ends");
+    crate::lockview::keep_remote_focus(state);
     // Before the seal, so the window holding the remote's keys hears them released.
     keys::end(state);
     crate::lockview::drop_remote(state);

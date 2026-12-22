@@ -858,18 +858,7 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
         if crate::console::remote_side(state) {
             let remote = remote_focus(state);
             crate::console::console_unlocked(state);
-            let shown = |w: WindowId| state.win(w).is_some_and(|x| x.mapped && !x.hidden());
-            // A layer surface that held the keyboard here and still asks for it outright gets it
-            // back, as a window does.
-            let outright =
-                (prev.1.clone()).filter(|s| crate::layer::wants_keyboard_outright(state, s));
-            match remote {
-                Some(RemoteFocus::Window(w)) if shown(w) && state.window_output(w).is_some() => {
-                    prev = (Some(w), outright, false);
-                }
-                Some(RemoteFocus::Desktop) => prev = (None, outright, true),
-                _ => prev.1 = outright,
-            }
+            prev = after_remote(state, remote, prev);
         }
     }
     crate::idle::inhibition_changed(state);
@@ -889,6 +878,36 @@ fn unlock_side(state: &mut State, side: Side, fade: bool) {
             log::info!("session unlocked");
         }
         Side::Remote => log::info!("lock mode: the remote side unlocked"),
+    }
+}
+
+/// Lock mode ends with the console still locked: its unlock gives the keyboard to what the remote
+/// side used last. Called while the remote side still has its focus and its lock; nothing takes
+/// the keyboard before the unlock.
+pub fn keep_remote_focus(state: &mut State) {
+    let Some(l) = state.lock.console.as_ref() else {
+        return;
+    };
+    let prev = (l.prev_focus, l.prev_focused_layer.clone(), l.prev_desktop);
+    let kept = after_remote(state, remote_focus(state), prev);
+    if let Some(l) = state.lock.console.as_mut() {
+        (l.prev_focus, l.prev_focused_layer, l.prev_desktop) = kept;
+    }
+}
+
+/// What gets the keyboard once lock mode is over: what the `remote` side used, else `prev`, which
+/// had it as the console locked.
+fn after_remote(state: &State, remote: Option<RemoteFocus>, prev: Refocus) -> Refocus {
+    let shown = |w: WindowId| state.win(w).is_some_and(|x| x.mapped && !x.hidden());
+    // A layer surface that held the keyboard here and still asks for it outright gets it back, as
+    // a window does.
+    let outright = (prev.1).filter(|s| crate::layer::wants_keyboard_outright(state, s));
+    match remote {
+        Some(RemoteFocus::Window(w)) if shown(w) && state.window_output(w).is_some() => {
+            (Some(w), outright, false)
+        }
+        Some(RemoteFocus::Desktop) => (None, outright, true),
+        _ => (prev.0, outright, prev.2),
     }
 }
 
