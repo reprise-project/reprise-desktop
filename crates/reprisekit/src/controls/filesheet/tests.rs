@@ -1250,7 +1250,12 @@ fn the_sharing_page_lands_on_its_grid() {
         [(53, 13), (92, 26), (170, 39), (237, 26)]
     );
     assert_eq!(rect("sh_private"), Rect::new(70, 129, 13, 13));
-    assert_eq!(p.focus(), None, "nothing on it is live");
+    let readable = |id: &str| matches!(p.item(id).expect(id).control, Control::Lines(_));
+    assert_eq!(
+        ["sh_a0", "sh_b0", "sh_c0", "sh_d0", "sh_more"].map(readable),
+        [true, true, true, true, false]
+    );
+    assert_eq!(p.focus(), None, "it has no control to use");
     lines_fit(&p);
 }
 
