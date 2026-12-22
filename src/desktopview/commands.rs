@@ -276,8 +276,7 @@ impl State {
     }
 
     /// [`State::open_document`], or `otherwise` (a document shortcut's own command line) when the
-    /// job finds `path` no [document](reprisefs::program::is_document), so a file made a program
-    /// since an earlier check never runs.
+    /// job finds `path` a folder.
     pub(crate) fn open_document_or(
         &mut self,
         path: &Path,
@@ -291,7 +290,7 @@ impl State {
         let open = self.config.script_open;
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
-            if let Some(otherwise) = otherwise.filter(|_| !reprisefs::program::is_document(&path)) {
+            if let Some(otherwise) = otherwise.filter(|_| path.is_dir()) {
                 return otherwise;
             }
             let program = (std::fs::metadata(&path).ok())
