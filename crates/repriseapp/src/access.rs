@@ -6,9 +6,7 @@
 //! lives. Nothing is built until an assistive tool asks for the tree, or the magnifier for the
 //! focused control (`focusreport`).
 
-use reprisekit::access::{
-    Gesture, Handler, Published, Request, Reveal, Route, Target, Tree, accesskit,
-};
+use reprisekit::access::{Gesture, Published, Request, Reveal, Route, Target, Tree, accesskit};
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 
 use crate::{BTN_LEFT, BTN_RIGHT, DropForm, Event, Host, Mods, PointerInput, WinId};
@@ -33,16 +31,17 @@ pub(crate) struct SlotAccess {
 impl SlotAccess {
     /// `tx` is None while the accessibility bus has not answered.
     pub fn new(win: WinId, tx: Option<&Sender<Msg>>) -> SlotAccess {
+        let state = AccessState::new();
         SlotAccess {
-            adapter: tx.map(|tx| adapter(win, tx)),
-            state: AccessState::new(),
+            adapter: tx.map(|tx| adapter(win, tx, &state.published)),
+            state,
         }
     }
 
     /// Makes the adapter of a window that opened before the accessibility bus answered.
     pub fn connect(&mut self, win: WinId, tx: &Sender<Msg>) {
         if self.adapter.is_none() {
-            self.adapter = Some(adapter(win, tx));
+            self.adapter = Some(adapter(win, tx, &self.state.published));
         }
     }
 
@@ -82,10 +81,10 @@ impl SlotAccess {
     }
 }
 
-fn adapter(win: WinId, tx: &Sender<Msg>) -> accesskit_unix::Adapter {
+fn adapter(win: WinId, tx: &Sender<Msg>, published: &Published) -> accesskit_unix::Adapter {
     let handler = || {
         let tx = tx.clone();
-        Handler::new(win, move |m| {
+        published.handler(win, move |m| {
             let _ = tx.send(m);
         })
     };
