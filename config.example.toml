@@ -395,7 +395,7 @@ suspend_after = 0            # run [power] standby
 # stars = 200                # starfield: 10 to 1000 stars
 # shapes = 2                 # mystify: 1 to 4 shapes
 # cycle_colors = true        # mystify and logo change colour as they go
-# folder = "~/Pictures"      # photos: the folder shown; unset is the Pictures folder
+# folder = "~/Pictures"      # photos: the folder shown, its subfolders too; unset is the Pictures folder
 # photo_seconds = 10         # photos: 3 to 600 seconds per picture
 
 # [idle.battery]             # the same keys while on battery (UPower says so);

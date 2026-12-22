@@ -189,7 +189,7 @@ impl SettingsApp {
         let dir = wallpapers::expand(&folder).or_else(|| crate::wallpapers::pictures("Pictures"));
         let rx = self.spawn(move || {
             dir.as_deref()
-                .map(reprisefs::pictures::in_folder)
+                .map(|d| reprisefs::pictures::under(d, || true))
                 .unwrap_or_default()
         });
         self.saver_photos = Some((folder, Photos::Listing(rx)));

@@ -11,6 +11,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reprisefx::{Stroke, Strokes};
@@ -50,10 +52,40 @@ struct Run {
     timer: Option<RegistrationToken>,
     photos: Option<RegistrationToken>,
     photo_tx: Option<channel::Sender<Decoded>>,
+    album: Album,
     /// The saver asked for; a Preview's restart keeps its options and folder.
     saver: ScreensaverConfig,
     last: Instant,
     generation: u64,
+}
+
+/// The pictures Photos shows, listed once for a run's outputs, on the first decode thread to ask.
+/// An empty listing is not kept: a drive may come later. Dropped with the run, it ends a listing
+/// under way.
+#[derive(Default)]
+struct Album(Arc<Listed>);
+
+#[derive(Default)]
+struct Listed {
+    pictures: Mutex<Arc<Vec<PathBuf>>>,
+    ended: AtomicBool,
+}
+
+impl Listed {
+    fn under(&self, folder: &Path) -> Arc<Vec<PathBuf>> {
+        let mut pictures = self.pictures.lock().unwrap_or_else(|e| e.into_inner());
+        if pictures.is_empty() {
+            let go_on = || !self.ended.load(Ordering::Relaxed);
+            *pictures = Arc::new(reprisefs::pictures::under(folder, go_on));
+        }
+        pictures.clone()
+    }
+}
+
+impl Drop for Album {
+    fn drop(&mut self) {
+        self.0.ended.store(true, Ordering::Relaxed);
+    }
 }
 
 struct Decoded {
@@ -173,6 +205,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
         timer: None,
         photos: None,
         photo_tx: None,
+        album: Album::default(),
         saver,
         last: Instant::now(),
         generation,
@@ -518,10 +551,11 @@ fn request_photos(state: &mut State) {
         let (w, h) = (w * s, h * s);
         let current = o.current.clone();
         let (tx, folder, generation) = (tx.clone(), folder.clone(), run.generation);
+        let album = run.album.0.clone();
         let spawned = std::thread::Builder::new()
             .name("saver-photo".into())
             .spawn(move || {
-                let round = decode_next(folder.as_deref(), current.as_deref(), w, h);
+                let round = decode_next(&album, folder.as_deref(), current.as_deref(), w, h);
                 let _ = tx.send(Decoded {
                     generation,
                     out: i,
@@ -534,16 +568,22 @@ fn request_photos(state: &mut State) {
     }
 }
 
-/// On a thread: pick at random the picture after `current` in `folder` (Pictures when None) and decode
+/// On a thread: pick at random the picture after `current` under `folder` (Pictures when None) and decode
 /// it fitted to `w` x `h`. A file that does not decode is skipped, up to 8 tries within one
 /// [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
-fn decode_next(folder: Option<&Path>, current: Option<&Path>, w: u32, h: u32) -> Round {
+fn decode_next(
+    album: &Listed,
+    folder: Option<&Path>,
+    current: Option<&Path>,
+    w: u32,
+    h: u32,
+) -> Round {
     let folder = folder
         .map(Path::to_path_buf)
         .or_else(|| reprisefs::places::user_dir("PICTURES", "Pictures"));
     let list = folder
         .as_deref()
-        .map(reprisefs::pictures::in_folder)
+        .map(|f| album.under(f))
         .unwrap_or_default();
     let (path, picture) = pick_fitted(
         &list,
@@ -599,6 +639,28 @@ mod tests {
     use smithay::input::pointer::CursorIcon;
 
     #[test]
+    fn a_run_lists_its_pictures_once_there_are_any_and_stops_listing_when_it_ends() {
+        let folder = crate::harness::scratch().join("saver-album");
+        let album = Album::default();
+        assert!(album.0.under(&folder).is_empty());
+        std::fs::create_dir_all(&folder).unwrap();
+        let a = folder.join("a.png");
+        std::fs::write(&a, b"").unwrap();
+        assert_eq!(
+            *album.0.under(&folder),
+            std::slice::from_ref(&a),
+            "asked again"
+        );
+        std::fs::write(folder.join("b.png"), b"").unwrap();
+        assert_eq!(*album.0.under(&folder), [a], "the first pictures stay");
+
+        let album = Album::default();
+        let listed = album.0.clone();
+        drop(album);
+        assert!(listed.under(&folder).is_empty(), "no folder is read");
+    }
+
+    #[test]
     fn photo_tries_share_one_deadline() {
         let list: Vec<PathBuf> = (0..8).map(|i| PathBuf::from(format!("{i}.jxl"))).collect();
         let mut given = Vec::new();
@@ -629,6 +691,7 @@ mod tests {
                 timer: None,
                 photos: None,
                 photo_tx: None,
+                album: Album::default(),
                 saver: ScreensaverConfig::default(),
                 last: Instant::now(),
                 generation: 1,
