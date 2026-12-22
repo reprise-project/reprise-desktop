@@ -8,6 +8,26 @@ use reprisescene::TreeId;
 use smithay::input::pointer::AxisFrame;
 use smithay::output::Output;
 
+/// A click on an item that waits for the item's answer to open a menu.
+pub struct Clicked {
+    pub id: String,
+    pub output: Output,
+    /// The icon's cell in layout coordinates.
+    pub icon: Rect,
+    /// The click point the item hears.
+    pub at: (i32, i32),
+    /// [`crate::activation::Turns::inputs`] at the click.
+    pub inputs: u64,
+}
+
+impl Clicked {
+    /// Whether its menu may still open: an item can take seconds to answer, and a menu that came
+    /// up under the user's typing would take a letter for a pick.
+    pub(super) fn still_waits(&self, state: &State) -> bool {
+        !state.desktop_locked() && state.turns.inputs() == self.inputs
+    }
+}
+
 fn cell_rect(state: &State, bar: TreeId, index: usize) -> Option<(Output, Rect)> {
     let b = state.bar(bar)?;
     let r = *b.layout.tray.get(index)?;
@@ -86,8 +106,10 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
 }
 
 /// A pointer button on item `id`, whose icon sits at `icon` (layout
-/// coordinates) on `output`'s bar or flyout: left activates it, middle is
-/// its secondary activation, right opens its menu (or asks it for one).
+/// coordinates) on `output`'s bar or flyout: left activates it, or opens its
+/// menu when that is all it has (`ItemIsMenu`, or no `Activate`:
+/// [`no_activate`]), middle is its secondary activation, right opens its menu
+/// (or asks it for one).
 /// The item hears of a click at `at`, on the bar's or flyout's edge
 /// facing the screen.
 pub fn click_item(
@@ -105,24 +127,50 @@ pub fn click_item(
     if open_here {
         return;
     }
-    let has_menu = state
-        .tray
-        .as_ref()
-        .and_then(|t| t.item(&id))
-        .is_some_and(|i| i.menu_path.is_some());
+    let item = state.tray.as_ref().and_then(|t| t.item(&id));
+    let has_menu = item.is_some_and(|i| i.menu_path.is_some());
+    let button = match item.is_some_and(|i| i.is_menu) && button == BTN_LEFT {
+        true => BTN_RIGHT,
+        false => button,
+    };
     let by_key = state.key_input.last_key_input;
     let Some(command) = click_command(id.clone(), at, button, has_menu, by_key, || {
         state.new_activation_token()
     }) else {
         return;
     };
-    if matches!(command, TrayCommand::GetLayout { .. })
-        && let Some(tray) = state.tray.as_mut()
-    {
-        tray.pending_menu = Some((id, output, icon, at));
-        tray.submenus.clear();
+    if let Some(tray) = state.tray.as_mut() {
+        let clicked = Some(Clicked {
+            id,
+            output,
+            icon,
+            at,
+            inputs: state.turns.inputs(),
+        });
+        match &command {
+            TrayCommand::GetLayout { .. } => {
+                tray.pending_menu = clicked;
+                tray.submenus.clear();
+            }
+            TrayCommand::Click {
+                kind: ClickKind::Activate,
+                ..
+            } => tray.activated = clicked,
+            _ => {}
+        }
     }
     send(state, command);
+}
+
+/// Item `id`, which has a menu, has no `Activate` to answer the last click with, as a libappindicator
+/// one: the click opens its menu instead, unless a menu or any input came since.
+pub(super) fn no_activate(state: &mut State, id: &str) {
+    let clicked = (state.tray.as_mut()).and_then(|t| t.activated.take_if(|c| c.id == id));
+    let Some(c) = clicked.filter(|c| state.menus.is_empty() && c.still_waits(state)) else {
+        return;
+    };
+    super::restore::cancel(state);
+    click_item(state, c.output, c.id, c.icon, c.at, BTN_RIGHT);
 }
 
 /// An activation carries a token from `mint`, so the window it shows or

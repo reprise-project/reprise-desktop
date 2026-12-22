@@ -258,6 +258,8 @@ pub struct Turns {
     /// Every input but a key into a client, turn or not: presses, touches, taps and input to
     /// Reprise.
     others: u64,
+    /// The keys into a client, turn or not.
+    keys: u64,
     /// The turns that went into a prompt's window ([`crate::mapfocus::is_prompt`]).
     prompts: u64,
 }
@@ -321,15 +323,17 @@ impl Turns {
         }
     }
 
-    /// [`Turns::moved_to`], counting into `others` all input but a `key` into a client.
+    /// [`Turns::moved_to`], counting into `keys` a `key` into a client and into `others` all other
+    /// input.
     fn moved(
         &mut self,
         client: Option<ClientId>,
         key: bool,
         portal: impl FnOnce() -> bool,
     ) -> bool {
-        if !key || client.is_none() {
-            self.others += 1;
+        match key && client.is_some() {
+            true => self.keys += 1,
+            false => self.others += 1,
         }
         self.moved_to(client, portal)
     }
@@ -364,6 +368,12 @@ impl Turns {
             count: self.count,
             others: self.others,
         }
+    }
+
+    /// How many presses, touches, taps and keys the user made, turns or not: it moves also as they
+    /// type on in one window or in reprise-portal's dialog, which leave [`Turns::mark`] alone.
+    pub fn inputs(&self) -> u64 {
+        self.others + self.keys
     }
 
     /// Whether every input since `m` was a key, and any turn among them a key into `client`: the
@@ -2693,6 +2703,21 @@ pub(crate) mod tests {
         assert_eq!(h.state.focused, Some(other.id), "the keyboard falls");
         let again = h.reshow_x11(&x, xid);
         assert_eq!(h.state.focused, Some(again));
+    }
+
+    #[test]
+    fn every_key_and_press_counts_as_input_also_where_it_is_no_turn() {
+        let (a, _) = two_clients();
+        let mut turns = Turns::default();
+        turns.moved(Some(a.clone()), true, || false);
+        let (mark, inputs) = (turns.mark(), turns.inputs());
+        turns.moved(Some(a.clone()), true, || false);
+        assert_eq!(turns.inputs(), inputs + 1, "typing on in one window");
+        turns.moved(Some(a), true, || true);
+        assert_eq!(turns.inputs(), inputs + 2, "typing in the portal's dialog");
+        assert_eq!(turns.mark(), mark);
+        turns.moved(None, false, || false);
+        assert_eq!(turns.inputs(), inputs + 3, "a press on Reprise");
     }
 
     #[test]
