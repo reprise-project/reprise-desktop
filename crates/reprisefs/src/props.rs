@@ -43,6 +43,8 @@ pub struct FileInfo {
     pub listed: bool,
     /// A symlink or a launcher: the second tab is Compatibility, not Summary.
     pub is_shortcut: bool,
+    /// A symlink whose target is gone.
+    pub broken_link: bool,
     /// Whether backups and search indexers take it ([`crate::meta::BACKUP`], [`crate::meta::INDEX`]); `None` on a file system without user attributes.
     pub robots: Option<[bool; 2]>,
     pub summary: Option<[String; 6]>,
@@ -334,6 +336,7 @@ pub fn glance_in(
         hidden: crate::hidden::is_hidden(path),
         listed: crate::hidden::is_listed(path),
         is_shortcut,
+        broken_link: broken,
         robots: crate::meta::robots(path, crate::meta::BACKUP)
             .zip(crate::meta::robots(path, crate::meta::INDEX))
             .map(|(b, i)| [b, i]),

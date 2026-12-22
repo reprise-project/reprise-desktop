@@ -689,6 +689,8 @@ type-folder = File Folder
 type-shortcut = Shortcut
 # A link to a file or folder that is not there.
 type-broken-shortcut = Broken Shortcut
+# The Target type of such a link in its Properties.
+type-target-gone = Not found
 type-web-shortcut = Internet Shortcut
 
 ## The owner and permissions in an item's Properties

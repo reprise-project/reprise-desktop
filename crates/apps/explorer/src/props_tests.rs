@@ -59,6 +59,7 @@ fn info(is_dir: bool) -> FileInfo {
         hidden: false,
         listed: false,
         is_shortcut: false,
+        broken_link: false,
         robots: None,
         summary: None,
         own_icon: None,
@@ -2972,4 +2973,38 @@ fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
         }
         _ => panic!("the General page shows the file's icon"),
     }
+}
+
+#[test]
+fn a_broken_links_sheet_marks_its_icon_and_finds_no_target() {
+    use crate::place::Place;
+    use reprisekit::controls::form::Control;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("there.txt"), "a").expect("write");
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let mut sheet = |name: &str, to: &str| {
+        let link = dir.path().join(name);
+        std::os::unix::fs::symlink(to, &link).expect("symlink");
+        ex.open_properties(&link, name, name, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
+        let p = ex.props.take().expect("the sheet is up");
+        let icon = |page: usize| match p.sheet.pages[page].item("icon").map(|i| &i.control) {
+            Some(Control::Picture {
+                canvas: Some(c), ..
+            }) => c.clone(),
+            _ => panic!("page {page} shows the link's icon"),
+        };
+        let kind = match p.sheet.pages[1].item("sc_type").map(|i| &i.control) {
+            Some(Control::Label { text, .. }) => text.clone(),
+            _ => panic!("the Shortcut page has a Target type"),
+        };
+        ([icon(0), icon(1)], kind)
+    };
+    let ([mut whole, _], kind) = sheet("whole.txt", "there.txt");
+    assert_ne!(kind, "Not found");
+    let (broken, kind) = sheet("broken.txt", "nowhere.txt");
+    assert_eq!(kind, "Not found");
+    reprisekit::art::brokenmark::put_on(&mut whole);
+    assert!(broken.iter().all(|c| c.pixels == whole.pixels));
 }
