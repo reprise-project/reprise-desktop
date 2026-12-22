@@ -782,18 +782,47 @@ impl Explorer {
         };
         self.spawn_job(ctx, move || {
             let done = match add {
-                true => reprisefs::appimage::add(&path),
-                false => reprisefs::appimage::remove(&path),
+                true => reprisefs::appimage::add(&path).map(Some),
+                false => reprisefs::appimage::remove(&path).map(|()| None),
             };
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                let Err(e) = done else {
-                    return Reply::none();
-                };
-                let (title, text) = reprisefs::appimage::failed_box(&path, &e);
-                ex.message_box(&title, text, ctx)
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match done {
+                Ok(added) => ex.start_menu_changed(path, added, ctx),
+                Err(e) => {
+                    let (title, text) = reprisefs::appimage::failed_box(&path, &e);
+                    ex.message_box(&title, text, ctx)
+                }
             })
         });
         Reply::none()
+    }
+
+    /// Say where the Start menu `added` the AppImage at `path`: in the status bar while the file
+    /// stays selected, else in a box. None takes the word back.
+    pub(crate) fn start_menu_changed(
+        &mut self,
+        path: PathBuf,
+        added: Option<reprisefs::appimage::Added>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let said = added.map(|a| {
+            tr!(
+                "start-menu-added",
+                name = a.name.as_str(),
+                folder = a.folder
+            )
+        });
+        self.start_menu_said = None;
+        match said {
+            Some(text)
+                if !self.settings.status_bar || self.lone_appimage().as_ref() != Some(&path) =>
+            {
+                return self.message_box(&tr!("start-menu-added-title"), text, ctx);
+            }
+            Some(text) => self.start_menu_said = Some((path, text)),
+            None => {}
+        }
+        self.refresh_chrome(ctx);
+        Reply::redraw()
     }
 
     /// Whether item `i` is an application launcher Allow Launching applies to, as its listing read.

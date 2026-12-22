@@ -650,6 +650,43 @@ fn an_answer_starts_only_the_file_the_box_showed() {
 }
 
 #[test]
+fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.AppImage", "b.AppImage"] {
+        std::fs::write(dir.path().join(name), "").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "60:application/vnd.appimage:*.AppImage\n",
+    ]));
+    let added = || {
+        Some(reprisefs::appimage::Added {
+            name: "Tool".into(),
+            folder: "Office",
+        })
+    };
+    let path = dir.path().join("a.AppImage");
+    const SAID: &str = "Tool was added to the Start menu, in Office";
+    ex.sv.selection.set_only(Some(0));
+    ex.start_menu_changed(path.clone(), added(), &mut ctx);
+    assert_eq!(ex.status.panels[0].text, SAID);
+    ex.sv.selection.set_only(Some(1));
+    ex.refresh_chrome(&mut ctx);
+    assert_ne!(ex.status.panels[0].text, SAID);
+    ex.sv.selection.set_only(Some(0));
+    ex.refresh_chrome(&mut ctx);
+    assert_ne!(ex.status.panels[0].text, SAID, "said once");
+    ex.start_menu_changed(path.clone(), added(), &mut ctx);
+    ex.start_menu_changed(path.clone(), None, &mut ctx);
+    assert_ne!(ex.status.panels[0].text, SAID, "taken back");
+    assert!(ex.dialog().is_none());
+    ex.settings.status_bar = false;
+    ex.start_menu_changed(path, added(), &mut ctx);
+    assert!(ex.dialog().is_some(), "no status bar to say it in");
+}
+
+#[test]
 fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
     use std::os::unix::fs::PermissionsExt;

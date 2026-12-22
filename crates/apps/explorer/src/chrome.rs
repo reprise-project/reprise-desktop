@@ -351,6 +351,14 @@ impl Explorer {
                 self.status.panels[0].text = text;
             }
         }
+        let lone = match chosen[..] {
+            [i] => self.items.get(i).map(|it| &it.path),
+            _ => None,
+        };
+        self.start_menu_said = (self.start_menu_said.take()).filter(|(at, _)| Some(at) == lone);
+        if let Some((_, text)) = &self.start_menu_said {
+            self.status.panels[0].text.clone_from(text);
+        }
         if let Some(text) = self.mounting_text() {
             self.status.panels[0].text = text;
         }
