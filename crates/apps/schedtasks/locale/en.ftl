@@ -48,6 +48,9 @@ status-running = Running
 status-disabled = Disabled
 status-failed = Failed
 status-stopped = Stopped
+# A one-time task whose date has passed. The service manager forgets its run at log off, so the
+# word must not say whether it ran.
+status-ended = Ended
 
 ## A schedule in words; $time is a clock time, $days weekday names
 schedule-daily = Every day at { $time }

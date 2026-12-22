@@ -84,6 +84,14 @@ impl Task {
         !self.service_state.is_empty() && !self.running()
     }
 
+    /// The timer is set for fixed dates only and all have passed: it never runs by itself again.
+    fn over(&self) -> bool {
+        self.next.is_none()
+            && self.monotonic.is_empty()
+            && !self.calendar.is_empty()
+            && self.calendar.iter().all(|(_, spec)| !spec.contains('*'))
+    }
+
     pub fn status(&self) -> String {
         if !self.on() {
             tr!("status-disabled")
@@ -93,6 +101,8 @@ impl Task {
             tr!("status-stopped")
         } else if self.service_state == "failed" {
             tr!("status-failed")
+        } else if self.over() {
+            tr!("status-ended")
         } else {
             tr!("status-ready")
         }
@@ -572,6 +582,41 @@ mod tests {
             ..task()
         };
         assert!(!unloaded.can_run());
+    }
+
+    #[test]
+    fn a_once_task_reads_ended_once_its_date_passed_whether_or_not_its_run_is_known() {
+        let once = Task {
+            calendar: vec![("OnCalendar".into(), "2026-11-27 09:00:00".into())],
+            next: Some(2_000 * S),
+            ..task()
+        };
+        assert_eq!(once.status(), "Ready");
+        let ran = Task {
+            next: None,
+            last: Some(2_000 * S),
+            ..once
+        };
+        assert_eq!(ran.status(), "Ended");
+        let next_log_on = Task {
+            last: None,
+            ..ran.clone()
+        };
+        assert_eq!(
+            next_log_on.status(),
+            "Ended",
+            "the manager forgets the run at log off"
+        );
+        let failed = Task {
+            service_state: "failed".into(),
+            ..ran.clone()
+        };
+        assert_eq!(failed.status(), "Failed");
+        let daily = Task {
+            calendar: vec![("OnCalendar".into(), "*-*-* 03:00:00".into())],
+            ..ran
+        };
+        assert_eq!(daily.status(), "Ready", "a repeating task is never over");
     }
 
     #[test]

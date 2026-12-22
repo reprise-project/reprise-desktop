@@ -176,7 +176,7 @@ Open from Explorer or `reprise-diskusage FOLDER` to scan largest files and folde
 
 ## Scheduled Tasks
 
-Open from `Start > All Programs > System Tools` to manage systemd user timers with live status (`Ready`, `Running`, `Failed`, `Stopped`, `Disabled`), `Run Now`, `Stop`, `Enable`, `Disable`, `Properties` and `View Output` (last 200 `journalctl --user-unit` lines).
+Open from `Start > All Programs > System Tools` to manage systemd user timers with live status (`Ready`, `Running`, `Failed`, `Stopped`, `Disabled`, and `Ended` for a one-time task whose date has passed), `Run Now`, `Stop`, `Enable`, `Disable`, `Properties` and `View Output` (last 200 `journalctl --user-unit` lines).
 
 `New Task...` writes `reprise-task-NAME.timer` and `.service` in `~/.config/systemd/user` (`$XDG_CONFIG_HOME/systemd/user`) for every 5, 10, 15 or 30 minutes, hourly, daily, weekly, monthly, one-time or at-log-on (30 s delay) schedules, passing arguments literally. `Once per startup, at log on` runs 30 s after the first log on of each boot only (a stamp in `~/.local/state/reprise/schedtasks`; later log ons read `Skipped, as it already ran since startup`) and needs `reprise-schedtasks` on PATH. Tasks run while logged in unless `loginctl enable-linger` is set, and skip missed runs. A run that fails raises a notification (the service's `ExecStopPost=` runs `reprise-schedtasks --failed NAME`). `Edit...` (the same box; unit names stay) and `Delete` act only on tasks created via `New Task...`, and Edit refuses one whose files were changed by hand.
 
