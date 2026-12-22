@@ -2278,3 +2278,26 @@ fn icons_landing_with_an_unchanged_volume_or_device_list_redraw_the_window() {
         );
     }
 }
+
+#[test]
+fn play_with_no_installed_player_says_so_and_opens_no_chooser() {
+    for (mime, says) in [
+        ("audio/ogg", "No installed program plays these songs."),
+        ("video/mp4", "No installed program plays these videos."),
+    ] {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        ex.app_index = opener_index();
+        let mut media = item("a", false, 10, "Media", None);
+        media.mime = Some(mime.into());
+        ex.items = vec![media];
+        ex.sv.selection.set_only(Some(0));
+        let reply = ex.run(Command::PlaySelection, &mut ctx);
+        assert!(reply.spawn.is_empty());
+        assert!(
+            matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
+                if title == "Play" && text.starts_with(says)),
+            "{mime}"
+        );
+    }
+}

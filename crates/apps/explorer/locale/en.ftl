@@ -380,6 +380,16 @@ fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 fileops-choose-program-for-open-with = Open With
 fileops-undo-last-error = Error
+# Play all, Play selection or Play with no installed program for these files. "Open With" is the item menu's row.
+play-no-player-title = Play
+play-no-player-music =
+    No installed program plays these songs.
+
+    Install a music player, then try again, or choose a program with Open With on a song.
+play-no-player-videos =
+    No installed program plays these videos.
+
+    Install a video player, then try again, or choose a program with Open With on a video.
 # Set as Desktop Background on a picture's menu failed; $error is the reason.
 background-failed-title = Error Setting Desktop Background
 background-failed =
