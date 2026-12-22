@@ -287,9 +287,11 @@ pub fn render_file_preview(scale: i32) -> Canvas {
 }
 
 pub fn render_image_view(scale: i32) -> Canvas {
+    use reprisekit::controls::cropframe::{self, CropFrame};
     use reprisekit::controls::imageview::{self, ImageView, Source, Zoom};
+    use reprisekit::textedit::keysym;
     let (cell_w, cell_h) = (260, 200);
-    let mut out = Canvas::with_scale(3 * cell_w as u32, 3 * cell_h as u32, scale);
+    let mut out = Canvas::with_scale(4 * cell_w as u32, 3 * cell_h as u32, scale);
     out.fill_rect(out.bounds(), Color::rgb(0x40, 0x40, 0x40));
     let (pw, ph) = (480u32, 320u32);
     let pixels = (0..pw * ph)
@@ -307,12 +309,12 @@ pub fn render_image_view(scale: i32) -> Canvas {
         let mut theme = interfaces::theme_for(i);
         theme.look = theme.look.at_scale(scale);
         let p = theme.paint();
-        // Fitted, at 100% and panned, turned a quarter turn at 200%.
-        for col in 0..3 {
+        // Fitted, at 100% and panned, turned a quarter turn at 200%, fitted under a crop's frame.
+        for col in 0..4 {
             let mut v = ImageView::new((pw, ph));
             let r = Rect::new(0, 0, cell_w - 20, cell_h - 20);
             match col {
-                0 => {}
+                0 | 3 => {}
                 1 => v.zoom = Zoom::Scale(1.0),
                 _ => {
                     v.zoom = Zoom::Scale(2.0);
@@ -334,6 +336,24 @@ pub fn render_image_view(scale: i32) -> Canvas {
                 rendered: rendered.as_ref(),
             };
             imageview::draw(&mut c, &p, &v, src, &lay, theme.colors.window);
+            if col == 3 {
+                let mut m = CropFrame::new((pw, ph));
+                let origin = v.origin(&lay);
+                let at = |m: &CropFrame| {
+                    cropframe::layout(m, lay.device_view(), origin, lay.scale, lay.d)
+                };
+                for (sym, shift) in [
+                    (keysym::LEFT, true),
+                    (keysym::UP, true),
+                    (keysym::RIGHT, false),
+                    (keysym::DOWN, false),
+                ] {
+                    for _ in 0..3 {
+                        m.key(sym, (shift, false), &at(&m));
+                    }
+                }
+                c.in_device_px(|c| cropframe::draw(c, &at(&m), (0, 0)));
+            }
             out.blit_canvas(col * cell_w + 10, row as i32 * cell_h + 10, &c);
         }
     }

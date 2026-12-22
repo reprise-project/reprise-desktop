@@ -67,6 +67,7 @@ pub(crate) mod row {
     pub const FLIP_H: usize = 3;
     pub const FLIP_V: usize = 4;
     pub const RESIZE: usize = 6;
+    pub const CROP: usize = 7;
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
     pub const MENU_BAR: usize = 0;
 }
@@ -130,6 +131,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 mi(&tr!("menu-flip-vertical"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-resize"), None),
+                mi(&tr!("menu-crop"), None),
             ],
         ),
         repriseapp::about::help_menu(&tr!("menu-about")),
@@ -155,6 +157,7 @@ impl Viewer {
         let at = None;
         match (title, row) {
             (title::FILE, row::OPEN) => self.open_dialog(),
+            (title::FILE, row::SAVE_AS) if self.crop.is_some() => self.save_crop(),
             (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
             (title::FILE, row::EDIT_PICTURE) => {
                 return self.spawn_on_current(reprisefs::program::paint_argv);
@@ -191,6 +194,7 @@ impl Viewer {
             (title::IMAGE, row::FLIP_H) => return self.turn(Orient::FLIP_H),
             (title::IMAGE, row::FLIP_V) => return self.turn(Orient::FLIP_V),
             (title::IMAGE, row::RESIZE) => self.resize_dialog(),
+            (title::IMAGE, row::CROP) => self.start_crop(ctx),
             (title::HELP, row::ABOUT) => {
                 (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
             }
@@ -241,6 +245,8 @@ impl Viewer {
         let deletes = file && self.delete.is_empty() && self.walk.is_none();
         // The view only turns, so a flip greys where the file stays as it is.
         let flips = self.rewrite() == Some(save::Rewrite::Exif);
+        // The frame is on the picture as it faces and sits in the window.
+        let framed = self.crop.is_some();
         let background = self
             .folder
             .current()
@@ -262,12 +268,14 @@ impl Viewer {
             (title::VIEW, row::ZOOM_OUT, shown),
             (title::VIEW, row::FIT, shown),
             (title::VIEW, row::ACTUAL, shown),
-            (title::VIEW, row::SLIDESHOW, file),
-            (title::IMAGE, row::ROTATE_CW, shown),
-            (title::IMAGE, row::ROTATE_CCW, shown),
-            (title::IMAGE, row::FLIP_H, flips),
-            (title::IMAGE, row::FLIP_V, flips),
-            (title::IMAGE, row::RESIZE, file && shown),
+            (title::VIEW, row::FULL_SCREEN, !framed),
+            (title::VIEW, row::SLIDESHOW, file && !framed),
+            (title::IMAGE, row::ROTATE_CW, shown && !framed),
+            (title::IMAGE, row::ROTATE_CCW, shown && !framed),
+            (title::IMAGE, row::FLIP_H, flips && !framed),
+            (title::IMAGE, row::FLIP_V, flips && !framed),
+            (title::IMAGE, row::RESIZE, file && shown && !framed),
+            (title::IMAGE, row::CROP, file && shown && !framed),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {

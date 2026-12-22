@@ -86,6 +86,18 @@ pub enum Shape {
     EResize,
     SResize,
     SeResize,
+    /// Over a frame's top or bottom edge.
+    NsResize,
+    /// Over a frame's left or right edge.
+    EwResize,
+    /// Over a frame's top-left or bottom-right corner.
+    NwseResize,
+    /// Over a frame's top-right or bottom-left corner.
+    NeswResize,
+    /// Over what a drag moves whole.
+    Move,
+    /// Over what a drag marks an area on.
+    Crosshair,
 }
 
 impl Shape {
@@ -100,6 +112,12 @@ impl Shape {
             Shape::EResize => "e-resize",
             Shape::SResize => "s-resize",
             Shape::SeResize => "se-resize",
+            Shape::NsResize => "ns-resize",
+            Shape::EwResize => "ew-resize",
+            Shape::NwseResize => "nwse-resize",
+            Shape::NeswResize => "nesw-resize",
+            Shape::Move => "move",
+            Shape::Crosshair => "crosshair",
         }
     }
 

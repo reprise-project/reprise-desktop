@@ -446,6 +446,10 @@ size-handle-right = Resize width
 size-handle-bottom = Resize height
 size-handle-corner = Resize width and height
 
+## The frame a picture is cropped to
+# A screen reader's name for the frame: its size and its left and top edge's place, in picture pixels, plain digits.
+crop-frame = Crop frame, { $width } x { $height } at { $x }, { $y }
+
 ## Key names in a shown chord ("Ctrl+Z", "Super+Shift+Page Up"), and the mark between them. Letters,
 ## signs and F1-F24 show as they are. A key cap as keycap::key_text spells it.
 key-separator = +

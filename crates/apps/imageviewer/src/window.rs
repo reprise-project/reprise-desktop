@@ -58,6 +58,7 @@ impl Viewer {
             } else {
                 0
             };
+        let top = top + self.crop_bar_h(ctx);
         Rect::new(c.x, c.y + top, c.width, (c.height - top - bottom).max(0))
     }
 
@@ -169,10 +170,11 @@ impl Viewer {
         let origin = at.scaled_by(d);
         let ground = self.ground(ctx);
         imageview::draw_pixels(c, &self.view, src, &lay, ground, (origin.x, origin.y));
+        self.draw_crop(c, &lay, (origin.x, origin.y));
     }
 
     /// What [`Viewer::draw_box_pixels`] draws from, hashed: the picture and frame, whether the
-    /// worker's copy of it is in, where it sits and on what ground.
+    /// worker's copy of it is in, where it sits and on what ground, and the crop's frame on it.
     pub(crate) fn box_pixels_key(&self, ctx: &Ctx) -> u64 {
         let lay = self.view_layout(ctx);
         let src = self.source(&lay);
@@ -195,6 +197,8 @@ impl Viewer {
         )
             .hash(&mut h);
         self.ground(ctx).hash(&mut h);
+        let frame = self.crop.as_ref().map(|k| k.frame.rect());
+        frame.map(|r| (r.x, r.y, r.width, r.height)).hash(&mut h);
         h.finish()
     }
 
@@ -213,7 +217,10 @@ impl Viewer {
             .then(|| lay.view.inset(-1).intersect(&client));
         match self.source(&lay) {
             Some(_) if self.layer_at.is_some() => imageview::draw_bars(c, &paint, &self.view, &lay),
-            Some(src) => imageview::draw(c, &paint, &self.view, src, &lay, ground),
+            Some(src) => {
+                imageview::draw(c, &paint, &self.view, src, &lay, ground);
+                c.in_device_px(|c| self.draw_crop(c, &lay, (0, 0)));
+            }
             None => {
                 let ink = if self.full {
                     Color::rgb(0xFF, 0xFF, 0xFF)
@@ -227,6 +234,7 @@ impl Viewer {
         if self.full {
             return;
         }
+        self.draw_crop_bar(c, ctx);
         if let Some((bar, r)) = self.status(ctx) {
             statusbar::draw(c, &ctx.text, &paint, &bar, r, px);
         }
@@ -332,6 +340,7 @@ impl Viewer {
         let lay = self.view_layout(ctx);
         let [name, rest @ ..] = self.status_texts(ctx);
         let picture = imageview::access(tree, ROOT, &self.view, &lay, &name);
+        let framed = self.access_crop(tree, &lay, ctx);
         if let Some((bar, r)) = self.status(ctx) {
             let id = statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
             // Panels `status` dropped from the end for a long name are still read, at the bar's
@@ -352,6 +361,6 @@ impl Viewer {
         let strip = self.access_strip(tree, ctx);
         let popup = self.context.as_ref().map(|p| p.access(tree, ROOT));
         let focus = popup.or(menus).or(command).or(strip);
-        tree.set_focus(focus.unwrap_or(picture));
+        tree.set_focus(focus.or(framed).unwrap_or(picture));
     }
 }

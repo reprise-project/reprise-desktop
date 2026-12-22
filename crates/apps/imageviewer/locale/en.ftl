@@ -36,6 +36,7 @@ menu-rotate-ccw = Rotate C&ounterclockwise
 menu-flip-horizontal = Flip &Horizontal
 menu-flip-vertical = Flip &Vertical
 menu-resize = Re&size...
+menu-crop = Cro&p
 menu-about = &About Image Viewer
 
 ## The menu a right-click opens during a slide show
@@ -95,6 +96,18 @@ resize-too-large =
         [filter] The picture is too large to resize with this filter.
        *[size] The picture is too large to resize to this size.
     }
+
+## Image > Crop, before its Save As
+# The bar over the picture while the frame is on it: opens Save As for what the frame holds.
+crop-button = Cro&p...
+# In the status bar while the frame is on the picture. $enter and $escape are key names.
+crop-hint = Drag on the picture to frame what to keep. { $enter } crops, { $escape } leaves.
+# Over the replace question when the cropped picture goes over the file it came from.
+crop-over = The file keeps only what the frame holds. The rest of the picture is lost.
+# Save As's error when the picture's file changed after the frame was put on it.
+crop-changed = { $name } changed after it was opened. Cancel and crop it again.
+# Save As's error when the picture's file cannot be read any more.
+crop-unreadable = { $name } can no longer be read, so nothing was saved. Its date and camera would be lost.
 
 ## Help > About
 title-about = About Image Viewer

@@ -7,6 +7,7 @@ reprisebus::test_session!();
 reprisekit::strings!("imageviewer");
 
 mod cmdbar;
+mod crop;
 mod dialogs;
 mod folder;
 mod input;
@@ -147,6 +148,8 @@ struct Viewer {
     saveas: Option<save::SaveAs>,
     /// Image > Resize's dialog.
     resize: Option<resize::Dialog>,
+    /// Image > Crop's frame on the picture.
+    crop: Option<crop::Crop>,
     /// Save As's last JPEG quality.
     quality: u8,
     /// Save As's question whether to replace a file, and the type to write it as.
@@ -241,6 +244,7 @@ impl Viewer {
             open: None,
             saveas: None,
             resize: None,
+            crop: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             questions: Asks::new(save::QUESTION),
             saving: None,
@@ -290,6 +294,7 @@ impl Viewer {
     fn load_current(&mut self) {
         self.generation += 1;
         self.picture = None;
+        self.crop = None;
         self.stale = false;
         self.read = None;
         self.note = None;
@@ -366,6 +371,7 @@ impl Viewer {
         self.generation += 1;
         self.rendered = None;
         self.asked = None;
+        self.crop = None;
         self.note = None;
         let zoom = self.view.zoom;
         self.view.reset(p.size());
