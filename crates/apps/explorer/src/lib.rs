@@ -354,6 +354,8 @@ pub struct Explorer {
     /// A drive scan still being read, with the `/proc/mounts` it was started for.
     pub(crate) scanning: Option<(String, Job<Vec<reprisefs::places::Drive>>)>,
     pub(crate) udisks: Option<reprisefs::udisks::Udisks>,
+    /// Whether the user is an administrator to polkit, read on first use ([`Explorer::is_admin`]).
+    pub(crate) admin: std::cell::OnceCell<bool>,
     /// The drive the Rename box is up on, as it was when it opened.
     pub(crate) relabeling: Option<reprisefs::udisks::Volume>,
     /// The balloon under the Rename box after a key the drive's name had no room for.
@@ -1383,6 +1385,7 @@ impl Explorer {
             songs_below: Default::default(),
             scanning: None,
             volumes: reprisefs::udisks::Snapshot::default(),
+            admin: Default::default(),
             volume_changes: None,
             shares: Default::default(),
             share_changes: None,
