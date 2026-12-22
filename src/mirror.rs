@@ -81,12 +81,11 @@ impl State {
         for o in &outputs {
             reprisescene::set_copied(o, None);
         }
-        let primary = (self.saved_primary().map(str::to_string))
-            .or_else(|| self.config.primary_output_name().map(str::to_string));
         let places: Vec<(i32, i32)> = (outputs.iter())
             .map(|o| (o.current_location().x, o.current_location().y))
             .collect();
-        let primary = primary.and_then(|p| outputs.iter().position(|o| o.name() == p));
+        let primary =
+            (self.primary_name()).and_then(|p| outputs.iter().position(|o| o.name() == p));
         let mut copies = Vec::new();
         for (i, src) in sources(&places, primary).into_iter().enumerate() {
             let Some(src) = src else {

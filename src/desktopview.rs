@@ -124,6 +124,8 @@ pub struct DesktopView {
     pub positions: BTreeMap<String, (i32, i32)>,
     /// The output each icon stands on, by name; one absent stands on the primary.
     pub screens: BTreeMap<String, crate::outputset::MonitorId>,
+    /// The primary output the icons were last laid out under; None before the first layout.
+    pub(crate) laid_under: Option<desks::LaidUnder>,
     /// The usable areas the icons were last laid out in ([`DesktopView::area_settling`]).
     laid_area: Option<Vec<Rect>>,
     /// When `laid_area` last took a new area, the first one included.
@@ -466,6 +468,7 @@ fn create_with(
         rename_drop: None,
         watch,
         settle: None,
+        laid_under: None,
         laid_area: None,
         area_changed: None,
         area_timer: None,
@@ -599,13 +602,13 @@ impl State {
             .find(|o| self.layout_box(Some(o)).width > 0)
     }
 
-    /// The computer's own primary output: the one the saved layout or else `[[outputs]] primary`
-    /// names while in the layout, else the first with a non-empty layout box.
+    /// The computer's own primary output: the one [`State::primary_name`] names while in the
+    /// layout, else the first with a non-empty layout box.
     pub(crate) fn console_primary(&self) -> Option<Output> {
         let shown =
             |o: &&Output| !crate::virtualout::is_remote(o) && self.layout_box(Some(o)).width > 0;
         let outputs = self.scene.outputs();
-        let primary = (self.saved_primary()).or_else(|| self.config.primary_output_name());
+        let primary = self.primary_name();
         outputs
             .iter()
             .filter(shown)
