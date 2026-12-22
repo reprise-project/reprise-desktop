@@ -2895,6 +2895,11 @@ fn folder_of(app: &AppEntry) -> &'static str {
     found.map(|(_, name)| *name).unwrap_or(OTHER)
 }
 
+/// The folder an entry of another program with `categories` is filed in.
+pub fn folder_for(categories: &[&str]) -> &'static str {
+    (GROUPS.iter().find(|(cat, _)| categories.contains(cat))).map_or(OTHER, |(_, name)| *name)
+}
+
 /// The program folders of the menus, each with the shown entries filed in it in `apps`' order.
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     let shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();

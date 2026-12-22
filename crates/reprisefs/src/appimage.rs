@@ -293,9 +293,16 @@ fn shown_name(file: &Path) -> String {
     crate::names::shown_line(&name, usize::MAX)
 }
 
+/// The entry [`add`] made: its name and the Start menu folder it is filed in.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Added {
+    pub name: String,
+    pub folder: &'static str,
+}
+
 /// Puts the AppImage `file` in the Start menu with the name and icon it holds, as a document
 /// shortcut ([`apps::LaunchPlan::opens`]), so it opens as the file's own icon does.
-pub fn add(file: &Path) -> io::Result<()> {
+pub fn add(file: &Path) -> io::Result<Added> {
     add_in(
         &data()?,
         file,
@@ -308,7 +315,7 @@ fn data() -> io::Result<PathBuf> {
     reprisexdg::data_home().ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
-fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::Result<()> {
+fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::Result<Added> {
     let (entry, icon) = files(data, file);
     let kv = apps::desktop_entry_kv(&inside.entry);
     let shown = |name: &str| {
@@ -337,7 +344,11 @@ fn add_in(data: &Path, file: &Path, inside: &Inside, locales: &[String]) -> io::
         crate::ops::write_atomic(&icon, png)?;
     }
     std::fs::create_dir_all(data.join("applications"))?;
-    crate::ops::write_atomic(&entry, text.as_bytes())
+    crate::ops::write_atomic(&entry, text.as_bytes())?;
+    Ok(Added {
+        name,
+        folder: apps::folder_for(&categories),
+    })
 }
 
 /// Takes back what [`add`] put in the Start menu for `file`.
@@ -494,7 +505,8 @@ mod tests {
                 .into(),
             icon: Some(b"png".to_vec()),
         };
-        add_in(t.path(), &file, &inside, &[]).unwrap();
+        let added = add_in(t.path(), &file, &inside, &[]).unwrap();
+        assert_eq!((added.name.as_str(), added.folder), ("Tool", "Office"));
         let (entry, icon) = files(t.path(), &file);
         assert_eq!(std::fs::read(&icon).unwrap(), b"png");
         let text = std::fs::read_to_string(&entry).unwrap();
@@ -527,7 +539,8 @@ mod tests {
     fn an_appimage_that_tells_nothing_is_named_after_its_file() {
         let t = tempfile::tempdir().unwrap();
         let file = t.path().join("tool-1.2.AppImage");
-        add_in(t.path(), &file, &Inside::default(), &[]).unwrap();
+        let added = add_in(t.path(), &file, &Inside::default(), &[]).unwrap();
+        assert_eq!(added.folder, "Other");
         let text = std::fs::read_to_string(files(t.path(), &file).0).unwrap();
         assert!(text.contains("Name=tool-1.2\n"), "{text}");
         assert!(text.contains("Icon=application-x-executable\n"), "{text}");

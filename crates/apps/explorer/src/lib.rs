@@ -679,6 +679,9 @@ pub struct Explorer {
     pub(crate) jobs_pending: usize,
     /// The disk images being mounted.
     pub(crate) mounting: Vec<PathBuf>,
+    /// What the status bar says of the AppImage last added to the Start menu, until another item
+    /// is selected.
+    pub(crate) start_menu_said: Option<(PathBuf, String)>,
     /// [`Explorer::spawn_read_job`]'s reads still out.
     reads: Vec<Job<fileops::JobDone>>,
     /// Actions still out after the listing wait ([`Explorer::act`]).
@@ -1620,6 +1623,7 @@ impl Explorer {
             jobs_rx,
             jobs_pending: 0,
             mounting: Vec::new(),
+            start_menu_said: None,
             reads: Vec::new(),
             acting: Vec::new(),
             action_deadline: acting::ACTION_DEADLINE,
