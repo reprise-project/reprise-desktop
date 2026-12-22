@@ -645,8 +645,15 @@ impl SchedTasks {
         })
     }
 
+    /// The keyboard is on the list. A button greyed under its own press parks the focus, which
+    /// stays with the buttons.
+    fn on_list(&self) -> bool {
+        self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused()
+    }
+
     fn key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let r = self.list_rect(ctx);
+        let on_list = self.on_list();
         Some(match k.sym {
             keysym::F5 => {
                 self.send(Cmd::Refresh);
@@ -656,11 +663,9 @@ impl SchedTasks {
                 (self.form).tab_beside_list(k.sym == keysym::ISO_LEFT_TAB || k.mods.shift);
                 Reply::redraw()
             }
-            // A button greyed under its own press parks the bar's focus: the keys stay with the bar.
-            keysym::RETURN | keysym::KP_ENTER
-                if self.form.focus().is_none() && !self.form.parked() =>
-            {
-                self.act(Act::Properties)
+            keysym::RETURN | keysym::KP_ENTER if on_list => self.act(Act::Properties),
+            keysym::DELETE | keysym::KP_DELETE if on_list && k.mods == Default::default() => {
+                self.act(Act::Delete)
             }
             keysym::MENU => {
                 let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
@@ -1081,8 +1086,7 @@ impl App for SchedTasks {
                 self.main_event(ev, ctx)
             }
         };
-        let holds = self.form.focus().is_none() && !self.form.parked() && !self.cmdbar.focused();
-        reply.redraw |= self.list.hold_keys(holds);
+        reply.redraw |= self.list.hold_keys(self.on_list());
         reply
     }
 

@@ -745,6 +745,35 @@ fn delete_asks_first_and_only_for_a_task_new_task_made() {
 }
 
 #[test]
+fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
+    let mut w = window();
+    w.tell(Update::Tasks(Ok(vec![backup(), made()])));
+    w.app.form.set_focus(None);
+    w.pick("backup.timer");
+    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
+    assert!(w.app.children().is_empty(), "not a task New Task made");
+    w.pick("reprise-task-back-up.timer");
+    w.app.form.focus_id(PROPERTIES);
+    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
+    assert!(w.app.children().is_empty(), "a button has the keyboard");
+    w.app.form.set_focus(None);
+    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx());
+    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    assert_eq!(titles, ["Delete Task"]);
+    assert_eq!(w.sent(), [], "only asked");
+    let (mut w, mut ctx) = in_glass(vec![made()]);
+    w.pick("reprise-task-back-up.timer");
+    let lay = w.app.bar_layout(&ctx);
+    w.app.cmdbar.take_focus(&lay, false);
+    assert!(w.app.cmdbar.focused());
+    w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx);
+    assert!(
+        w.app.children().is_empty(),
+        "a command bar button has the keyboard"
+    );
+}
+
+#[test]
 fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     let tmp = tempfile::tempdir().unwrap();
     let folders = units::Folders {
