@@ -1110,6 +1110,9 @@ impl Config {
             if let Some(v) = o.num_lock {
                 cfg.osd.num_lock = v;
             }
+            if let Some(v) = o.layout {
+                cfg.osd.layout = v;
+            }
         }
         if let Some(p) = file.previews {
             if let Some(v) = p.taskbar {

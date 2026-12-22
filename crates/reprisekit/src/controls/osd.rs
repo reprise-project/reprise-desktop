@@ -1,11 +1,11 @@
-//! The on-screen panel of the media keys and the lock keys: either one icon, bold title, the sound device's name and progress bar, or a title over one line per display; under glass the box is glass and the level is also written out.
+//! The on-screen panel of the media keys, the lock keys and the keyboard layout: either one icon, bold title (on two lines when a long one stands alone), the sound device's name and progress bar, or a title over one line per display; under glass the box is glass and the level is also written out.
 
 use crate::art::icons::Icon;
 pub use crate::art::lockkey::LockKey;
 use crate::look::widgets::draw_progress;
 use crate::look::{Paint, panel};
 use crate::raster::{Canvas, EdgeStyle, Rect};
-use crate::text::{Align, TextRenderer};
+use crate::text::{Align, TextRenderer, wrap_capped};
 use crate::theme::{Color, TextUnits, Theme};
 
 /// The panel's size at 100% text.
@@ -126,6 +126,20 @@ pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>
     panel_with(theme, text, osd, inked.as_ref().or(icon))
 }
 
+/// The panel for a reader: an alert saying `says` over `rect`.
+pub fn access(
+    says: &str,
+    rect: Rect,
+    tree: &mut crate::access::Tree,
+    parent: crate::access::accesskit::NodeId,
+) {
+    use crate::access::accesskit::{Live, Role};
+    let mut alert = crate::access::node(Role::Alert, rect);
+    alert.set_label(says);
+    alert.set_live(Live::Polite);
+    tree.push(parent, "alert", alert);
+}
+
 fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
@@ -158,10 +172,24 @@ fn body(
 ) {
     let (cs, s) = (p.cs, p.s);
     let lay = layout(u, osd.device.is_some());
+    let ink = if glass { panel::INK } else { cs.button_text };
     if let Some(ic) = icon {
         let at = (lay.icon.x * s, lay.icon.y * s);
         let ic = crate::icon::on_canvas_once(ic, c, at, cs.button_text, s);
         c.blit_over(at.0, at.1, &ic);
+    }
+    if osd.meter.is_none() && osd.device.is_none() {
+        let lines = wrap_capped(text, &osd.title, lay.title.width * s, px, true, 2);
+        if let [first, second] = &lines[..] {
+            let h = lay.title.height;
+            let y = (size(u, false).1 - 2 * h - DEVICE_GAP) / 2;
+            for (line, y) in [(first, y), (second, y + h + DEVICE_GAP)] {
+                let r = Rect::new(lay.title.x, y, lay.title.width, h).scaled(s);
+                let text = text.pinned(line.lang);
+                put(c, text, r, &line.text, true, ink, Align::Left, px, glass);
+            }
+            return;
+        }
     }
     // With no meter the title and device lines sit centred in the panel.
     let shift = match (osd.meter, lay.device) {
@@ -173,7 +201,6 @@ fn body(
     };
     let down = |r: Rect| Rect::new(r.x, r.y + shift, r.width, r.height).scaled(s);
     let title_r = down(lay.title);
-    let ink = if glass { panel::INK } else { cs.button_text };
     if let (Some(name), Some(r)) = (osd.device.as_deref(), lay.device) {
         let r = down(r);
         let name = text.ellipsize(name, r.width, false, px);
@@ -887,6 +914,47 @@ mod tests {
         crate::pins::check("controls/lock_key_panels", &got);
     }
 
+    const LONG_LAYOUT: &str = "Portuguese (Brazil, IBM/Lenovo ThinkPad, no dead keys)";
+
+    fn alone(title: &str) -> Osd {
+        Osd {
+            title: title.into(),
+            meter: None,
+            device: None,
+        }
+    }
+
+    #[test]
+    fn a_long_layout_name_reads_whole_on_two_lines_in_every_interface_and_text_size() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150, 200] {
+                for scale in [1, 2] {
+                    let theme = crate::interfaces::theme_for(look)
+                        .with_text_size(pct)
+                        .scaled(scale);
+                    let text = TextRenderer::load(&theme.fonts);
+                    let w = layout(theme.text, false).title.width * scale;
+                    let lines = wrap_capped(&text, LONG_LAYOUT, w, theme.fonts.size_px, true, 2);
+                    let case = format!("{look:?} {pct}% x{scale}");
+                    assert_eq!(lines.len(), 2, "{case}");
+                    assert!(
+                        !lines[1].text.ends_with("..."),
+                        "{case}: {:?}",
+                        lines[1].text
+                    );
+                    if pct != 150 {
+                        let c = draw(&theme, &text, &alone(LONG_LAYOUT), None);
+                        got.push((case, fnv(&c)));
+                    }
+                }
+            }
+        }
+        crate::pins::check("controls/osd_long_title", &got);
+    }
+
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_osd_preview() {
@@ -996,6 +1064,7 @@ mod tests {
                             &with_device("Microphone on", None, "Mic gypsy"),
                             None,
                         );
+                        draw(&theme, &text, &alone(LONG_LAYOUT), None);
                         draw_lock_key(&theme, &text, LockKey::Caps, true);
                         draw_lines(&theme, &text, &three());
                     });

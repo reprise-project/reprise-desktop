@@ -618,6 +618,10 @@ osd-airplane-on = Airplane mode on
 osd-airplane-off = Airplane mode off
 osd-rotation-on = Rotation lock on
 osd-rotation-off = Rotation lock off
+# A screen reader's name for the on-screen panel.
+osd-access-name = On-screen display
+# Spoken when the keyboard layout is switched; $name is the layout, "English (US)".
+osd-layout-access = Keyboard layout: { $name }
 media-brightness = Brightness
 
 ## Screen reader

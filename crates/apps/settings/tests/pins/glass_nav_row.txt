@@ -4,8 +4,8 @@ Light Taskbar and Windows @1 25cd14be47edb940
 Light Taskbar and Windows @2 7294b7689acb61cc
 Light Display and Sound @1 ad7aafe110e8ce01
 Light Display and Sound @2 87a4cd326d0c7f7f
-Light Devices @1 7e99a75d21d37665
-Light Devices @2 335e9444b366bf5d
+Light Devices @1 775bd90fc16e6875
+Light Devices @2 81f01f819213568f
 Light Accessibility @1 fcf64b88878d77bf
 Light Accessibility @2 22458993d9b1cd75
 Light Network @1 84a5947f9fe48e19
@@ -18,8 +18,8 @@ Dark Taskbar and Windows @1 1a989efa9e382919
 Dark Taskbar and Windows @2 20b419c6f0ac808c
 Dark Display and Sound @1 31ba12bcfbf44361
 Dark Display and Sound @2 0d1dcfdc45c27278
-Dark Devices @1 5d128bd85f46690b
-Dark Devices @2 0ef7529246eb9858
+Dark Devices @1 8832b5ed467eacb6
+Dark Devices @2 6cf65ee733efa6e1
 Dark Accessibility @1 bbe74bc75e5109ba
 Dark Accessibility @2 0c8fdae4123eb3ff
 Dark Network @1 82d3b13c745cf37b

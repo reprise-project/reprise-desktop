@@ -1,10 +1,11 @@
-//! The on-screen panel of the media keys, the lock keys and the screen reader switch: one `reprisekit::controls::osd` box at
+//! The on-screen panel of the media keys, the lock keys, the keyboard layout and the screen reader switch: one `reprisekit::controls::osd` box at
 //! the bottom centre of the desktop icons' output, showing a report or one
 //! line per display, replaced on every key and gone 1.5 s after the last. It fades in and out as
 //! a popup (`popupfade`); a key while it shows redraws it at the opacity it had reached. Its
 //! `layers.overlay` tree is tagged `SceneOwner::Osd`: the glass tree, then the buffer, which takes
 //! the pointer on the panel only (the shadow passes it through). A click removes the panel.
-//! Stays hidden while locked; the key still acted.
+//! Stays hidden while locked; the key still acted. Only a layout's name is told to a screen reader
+//! ([`access`]), which speaks the lock keys itself.
 
 use std::time::Duration;
 
@@ -47,6 +48,16 @@ pub enum Shown {
     Lines(Value),
 }
 
+impl OsdView {
+    /// The keyboard layout's name, while the panel shows one.
+    pub fn layout(&self) -> Option<&str> {
+        match &self.showing {
+            Some(Shown::Report(Report::Layout(name))) => Some(name),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 impl OsdView {
     pub fn is_up(&self) -> bool {
@@ -57,6 +68,8 @@ impl OsdView {
 struct Panel {
     tree: TreeId,
     output: Output,
+    /// The panel without its shadow, in layout coordinates.
+    rect: Rect,
     glass_tree: TreeId,
     backdrop: Backdrop,
 }
@@ -206,6 +219,14 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                 "rotation-allowed-symbolic"
             },
         ),
+        Report::Layout(name) => (
+            Osd {
+                title: name.clone(),
+                meter: None,
+                device: None,
+            },
+            "input-keyboard",
+        ),
         Report::Display(_) => return None,
     })
 }
@@ -224,6 +245,17 @@ fn lock_change(
         return Some((LockKey::Num, after.num_lock));
     }
     None
+}
+
+/// The tree of the panel while it names a keyboard layout; its first one goes out as the bare root
+/// (`access::staged`), so the alert is announced.
+pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
+    use reprisekit::access::{ROOT, accesskit::Role};
+    let (name, panel) = (state.osd.layout()?, state.osd.panel.as_ref()?);
+    let mut tree = crate::access::root(Role::Window, &tr!("osd-access-name"), panel.rect);
+    let r = Rect::new(0, 0, panel.rect.width, panel.rect.height);
+    osd::access(&tr!("osd-layout-access", name = name), r, &mut tree, ROOT);
+    Some(tree)
 }
 
 /// Where a panel of `size` goes in `usable`: centred `GAP` above its bottom edge, top-left kept inside.
@@ -266,8 +298,19 @@ impl State {
     }
 
     fn show_panel(&mut self, shown: Shown) {
+        let spoken = self.osd.layout().is_some();
         if self.draw_panel(&shown, true) {
             self.osd.showing = Some(shown);
+        }
+        if spoken || self.osd.layout().is_some() {
+            crate::access::touch(self);
+        }
+    }
+
+    /// Take the panel down while it shows a layout, whose switch was taken back.
+    pub fn hide_layout_osd(&mut self) {
+        if self.osd.layout().is_some() {
+            self.hide_osd();
         }
     }
 
@@ -361,6 +404,7 @@ impl State {
         self.osd.panel = Some(Panel {
             tree,
             output: out.clone(),
+            rect: Rect::new(at.0, at.1, size.0, size.1),
             glass_tree,
             backdrop,
         });
@@ -394,6 +438,9 @@ impl State {
     pub fn hide_osd(&mut self) {
         if let Some(t) = self.osd.timer.take() {
             self.handle.remove(t);
+        }
+        if self.osd.layout().is_some() {
+            crate::access::touch(self);
         }
         self.osd.showing = None;
         if let Some(p) = self.osd.panel.take() {

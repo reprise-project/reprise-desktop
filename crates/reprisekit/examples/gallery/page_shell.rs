@@ -103,7 +103,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
             Some(LONG_DEVICE),
         ),
         ("Caps Lock On", None, None),
-        ("Music Player: Next", None, None),
+        ("English (intl., with AltGr dead keys)", None, None),
     ];
     for (i, (title, meter, device)) in osds.iter().enumerate() {
         let panel = match *title {

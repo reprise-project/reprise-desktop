@@ -368,6 +368,7 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
             ("repeat_delay", "pages-input-delay"),
             ("osd_caps_lock", "pages-input-show-caps-lock"),
             ("osd_num_lock", "pages-input-show-num-lock"),
+            ("osd_layout", "pages-input-show-layout"),
         ],
         Page::Shortcuts => &[
             (

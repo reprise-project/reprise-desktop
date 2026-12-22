@@ -475,7 +475,7 @@ fn the_keyboard_page_geometry() {
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_group"),
-        Rect::new(20, 307, 358, 40)
+        Rect::new(20, 307, 358, 60)
     );
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_caps_lock"),
@@ -484,6 +484,10 @@ fn the_keyboard_page_geometry() {
     assert_eq!(
         rect(&s, Page::Keyboard, "osd_num_lock"),
         Rect::new(199, 325, 13, 13)
+    );
+    assert_eq!(
+        rect(&s, Page::Keyboard, "osd_layout"),
+        Rect::new(32, 345, 13, 13)
     );
     inside_page(&s, Page::Keyboard);
 }

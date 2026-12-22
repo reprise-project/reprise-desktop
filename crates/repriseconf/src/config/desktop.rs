@@ -200,11 +200,13 @@ pub struct DebugConfig {
     pub overlay_in_captures: bool,
 }
 
-/// `[osd]`: which lock keys show the on-screen panel when they change.
+/// `[osd]`: what shows the on-screen panel when it changes, besides the media keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OsdConfig {
     pub caps_lock: bool,
     pub num_lock: bool,
+    /// The keyboard layout, on a switch the person makes.
+    pub layout: bool,
 }
 
 impl Default for OsdConfig {
@@ -212,6 +214,7 @@ impl Default for OsdConfig {
         OsdConfig {
             caps_lock: true,
             num_lock: true,
+            layout: true,
         }
     }
 }

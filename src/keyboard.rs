@@ -194,6 +194,7 @@ impl State {
         }
         let keycode = code.raw();
         let mods_before = keyboard.modifier_state();
+        let layout_before = self.locked_layout();
         let k = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the state is only read here; no reference to it
@@ -470,6 +471,9 @@ impl State {
             self.eis_modifiers_changed();
         }
         self.show_lock_osd(&mods_before, &keyboard.modifier_state());
+        if self.locked_layout() != layout_before {
+            self.show_layout_osd();
+        }
         self.mousekeys_num_lock(&mods_before, &keyboard.modifier_state());
         if keyboard.modifier_state().shift != mods_before.shift {
             self.dialog_shift(keyboard.modifier_state().shift);

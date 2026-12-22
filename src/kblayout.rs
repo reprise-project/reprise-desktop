@@ -119,6 +119,62 @@ impl State {
             .flatten()
     }
 
+    /// The layout a key locks; a key that switches only while held, or for the next key, leaves it.
+    pub fn locked_layout(&mut self) -> u32 {
+        self.xkb_mask().map_or(0, |(mask, _)| mask.layout_locked)
+    }
+
+    /// The active layout's name in the keymap in force.
+    fn keymap_layout(&mut self) -> Option<String> {
+        let keyboard = self.seat.get_keyboard()?;
+        Some(keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            xkb.layout_name(xkb.active_layout()).to_string()
+        }))
+    }
+
+    /// Show the active layout's name on screen, as `[osd]` asks, after a switch the person made.
+    /// The login screen has its own badge.
+    pub fn show_layout_osd(&mut self) {
+        if !self.config.osd.layout || self.greeter.login.is_some() || self.ime.vk.foreign() {
+            return;
+        }
+        let name = (self
+            .key_input
+            .layouts
+            .active()
+            .map(|d| d.description.clone()))
+        .or_else(|| self.keymap_layout());
+        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            self.show_osd(&crate::media::Report::Layout(name));
+        }
+    }
+
+    /// [`State::apply_keyboard`] for a config file that changed from `old`: the layout in use stays
+    /// while the list is the same, and one that takes another's place shows its name.
+    pub fn keyboard_reconfigured(&mut self, old: &crate::config::KeyboardConfig) {
+        // A virtual keyboard's keymap names none of the person's layouts.
+        self.vk_restore();
+        let (was, group) = (self.keymap_layout(), self.locked_layout());
+        self.apply_keyboard();
+        let kb = &self.config.keyboard;
+        if (&kb.layout, &kb.variant) == (&old.layout, &old.variant) {
+            self.set_layout(group);
+        }
+        if self.keymap_layout() != was {
+            self.show_layout_osd();
+        }
+    }
+
+    /// Switch to layout `idx` as the person asked, and show its name.
+    pub fn pick_layout(&mut self, idx: u32) {
+        let was = self.active_layout();
+        self.set_layout(idx);
+        if self.active_layout() != was {
+            self.show_layout_osd();
+        }
+    }
+
     /// Lock layout `idx`; the focused client hears it in its modifiers.
     pub fn set_layout(&mut self, idx: u32) {
         let Some(keyboard) = self.seat.get_keyboard() else {
@@ -148,7 +204,7 @@ impl State {
             return;
         }
         let n = layouts.labels.len() as u32;
-        self.set_layout((layouts.current + 1) % n);
+        self.pick_layout((layouts.current + 1) % n);
     }
 
     /// The indicator's menu: every layout by its description, the active one bulleted, opening from
@@ -265,5 +321,134 @@ mod tests {
         h.state.next_layout();
         h.state.focus_window(b);
         assert_eq!(h.state.key_input.layouts.current, 0);
+    }
+
+    /// A desktop on `[keyboard]` `keys` with nothing on screen.
+    fn desk(keys: &str) -> crate::harness::Harness {
+        let config = crate::config::Config::parse(&format!("[keyboard]\n{keys}\n")).unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        assert_eq!(h.state.osd.layout(), None, "nothing as the session starts");
+        h
+    }
+
+    const ALT: u32 = 56;
+    const SHIFT: u32 = 42;
+    const RIGHT_ALT: u32 = 100;
+
+    fn alt_shift(h: &mut crate::harness::Harness) {
+        for (code, down) in [(ALT, true), (SHIFT, true), (SHIFT, false), (ALT, false)] {
+            h.key(code, down);
+        }
+    }
+
+    #[test]
+    fn a_switch_by_key_or_menu_names_the_layout_on_screen() {
+        for options in ["", "grp:alt_shift_toggle"] {
+            let mut h = desk(&format!("layout = \"us,de\"\noptions = \"{options}\""));
+            alt_shift(&mut h);
+            assert_eq!(h.state.osd.layout(), Some("German"), "options {options:?}");
+            alt_shift(&mut h);
+            assert_eq!(h.state.osd.layout(), Some("English (US)"));
+        }
+        let mut h = desk("layout = \"us,de\"");
+        let menu = crate::menuview::MenuKind::Layouts;
+        h.state.pick_layout(0);
+        assert_eq!(h.state.osd.layout(), None, "the layout already active");
+        assert_eq!(menu.pick(1), crate::menuview::MenuPick::Layout(1));
+        h.state.pick_layout(1);
+        assert_eq!(h.state.osd.layout(), Some("German"));
+        h.until("the panel goes", |s| s.osd.layout().is_none());
+    }
+
+    #[test]
+    fn a_layout_held_by_a_key_shows_no_name() {
+        let mut h = desk("layout = \"us,de\"\noptions = \"grp:switch\"");
+        h.key(RIGHT_ALT, true);
+        assert_eq!(h.state.active_layout(), 1, "de while the key is held");
+        assert_eq!(h.state.osd.layout(), None);
+        h.key(RIGHT_ALT, false);
+        assert_eq!((h.state.active_layout(), h.state.osd.layout()), (0, None));
+    }
+
+    #[test]
+    fn a_focus_change_a_lock_or_the_setting_off_shows_no_name() {
+        let (mut h, _c, a, b) = two_windows(true);
+        h.state.hide_osd();
+        h.state.focus_window(a);
+        assert_eq!(h.state.key_input.layouts.current, 1, "a gets hu back");
+        h.state.focus_window(b);
+        assert_eq!(h.state.osd.layout(), None, "a window's own layout");
+
+        h.state.config.osd.layout = false;
+        h.state.next_layout();
+        assert_eq!(h.state.osd.layout(), None, "turned off");
+
+        let mut h = desk("layout = \"us,de\"");
+        crate::lockview::lock(&mut h.state);
+        h.state.next_layout();
+        assert_eq!(h.state.active_layout(), 1);
+        assert_eq!(h.state.osd.layout(), None, "the lock screen has its badge");
+    }
+
+    #[test]
+    fn a_changed_layout_list_names_the_layout_it_switches_to_and_other_edits_name_none() {
+        let mut h = desk("layout = \"us\"");
+        let mut set = |edit: fn(&mut crate::config::KeyboardConfig)| {
+            let old = h.state.config.keyboard.clone();
+            edit(&mut h.state.config.keyboard);
+            h.state.keyboard_reconfigured(&old);
+            let shown = h.state.osd.layout().map(str::to_string);
+            h.state.hide_osd();
+            shown
+        };
+        assert_eq!(set(|k| k.repeat_rate = 30), None);
+        assert_eq!(set(|k| k.layout = "us,de".into()), None, "us stays active");
+        assert_eq!(
+            set(|k| k.layout = "de,us".into()).as_deref(),
+            Some("German")
+        );
+        assert_eq!(
+            set(|k| k.layout = "us".into()).as_deref(),
+            Some("English (US)")
+        );
+    }
+
+    #[test]
+    fn an_edit_that_leaves_the_layout_list_alone_keeps_the_second_layout() {
+        let mut h = desk("layout = \"us,de\"");
+        h.state.set_layout(1);
+        let edits: [fn(&mut crate::config::KeyboardConfig); 2] = [
+            |k| k.repeat_rate = 30,
+            |k| k.options = "compose:ralt".into(),
+        ];
+        for edit in edits {
+            let old = h.state.config.keyboard.clone();
+            edit(&mut h.state.config.keyboard);
+            h.state.keyboard_reconfigured(&old);
+            assert_eq!(h.state.active_layout(), 1, "de stays");
+            assert_eq!(h.state.key_input.layouts.current, 1, "and its tray cell");
+            assert_eq!(h.state.osd.layout(), None);
+        }
+    }
+
+    #[test]
+    fn a_reader_hears_the_layout_as_an_alert_while_its_panel_shows() {
+        use reprisekit::access::accesskit::{Live, Role};
+        let mut h = desk("layout = \"us,de\"");
+        assert!(crate::osdview::access(&h.state).is_none());
+        h.state.next_layout();
+        let t = crate::osdview::access(&h.state).expect("a tree with the panel");
+        let mut published = reprisekit::access::Published::default();
+        let u = published.update(t);
+        let alert = (u.nodes.iter().map(|(_, n)| n))
+            .find(|n| n.role() == Role::Alert)
+            .expect("the alert");
+        assert_eq!(alert.label(), Some("Keyboard layout: German"));
+        assert_eq!(alert.live(), Some(Live::Polite));
+        h.state
+            .show_osd(&crate::media::Report::Touchpad { on: true });
+        assert!(crate::osdview::access(&h.state).is_none());
     }
 }

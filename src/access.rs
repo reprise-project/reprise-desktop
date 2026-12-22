@@ -1,4 +1,4 @@
-//! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the shortcut sheet, the colour picker's loupe, the desktop's icons, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
+//! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the on-screen panel while it names a keyboard layout, the shortcut sheet, the colour picker's loupe, the desktop's icons, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
 //! `accesskit_unix` runs its D-Bus side on its own thread and calls the handlers (`reprisekit::access::Handler`) there; they post a `Msg` to a calloop channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass [`touch`] queues, only for adapters a reader holds.
 //! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the console's lock, lock mode included, only that lock's screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 //! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed, and a click on a desktop icon opens it as a double click would; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
@@ -44,6 +44,8 @@ pub enum Surface {
     MiniView(u64),
     /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
     Balloons,
+    /// The on-screen panel while it names a keyboard layout, staged as the balloons are.
+    Osd,
     NotifyCenter,
     /// The Super-hold shortcut sheet; it takes no keys, so never the focus.
     KeySheet,
@@ -465,6 +467,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
         (state.panels.colorpick.is_some(), Surface::ColorPick),
         (state.panels.region.is_some(), Surface::Region),
         (crate::notifyview::balloon_up(state), Surface::Balloons),
+        (state.osd.layout().is_some(), Surface::Osd),
         (state.widgets_shown(), Surface::Widgets),
         (state.desktop_access_shown(), Surface::Desktop),
         (state.greeter.login.is_some(), Surface::Greeter),
@@ -542,6 +545,7 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
         Surface::ColorPick => crate::colorpickview::access(state),
         Surface::Region => crate::regionview::access(state),
         Surface::Balloons => Some(crate::notifyview::access(state)),
+        Surface::Osd => crate::osdview::access(state),
         Surface::Widgets => state.widgets_access(),
         Surface::Desktop => state.desktop_access(),
         Surface::Frame(w) => frame_tree(state, w),
@@ -616,13 +620,14 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
 }
 
 /// The update bringing `surface`'s adapter to `t`, and one to send right after it: a reader
-/// announces no alert in an adapter's first tree, so the balloons' first tree is their bare root.
+/// announces no alert in an adapter's first tree, so the first tree of the balloons and the
+/// on-screen panel is their bare root.
 fn staged(
     surface: Surface,
     published: &mut Published,
     t: Tree,
 ) -> (TreeUpdate, Option<TreeUpdate>) {
-    let bare = (surface == Surface::Balloons && !published.is_live())
+    let bare = (matches!(surface, Surface::Balloons | Surface::Osd) && !published.is_live())
         .then(|| t.get(ROOT).cloned())
         .flatten();
     let Some(mut root) = bare else {
@@ -673,6 +678,7 @@ fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
         | (Surface::TrayFlyout, Hit::TrayFlyout { .. })
         | (Surface::TaskPreview, Hit::TaskPreview { .. })
         | (Surface::Balloons, Hit::Notification)
+        | (Surface::Osd, Hit::Osd)
         | (Surface::NotifyCenter, Hit::NotifyCenter)
         | (Surface::Widgets, Hit::DeskWidget { .. })
         | (Surface::Desktop, Hit::Desktop { .. }) => true,

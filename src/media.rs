@@ -68,6 +68,8 @@ pub enum Report {
     RotationLock {
         locked: bool,
     },
+    /// The keyboard layout switched to, by its name.
+    Layout(String),
     Display(DisplayReport),
 }
 

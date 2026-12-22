@@ -633,6 +633,7 @@ impl State {
                 && layout != self.active_layout()
             {
                 self.set_layout(layout);
+                self.hide_layout_osd();
             }
         }
         self.aids_effects(fx);
@@ -1617,6 +1618,7 @@ mod tests {
                 );
                 assert_eq!(h.state.active_layout(), 0, "{case}: us stays");
                 assert_eq!(h.state.key_input.layouts.current, 0, "{case}");
+                assert_eq!(h.state.osd.layout(), None, "{case}: no name stays up");
             }
         }
     }

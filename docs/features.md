@@ -110,9 +110,9 @@ Reprise saves layouts per connected monitor set and restores them on dock or und
 
 ## Input
 
-Switch keyboard layouts with `Left Alt+Shift` or the tray icon, optionally per window (`[keyboard] layout_per_window`). Shortcuts use the first Latin layout when a non-Latin layout is active. Hold `Super` for one second to view the active shortcut sheet (`[shortcut_overlay]`).
+Switch keyboard layouts with `Left Alt+Shift` or the tray icon, optionally per window (`[keyboard] layout_per_window`). The new layout's name shows on screen (`[osd] layout`). Shortcuts use the first Latin layout when a non-Latin layout is active. Hold `Super` for one second to view the active shortcut sheet (`[shortcut_overlay]`).
 
-Input methods (`fcitx5` and `ibus start --type wayland`), drag-and-drop text/paths into fields, three- or four-finger touchpad gestures (`[gestures]`), touchscreens, drawing tablets and pad mappings, GlobalShortcuts portal bindings, media keys and Caps/Num Lock OSDs (`[osd]`) are supported.
+Input methods (`fcitx5` and `ibus start --type wayland`), drag-and-drop text/paths into fields, three- or four-finger touchpad gestures (`[gestures]`), touchscreens, drawing tablets and pad mappings, GlobalShortcuts portal bindings, media keys and Caps/Num Lock and keyboard layout OSDs (`[osd]`) are supported.
 
 ## Accessibility
 

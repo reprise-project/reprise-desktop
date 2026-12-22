@@ -458,6 +458,7 @@ pages-input-delete = Dele&te
 pages-input-on-screen-display = On-screen display
 pages-input-show-caps-lock = Show &Caps Lock
 pages-input-show-num-lock = Show &Num Lock
+pages-input-show-layout = Show the keyboard layou&t when it is switched
 pages-input-select-a-pointer-speed = Select a &pointer speed:
 pages-input-slow = Slow
 pages-input-fast = Fast
