@@ -407,6 +407,16 @@ fn delete_planned(
     })
 }
 
+/// Whether `it` is a document of a type that prints with `lp` there, not a launcher or a script.
+fn prints(it: &reprisefs::listing::Item, lp: bool) -> bool {
+    let launcher = matches!(
+        it.shortcut.as_deref(),
+        Some(reprisefs::apps::Shortcut::App(_))
+    );
+    let script = matches!(it.program, Some(reprisefs::program::Program::Script));
+    !it.is_dir && !launcher && !script && reprisefs::props::prints(it.mime.as_deref(), lp)
+}
+
 impl Explorer {
     pub fn clipboard(&mut self, cut: bool, ctx: &mut Ctx) -> Reply {
         if matches!(self.place, Place::Archive(..)) {
@@ -469,16 +479,14 @@ impl Explorer {
     /// Whether item `i` offers Print, on its menu and the command bar: a document of a type that
     /// prints, not a launcher or a script, picked in a local folder.
     pub(crate) fn offers_print(&self, i: usize) -> bool {
-        let Some(it) = self.items.get(i) else {
-            return false;
-        };
-        let launcher = matches!(
-            it.shortcut.as_deref(),
-            Some(reprisefs::apps::Shortcut::App(_))
-        );
-        let script = matches!(it.program, Some(reprisefs::program::Program::Script));
-        let prints = reprisefs::props::prints(it.mime.as_deref(), reprisefs::props::has_lp());
-        !it.is_dir && !launcher && !script && prints && self.selected_local().is_some()
+        (self.items.get(i)).is_some_and(|it| prints(it, reprisefs::props::has_lp()))
+            && self.selected_local().is_some()
+    }
+
+    /// Whether every item picked offers Print ([`Explorer::offers_print`]).
+    pub(crate) fn selection_prints(&self) -> bool {
+        let lp = reprisefs::props::has_lp();
+        lp && (self.selected_local()).is_some_and(|items| items.iter().all(|it| prints(it, lp)))
     }
 
     /// Whether item `i` offers Edit: a local file [`editor_of`] has an editor for.

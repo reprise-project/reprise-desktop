@@ -417,6 +417,7 @@ impl Explorer {
             },
             _ => Picked::Several {
                 archives: self.extract_label().is_some(),
+                print: self.selection_prints(),
             },
         };
         BarFacts {
@@ -916,6 +917,7 @@ pub(crate) enum Picked {
     },
     Several {
         archives: bool,
+        print: bool,
     },
     /// One of Computer's rows; `eject` when it can be ejected, true for a network share.
     Drive {
@@ -1043,8 +1045,15 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                     }
                 }
                 Picked::Folder => rows.push(plain(tr!("commandbar-open"), Command::Open)),
-                Picked::Several { archives: true } => extract(&mut rows),
-                Picked::Several { .. } | Picked::Nothing | Picked::Drive { .. } => {}
+                Picked::Several { archives, print } => {
+                    if print {
+                        rows.push(plain(tr!("commandbar-print"), Command::Print));
+                    }
+                    if archives {
+                        extract(&mut rows);
+                    }
+                }
+                Picked::Nothing | Picked::Drive { .. } => {}
             }
             if f.slide_show {
                 rows.push(plain(tr!("commandbar-slide-show"), Command::SlideShow));
