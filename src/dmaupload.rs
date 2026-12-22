@@ -18,14 +18,16 @@ use smithay::backend::{
         gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice},
     },
     renderer::{
-        ImportDma,
+        ImportDma, Renderer, Texture,
+        element::{Id, Kind, texture::TextureRenderElement},
         gles::{GlesRenderer, GlesTexture},
     },
 };
 use smithay::reexports::gbm::{AsRaw, BufferObject};
+use smithay::utils::{Point, Rectangle, Size, Transform};
 
 use crate::shmtex::{LinearFailed, linear_picture};
-use crate::{compositor::DeskScene, output::upload_scaled, raster::Canvas};
+use crate::{compositor::DeskScene, offscreen::Target, output::upload_scaled, raster::Canvas};
 
 /// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node at first
 /// use. The first failure to map, export or import, or to make even a small buffer, stops
@@ -265,8 +267,9 @@ impl Staged {
     }
 
     /// Show it in `sb` at `scale`, as `upload_scaled` shows `canvas`, which it was made from
-    /// and which shows instead when the renderer refuses the dma-buf. Returns the dma-buf's
-    /// texture when it shows, for others to sample.
+    /// and which shows instead when the renderer refuses the dma-buf. A dma-buf larger than `px`,
+    /// the device pixels it covers on screen, shows as a copy of that size. Returns the texture
+    /// that shows, for others to sample; None for pixel memory.
     pub fn show(
         self,
         scene: &mut DeskScene,
@@ -274,6 +277,7 @@ impl Staged {
         sb: BufferId,
         canvas: &Canvas,
         scale: i32,
+        px: (u32, u32),
     ) -> Option<GlesTexture> {
         let scale = scale.max(1);
         let (w, h) = self.size();
@@ -287,6 +291,7 @@ impl Staged {
                     upload_scaled(scene, sb, canvas, scale);
                     return None;
                 };
+                let t = shrunk(r, &t, px).unwrap_or(t);
                 scene.buffer_set_texture(sb, r, t.clone());
                 Some(t)
             }
@@ -300,14 +305,44 @@ impl Staged {
     }
 }
 
+/// `texture` drawn once at `px`, sampled as a frame showing it there samples it; None when it has
+/// that size already or the copy cannot be made.
+fn shrunk(r: &mut GlesRenderer, texture: &GlesTexture, px: (u32, u32)) -> Option<GlesTexture> {
+    let size = Size::from((px.0 as i32, px.1 as i32));
+    let from = texture.size();
+    if (from.w, from.h) == (size.w, size.h) {
+        return None;
+    }
+    let element = TextureRenderElement::from_static_texture(
+        Id::new(),
+        r.context_id(),
+        Point::from((0.0, 0.0)),
+        texture.clone(),
+        1,
+        Transform::Normal,
+        None,
+        // Always explicit: without one, Smithay crops to the dest size.
+        Some(Rectangle::from_size((from.w, from.h).into()).to_f64()),
+        Some((size.w, size.h).into()),
+        None,
+        Kind::Unspecified,
+    );
+    let drawn = Target::new(r, size, 1.0).and_then(|mut t| {
+        t.render(r, &[element])?;
+        Ok(t.into_texture())
+    });
+    drawn
+        .map_err(|e| log::warn!("uploads: no {}x{} copy: {e}", size.w, size.h))
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use smithay::backend::{
         egl::EGLDevice,
-        renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, Texture, gles::GlesTexture},
+        renderer::{Bind, ExportMem, Frame, ImportMem, Offscreen},
     };
-    use smithay::utils::{Rectangle, Transform};
 
     #[test]
     fn a_refused_import_stops_further_fills() {
@@ -440,13 +475,54 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_composed_at_the_next_whole_scale_shows_alike_from_a_copy_at_the_screens_size() {
+        let Ok(mut r) = reprisefx::headless::renderer() else {
+            reprisekit::pins::skipped("no renderer");
+            return;
+        };
+        for (scale, px) in [(1.25, (200, 120)), (1.5, (240, 144)), (1.75, (280, 168))] {
+            let logical = (160, 96);
+            let mut canvas = Canvas::new(320, 192);
+            for (i, p) in canvas.pixels.iter_mut().enumerate() {
+                let i = i as u32;
+                *p = 0xff00_0000 | (i.wrapping_mul(2_654_435_761) >> 8);
+            }
+            let bytes: Vec<u8> = canvas.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+            let size = Size::from((320, 192));
+            let whole = r
+                .import_memory(&bytes, Fourcc::Argb8888, size, false)
+                .unwrap();
+            let copy = shrunk(&mut r, &whole, px).expect("a smaller copy");
+            assert_eq!((copy.size().w, copy.size().h), (px.0 as i32, px.1 as i32));
+            assert!(shrunk(&mut r, &copy, px).is_none(), "one its size has none");
+            let mut shown = |texture: &GlesTexture| {
+                let mut scene = DeskScene::new();
+                let sb = scene.buffer_create(scene.root());
+                scene.buffer_set_texture(sb, &r, texture.clone());
+                scene.buffer_set_dest_size(sb, Some(logical.into()));
+                let area = Rectangle::from_size(logical.into());
+                let view = reprisescene::View::new(area, scale);
+                let elements = scene.render_elements(&mut r, &view);
+                let mut t = Target::new(&mut r, (px.0 as i32, px.1 as i32).into(), scale).unwrap();
+                t.render(&mut r, &elements).unwrap();
+                t.read(&mut r).unwrap().pixels
+            };
+            let (from_whole, from_copy) = (shown(&whole), shown(&copy));
+            assert_ne!(from_copy[0], 0);
+            assert_eq!(from_whole, from_copy, "at {scale}");
+        }
+    }
+
+    #[test]
     fn a_shown_dma_buf_hands_back_the_texture_its_buffer_shows() {
         let mut scene = DeskScene::new();
         let sb = scene.buffer_create(scene.root());
         let canvas = Canvas::new(8, 4);
         let memory = Staged::new(None, &canvas);
         assert!(
-            memory.show(&mut scene, None, sb, &canvas, 1).is_none(),
+            memory
+                .show(&mut scene, None, sb, &canvas, 1, (8, 4))
+                .is_none(),
             "a copy in pixel memory has no texture to hand back"
         );
         let Ok(mut renderer) = reprisefx::headless::renderer() else {
@@ -466,7 +542,7 @@ mod tests {
             eprintln!("skipped: no linear dma-buf");
             return;
         }
-        let texture = staged.show(&mut scene, Some(&mut renderer), sb, &canvas, 1);
+        let texture = staged.show(&mut scene, Some(&mut renderer), sb, &canvas, 1, (8, 4));
         let size = texture.expect("the imported dma-buf's texture").size();
         assert_eq!((size.w, size.h), (8, 4));
     }

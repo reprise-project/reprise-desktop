@@ -501,6 +501,8 @@ pub struct State {
     pub devices: crate::devices::Devices,
     pub ime: crate::textinput::Ime,
     pub switcher: crate::switcherview::SwitcherView,
+    /// The next step of `State::free_textures`.
+    pub freeing: Option<smithay::reexports::calloop::RegistrationToken>,
     pub overview: crate::overviewview::Overviews,
     /// `reprise_input_v1`: the EIS clients, the input captures and the
     /// global shortcut objects (`inputproto`).
@@ -1007,6 +1009,7 @@ impl State {
             devices: crate::devices::Devices::new(&dh),
             ime,
             switcher: Default::default(),
+            freeing: None,
             overview: Default::default(),
             inputproto: crate::inputproto::InputProto::new(&dh),
             window_anims: Default::default(),
