@@ -1147,6 +1147,24 @@ pub fn is_high_contrast(cs: &ColorScheme) -> bool {
         .any(|(n, c)| n.starts_with("High Contrast") && c == cs)
 }
 
+/// The colour of a 1 px line that stands alone on `cs`'s face or window: its shadow, which a High
+/// Contrast scheme has at or near its face, so there the text colour.
+pub fn line(cs: &ColorScheme) -> Color {
+    match is_high_contrast(cs) {
+        true => cs.button_text,
+        false => cs.button_shadow,
+    }
+}
+
+/// The colour of a title or line on the dark dim over the screen: the highlight's text, and under
+/// High Contrast, where that may be black, the lighter of it and the button text.
+pub fn on_dim(cs: &ColorScheme) -> Color {
+    match is_high_contrast(cs) && cs.button_text.luminance() > cs.hilight_text.luminance() {
+        true => cs.button_text,
+        false => cs.hilight_text,
+    }
+}
+
 /// High Contrast Black and White as Classic and as Glass wear them.
 #[cfg(test)]
 pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {

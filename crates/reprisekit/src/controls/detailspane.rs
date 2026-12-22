@@ -183,7 +183,7 @@ pub fn draw(
             c.fill_rect(frame, cs.button_face);
             c.fill_rect(
                 Rect::new(frame.x, frame.y, frame.width, s),
-                cs.button_shadow,
+                crate::schemes::line(cs),
             );
         }
     }

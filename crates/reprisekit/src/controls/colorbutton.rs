@@ -245,12 +245,13 @@ pub fn draw_popup(
             c.edge_t(popup, EdgeStyle::WindowRaised, cs, s);
         }
     }
+    let line = crate::schemes::line(cs);
     for (k, col) in palette.iter().enumerate().take(SWATCHES) {
         let (x, y) = swatch_at(button, k);
         let r = Rect::new(x, y, SWATCH, SWATCH).scaled(s);
         c.fill_rect(r, *col);
         if menu.is_some() {
-            c.ring_t(r, cs.button_shadow, cs.button_shadow, s);
+            c.ring_t(r, line, line, s);
         } else {
             c.edge_t(r, EdgeStyle::ButtonSunken, cs, s);
         }
@@ -288,7 +289,7 @@ pub fn draw_popup(
     .scaled(s);
     if menu.is_some() {
         c.fill_rect(cur, current);
-        c.ring_t(cur, cs.button_shadow, cs.button_shadow, s);
+        c.ring_t(cur, line, line, s);
         return;
     }
     c.ring_t(cur, cs.button_text, cs.button_text, s);

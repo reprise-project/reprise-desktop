@@ -4,3 +4,13 @@ Blue@1 07173224fb8da600
 Blue@2 1a69366a85cc420c
 Glass@1 d9d86bc379a2f487
 Glass@2 75cc14b16bf516dd
+Classic Two@1 a7d35f6284534869
+Classic Two@2 97d4abbda5b4d4e5
+Glass White@1 2fd756a29dbbfa47
+Glass White@1 current 7e2778f564991e82
+Glass White@2 be09db4af63039d5
+Glass White@2 current 7434687b3ef08067
+Onyx White@1 2fd756a29dbbfa47
+Onyx White@1 current 7e2778f564991e82
+Onyx White@2 be09db4af63039d5
+Onyx White@2 current 7434687b3ef08067

@@ -3,6 +3,7 @@ use crate::classic::widgets::draw_focus_ring;
 use crate::look::widgets::draw_field_frame;
 use crate::look::{Paint, panel};
 use crate::raster::{Canvas, EdgeStyle, Rect};
+use crate::schemes::is_high_contrast;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Theme;
 use accesskit::{NodeId, Role};
@@ -748,19 +749,23 @@ pub fn draw(
         .min()
         .unwrap_or(0);
     let size = (px * 2).min(least * 3 / 5).max(1);
+    // A High Contrast scheme's frame colour is its desktop's: a line in the number's ink instead,
+    // and the picked monitor filled.
+    let flat = is_high_contrast(cs);
     c.with_clip(clip, |c| {
         for g in order {
             let r = a.group_rect(lay, &g).scaled(s);
             let picked = g.contains(&a.selected);
-            let (fill, ink) = if a.enabled {
-                (cs.background, cs.desktop_text)
-            } else {
-                (cs.button_face, cs.gray_text)
+            let (fill, ink) = match (a.enabled, flat && picked) {
+                (true, true) => (cs.hilight, cs.hilight_text),
+                (true, false) => (cs.background, cs.desktop_text),
+                (false, _) => (cs.button_face, cs.gray_text),
             };
-            let line = if picked && a.enabled {
-                cs.hilight
-            } else {
-                cs.window_frame
+            let line = match flat {
+                true if a.enabled => cs.desktop_text,
+                true => cs.gray_text,
+                false if picked && a.enabled => cs.hilight,
+                false => cs.window_frame,
             };
             let t = if picked { 2 * s } else { s };
             c.fill_rect(r, line);
@@ -1610,6 +1615,46 @@ mod tests {
             .filter(|&(x, y)| c.get(x, y) == cs.desktop_text.argb())
             .count();
         assert!(ink > 20, "the number 2 is drawn: {ink} px");
+    }
+
+    #[test]
+    fn every_monitor_is_outlined_and_the_picked_one_filled_under_high_contrast() {
+        let (mut a, lay) = well();
+        for contrast in crate::glass::contrast::Contrast::ALL {
+            let theme = Theme {
+                colors: contrast.colors(),
+                ..Theme::default()
+            };
+            let cs = &theme.colors;
+            let text = TextRenderer::load(&theme.fonts);
+            for enabled in [true, false] {
+                a.enabled = enabled;
+                let mut c = Canvas::new(400, 200);
+                let px = theme.fonts.size_px;
+                draw(&mut c, &text, &theme.paint(), &a, &lay, false, px);
+                let line = if enabled {
+                    cs.desktop_text
+                } else {
+                    cs.gray_text
+                };
+                assert!(
+                    line.contrast(cs.button_shadow) >= 1.5,
+                    "{contrast:?}: {line:?}"
+                );
+                for k in 0..2 {
+                    let r = a.tile_rect(&lay, k);
+                    let at = (c.get(r.x, r.y), c.get(r.right() - 1, r.bottom() - 1));
+                    assert_eq!(at, (line.argb(), line.argb()), "{contrast:?} {k} {enabled}");
+                    let fill = match (enabled, k) {
+                        (true, 0) => cs.hilight,
+                        (true, _) => cs.background,
+                        _ => cs.button_face,
+                    };
+                    let at = c.get(r.x + 2, r.y + 2);
+                    assert_eq!(at, fill.argb(), "{contrast:?} {k} {enabled}");
+                }
+            }
+        }
     }
 
     fn drawn(theme: &Theme, a: &Arrange, s: i32) -> Canvas {
