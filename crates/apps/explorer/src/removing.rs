@@ -78,6 +78,8 @@ pub(crate) struct Removing {
     /// A Restore's merge recorded no Undo ([`reprisefs::trash::RestoredOver::unrecorded`]): the
     /// history is cleared.
     cleared: bool,
+    /// The first of the `done` items, an index into `names`.
+    first: usize,
     done: usize,
     failed: Option<(String, String)>,
     /// What restores from another drive left in the bin and the failures Skip All passed over.
@@ -367,6 +369,7 @@ impl Explorer {
             gone: Vec::new(),
             erased: Vec::new(),
             cleared: false,
+            first: 0,
             done: 0,
             failed: None,
             left_out: Default::default(),
@@ -388,6 +391,9 @@ impl Explorer {
         for ev in r.job.poll() {
             match ev {
                 RemoveEvent::Done { index, removed } => {
+                    if r.done == 0 {
+                        r.first = index;
+                    }
                     r.done += 1;
                     let path = r.paths[index].clone();
                     match removed {
@@ -522,8 +528,9 @@ impl Explorer {
         let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
         let failed = (r.failed.as_ref().cloned())
             .or_else(|| undo_failed.map(|e| crate::fileops::undo_failure(e, redoing)));
-        r.progress
-            .ended(r.done, failed.as_ref().map(|(t, x)| (&**t, &**x)));
+        let first = r.names.get(r.first).map_or("", String::as_str);
+        let told = failed.as_ref().map(|(t, x)| (&**t, &**x));
+        r.progress.ended(first, r.done, told);
         self.publish_task_progress();
         let emptied =
             r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled();

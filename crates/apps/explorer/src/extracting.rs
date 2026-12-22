@@ -27,6 +27,8 @@ pub(crate) struct Extracting {
     pub progress: Progress,
     /// The folders archives came out into so far, or the zip.
     landed: Vec<PathBuf>,
+    /// The first archive that came out, an index into `sources`.
+    first: Option<usize>,
     /// The undo entries of the folders made so far, recorded as one when the job ends; None
     /// once a merged archive ended Undo's reach.
     undos: Option<Vec<reprisefs::undo::Undoable>>,
@@ -122,6 +124,16 @@ pub(crate) enum Batch {
         zip: PathBuf,
         password: reprisefs::zipwrite::Password,
     },
+}
+
+impl Extracting {
+    /// The name of the first archive Extract brought out; empty for any other job.
+    pub(crate) fn first_out(&self) -> String {
+        (self.first.and_then(|i| self.sources.get(i)))
+            .and_then(|zip| zip.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
 }
 
 impl Explorer {
@@ -492,6 +504,7 @@ impl Explorer {
             job,
             progress,
             landed: Vec::new(),
+            first: None,
             undos: Some(Vec::new()),
             show,
             then,
@@ -520,7 +533,8 @@ impl Explorer {
         let mut rewrote = Vec::new();
         for ev in ex.job.poll() {
             match ev {
-                ArchiveEvent::Landed { into, undo, .. } => {
+                ArchiveEvent::Landed { index, into, undo } => {
+                    ex.first.get_or_insert(index);
                     ex.landed.push(into);
                     match undo {
                         ForUndo::Entry(u) => {
@@ -623,12 +637,13 @@ impl Explorer {
             return boxed;
         }
         let mut ex = self.extracting.take()?;
+        let first = ex.first_out();
         self.job_ended(ex.job.meter(), ctx);
         if let Some(undos) = ex.undos.take() {
             self.record_undos(ctx, move |u| u.push_all(undos));
         }
         if let Some(then) = ex.then {
-            (ex.progress).ended(ex.job.meter().snapshot().items as usize, balloon);
+            (ex.progress).ended("", ex.job.meter().snapshot().items as usize, balloon);
             self.publish_task_progress();
             if let Some(next) = self.extract_queue.pop_front() {
                 self.start_archive_job(next, ctx);
@@ -657,7 +672,7 @@ impl Explorer {
             true => ex.job.meter().snapshot().items as usize,
             false => ex.landed.len(),
         };
-        ex.progress.ended(done, balloon);
+        ex.progress.ended(&first, done, balloon);
         self.publish_task_progress();
         let shown = self.place.path();
         let landed: Vec<PathBuf> = ex

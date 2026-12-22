@@ -7,7 +7,7 @@
 use crate::Explorer;
 use repriseapp::{Child, Ctx, Event, PointerInput, Reply, WinId};
 use reprisefs::progress::Meter;
-use reprisekit::controls::copyprogress::{CopyProgress, Kind, Outcome, Phase, SHOW_AFTER};
+use reprisekit::controls::copyprogress::{self, CopyProgress, Kind, Outcome, Phase, SHOW_AFTER};
 use reprisekit::look::Paint;
 use reprisekit::theme::Color;
 use reprisekit::tr;
@@ -96,11 +96,11 @@ impl Progress {
         Some((fraction, cp.status.paused))
     }
 
-    /// The job is over, having dealt with `done` items: a job whose dialog was up but not focused
-    /// leaves a balloon with what was done or why it stopped. A cancelled job, or one that did
-    /// nothing after its failure box, says nothing.
-    pub fn ended(&self, done: usize, failed: Option<(&str, &str)>) {
-        let Some((summary, body)) = self.end_note(done, failed) else {
+    /// The job is over, having dealt with `done` items, `first` the first of them: a job whose
+    /// dialog was up but not focused leaves a balloon with what was done or why it stopped. A
+    /// cancelled job, or one that did nothing after its failure box, says nothing.
+    pub fn ended(&self, first: &str, done: usize, failed: Option<(&str, &str)>) {
+        let Some((summary, body)) = self.end_note(first, done, failed) else {
             return;
         };
         std::thread::spawn(move || {
@@ -113,14 +113,19 @@ impl Progress {
     }
 
     /// The balloon [`Progress::ended`] leaves, if any.
-    fn end_note(&self, done: usize, failed: Option<(&str, &str)>) -> Option<(String, String)> {
-        let shown = self.shown.as_ref().filter(|s| !s.focused)?;
+    fn end_note(
+        &self,
+        first: &str,
+        done: usize,
+        failed: Option<(&str, &str)>,
+    ) -> Option<(String, String)> {
+        self.shown.as_ref().filter(|s| !s.focused)?;
         if self.meter.cancelled() {
             return None;
         }
         match failed {
             Some((title, text)) => Some((title.to_string(), text.to_string())),
-            None => shown.cp.ended_note(done),
+            None => copyprogress::ended_note(self.kind, first, &self.from, &self.to, done),
         }
     }
 }
@@ -438,14 +443,17 @@ mod tests {
         let mut p = Progress::new(meter, Kind::Copy, "Sub".into(), "Sub".into());
         let cp = CopyProgress::new(p.kind, &p.from, &p.to, Color::rgb(0, 0, 128));
         p.shown = Some(Shown { cp, focused: false });
-        assert_eq!(p.end_note(0, None), None, "nothing was copied");
+        assert_eq!(p.end_note("", 0, None), None, "nothing was copied");
         let failed = ("Can't copy".to_string(), "Sub".to_string());
         assert_eq!(
-            p.end_note(0, Some((&failed.0, &failed.1))),
+            p.end_note("", 0, Some((&failed.0, &failed.1))),
             Some(failed.clone())
         );
-        let (summary, _) = p.end_note(2, None).expect("a balloon");
-        assert_eq!(summary, "Copied 2 items");
+        let note = p.end_note("a.txt", 2, None).expect("a balloon");
+        assert_eq!(
+            note,
+            ("Copied 2 items".into(), "'a.txt' and 1 more to Sub".into())
+        );
     }
 
     /// What the paste's window shows.
