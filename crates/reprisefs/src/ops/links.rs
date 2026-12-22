@@ -4,13 +4,14 @@
 //! at that item where it landed instead, as links inside a copied folder do ([`turns`]). A target
 //! is never opened, so a broken link and one into a dead mount go like any other.
 
+use super::copy::of_entry;
 use super::{DropOp, at, can_write, resolved};
 use crate::dropdata::document_root;
 use crate::jobs::PutItem;
 use crate::undo::FileId;
 use reprisekit::tr;
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::unix::fs::MetadataExt;
@@ -48,37 +49,32 @@ impl Link {
 /// What the link at `src` says. One below the document portal's root is refused: a sandboxed
 /// program can put it there in place of the file it offered.
 pub(crate) fn read(src: &Path) -> io::Result<PathBuf> {
-    let name = src.file_name().unwrap_or_default();
     match src.starts_with(document_root()) {
-        true => Err(lent(name)),
-        false => refuse_lent(&folder_of(src), name).and_then(|()| std::fs::read_link(src)),
+        true => Err(lent()),
+        false => refuse_lent(&folder_of(src)).and_then(|()| std::fs::read_link(src)),
     }
 }
 
 /// [`read`] of the link `name` in the open folder `dir`.
 pub(crate) fn read_at(dir: BorrowedFd, name: &std::ffi::CStr) -> io::Result<std::ffi::CString> {
     let real = std::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd()))?;
-    let os: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(name.to_bytes());
-    refuse_lent(&real, os)?;
+    refuse_lent(&real)?;
     at::read_link_at(dir, name)
 }
 
-/// Fails when the real folder `folder` of link `name` is below the document portal's root.
-fn refuse_lent(folder: &Path, name: &OsStr) -> io::Result<()> {
+/// Fails when the real folder `folder` of a link is below the document portal's root.
+fn refuse_lent(folder: &Path) -> io::Result<()> {
     let root = document_root();
     // The root's parent alone: resolving the root itself can wait on the portal's mount.
     let real = folder_of(&root).join(root.file_name().unwrap_or_default());
     match folder.starts_with(&root) || folder.starts_with(real) {
-        true => Err(lent(name)),
+        true => Err(lent()),
         false => Ok(()),
     }
 }
 
-fn lent(name: &OsStr) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Unsupported,
-        tr!("copy-lent-link", name = name.to_string_lossy().into_owned()),
-    )
+fn lent() -> io::Error {
+    of_entry(io::ErrorKind::Unsupported, tr!("copy-lent-link"))
 }
 
 /// The real path of the folder holding `src`, which its relative link is read from.
@@ -132,19 +128,15 @@ fn way(from: &Path, to: &Path) -> PathBuf {
     }
 }
 
-/// Make a link saying `says` at `to`, for the link named `name`. A file system without links, as
-/// FAT and phones are, refuses in words.
-pub(crate) fn make(says: &Path, to: &Path, name: &OsStr) -> io::Result<()> {
+/// Make a link saying `says` at `to`. A file system without links, as FAT and phones are, refuses
+/// in words.
+pub(crate) fn make(says: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     if NO_LINKS.get() {
-        return Err(refused(
-            io::Error::from_raw_os_error(libc::EPERM),
-            name,
-            || true,
-        ));
+        return Err(refused(io::Error::from_raw_os_error(libc::EPERM), || true));
     }
     std::os::unix::fs::symlink(says, to)
-        .map_err(|e| refused(e, name, || to.parent().is_some_and(can_write)))
+        .map_err(|e| refused(e, || to.parent().is_some_and(can_write)))
 }
 
 /// [`make`]'s for a link `name` in the open folder `dir`, reached by path as `path`.
@@ -154,32 +146,23 @@ pub(crate) fn make_at(
     name: &std::ffi::CStr,
     path: &Path,
 ) -> io::Result<()> {
-    let os: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(name.to_bytes());
     #[cfg(test)]
     if NO_LINKS.get() {
-        return Err(refused(
-            io::Error::from_raw_os_error(libc::EPERM),
-            os,
-            || true,
-        ));
+        return Err(refused(io::Error::from_raw_os_error(libc::EPERM), || true));
     }
-    at::symlink_at(says, dir, name)
-        .map_err(|e| refused(e, os, || path.parent().is_some_and(can_write)))
+    at::symlink_at(says, dir, name).map_err(|e| refused(e, || path.parent().is_some_and(can_write)))
 }
 
-/// `e` from making link `name`, worded when the file system has no links. An `EPERM` says so only
-/// in a folder that takes other files (`writable`).
-fn refused(e: io::Error, name: &OsStr, writable: impl FnOnce() -> bool) -> io::Error {
+/// `e` from making a link, worded when the file system has no links. An `EPERM` says so only in a
+/// folder that takes other files (`writable`).
+fn refused(e: io::Error, writable: impl FnOnce() -> bool) -> io::Error {
     let none = match e.raw_os_error() {
         Some(libc::EOPNOTSUPP | libc::ENOSYS) => true,
         Some(libc::EPERM) => writable(),
         _ => false,
     };
     match none {
-        true => io::Error::new(
-            io::ErrorKind::Unsupported,
-            tr!("copy-no-links", name = name.to_string_lossy().into_owned()),
-        ),
+        true => of_entry(io::ErrorKind::Unsupported, tr!("copy-no-links")),
         false => e,
     }
 }
@@ -625,13 +608,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         NO_LINKS.set(false);
-        let said = "'ln' is a link, and the drive or device it is going to cannot hold links.";
+        let said = "The destination drive or device cannot hold links.";
         assert_eq!((copied.as_str(), moved.as_str()), (said, said));
-        assert!(folder.starts_with("'inner' is a link"), "{folder}");
+        assert_eq!(folder, format!("inner: {said}"));
         assert_eq!(fs::read_link(a.join("ln")).unwrap(), Path::new("file.txt"));
         assert_eq!(fs::read_dir(&b).unwrap().count(), 0, "nothing landed");
         let e = io::Error::from_raw_os_error(libc::EPERM);
-        let locked = refused(e, OsStr::new("ln"), || false);
+        let locked = refused(e, || false);
         assert_eq!(
             locked.raw_os_error(),
             Some(libc::EPERM),
@@ -752,11 +735,11 @@ mod tests {
         fs::write(root.join("id/dir/ok.txt"), "ok").unwrap();
         // The portal's mount is a file system of its own, so a move from it copies.
         crate::trash::CROSS_MOUNTS.set(true);
+        let said = "Links in a folder a sandboxed program can change cannot be copied or moved.";
         for op in [DropOp::Copy, DropOp::Move] {
-            for src in ["id/ln", "id/dir", "way/ln"] {
+            for (src, under) in [("id/ln", ""), ("id/dir", "ln: "), ("way/ln", "")] {
                 let e = put(&root.join(src), &b, op).unwrap_err().to_string();
-                let said = "'ln' is a link in a folder a sandboxed program can change, so it cannot be copied or moved.";
-                assert_eq!(e, said, "{op:?} {src}");
+                assert_eq!(e, format!("{under}{said}"), "{op:?} {src}");
             }
             assert_eq!(fs::read_dir(&b).unwrap().count(), 0, "nothing landed");
         }

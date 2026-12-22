@@ -2029,7 +2029,10 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
         // Running as root: nothing is read-only.
         return;
     }
-    assert!(matches!(&merge, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied));
+    assert_eq!(
+        merge.unwrap_err().to_string(),
+        "locked: What is in a read-only folder could not be removed after the copy. Copy it instead."
+    );
     assert!(matches!(&file, Err(PutError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied));
     assert!(refuse_stuck_original(&src.join("R")).is_ok());
 }
@@ -2096,7 +2099,8 @@ fn a_read_only_folder_inside_refuses_the_move_to_another_drive_before_the_copy()
     };
     assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
     assert!(
-        e.to_string().starts_with("proj/sub/locked is read-only"),
+        e.to_string()
+            .starts_with("sub/locked: What is in a read-only folder"),
         "{e}"
     );
     if let Some(put) = put {
@@ -3007,7 +3011,7 @@ fn a_folder_copy_onto_a_drive_that_reads_two_names_as_one_fails_after_one_build(
     assert_eq!(e.kind(), io::ErrorKind::InvalidFilename);
     assert_eq!(
         e.to_string(),
-        "makefile cannot be copied: its folder already holds a name this drive reads as the same."
+        "makefile: Its folder already holds a name this drive reads as the same."
     );
     assert_eq!(
         fs::read_dir(&usb).unwrap().count(),

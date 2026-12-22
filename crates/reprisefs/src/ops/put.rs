@@ -1,6 +1,6 @@
 mod beneath;
 
-use super::copy::{Declined, Ident, Top, copy_read, in_tree, open_entry, same_entry};
+use super::copy::{Declined, Ident, Top, copy_read, in_tree, of_entry, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
 use super::links::{self, Elsewhere, Link};
 use super::parts::Part;
@@ -212,8 +212,7 @@ fn copy_numbered(
         go_on(stop)?;
         match link {
             Some(link) => {
-                let named = src.file_name().unwrap_or_default();
-                let make = |part: &Part| links::make(&link.says, part, named);
+                let make = |part: &Part| links::make(&link.says, part);
                 land_part(dest, make, |_| Ok(()), stop)?
             }
             None if is_dir => left = copy_dir_until(src, top, dest, stop)?,
@@ -934,7 +933,7 @@ pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<
             return Ok(());
         }
         if !can_write(dir) && holds_any(dir) {
-            return Err(read_only(under));
+            return Err(read_only().in_tree(under));
         }
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Ok(());
@@ -952,7 +951,7 @@ pub(super) fn refuse_read_only_folders(src: &Path, stop: &AtomicBool) -> Result<
         Ok(())
     }
     match std::fs::symlink_metadata(src) {
-        Ok(m) if m.is_dir() => walk(src, Path::new(src.file_name().unwrap_or_default()), 0, stop),
+        Ok(m) if m.is_dir() => walk(src, Path::new(""), 0, stop),
         _ => Ok(()),
     }
 }
@@ -980,16 +979,10 @@ fn can_list(dir: &Path) -> bool {
     }
 }
 
-/// The refusal of a move to another drive whose folder `folder` (a path from the item's name
-/// down) is read-only.
-fn read_only(folder: &Path) -> PutError {
-    PutError::Io(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        reprisekit::tr!(
-            "move-read-only-folder",
-            folder = folder.to_string_lossy().as_ref()
-        ),
-    ))
+/// The refusal of a move to another drive at a read-only folder that holds something.
+fn read_only() -> PutError {
+    let text = reprisekit::tr!("move-read-only-folder");
+    PutError::Io(of_entry(io::ErrorKind::PermissionDenied, text))
 }
 
 /// Make the temporary file beside the one being replaced with `make`,
@@ -1292,7 +1285,7 @@ pub(super) fn preflight_merge(
         return Err(too_deep().into());
     }
     if crossing && !can_write(src) && holds_any(src) {
-        return Err(read_only(Path::new(src.file_name().unwrap_or_default())));
+        return Err(read_only());
     }
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -1302,13 +1295,8 @@ pub(super) fn preflight_merge(
         let kind = meta.file_type();
         let plain = kind.is_dir() || kind.is_file() || kind.is_symlink();
         if crossing && !plain {
-            return Err(PutError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                reprisekit::tr!(
-                    "special-other-drive",
-                    name = from.file_name().unwrap_or_default().to_string_lossy()
-                ),
-            )));
+            let text = reprisekit::tr!("special-other-drive");
+            return Err(named(of_entry(io::ErrorKind::InvalidInput, text).into()));
         }
         if !merges(kind, moving) {
             continue;
@@ -1405,9 +1393,8 @@ fn merge_into(
     let src_fd = super::copy::open_source(src, source)?;
     let dest_fd = open_at(cwd(), &c_path(dest)?, DEST_FOLDER | libc::O_NOFOLLOW)?;
     let (src_fd, dest_fd) = (std::fs::File::from(src_fd), std::fs::File::from(dest_fd));
-    let name = |p: &Path| p.file_name().unwrap_or_default().to_os_string();
-    same_entry(&src_fd, ids.0, &name(src))?;
-    same_entry(&dest_fd, ids.1, &name(dest))?;
+    same_entry(&src_fd, ids.0)?;
+    same_entry(&dest_fd, ids.1)?;
     // Where a move removes the emptied source from; without it the source stays.
     let parent = match (moving, src.parent(), src.file_name()) {
         (true, Some(parent), Some(entry)) => {
@@ -1550,7 +1537,7 @@ fn merge_held(
                         left = shown_as(&from, &shown_from, copied).map_err(taken)?;
                     } else if kind.is_symlink() {
                         let target = links::read(&from)?;
-                        links::make(&target, &to, name.as_os_str()).map_err(taken)?;
+                        links::make(&target, &to).map_err(taken)?;
                     } else {
                         let top = Top::is(&meta);
                         let copy = |part: &Part| copy_new(&from, top, part);
@@ -1584,7 +1571,7 @@ fn merge_held(
                             return crate::trash::move_whole_until(&from, to, stop);
                         }
                         if kind.is_symlink() {
-                            links::make(&links::read(&from)?, to, name.as_os_str())?;
+                            links::make(&links::read(&from)?, to)?;
                         } else {
                             let copy = |part: &Part| copy_new(&from, Top::is(&meta), part);
                             land_part(to, copy, |_| Ok(()), stop)?;
@@ -2053,8 +2040,7 @@ pub(super) fn replace_file(
             None => links::read(src)?,
         };
         read.set(Some(Ident::of(from)));
-        let name = src.file_name().unwrap_or_default();
-        make_part(dir, |p| links::make(&says, p, name))?
+        make_part(dir, |p| links::make(&says, p))?
     } else {
         make_part(dir, |p| {
             read.set(Some(copy_read(src, Top::is(from), p)?));

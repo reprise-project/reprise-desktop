@@ -194,14 +194,17 @@ restore-failed-many =
 # A flush of the written data failed after the items landed; $why is the error.
 put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was cancelled.
-# A link on its way to a FAT disk, a phone or a camera; $name is the link.
-copy-no-links = '{ $name }' is a link, and the drive or device it is going to cannot hold links.
-# A link, $name, where a sandboxed program put or can change it.
-copy-lent-link = '{ $name }' is a link in a folder a sandboxed program can change, so it cannot be copied or moved.
+# This and the reasons below follow "Cannot copy NAME: " or "Cannot copy 3 items: ".
+# A link on its way to a FAT disk, a phone or a camera.
+copy-no-links = The destination drive or device cannot hold links.
+# A link where a sandboxed program put or can change it.
+copy-lent-link = Links in a folder a sandboxed program can change cannot be copied or moved.
 # The copy being made was renamed, or its name taken by another item, before it was finished.
 copy-moved = The copy was moved or replaced before it was finished.
-# $name, inside the item copied, became another item between being found and being read.
-copy-entry-changed = { $name } changed while it was being copied.
+# It became another item between being found and being read.
+copy-entry-changed = The file or folder changed while it was being copied.
+# Such as "Makefile" beside "makefile" on a FAT disk.
+copy-twin-name = Its folder already holds a name this drive reads as the same.
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.
 landed-late-title =
@@ -219,10 +222,10 @@ landed-late =
 operation-cancelled = The operation was cancelled.
 folder-too-deep = The folder is more than { NUMBER($depth, useGrouping: "false") } levels deep.
 
-# Why a move to another drive is refused before it copies; each follows "Cannot move NAME: ".
+# Why a move to another drive is refused before it copies; each follows "Cannot move NAME: " or
+# "Cannot move 3 items: ".
 move-stuck-original = its folder is read-only, so it could not be removed from there after the copy. Copy it instead.
-# $folder is a path from the moved item's name down.
-move-read-only-folder = { $folder } is read-only, so what is in it could not be removed after the copy. Copy it instead.
+move-read-only-folder = What is in a read-only folder could not be removed after the copy. Copy it instead.
 # The box when Undo waits for something in another window.
 undo-held-undo = Another undo is still running.
 undo-held-rotate = Pictures are still being rotated.
@@ -574,8 +577,8 @@ holds-mount = { $root } contains a mounted drive at { $inner }
 # Why removing a folder failed, each ending a sentence after "Cannot delete NAME: " or the like.
 erase-holds-mount = a folder in it is a mounted drive
 erase-folder-replaced = a folder in it was replaced while it was removed
-# Why a move failed: $name, inside the folder moved, is a device, pipe or socket.
-special-other-drive = { $name } cannot be moved to another drive.
+# Why a move failed at a device, pipe or socket inside the folder moved.
+special-other-drive = Only files and folders can be moved to another drive.
 # Why a shortcut could not be made, ending a sentence after "Cannot create a shortcut to NAME: ".
 shortcut-unwritable-name = a name with a control character or a space other than a plain one cannot go in a shortcut
 # Why a restore failed, each ending a sentence after "Cannot restore NAME: ".

@@ -1508,7 +1508,7 @@ fn copy_then_remove(
     let make = |part: &crate::ops::Part| match &link {
         Some(target) => {
             read.set(Some(crate::ops::Ident::of(&meta)));
-            crate::ops::links::make(target, part, from.file_name().unwrap_or_default())
+            crate::ops::links::make(target, part)
         }
         None if kind.is_dir() => {
             *made.borrow_mut() = Some(build_dir(from, top, part, stop)?);
