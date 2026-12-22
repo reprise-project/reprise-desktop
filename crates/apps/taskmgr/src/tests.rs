@@ -4766,8 +4766,7 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
         JOBS.take(),
         [job(Manager::User, "sync.service", Verb::Start)]
     );
-    t.event(MAIN, key(keysym::TAB), &mut ctx);
-    assert!(t.filter_focused(), "Tab from the list goes to the field");
+    t.event(MAIN, alt('i'), &mut ctx);
     t.event(MAIN, backspace(), &mut ctx);
     t.event(MAIN, backspace(), &mut ctx);
     assert_eq!(shown_names(&t), ["pipewire", "sshd", "sync"]);
@@ -4776,6 +4775,59 @@ fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
         !t.filter_focused(),
         "a click in the list takes the keyboard back"
     );
+}
+
+#[test]
+fn down_from_the_filter_picks_the_first_result_or_keeps_the_pick() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.event(MAIN, alt('i'), &mut ctx);
+    t.event(MAIN, typed('s'), &mut ctx);
+    assert!(t.selected_service().is_none());
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert!(!t.filter_focused());
+    let first = shown_names(&t).remove(0);
+    let picked = |t: &TaskMgr| t.svc.list.selected().map(|i| shown_names(t).remove(i));
+    assert_eq!(picked(&t), Some(first.clone()), "the first result");
+    pages::follow_form(&mut t, &ctx);
+    assert!(
+        [pages::START, pages::STOP].iter().any(|id| enabled(&t, id)),
+        "its buttons are live"
+    );
+    t.event(MAIN, alt('i'), &mut ctx);
+    t.event(MAIN, key(keysym::DOWN), &mut ctx);
+    assert_eq!(picked(&t), Some(first), "the pick stays");
+}
+
+#[test]
+fn tab_passes_the_filter_row_before_the_services_list_both_ways() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    click_row(&mut t, &mut ctx, 0);
+    let stop = |t: &TaskMgr| match t.form.focus() {
+        Some(i) => t.form.items[i].id,
+        None if t.tabs.focused => "strip",
+        None => "list",
+    };
+    let mut walk = |ev: fn() -> Event, n: usize| -> Vec<&str> {
+        (0..n)
+            .map(|_| {
+                t.event(MAIN, ev(), &mut ctx);
+                stop(&t)
+            })
+            .collect()
+    };
+    assert_eq!(
+        walk(shift_tab, 3),
+        [pages::FAILED, pages::FILTER, "strip"],
+        "back from the list"
+    );
+    assert_eq!(
+        walk(|| key(keysym::TAB), 4),
+        [pages::FILTER, pages::FAILED, "list", pages::SYSTEM],
+        "on from the strip"
+    );
+    assert_eq!(walk(shift_tab, 1), ["list"], "back from the row under it");
 }
 
 fn ctrl_key(sym: u32) -> Event {
