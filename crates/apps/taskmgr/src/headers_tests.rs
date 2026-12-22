@@ -330,6 +330,62 @@ fn size_column_to_fit_on_processes_keeps_the_width_across_a_restart() {
 }
 
 #[test]
+fn services_widths_and_show_system_services_are_kept_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path.clone());
+    open(&mut t, &mut ctx, Page::Services);
+    pages::follow_form(&mut t, &ctx);
+    assert!(!t.svc.system);
+    t.set_system_services(true);
+    let width = |t: &TaskMgr, c: SvcCol| {
+        let i = t.svc.cols.iter().position(|&k| k == c).unwrap();
+        t.svc.list.view.columns[i].width
+    };
+    // Name and Status as a divider drag leaves them.
+    t.svc.list.view.columns[0].width = 210;
+    t.svc.list.view.columns[2].width = 130;
+    t.let_go_lists(false);
+    pages::follow_form(&mut t, &ctx);
+    let mut again = services_mgr(&mut ctx);
+    again.restore(path.clone());
+    open(&mut again, &mut ctx, Page::Services);
+    pages::follow_form(&mut again, &ctx);
+    assert!(again.svc.system, "the check box");
+    assert_eq!(width(&again, SvcCol::Name), 210);
+    assert_eq!(width(&again, SvcCol::Status), 130);
+    assert_eq!(
+        again.svc.widths.len(),
+        2,
+        "the columns the user left alone keep no width: {:?}",
+        again.svc.widths
+    );
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(!kept.contains("description"), "{kept}");
+}
+
+#[test]
+fn a_damaged_kept_width_is_held_to_what_a_list_can_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("taskmgr.toml");
+    let kept = "[widths]\npid = 2000000000\ncpu = -5\n\
+                [svc_widths]\nstatus = 2000000000\nstartup = 2000000000\n";
+    std::fs::write(&path, kept).unwrap();
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.restore(path);
+    assert_eq!(t.widths[&columns::Column::Pid], 10_000);
+    assert_eq!(t.widths[&columns::Column::Cpu], listview::MIN_COL_W);
+    assert_eq!(t.svc.widths[&SvcCol::Status], 10_000);
+    for page in [Page::Processes, Page::Services] {
+        open(&mut t, &mut ctx, page);
+        pages::follow_form(&mut t, &ctx);
+    }
+}
+
+#[test]
 fn a_kept_services_column_list_drops_unknown_keys_and_puts_name_first() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("taskmgr.toml");

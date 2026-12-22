@@ -2,7 +2,7 @@
 //! Restart, Start at Login and Open Log, and what the [`services`] threads post back.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use repriseapp::detailslist::List;
@@ -50,9 +50,11 @@ pub struct Svc {
     pub post: Option<Post>,
     pub following: bool,
     pub log: Option<Log>,
-    /// Name's width as [`Svc::fit`] last left it, None once the user sized Name (a divider drag,
-    /// Size Column to Fit), which then keeps its width.
-    pub name_fit: Option<i32>,
+    /// The widths the user gave the columns (a divider drag, Size Column to Fit), but for the
+    /// filler ([`Svc::filler`]).
+    pub widths: HashMap<SvcCol, i32>,
+    /// The widths [`Svc::fit`] last left, so one that differs is the user's.
+    pub fitted: Vec<i32>,
 }
 
 impl Svc {
@@ -83,7 +85,8 @@ impl Svc {
             post: None,
             following: false,
             log: None,
-            name_fit: Some(SvcCol::Name.width()),
+            widths: HashMap::new(),
+            fitted: Vec::new(),
         };
         svc.show_columns();
         svc
@@ -101,10 +104,28 @@ impl Svc {
         }
         let v = &mut self.list.view;
         v.columns = (self.cols.iter())
-            .map(|c| Column::new(&c.title(), c.width()))
+            .map(|c| {
+                let width = self.widths.get(c).copied().unwrap_or(c.width());
+                Column::new(&c.title(), width)
+            })
             .collect();
         let at = self.cols.iter().position(|&c| c == self.sort.0);
         v.sort = at.map(|i| (i, self.sort.1));
+        self.fitted.clear();
+    }
+
+    /// Takes the widths the user changed since the last [`Svc::fit`]; true when there were any.
+    pub fn note_widths(&mut self) -> bool {
+        let (filler, _) = self.filler();
+        let mut noted = false;
+        let cols = self.cols.iter().zip(&self.list.view.columns);
+        for (i, ((c, col), was)) in cols.zip(&self.fitted).enumerate() {
+            if i != filler && col.width != *was {
+                self.widths.insert(*c, col.width);
+                noted = true;
+            }
+        }
+        noted
     }
 
     /// The column that takes the room the others leave, by index, and its own width:
@@ -124,10 +145,8 @@ impl Svc {
     /// widest cell as far as `room` leaves.
     pub fn fit(&mut self, r: Rect, room: Rect, ctx: &Ctx) {
         let (i, own) = self.filler();
-        let name = self.list.view.columns[0].width;
-        if self.name_fit.is_some_and(|w| w != name) {
-            self.name_fit = None;
-        }
+        self.note_widths();
+        let name_sized = self.widths.contains_key(&SvcCol::Name);
         let (p, px, u) = (ctx.theme.paint(), ctx.theme.fonts.size_px, ctx.theme.text);
         let v = &self.list.view;
         let title = |k: usize| {
@@ -145,7 +164,7 @@ impl Svc {
                 .max();
             col.width = col.width.max(widest.unwrap_or(0));
         }
-        if i > 0 && self.name_fit.is_some() {
+        if i > 0 && !name_sized {
             self.list.view.columns[0].width = name_floor;
             self.list.fill(i, room, ctx);
             let max = name_floor + self.list.view.columns[i].width - own;
@@ -157,20 +176,12 @@ impl Svc {
         let fill = &mut self.list.view.columns[i];
         fill.width = fill.width.max(own);
         (self.list.view).fit_cells(i, &ctx.text, px, u, max);
-        self.keep_name_fit();
-    }
-
-    /// Takes Name's width as the fit's own while the fit still sets it, after code (not the
-    /// user) changed it.
-    pub fn keep_name_fit(&mut self) {
-        if self.name_fit.is_some() {
-            self.name_fit = Some(self.list.view.columns[0].width);
-        }
+        self.fitted = self.list.view.columns.iter().map(|c| c.width).collect();
     }
 }
 
 /// A Services column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SvcCol {
     Name,
     Description,
@@ -361,6 +372,7 @@ impl TaskMgr {
             self.show_services(keep);
         }
         self.read_services(true);
+        self.persist();
     }
 
     /// The selected service's menu: the jobs, Start at Login for a user service, and Open Log.

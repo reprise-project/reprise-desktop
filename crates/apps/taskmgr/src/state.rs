@@ -1,6 +1,6 @@
 //! Task Manager's state in `$XDG_STATE_HOME/reprise/taskmgr.toml`: the Options and View menus'
 //! picks, the open tab, the Applications, Processes, Services and Networking columns, each
-//! list's sort, and the Networking check boxes.
+//! list's sort, and the Services and Networking check boxes.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,7 @@ pub struct State {
     /// The Processes columns shown, in their order, by [`crate::columns::Spec::key`]; None shows
     /// the defaults.
     pub columns: Option<Vec<String>>,
-    /// Column widths a divider drag set, in 100% px, by key.
+    /// Processes column widths the user set, in 100% px, by key.
     pub widths: BTreeMap<String, i32>,
     /// The Applications columns shown, in their order, by [`crate::apptree::Col::key`]; None
     /// shows the defaults.
@@ -27,6 +27,10 @@ pub struct State {
     /// The Services columns shown, in their order, by [`crate::svcpage::SvcCol::key`]; None
     /// shows them all.
     pub svc_columns: Option<Vec<String>>,
+    /// Services column widths the user set, in 100% px, by key.
+    pub svc_widths: BTreeMap<String, i32>,
+    /// Services' Show system services.
+    pub system_services: bool,
     /// The Networking columns shown, in their order, by [`crate::netpage::Col::key`]; None
     /// shows the defaults.
     pub net_columns: Option<Vec<String>>,
@@ -80,6 +84,8 @@ mod tests {
             widths: BTreeMap::from([("name".into(), 150)]),
             app_columns: Some(vec!["name".into(), "command_line".into()]),
             svc_columns: Some(vec!["name".into(), "status".into()]),
+            svc_widths: BTreeMap::from([("status".into(), 120)]),
+            system_services: true,
             net_columns: Some(vec!["process".into(), "rtt".into()]),
             net_options: crate::netpage::Options {
                 hide_listening: true,

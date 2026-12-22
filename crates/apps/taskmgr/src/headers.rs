@@ -36,8 +36,7 @@ impl TaskMgr {
     }
 
     /// Shows `cols` on `page`'s list in their order, its first column first, and keeps them. A
-    /// column still shown keeps its width, but for the one that filled the Services list
-    /// ([`crate::svcpage::Svc::filler`]).
+    /// column still shown keeps its width.
     pub(crate) fn set_cols(&mut self, page: Page, cols: Vec<PickCol>, ctx: &mut Ctx) {
         let Some(before) = self.shown_cols(page) else {
             return;
@@ -49,11 +48,10 @@ impl TaskMgr {
                 .collect(),
             None => Vec::new(),
         };
-        if page == Page::Services {
-            let (f, _) = self.svc.filler();
-            if f < widths.len() {
-                widths.remove(f);
-            }
+        // Processes and Services read the widths the user set back as they show their columns.
+        self.note_widths();
+        if matches!(page, Page::Processes | Page::Services) {
+            widths.clear();
         }
         match page {
             Page::Applications => {
@@ -61,11 +59,8 @@ impl TaskMgr {
                 self.show_app_columns();
             }
             Page::Processes => {
-                // Processes keeps dragged widths in `self.widths`, which `show_columns` reads.
-                self.note_widths();
                 self.columns = columns::shown(cols.into_iter().filter_map(PickCol::proc));
                 self.show_columns();
-                widths.clear();
             }
             Page::Services => {
                 let picked = cols.into_iter().filter_map(PickCol::svc);
@@ -90,9 +85,6 @@ impl TaskMgr {
                     col.width = w;
                 }
             }
-        }
-        if page == Page::Services {
-            self.svc.keep_name_fit();
         }
         if page == Page::Applications {
             let keep = self.selected_line().map(|l| l.key.clone());
@@ -172,9 +164,7 @@ impl TaskMgr {
 
     fn fit_columns(&mut self, cols: std::ops::Range<usize>, ctx: &Ctx) -> Reply {
         let fitted = on_list!(self, |l| cols.fold(false, |f, i| l.fit_column(i, ctx) | f));
-        if self.page() == Page::Processes {
-            self.note_widths();
-        }
+        self.note_widths();
         // The list's filling column ([`TaskMgr::fit_lists`]) takes up the change.
         self.refit = true;
         Reply {

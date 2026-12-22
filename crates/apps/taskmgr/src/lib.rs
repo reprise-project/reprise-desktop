@@ -568,6 +568,11 @@ pub struct TaskMgr {
     waker: repriseapp::Waker,
 }
 
+/// A column width from the state file, held to what a list can lay out and sum.
+fn kept_width(w: i32) -> i32 {
+    w.clamp(listview::MIN_COL_W, 10_000)
+}
+
 impl TaskMgr {
     pub fn new(sampler: Option<sample::Sampler>, entries: Vec<AppEntry>, uid: u32) -> TaskMgr {
         let mut t = TaskMgr {
@@ -1001,7 +1006,7 @@ impl TaskMgr {
     }
 
     /// Takes the state kept at `path`: the Options and View menus' picks, the open tab, the
-    /// columns and each list's sort.
+    /// columns, their widths, each list's sort and the check boxes.
     pub fn restore(&mut self, path: PathBuf) {
         let s: State = repriseconf::statefile::load(&path);
         self.on_top = s.on_top;
@@ -1028,6 +1033,10 @@ impl TaskMgr {
         if let Some(sort) = Sort::find(&s.svc_sort, SvcCol::by_key) {
             self.svc.sort = sort;
         }
+        self.svc.widths = (s.svc_widths.iter())
+            .filter_map(|(k, &w)| Some((SvcCol::by_key(k)?, kept_width(w))))
+            .collect();
+        self.svc.system = s.system_services;
         self.show_svc_columns();
         if let Some(keys) = &s.net_columns {
             let picked = keys.iter().filter_map(|k| netpage::Col::by_key(k));
@@ -1044,7 +1053,7 @@ impl TaskMgr {
         }
         self.net.options = s.net_options;
         self.widths = (s.widths.iter())
-            .filter_map(|(k, &w)| Some((columns::by_key(k)?, w)))
+            .filter_map(|(k, &w)| Some((columns::by_key(k)?, kept_width(w))))
             .filter(|&(c, _)| c != ProcColumn::Name)
             .collect();
         self.show_columns();
@@ -1067,6 +1076,10 @@ impl TaskMgr {
                 .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
             svc_columns: (self.svc.cols != SvcCol::ALL)
                 .then(|| self.svc.cols.iter().map(|c| c.key().to_string()).collect()),
+            svc_widths: (self.svc.widths.iter())
+                .map(|(c, &w)| (c.key().to_string(), w))
+                .collect(),
+            system_services: self.svc.system,
             net_columns: (self.net.cols != netpage::Col::defaults())
                 .then(|| self.net.cols.iter().map(|c| c.key().to_string()).collect()),
             net_options: self.net.options,
@@ -1147,11 +1160,12 @@ impl TaskMgr {
         self.refit = true;
     }
 
-    /// Keeps the widths a divider drag left on the Processes columns, all but Image Name, which
-    /// fills the rest, and refits so Image Name takes up what a drag gave or took.
+    /// Keeps the widths the user gave the Processes and Services columns, all but the one that
+    /// fills the rest (Image Name, [`svcpage::Svc::filler`]), and refits so that one takes up
+    /// what they gave or took.
     fn note_widths(&mut self) {
         let cols = self.columns.iter().zip(&self.procs.view.columns);
-        let mut dragged = false;
+        let mut dragged = self.svc.note_widths();
         for (i, (c, col)) in cols.enumerate().skip(1) {
             let own = (self.widths.get(c).copied()).unwrap_or(columns::spec(*c).width);
             if self.fitted.get(i).copied().unwrap_or(own) == col.width {
@@ -1160,14 +1174,12 @@ impl TaskMgr {
             dragged = true;
             self.widths.insert(*c, col.width);
         }
-        if dragged {
-            self.refit = true;
-            self.persist();
-        }
+        self.refit |= dragged;
+        self.persist();
     }
 
     /// Every list lets go, as a page switched from mid-press leaves its list holding the thumb, and
-    /// the Processes widths are kept. True when a part lit under `styled` let go.
+    /// the Processes and Services widths are kept. True when a part lit under `styled` let go.
     fn let_go_lists(&mut self, styled: bool) -> bool {
         let lit = self.apps.let_go()
             | self.procs.let_go()
