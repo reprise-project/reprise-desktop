@@ -1235,6 +1235,14 @@ replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
 ## Gives this answer to every later question of the same kind in the put.
 replacebox-for-all = Do this for &all
+## What the Cancel button leaves undone, whatever was answered before.
+replacebox-cancels = { $work ->
+    [move] If you cancel, none of the items is moved.
+    [copy-move] If you cancel, none of the items is copied or moved.
+    [zip] If you cancel, nothing is added to the compressed folder.
+    [restore] If you cancel, none of the items is restored.
+   *[copy] If you cancel, none of the items is copied.
+}
 ## The date line under a file.
 replacebox-modified = modified: { $date }
 snappicker-layout-suggestion = Layout { NUMBER($index, useGrouping: "false") } of { NUMBER($count, useGrouping: "false") }, suggestion

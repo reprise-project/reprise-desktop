@@ -839,6 +839,44 @@ fn do_this_for_all_ends_with_its_paste() {
     );
 }
 
+/// The line about Cancel names what the paste does, and a single item has none.
+#[test]
+fn the_prompt_names_the_work_cancel_stops() {
+    use reprisekit::controls::replacebox::Work;
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    for d in [&src, &dest] {
+        std::fs::create_dir_all(d).expect("mkdir");
+        std::fs::write(d.join("a.txt"), "x").expect("write");
+    }
+    std::fs::write(src.join("b.txt"), "x").expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
+    let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+    let mixed = |p: &std::path::Path| match p.ends_with("a.txt") {
+        true => Some(DropOp::Copy),
+        false => Some(DropOp::Move),
+    };
+    let copy = |_: &std::path::Path| Some(DropOp::Copy);
+    let cut = |_: &std::path::Path| Some(DropOp::Move);
+    type Plan<'a> = &'a dyn Fn(&std::path::Path) -> Option<DropOp>;
+    let cases: [(&[std::path::PathBuf], Plan, _); 4] = [
+        (&[a.clone(), b.clone()], &copy, Some(Work::Copy)),
+        (&[a.clone(), b.clone()], &cut, Some(Work::Move)),
+        (&[a.clone(), b.clone()], &mixed, Some(Work::CopyMove)),
+        (std::slice::from_ref(&a), &copy, None),
+    ];
+    for (paths, plan, want) in cases {
+        ex.put_all(paths, &dest, plan, false, &mut ctx);
+        match ex.dialog() {
+            Some(Dialog::Replace(r)) => assert_eq!(r.fields.cancels, want),
+            _ => panic!("the replace prompt is up"),
+        }
+        ex.dismiss_up(&mut ctx);
+    }
+    assert!(!dest.join("b.txt").exists() && b.exists());
+}
+
 #[test]
 fn cancel_puts_nothing() {
     let mut ctx = test_ctx();

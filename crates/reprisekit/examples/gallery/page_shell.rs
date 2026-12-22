@@ -1062,6 +1062,7 @@ pub fn page_desk(
             },
             icon: None,
             for_all: None,
+            cancels: None,
             keep_both: true,
         };
         let folder = replacebox::Fields {
@@ -1071,15 +1072,13 @@ pub fn page_desk(
             subject: replacebox::Subject::Folder,
             icon: None,
             for_all: Some(false),
+            cancels: Some(replacebox::Work::Copy),
             keep_both: true,
-        };
-        let batch = replacebox::Fields {
-            for_all: Some(false),
-            ..file.clone()
         };
         let restore = replacebox::Fields {
             op: replacebox::Op::Restore,
             for_all: None,
+            cancels: None,
             keep_both: false,
             ..folder.clone()
         };
@@ -1088,15 +1087,13 @@ pub fn page_desk(
             keep_both: false,
             ..file.clone()
         };
-        // The file prompt is 229 tall; the batch's, 501 wide, sits in the free band by the
-        // switcher, the folder restore's under the window previews and the file restore's under
+        // The folder restore's prompt sits under the window previews, the file restore's under
         // the desktop icons.
         for (fields, (x, y)) in [
             (file, (424, 6220)),
             (folder, (424, 6220 + 229 + 10)),
             (restore, (470, 6910)),
             (restore_file, (440, 10019)),
-            (batch, (445, 3300)),
         ] {
             let (w, h) = replacebox::client(&fields, text, px, reprisekit::theme::TextUnits::ONE);
             let mut box_c = Canvas::new(w as u32, h as u32);
