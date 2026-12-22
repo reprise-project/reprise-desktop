@@ -297,6 +297,9 @@ pub(crate) enum AfterRead {
     Search(String),
     /// A New over search results ([`Explorer::new_out_of_search`]); a listing that failed drops it.
     New(crate::commands::Command),
+    /// The keyboard goes from the Address to the list, for a server's address typed there; a key
+    /// or press in the window meanwhile drops it.
+    LeaveAddress,
 }
 
 /// Typed address text ([`Explorer::navigate`]) or the command line's place waiting on whether its
@@ -2393,6 +2396,12 @@ impl Explorer {
                 AfterRead::Search(text) => self.search_in_place(text, ctx),
                 AfterRead::New(_) if self.unread.is_some() => Reply::none(),
                 AfterRead::New(cmd) => self.run(cmd, ctx),
+                AfterRead::LeaveAddress if self.focus == Focus::Address => {
+                    self.focus = Focus::View;
+                    self.sync_nav_row();
+                    Reply::redraw()
+                }
+                AfterRead::LeaveAddress => Reply::none(),
             });
         }
         reply
@@ -4365,6 +4374,15 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         }
         Event::Pointer(PointerInput::Press { .. }) => ex.keyed = false,
         _ => {}
+    }
+    if win == MAIN
+        && matches!(
+            ev,
+            Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
+        )
+        && let Some(r) = &mut ex.reading
+    {
+        r.after.retain(|a| !matches!(a, AfterRead::LeaveAddress));
     }
     ex.focus_cue |= win == MAIN && repriseapp::focus_cues();
     // An Alt held when a child window came up is released over there; that

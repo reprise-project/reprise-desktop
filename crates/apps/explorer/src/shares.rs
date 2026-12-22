@@ -13,9 +13,9 @@ use reprisefs::netshare::{self, Address, Problem, Snapshot};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::netconnect::{self as nc, Login};
 
-use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::place::{self, Place};
+use crate::{AfterRead, Explorer};
 
 /// Connect to Server, kept while a connection is under way so it can show again between the
 /// boxes it raises.
@@ -574,11 +574,18 @@ impl Explorer {
                         Reply::redraw_all()
                     }
                     done => {
-                        let reply = match done {
-                            Ok(Some(path)) => self.open_mounted(path, ctx),
-                            Ok(None) => self.go(Place::Network(c.addr.uri()), ctx),
-                            Err(_) => Reply::none(),
+                        let (place, reply) = match done {
+                            Ok(Some(path)) => {
+                                (Place::Folder(path.clone()), self.open_mounted(path, ctx))
+                            }
+                            Ok(None) => {
+                                let place = Place::Network(c.addr.uri());
+                                (place.clone(), self.go(place, ctx))
+                            }
+                            Err(_) => return Reply::redraw_all(),
                         };
+                        let listed = self.once_listed(place, AfterRead::LeaveAddress, ctx);
+                        let reply = reply.and(listed);
                         Reply {
                             redraw_all: true,
                             ..reply
@@ -656,6 +663,7 @@ impl Explorer {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::Focus;
     use crate::tests::{test_ctx, test_explorer};
     use std::sync::mpsc::Sender;
 
@@ -905,6 +913,69 @@ pub(crate) mod tests {
             ["public on nas", "Computer"],
             "the tab behind keeps its name after Disconnect"
         );
+    }
+
+    /// Enter on a server's address keeps the keyboard in the Address while its boxes are up, and
+    /// the list has it once the share's folder is listed.
+    #[test]
+    fn the_list_has_the_keyboard_once_a_typed_share_is_listed() {
+        let mut ctx = test_ctx();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        let connected = |ex: &mut Explorer, ctx: &mut Ctx| {
+            enter_address(ex, "smb://nas/share", ctx);
+            assert!(ex.focus == Focus::Address);
+            let (tx, steps) = std::sync::mpsc::channel();
+            ex.connection.as_mut().expect("connecting").steps = steps;
+            tx.send(Step::Done(Ok(Some(dir.path().to_path_buf()))))
+                .unwrap();
+            ex.poll_connection(ctx);
+        };
+        connected(&mut ex, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        assert!(ex.focus == Focus::View && !ex.navrow.crumbs.editing());
+        // The address of the share already shown.
+        connected(&mut ex, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
+        assert!(ex.focus == Focus::View);
+    }
+
+    #[test]
+    fn a_key_before_a_typed_share_is_listed_keeps_the_keyboard_in_the_address() {
+        use reprisekit::textedit::{key_for, keysym};
+        for typed in [false, true] {
+            let mut ctx = test_ctx();
+            let dir = tempfile::tempdir().expect("tempdir");
+            let place = Place::Folder(dir.path().to_path_buf());
+            let mut ex = test_explorer(Place::Computer, &mut ctx);
+            ex.run(crate::commands::Command::AddressFocus, &mut ctx);
+            let read = ex.reader(place.clone(), &ctx).0;
+            let (answer, gate) = std::sync::mpsc::channel::<()>();
+            ex.reading = Some(crate::Reading {
+                key: (place.clone(), ex.folders.show_hidden, ctx.icons.scale()),
+                job: repriseapp::listjob::Job::spawn(None, move || {
+                    gate.recv().ok();
+                    read()
+                }),
+                again: false,
+                after: Vec::new(),
+                fresh: false,
+            });
+            ex.once_listed(place.clone(), AfterRead::LeaveAddress, &mut ctx);
+            assert!(ex.focus == Focus::Address, "till the folder is listed");
+            if typed {
+                let end = repriseapp::KeyInput {
+                    sym: keysym::END,
+                    edit: key_for(keysym::END, false, false, None),
+                    utf8: None,
+                    mods: repriseapp::Mods::default(),
+                };
+                ex.event(repriseapp::MAIN, Event::Key(end), &mut ctx);
+            }
+            answer.send(()).expect("send");
+            crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.place == place);
+            assert_eq!(ex.focus == Focus::Address, typed);
+        }
     }
 
     /// A connection that lands takes Connect to Server and opens no box of its own, so a box a
