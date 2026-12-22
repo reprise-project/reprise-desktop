@@ -25,6 +25,9 @@ pub struct Item {
     /// lists as a folder is [`Item::is_folder`].
     pub is_dir: bool,
     pub is_link: bool,
+    /// A symlink to nothing. One whose target has not answered in time is not told apart from a
+    /// working one, as it may be.
+    pub broken_link: bool,
     pub exec: bool,
     /// Runs when opened ([`crate::program::program`]), so it wears a program's icon. A listing
     /// reads a file's for at most [`PROGRAM_WAIT`] and a symlink's within [`LINK_WAIT`]; one past
@@ -117,7 +120,7 @@ impl Item {
 /// case-insensitively by name.
 /// `globs` is `apps::mime_globs()`; pass `MimeDb::empty()` to skip MIME.
 /// A symlink whose target has not answered within [`LINK_WAIT`] (one into a dead mount) lists as a
-/// broken link would, and the folder is due again through [`Relist`] once the target answers.
+/// link to a plain file would, and the folder is due again through [`Relist`] once the target answers.
 pub fn read_dir(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     read_dir_with(dir, globs, link_target_of, LINK_WAIT)
 }
@@ -585,6 +588,8 @@ struct Target {
     allow_launching: bool,
     /// Read only through [`link_target_of`].
     program: Option<crate::program::Program>,
+    /// Nothing is there: a link's target is missing, or the link leads to itself.
+    gone: bool,
     followed: bool,
 }
 
@@ -599,9 +604,10 @@ fn target_of(p: &Path) -> Target {
         Some(s) if Stat::of(s).is_dir => statx(p, 0, STAT_MASK).map(|s| Stat::of(&s)),
         _ => None,
     };
-    let meta = match stat {
-        Some(_) => None,
-        None => std::fs::metadata(p).ok(),
+    let (meta, gone) = match stat.is_none().then(|| std::fs::metadata(p)) {
+        None => (None, false),
+        Some(Ok(m)) => (Some(m), false),
+        Some(Err(e)) => (None, is_gone(&e)),
     };
     let shortcut = meta.as_ref().and_then(|m| crate::apps::shortcut_at(p, m));
     let allow_launching = shortcut.is_none()
@@ -614,6 +620,7 @@ fn target_of(p: &Path) -> Target {
         shortcut,
         allow_launching,
         program: None,
+        gone,
         followed: true,
     }
 }
@@ -680,6 +687,7 @@ fn item_with(
         shortcut,
         allow_launching,
         program,
+        gone,
         followed: _,
     } = target;
     let is_dir = match &stat {
@@ -709,18 +717,22 @@ fn item_with(
         && mime.as_deref() == Some("application/zip")
         && crate::archive::zip_flags_encryption(p);
     let shortcut = shortcut.map(Box::new);
-    let (kind, describing) = type_text_outside_home(
-        globs,
-        p,
-        (is_dir, is_link),
-        shortcut.as_deref(),
-        mime.as_deref(),
-    );
+    let (kind, describing) = match is_link && gone {
+        true => (broken_shortcut_text(), None),
+        false => type_text_outside_home(
+            globs,
+            p,
+            (is_dir, is_link),
+            shortcut.as_deref(),
+            mime.as_deref(),
+        ),
+    };
     Item {
         name,
         path: p.to_path_buf(),
         is_dir,
         is_link,
+        broken_link: is_link && gone,
         exec,
         program,
         hidden,
@@ -887,6 +899,19 @@ fn rows(
 /// or a symlink, whatever it points at.
 pub fn shortcut_text() -> String {
     tr!("type-shortcut")
+}
+
+/// The type a listing and the Properties sheet give a symlink to nothing.
+pub fn broken_shortcut_text() -> String {
+    tr!("type-broken-shortcut")
+}
+
+/// Whether following a link failed with `e` because nothing is there.
+pub(crate) fn is_gone(e: &std::io::Error) -> bool {
+    matches!(
+        e.raw_os_error(),
+        Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
+    )
 }
 
 /// The type a listing and the Properties sheet give a web link.
@@ -1455,6 +1480,30 @@ mod tests {
         assert_eq!(names, ["z9", "Item1", "item2", "item10", "item100"]);
     }
     #[test]
+    fn a_link_to_nothing_is_broken_until_its_target_is_there() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("README"), "x").unwrap();
+        for (link, to) in [("works", "README"), ("gone", "nowhere"), ("loop", "loop")] {
+            std::os::unix::fs::symlink(to, t.path().join(link)).unwrap();
+        }
+        let broken = || -> Vec<(String, String)> {
+            (read_dir(t.path(), &MimeDb::empty()).into_iter())
+                .filter(|i| i.broken_link)
+                .map(|i| (i.name, i.kind))
+                .collect()
+        };
+        let named = |n: &str| (n.to_string(), "Broken Shortcut".to_string());
+        assert_eq!(broken(), [named("gone"), named("loop")]);
+        let sheet = |n: &str| props::glance(&t.path().join(n), n, &[]).unwrap().type_name;
+        assert_eq!(
+            (sheet("gone"), sheet("works")),
+            (broken_shortcut_text(), shortcut_text())
+        );
+        std::fs::write(t.path().join("nowhere"), "x").unwrap();
+        assert_eq!(broken(), [named("loop")]);
+    }
+
+    #[test]
     fn a_symlink_whose_target_never_answers_lists_as_a_broken_link() {
         use std::os::unix::ffi::OsStrExt;
         // Opening a FIFO blocks until a writer comes, as a lookup on a stopped mount does.
@@ -1491,6 +1540,7 @@ mod tests {
         let dead = by("b dead.txt");
         assert!(dead.is_link && !dead.is_dir && dead.shortcut.is_none());
         assert_eq!(dead.kind, shortcut_text());
+        assert!(!dead.broken_link, "it may still answer");
         assert_eq!(dead.size, "pipe".len() as u64, "the link's own size");
         assert!(by("folder").is_folder());
         assert_eq!(by("doc.txt").size, 1);

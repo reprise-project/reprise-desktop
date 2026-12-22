@@ -328,6 +328,9 @@ impl listview::Rows for DetailsRows<'_> {
             .and_then(|e| list_icon(e, slot, s))
             .map(|c| &**c)
     }
+    fn broken(&self, row: usize) -> bool {
+        self.0.get(row).is_some_and(|e| e.broken)
+    }
     fn faded(&self, row: usize) -> bool {
         self.0.get(row).is_some_and(|e| e.cut || e.hidden)
     }

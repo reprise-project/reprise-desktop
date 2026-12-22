@@ -217,7 +217,11 @@ impl Explorer {
         let icon = (e.icon48.as_ref())
             .or(e.icon32.as_ref())
             .or(e.icon.as_ref())?;
-        Some((**icon).clone())
+        let mut icon = (**icon).clone();
+        if e.broken {
+            reprisekit::art::brokenmark::put_on(&mut icon);
+        }
+        Some(icon)
     }
 }
 
@@ -239,6 +243,7 @@ mod tests {
             path: PathBuf::from("/tmp").join(name),
             is_dir,
             is_link: false,
+            broken_link: false,
             exec: false,
             program: None,
             hidden: false,

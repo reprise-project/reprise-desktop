@@ -1623,6 +1623,7 @@ mod tests {
             path: std::path::PathBuf::from("/tmp").join(name),
             is_dir,
             is_link: false,
+            broken_link: false,
             exec: false,
             program: None,
             hidden: false,

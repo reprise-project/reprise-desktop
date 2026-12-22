@@ -33,6 +33,7 @@ fn ascending_puts_folders_first_and_descending_reverses_it_all() {
 fn a_symlink_to_a_folder_sorts_among_the_files() {
     let link = Item {
         is_link: true,
+        broken_link: false,
         ..item("b link", true, 7, "Shortcut", Some(5))
     };
     let items = [

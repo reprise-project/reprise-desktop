@@ -70,8 +70,11 @@ impl Explorer {
         if self.place == Place::Computer || (moved && self.place == Place::RecycleBin) {
             return closed.and(self.refresh(ctx));
         }
-        self.sync_drives(ctx);
-        closed.and(Reply::redraw())
+        let r = match self.sync_drives(ctx) {
+            true => self.relist_links(ctx),
+            false => Reply::redraw(),
+        };
+        closed.and(r)
     }
 
     pub(crate) fn selected_unmounted(&self) -> Option<Volume> {
@@ -543,8 +546,10 @@ impl Explorer {
             return self.refresh(ctx);
         }
         self.mounts_seen.clear();
-        self.sync_drives(ctx);
-        Reply::redraw()
+        match self.sync_drives(ctx) {
+            true => self.relist_links(ctx),
+            false => Reply::redraw(),
+        }
     }
 
     /// The volume Rename relabels for Computer's row `i`: one whose file system UDisks2 can label

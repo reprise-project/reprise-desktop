@@ -245,14 +245,19 @@ pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     faded(e, icon)
 }
 
-/// `icon`, faded to half (a copy) when `e` is cut or hidden.
+/// `icon`, with the mark of a broken link and faded to half (a copy) when `e` is cut or hidden.
 pub(crate) fn faded<'a>(e: &Entry, icon: Option<&'a Canvas>) -> Option<Cow<'a, Canvas>> {
     let icon = icon?;
-    if !e.cut && !e.hidden {
+    if !e.cut && !e.hidden && !e.broken {
         return Some(Cow::Borrowed(icon));
     }
     let mut icon = icon.clone();
-    icon.fade(1, 2);
+    if e.broken {
+        crate::art::brokenmark::put_on(&mut icon);
+    }
+    if e.cut || e.hidden {
+        icon.fade(1, 2);
+    }
     Some(Cow::Owned(icon))
 }
 
@@ -1073,6 +1078,20 @@ mod tests {
                 faded & 0xFF > 0x40,
                 "half the icon's alpha lets the white through: {faded:08x}"
             );
+        }
+    }
+
+    #[test]
+    fn a_broken_link_is_marked_in_every_view() {
+        for mode in [Mode::Icons, Mode::Tiles, Mode::Thumbnails, Mode::List] {
+            let mut sv = iconed(2, mode);
+            sv.entries[0].link = true;
+            sv.entries[0].icon = Some(std::rc::Rc::new(square(16, Color::rgb(0, 0, 255))));
+            let area = Rect::new(0, 0, 400, 300);
+            let (whole, ..) = render(&sv, area);
+            sv.entries[0].broken = true;
+            let (marked, ..) = render(&sv, area);
+            assert!(whole.pixels != marked.pixels, "{mode:?}");
         }
     }
 

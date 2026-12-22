@@ -395,6 +395,7 @@ mod tests {
             path: Path::new("/f").join(name),
             is_dir: dir,
             is_link: false,
+            broken_link: false,
             exec: false,
             program: None,
             hidden: false,

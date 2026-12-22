@@ -896,6 +896,33 @@ fn a_drive_scan_that_answers_late_lands_on_a_later_wake() {
     );
 }
 
+#[test]
+fn a_link_to_a_drive_loses_its_mark_once_the_drive_is_mounted() {
+    use reprisefs::udisks::{Snapshot, Volume};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let drive = tempfile::tempdir().expect("a temp dir");
+    let photos = drive.path().join("Photos");
+    std::os::unix::fs::symlink(&photos, dir.path().join("Photos")).expect("link");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    assert!(ex.items[0].broken_link);
+
+    std::fs::create_dir(&photos).expect("mkdir");
+    ex.mounts_seen.clear();
+    let stick = Volume {
+        device: "/dev/sdz1".into(),
+        mounts: vec![drive.path().to_path_buf()],
+        ..Default::default()
+    };
+    let snap = Snapshot {
+        volumes: vec![stick],
+        ..Default::default()
+    };
+    ex.volumes_changed(snap, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| !ex.items[0].broken_link);
+    assert!(ex.items[0].is_dir);
+}
+
 /// The opening drive scan runs on a listing thread too: a window opened while a mount does not
 /// answer lists its folder and takes the drives on the wake after the scan lands.
 #[test]

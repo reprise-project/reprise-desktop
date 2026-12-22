@@ -111,6 +111,7 @@ mod tests {
             path: std::path::Path::new("/tmp").join(name),
             is_dir: false,
             is_link: false,
+            broken_link: false,
             exec,
             program: None,
             hidden: false,
