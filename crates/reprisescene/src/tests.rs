@@ -1972,6 +1972,42 @@ fn a_canvas_set_within_a_box_compares_and_damages_only_there() {
 }
 
 #[test]
+fn a_patch_changes_only_its_box_of_the_shown_canvas() {
+    let mut s = TestScene::new();
+    let root = s.root();
+    let b = s.buffer_create(root);
+    s.set_position(b, 10, 10);
+    assert!(
+        s.buffer_patch_canvas(b, (0, 0).into(), &[1; 4], 2)
+            .is_empty(),
+        "no canvas to patch"
+    );
+    let mut whole: Vec<u32> = (0..20 * 10).collect();
+    s.buffer_set_canvas(b, &whole, 20, 10);
+    let mut t = Tracker::new(100, 100, 1.0);
+    t.frame(&s);
+    // 4x3 at (17, 8): its last column and row are past the canvas.
+    let mut patch = vec![0; 4 * 3];
+    for y in 0..2 {
+        for x in 0..3 {
+            patch[y * 4 + x] = whole[(8 + y) * 20 + 17 + x];
+        }
+    }
+    let patched = |s: &mut TestScene, p: &[u32]| s.buffer_patch_canvas(b, (17, 8).into(), p, 4);
+    assert!(patched(&mut s, &patch).is_empty(), "the pixels shown");
+    assert!(t.frame(&s).is_empty());
+    patch[4 + 1] = 7777;
+    let one = Rectangle::new((18, 9).into(), (1, 1).into());
+    assert_eq!(patched(&mut s, &patch), one);
+    assert!(covers_exactly(&t.frame(&s), &[prect(28, 19, 1, 1)]));
+    whole[9 * 20 + 18] = 7777;
+    assert!(
+        s.buffer_set_canvas(b, &whole, 20, 10).is_empty(),
+        "every other pixel stayed"
+    );
+}
+
+#[test]
 fn a_canvas_set_within_two_boxes_damages_each_apart() {
     let mut s = TestScene::new();
     let root = s.root();
