@@ -27,7 +27,7 @@ use crate::{
     compositor::{SceneOwner, State},
     glass::GlassCtx,
     livepreview::{TextureSlot, ThumbId},
-    offscreen::Target,
+    offscreen::{Target, physical_size},
     raster::Rect,
     switcherview::Entry,
     taskbar::TaskbarHit,
@@ -103,6 +103,8 @@ struct Pic {
     card: Rc<reprisefx::FlipCard>,
     slot: TextureSlot,
     thumb: Option<ThumbId>,
+    /// `thumb`'s size, device pixels.
+    px: (i32, i32),
     still: bool,
     /// The desktop's live picture while its card is drawn; `slot` shows
     /// its texture.
@@ -120,6 +122,15 @@ impl Stack {
         self.reveal.is_none()
     }
 
+    /// The size of entry `k`'s picture against what it shows: 1 for a card that flies to or from
+    /// the desktop, else the most the stack draws it at.
+    fn picture_scale(&self, k: usize) -> f64 {
+        match self.flats[k] {
+            Some(_) => 1.0,
+            None => flip::stack_scale(self.local(), self.sizes[k], &GEOMETRY).min(1.0),
+        }
+    }
+
     fn moving(&self, now: Instant) -> bool {
         !self.out.settled(now) || !self.roll.settled(now) || !self.shade.settled(now)
     }
@@ -131,6 +142,7 @@ impl Pic {
             card: Rc::new(reprisefx::FlipCard::new()),
             slot: TextureSlot::default(),
             thumb: None,
+            px: (0, 0),
             still: false,
             desk: None,
         }
@@ -356,6 +368,7 @@ impl State {
             self.switcher.cards = true;
             self.cards_changed();
         }
+        self.keep_textures();
         self.flip_moved();
         crate::taskpreview::release(self);
         self.overview_drop_held();
@@ -620,17 +633,19 @@ impl State {
             &GEOMETRY,
         );
         let scale = st.output.current_scale().fractional_scale();
-        let (entries, sizes, dims) = (st.entries.clone(), st.sizes.clone(), st.dims.clone());
+        let (entries, dims) = (st.entries.clone(), st.dims.clone());
+        let pictures: Vec<(i32, i32)> = (st.sizes.iter().enumerate())
+            .map(|(k, &size)| {
+                let px = physical_size(size.into(), scale * st.picture_scale(k));
+                (px.w, px.h)
+            })
+            .collect();
         let shade = st.shade.value(now) as f32;
         for dim in dims {
             self.scene.set_opacity(dim, shade);
         }
-        for (k, (&e, &size)) in entries.iter().zip(&sizes).enumerate() {
+        for (k, (&e, px)) in entries.iter().zip(pictures).enumerate() {
             let drawn = cards.iter().any(|c| c.entry == k);
-            let px = (
-                ((f64::from(size.0) * scale).round() as i32).max(1),
-                ((f64::from(size.1) * scale).round() as i32).max(1),
-            );
             self.place_flip_picture(leaving, k, e, drawn, px);
         }
         let sw = &mut self.switcher;
@@ -659,7 +674,8 @@ impl State {
 
     /// Give entry `k` (`e`) its picture at `px` device pixels when its
     /// card is `drawn`, or take a live one down when not: a window or
-    /// the desktop live, a dialog as a still made once.
+    /// the desktop live, a dialog as a still made once. A window's is made
+    /// again when `px` grew past it (a minimized one that is to land).
     fn place_flip_picture(
         &mut self,
         leaving: bool,
@@ -680,15 +696,24 @@ impl State {
             }
             return;
         }
-        if pic.thumb.is_some() || pic.still || pic.desk.is_some() {
+        let small = pic.px.0 < px.0 || pic.px.1 < px.1;
+        if (pic.thumb.is_some() && !small) || pic.still || pic.desk.is_some() {
             return;
         }
         let slot = pic.slot.clone();
         match e {
             Entry::Window(w) => {
-                let thumb = self.whole_thumb_create(w, px, slot);
+                let Some(thumb) = self.whole_thumb_create(w, px, slot) else {
+                    return;
+                };
+                let mut old = None;
                 if let Some(pic) = self.flip_pic(leaving, k) {
-                    pic.thumb = thumb;
+                    old = pic.thumb.replace(thumb);
+                    pic.px = px;
+                }
+                // After the new picture, so a hidden window is never suspended in between.
+                if let Some(old) = old {
+                    self.thumb_drop(old);
                 }
             }
             Entry::Dialog(id) => {
@@ -736,12 +761,14 @@ impl State {
     }
 
     /// What the desktop's picture covers for the open stack, or the
-    /// leaving one: the output's layout box, and its scale.
+    /// leaving one: the output's layout box, and the scale it draws at.
     fn flip_desktop_view(&self, leaving: bool) -> Option<(Rect, f64)> {
         let sw = &self.switcher;
         let st = if leaving { &sw.leaving } else { &sw.stack };
         let st = st.as_ref()?;
-        Some((st.area, st.output.current_scale().fractional_scale()))
+        let k = st.entries.iter().position(|&e| e == Entry::Desktop)?;
+        let scale = st.output.current_scale().fractional_scale();
+        Some((st.area, scale * st.picture_scale(k)))
     }
 
     /// A frame of the stack's output: the desktop's live picture of the
@@ -908,6 +935,7 @@ impl State {
         if sw.cards && sw.stack.is_none() && sw.leaving.is_none() {
             self.switcher.cards = false;
             self.cards_changed();
+            self.free_textures();
         }
         crate::access::touch(self);
         let p = self.pointer_location();
@@ -1398,6 +1426,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_card_that_lands_on_no_window_is_pictured_no_larger_than_the_stack_draws_it() {
+        let mut h = glass();
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "one", 300, 200).id;
+        let b = h.map_toplevel(&mut c, "two", 300, 200).id;
+        h.state.set_minimized(a, true);
+        h.state.open_flip(crate::keys::MOD_LOGO);
+        h.state.flip_reveal();
+        let picture = |h: &Harness, leaving: bool, e: Entry| {
+            let sw = &h.state.switcher;
+            let st = if leaving { &sw.leaving } else { &sw.stack };
+            let st = st.as_ref().expect("a stack");
+            let k = st.entries.iter().position(|&x| x == e).expect("its card");
+            (st.pics[k].px, st.sizes[k], st.picture_scale(k))
+        };
+        let half_open = std::time::Duration::from_millis(u64::from(super::OPEN_MS / 2));
+        h.state.flip_draw(false, Instant::now() + half_open);
+        let (px, size, _) = picture(&h, false, Entry::Window(b));
+        assert_eq!(px, size, "the shown one flies from its window at full size");
+        let (px, size, _) = picture(&h, false, Entry::Window(a));
+        assert!(
+            px.0 > size.0 / 2 && px.0 < size.0 * 4 / 5,
+            "the minimized one fades in where it stands: {px:?} of {size:?}"
+        );
+        let (_, _, scale) = picture(&h, false, Entry::Desktop);
+        assert!(scale > 0.4 && scale < 0.7, "so does the desktop: {scale}");
+        let st = h.state.switcher.stack.as_ref().unwrap();
+        let k = st.entries.iter().position(|&e| e == Entry::Window(a));
+        h.state.flip_select(k.unwrap());
+        h.state.switcher_commit();
+        h.state.flip_draw(true, Instant::now());
+        let (px, size, _) = picture(&h, true, Entry::Window(a));
+        assert_eq!(px, size, "picked, it lands on its window at full size");
+        assert_eq!(h.state.thumbs_of(a), 1, "the smaller picture went");
+    }
+
+    #[test]
+    fn a_closed_stacks_pictures_are_freed_unless_another_shows_first() {
+        let mut h = glass();
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "one", 300, 200);
+        let open = |h: &mut Harness| {
+            h.state.open_flip(crate::keys::MOD_LOGO);
+            h.state.flip_reveal();
+        };
+        open(&mut h);
+        assert!(h.state.freeing.is_none());
+        h.state.switcher_cancel();
+        assert!(h.state.freeing.is_some(), "closed");
+        h.state.open_flip(crate::keys::MOD_LOGO);
+        h.state.switcher_cancel();
+        assert!(h.state.freeing.is_some(), "a tap shows no stack");
+        open(&mut h);
+        assert!(h.state.freeing.is_none(), "open again");
+        h.state.switcher_cancel();
     }
 
     #[test]

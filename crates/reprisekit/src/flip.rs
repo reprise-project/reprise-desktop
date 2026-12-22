@@ -23,6 +23,19 @@ impl Homography {
         ))
     }
 
+    /// The most a short line at `(u, v)` grows on the way, whichever way it runs.
+    fn stretch(&self, u: f64, v: f64) -> f64 {
+        let [a, b, c] = self.0;
+        let at = |r: [f64; 3]| r[0] * u + r[1] * v + r[2];
+        let (x, y, w) = (at(a), at(b), at(c));
+        let d = |r: [f64; 3], p: f64, k: usize| (r[k] * w - p * c[k]) / (w * w);
+        let (xu, xv, yu, yv) = (d(a, x, 0), d(a, x, 1), d(b, y, 0), d(b, y, 1));
+        // The larger singular value of the map's derivative there.
+        let sum = xu * xu + xv * xv + yu * yu + yv * yv;
+        let det = xu * yv - xv * yu;
+        ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
+    }
+
     /// The map `(u, v)` to `(sx·u + tx, sy·v + ty)`: a change of units or
     /// origin on either side of a card's map.
     pub fn affine(sx: f64, sy: f64, tx: f64, ty: f64) -> Homography {
@@ -194,6 +207,20 @@ pub fn fly(
         .collect();
     cards.sort_by(|a, b| b.0.total_cmp(&a.0));
     cards.into_iter().map(|(_, c)| c).collect()
+}
+
+/// The most screen pixels a pixel of a `size` picture takes, each way, anywhere in the stack
+/// [`layout`] draws in `area`: a card drawn only there needs its picture no larger than this
+/// share of its size. A card on its way to or from the desktop ([`Pose::flat`]) reaches 1.
+pub fn stack_scale(area: Rect, size: (i32, i32), g: &Geometry) -> f64 {
+    // A card is last seen half a step forward of the front, as it leaves; the perspective
+    // scale of a plane peaks at a corner.
+    let m = Pose::stack(area, size, -0.5, 1, g).homography(area, size, g);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+        .iter()
+        .map(|&(u, v)| m.stretch(u, v))
+        .fold(0.0, f64::max)
 }
 
 /// The position that holds the stack still as entry `k` of `n` leaves
@@ -508,6 +535,30 @@ mod tests {
         for c in &corners {
             assert!(close(*c, corners[0]), "{corners:?}");
         }
+    }
+
+    #[test]
+    fn no_card_of_a_stack_draws_a_picture_larger_than_its_stack_scale() {
+        for size in [(300, 200), (800, 500), (1920, 1080), (600, 1000)] {
+            let most = stack_scale(HD, size, &GEOMETRY);
+            let mut drawn = 0.0f64;
+            for n in [1, 2, 5, 8, 10, 14] {
+                for step in 0..n * 20 {
+                    let pos = step as f64 / 20.0;
+                    for c in layout(HD, &vec![size; n], pos, &GEOMETRY) {
+                        let (w, h) = (f64::from(size.0), f64::from(size.1));
+                        for (u, v) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w / 2.0, h / 2.0)] {
+                            drawn = drawn.max(c.to_screen.stretch(u, v));
+                        }
+                    }
+                }
+            }
+            assert!(drawn <= most + 1e-9, "{size:?}: {drawn} past {most}");
+            assert!(drawn > most * 0.95, "{size:?}: {drawn} far under {most}");
+            assert!(most < 0.8, "{size:?}: {most}");
+        }
+        let flat = Pose::flat(Rect::new(10, 20, 300, 200)).homography(HD, (300, 200), &GEOMETRY);
+        assert!((flat.stretch(150.0, 100.0) - 1.0).abs() < 1e-9);
     }
 
     #[test]
