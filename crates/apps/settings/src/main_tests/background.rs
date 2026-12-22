@@ -768,3 +768,34 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     a.fill_wallpapers();
     assert!(a.picture_icons.is_empty(), "a picture gone from the list");
 }
+
+/// Glass's own picture leaves the monitor once another program picks Classic, which has none.
+#[test]
+fn the_monitor_drops_the_old_looks_picture_when_the_look_changes_in_the_file() {
+    use reprisekit::controls::form::Screen;
+    let path = tmp("look-external").join("config.toml");
+    let look = |i: &str| std::fs::write(&path, format!("[appearance]\ninterface = \"{i}\"\n"));
+    look("glass").unwrap();
+    let mut a = SettingsApp::open(path.clone(), "us".into());
+    let shows_picture = |a: &mut SettingsApp| {
+        for _ in 0..500 {
+            a.wake();
+            if a.listing.is_none() && a.decoding.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        match a.sheet.pages[Page::Background.index()].item(backgroundpage::MONITOR) {
+            Some(it) => matches!(&it.control, form::Control::Monitor(Screen::Picture(_))),
+            None => panic!("Background has a monitor"),
+        }
+    };
+    a.want_preview();
+    assert!(shows_picture(&mut a), "Glass's picture");
+    look("classic").unwrap();
+    a.config_changed();
+    assert!(!shows_picture(&mut a), "Classic's plain colour");
+    look("glass").unwrap();
+    a.config_changed();
+    assert!(shows_picture(&mut a), "Glass's picture again");
+}
