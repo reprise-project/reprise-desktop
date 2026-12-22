@@ -129,8 +129,8 @@ pub const STRIP_PX: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 96, 128];
 pub struct Strip {
     name: &'static str,
     png: &'static [u8],
-    /// Empty until the first [`Strip::at`].
-    decoded: Mutex<Vec<Canvas>>,
+    /// A cell per size, each filled by the first [`Strip::at`] that draws from it.
+    decoded: Mutex<[Option<Canvas>; STRIP_PX.len()]>,
 }
 
 impl Strip {
@@ -138,7 +138,7 @@ impl Strip {
         Strip {
             name,
             png,
-            decoded: Mutex::new(Vec::new()),
+            decoded: Mutex::new([const { None }; STRIP_PX.len()]),
         }
     }
 
@@ -146,28 +146,28 @@ impl Strip {
     /// to fit; past the largest, that one enlarged nearest-neighbour.
     pub fn at(&'static self, px: i32) -> Canvas {
         let px = px.max(1) as u32;
-        let mut cells = lock(&self.decoded);
-        if cells.is_empty() {
-            *cells = self.decode();
-        }
         let i = (STRIP_PX.iter())
             .position(|&side| side >= px)
             .unwrap_or(STRIP_PX.len() - 1);
-        cells[i].resample_box(px, px)
+        lock(&self.decoded)[i]
+            .get_or_insert_with(|| self.decode(i))
+            .resample_box(px, px)
     }
 
     /// Drops the decoded pictures; the next [`Strip::at`] decodes them again.
     pub fn forget(&self) {
-        *lock(&self.decoded) = Vec::new();
+        *lock(&self.decoded) = [const { None }; STRIP_PX.len()];
     }
 
     #[cfg(test)]
-    pub(crate) fn is_decoded(&self) -> bool {
-        !lock(&self.decoded).is_empty()
+    pub(crate) fn decoded_sizes(&self) -> Vec<u32> {
+        let cells = lock(&self.decoded);
+        cells.iter().flatten().map(|c| c.width).collect()
     }
 
-    /// Panics with the file's name on a file that is not a strip: the bytes are compiled in.
-    fn decode(&self) -> Vec<Canvas> {
+    /// The cell of [`STRIP_PX`]'s size `i`. Panics with the file's name on a file that is not a
+    /// strip: the bytes are compiled in.
+    fn decode(&self, i: usize) -> Canvas {
         let (w, h, rgba) = read_png("strip", self.name, self.png);
         let tall = STRIP_PX[STRIP_PX.len() - 1];
         if w != STRIP_PX.iter().sum::<u32>() || h != tall {
@@ -181,16 +181,11 @@ impl Strip {
             let [r, g, b, a] = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
             crate::icon::premultiply(u32::from_be_bytes([a, r, g, b]))
         };
-        let mut left = 0;
-        (STRIP_PX.iter())
-            .map(|&side| {
-                let pixels = (0..side * side)
-                    .map(|i| px(left + i % side, i / side))
-                    .collect();
-                left += side;
-                Canvas::from_pixels(side, side, pixels)
-            })
-            .collect()
+        let (left, side) = (STRIP_PX[..i].iter().sum::<u32>(), STRIP_PX[i]);
+        let pixels = (0..side * side)
+            .map(|i| px(left + i % side, i / side))
+            .collect();
+        Canvas::from_pixels(side, side, pixels)
     }
 }
 

@@ -751,7 +751,7 @@ mod tests {
         // Another test may decode the shared picture again between the two.
         let dropped = (0..100).any(|_| {
             forget(Interface::Classic);
-            !classic::trayart::SET.bell.is_decoded()
+            classic::trayart::SET.bell.decoded_sizes().is_empty()
         });
         assert!(dropped, "the notification area's pictures");
         assert!(caption.upgrade().is_none(), "the caption renderer");
