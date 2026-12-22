@@ -46,14 +46,18 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 const CLIENT: (i32, i32) = (620, 460);
 const MARGIN: i32 = 8;
 const PATH_Y: i32 = 40;
 const STATUS_Y: i32 = 58;
+const DISK_Y: i32 = 76;
+/// The lines of text over the list.
+const LINES: [(&str, i32); 3] = [("path", PATH_Y), ("status", STATUS_Y), ("disk", DISK_Y)];
 /// Where the list starts and how much room it leaves under it, at 100% text.
-const LIST_Y: i32 = 78;
+const LIST_Y: i32 = 96;
 fn columns() -> [(String, i32, bool); 4] {
     [
         (tr!("column-name"), 240, false),
@@ -173,6 +177,8 @@ struct DiskUsage {
     /// The folder counted, and when its count started.
     root: PathBuf,
     started: Instant,
+    /// The `(total, free)` bytes of the disk `root` is on, once a thread has read them.
+    disk: Arc<OnceLock<(u64, u64)>>,
     /// The folder shown, at or under `root`.
     at: PathBuf,
     back: Vec<PathBuf>,
@@ -211,8 +217,8 @@ struct DiskUsage {
     cleaning: bool,
 }
 
-/// The window's form: the buttons, unless a command bar stands in for them, then the path and the
-/// status line.
+/// The window's form: the buttons, unless a command bar stands in for them, then the path, the
+/// status and the disk's space.
 fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
@@ -226,12 +232,9 @@ fn buttons(bar: bool) -> Vec<Item> {
         ));
         x += w + 6;
     }
-    items.push(Item::label("path", Rect::new(MARGIN, PATH_Y, 0, 13), ""));
-    items.push(Item::label(
-        "status",
-        Rect::new(MARGIN, STATUS_Y, 0, 13),
-        "",
-    ));
+    for (id, y) in LINES {
+        items.push(Item::label(id, Rect::new(MARGIN, y, 0, 13), ""));
+    }
     items
 }
 
@@ -255,6 +258,7 @@ impl DiskUsage {
             scan: None,
             root: root.clone(),
             started: Instant::now(),
+            disk: Arc::default(),
             at: root,
             back: Vec::new(),
             sort: (Sort::Size, false),
@@ -290,6 +294,15 @@ impl DiskUsage {
         let Some(waker) = self.waker.clone() else {
             return;
         };
+        self.disk = Arc::default();
+        let (disk, on, w) = (self.disk.clone(), root.clone(), waker.clone());
+        // Off this thread: statvfs hangs on a dead mount.
+        std::thread::spawn(move || {
+            if let Some(space) = reprisefs::places::statvfs_totals(&on) {
+                let _ = disk.set(space);
+                w.wake();
+            }
+        });
         let w = waker.clone();
         self.scan = Some(Scan::start(&root, SCAN_THREADS, move || w.wake()));
         self.started = Instant::now();
@@ -388,6 +401,8 @@ impl DiskUsage {
         self.list.view.selection.set_only(keep);
         self.form.set_text("path", &self.at.display().to_string());
         self.form.set_text("status", &status);
+        self.form
+            .set_text("disk", &model::disk(self.disk.get().copied()));
         self.form.set_enabled("back", !self.back.is_empty());
         self.form.set_enabled("up", self.at.parent().is_some());
         self.form.set_enabled("cleanup", !self.cleaning);
@@ -424,11 +439,11 @@ impl DiskUsage {
         self.sync();
     }
 
-    /// Stretches the path and status lines across the client area, inside the margins, and
+    /// Stretches the [`LINES`] across the client area, inside the margins, and
     /// widens the Size column to show its words whole once per font and text size.
     fn flow(&mut self, ctx: &Ctx) {
         let w = (ctx.forms().text.within(ctx.size.0) - 2 * MARGIN).max(0);
-        for id in ["path", "status"] {
+        for (id, _) in LINES {
             if let Some(it) = self.form.item_mut(id) {
                 it.rect.width = w;
             }

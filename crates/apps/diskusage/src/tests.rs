@@ -30,6 +30,21 @@ fn counted(root: &Path) -> DiskUsage {
     d
 }
 
+#[test]
+fn a_line_over_the_list_gives_the_disks_size_and_free_space() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = counted(t.path());
+    wake_until(&mut d, "the disk is read", |d| d.disk.get().is_some());
+    d.sync();
+    let line = format!("{:?}", d.form.item("disk").unwrap().control);
+    assert!(line.contains(" on this disk"), "{line}");
+    let size = reprisefs::props::short_size(d.disk.get().unwrap().0);
+    assert!(line.contains(&format!("free of {size}")), "{line}");
+    let read = d.disk.clone();
+    d.rescan(t.path().to_path_buf());
+    assert!(!Arc::ptr_eq(&read, &d.disk), "a new count reads it again");
+}
+
 fn names(d: &DiskUsage) -> Vec<&str> {
     d.list
         .view
@@ -616,6 +631,9 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
     );
 }
 
+/// The drawn windows' disk line, whatever disk the tests run on.
+const DISK: &str = "100 GB free of 255 GB on this disk";
+
 /// The window in each look at 100% over three files, the second picked, its path fixed, and the
 /// Clean Up box over it with every part counted.
 fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
@@ -653,6 +671,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             d.adopt(&ctx.forms());
             d.flow(&ctx);
             d.form.set_text("path", "/home/u/Videos");
+            d.form.set_text("disk", DISK);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             d.draw_main(&mut c, &ctx);
             let mut b = Canvas::new(size.0 as u32, size.1 as u32);
@@ -961,6 +980,7 @@ fn glass_states() -> Vec<(String, Canvas)> {
                 set(&mut d);
                 d.flow(&ctx);
                 d.form.set_text("path", "/home/u/Videos");
+                d.form.set_text("disk", DISK);
                 let mut c = Canvas::with_scale(w as u32, CLIENT.1 as u32, s);
                 d.draw_main(&mut c, &ctx);
                 out.push((format!("{name} {mode:?} {s}"), c));
