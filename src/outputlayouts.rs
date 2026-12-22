@@ -23,6 +23,9 @@ pub struct SavedLayouts {
     /// The connected set's primary connector as its layout saves it; None while `[[outputs]]`
     /// decides. A reload of `[[outputs]]` keeps it unless the reload moved `primary`.
     primary: Option<String>,
+    /// The first connector to stand as the primary with neither naming one: it is the primary
+    /// again after it left the layout and came back.
+    stood_first: Option<String>,
     /// The `[[outputs]]` fingerprint the file carries when no one else changed it: the config's
     /// at start, then each save's or refusal's.
     seen: Option<String>,
@@ -47,6 +50,7 @@ impl Default for SavedLayouts {
             set: Vec::new(),
             active: None,
             primary: None,
+            stood_first: None,
             seen: None,
             refused: Vec::new(),
             path: file(),
@@ -373,6 +377,10 @@ impl State {
         }
         if std::mem::take(&mut self.saved_layouts.owed) {
             self.saved_layouts.set.clear();
+            // The primary the owed layout names is no new pick.
+            if let Some(view) = self.desktop.as_mut() {
+                view.laid_under = None;
+            }
             self.monitors_changed();
         }
     }
@@ -399,6 +407,26 @@ impl State {
 
     pub fn saved_primary(&self) -> Option<&str> {
         self.saved_layouts.primary()
+    }
+
+    /// The connector of the computer's primary output, in the layout or not: the saved layout's,
+    /// else the one `[[outputs]]` names, else the first that stood as one.
+    pub(crate) fn primary_name(&self) -> Option<&str> {
+        (self.saved_primary())
+            .or_else(|| self.config.primary_output_name())
+            .or(self.saved_layouts.stood_first.as_deref())
+    }
+
+    /// The outputs are placed: notes the primary while nothing names one (`primary_name`).
+    pub(crate) fn note_primary(&mut self) {
+        if self.primary_name().is_none() {
+            self.saved_layouts.stood_first = self.console_primary().map(|o| o.name());
+        }
+    }
+
+    /// The connected set as last looked up: monitor ids with their connectors.
+    pub(crate) fn connected_monitors(&self) -> &[(String, String)] {
+        &self.saved_layouts.set
     }
 
     /// `[[outputs]]` changed and was applied: it decides until the arrangement it leaves is saved
@@ -511,7 +539,7 @@ impl State {
         if !heads.iter().any(|h| h.enabled) {
             return;
         }
-        let named = (self.saved_primary()).or_else(|| self.config.primary_output_name());
+        let named = self.primary_name();
         let primary = (heads.iter())
             .map(|h| &h.output)
             .find(|o| named == Some(o.name().as_str()))

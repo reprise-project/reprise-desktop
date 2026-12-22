@@ -14,6 +14,10 @@
 //! - Layout, Arrange Icons By and Auto Arrange run on each output alone; arranging keeps each
 //!   icon's output. A drop, a paste or a New item lands on the output under the pointer or the
 //!   menu.
+//! - When the person picks another primary output, Auto Arrange takes every icon there; without it
+//!   each icon stays on the output it is on: one that flowed on from a full output on the one it
+//!   stands on, another with no output on record on the old primary. An output that comes or goes
+//!   changes no icon's output on record.
 //! - The arrow keys pick the nearest icon in a 90-degree cone over the whole layout
 //!   ([`crate::desktop::move_selection`]): Right from an output's last column reaches the nearest
 //!   icon on the output to its right. Home, End and type-ahead read down the columns, left to
@@ -30,6 +34,7 @@ use smithay::output::Output;
 use crate::{
     compositor::State,
     desktop,
+    desktopview::DesktopView,
     outputset::MonitorId,
     raster::{Rect, Target},
 };
@@ -57,6 +62,55 @@ pub(crate) struct Desk {
     pub scale: i32,
     /// The target its cells draw for; `scale` is `target.scale()`.
     pub target: Target,
+}
+
+/// What the desktop was laid out under, to tell a primary output the person picked from one that
+/// changed as outputs came or went ([`DesktopView::settle_primary`]).
+#[derive(Debug)]
+pub(crate) struct LaidUnder {
+    /// The connected monitors ([`State::connected_monitors`]).
+    set: Vec<(String, String)>,
+    /// [`State::primary_name`].
+    named: Option<String>,
+    /// The connector of the primary, on or off: the one named while connected, else the one
+    /// standing in.
+    primary: Option<String>,
+    /// The first desk, where the icons with no output on record stand.
+    screen: MonitorId,
+    /// The icons that flowed on from their own full desk, with the cell each stands in.
+    pub(super) strayed: Vec<(String, DeskCell)>,
+}
+
+impl DesktopView {
+    /// Before each layout, whatever changed the primary: settles the icons' outputs when the
+    /// person picked another one since the last layout (the rules above).
+    pub(super) fn settle_primary(&mut self, now: LaidUnder) {
+        let picked = self.laid_under.as_ref().is_some_and(|was| {
+            was.set == now.set && was.named != now.named && was.primary != now.primary
+        });
+        let was = self.laid_under.replace(now);
+        let Some(was) = was.filter(|_| picked) else {
+            return;
+        };
+        if self.auto_arrange {
+            self.screens.clear();
+            self.parked_screens.clear();
+        } else {
+            for (name, at) in was.strayed {
+                self.positions.insert(name.clone(), at.cell);
+                self.screens.extend(at.screen.map(|s| (name, s)));
+            }
+            let placed = self.positions.keys().cloned();
+            let shown = self.entries.iter().map(|e| e.cell_key().into());
+            for name in placed.chain(shown).collect::<Vec<String>>() {
+                (self.screens.entry(name)).or_insert_with(|| was.screen.clone());
+            }
+            for name in self.parked.keys() {
+                (self.parked_screens.entry(name.clone())).or_insert_with(|| was.screen.clone());
+            }
+        }
+        self.save();
+    }
 }
 
 /// The desk `screen` names among `desks` ([`crate::outputset::find_monitor`]), the primary (the
@@ -136,6 +190,24 @@ impl State {
             first.screen = id;
         }
         kept
+    }
+
+    /// What the icons are about to be laid out under, on `desks`; None with no desk.
+    pub(super) fn laid_under(&self, desks: &[Desk]) -> Option<LaidUnder> {
+        let set = self.connected_monitors();
+        let named = self.primary_name().map(str::to_string);
+        let there = |name: &String| {
+            set.iter().any(|(_, c)| c == name)
+                || (self.scene.outputs().iter()).any(|o| o.name() == *name)
+        };
+        Some(LaidUnder {
+            set: set.to_vec(),
+            primary: (named.clone().filter(there))
+                .or_else(|| self.console_primary().map(|o| o.name())),
+            named,
+            screen: desks.first()?.screen.clone(),
+            strayed: Vec::new(),
+        })
     }
 
     /// The icon sizes in device px the desks draw at, one per scale, smallest first.

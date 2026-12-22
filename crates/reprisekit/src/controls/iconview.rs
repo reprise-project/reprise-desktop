@@ -113,6 +113,12 @@ pub fn cell_at(cell: Cell, area: Rect, x: i32, y: i32) -> (i32, i32) {
     (col, row)
 }
 
+/// Whether `r`, a rect of [`cell_rect`], is a cell of the grid: not one past its end, though it may
+/// begin in the strip beside the last whole column.
+pub fn in_grid(cell: Cell, area: Rect, r: Rect) -> bool {
+    area.contains(r.x, r.y) && (r.x - area.x) / cell.w < columns(cell, area) as i32
+}
+
 /// The cell a desktop widget saved at `saved`, a cell of the 100% grid, takes in a grid of
 /// `cell`s: the one holding the saved cell's centre, so a widget keeps its place on the screen
 /// when the grid grows with the text size. Icons save their column and row instead
@@ -241,7 +247,7 @@ pub fn pin_flowed(
     }
     let mut pinned = false;
     for (name, r) in names.iter().zip(cells) {
-        if !positions.contains_key(*name) && area.contains(r.x, r.y) {
+        if !positions.contains_key(*name) && in_grid(cell, area, *r) {
             let at = cell_at(cell, area, r.x, r.y);
             positions.insert(name.to_string(), at);
             pinned = true;

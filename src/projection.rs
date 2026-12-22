@@ -59,11 +59,6 @@ impl State {
         }
     }
 
-    fn primary_name(&self) -> Option<String> {
-        (self.saved_primary().map(str::to_string))
-            .or_else(|| self.config.primary_output_name().map(str::to_string))
-    }
-
     /// What the monitors show now, and how many are connected.
     pub fn projection(&self) -> (Projection, usize) {
         let (_, screens) = self.screens();
@@ -102,7 +97,7 @@ impl State {
             .map(|(h, home)| screen(h, home))
             .collect();
         let primary = self.primary_name();
-        let Some(plan) = projection::plan(&screens, primary.as_deref(), p) else {
+        let Some(plan) = projection::plan(&screens, primary, p) else {
             log::info!("display switcher: {p:?} needs more monitors");
             return;
         };
