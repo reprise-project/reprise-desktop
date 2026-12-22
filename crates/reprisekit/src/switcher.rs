@@ -63,6 +63,21 @@ pub enum Size {
 }
 
 impl Grid {
+    /// The grid with a title size of its own grown with `text`, its band and baseline by as much.
+    pub fn for_text(self, text: TextUnits) -> Grid {
+        let title_px = text.px(self.title_px);
+        let more = title_px as i32 - self.title_px as i32;
+        Grid {
+            title_px,
+            title_baseline: self.title_baseline + more,
+            pad: Insets {
+                top: self.pad.top + more,
+                ..self.pad
+            },
+            ..self
+        }
+    }
+
     /// The grid with its pictures grown for `size` and its cells with them, margins kept.
     pub fn sized(self, size: Size) -> Grid {
         let (num, den) = match size {

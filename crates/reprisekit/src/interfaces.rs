@@ -423,14 +423,14 @@ pub fn draw_task_preview_cells(
 
 pub fn switcher_grid(theme: &Theme) -> switcher::Grid {
     if theme.glass().is_some() {
-        glass::switcher::GRID
+        glass::switcher::GRID.for_text(theme.text)
     } else {
         controls::switcher::CLASSIC
     }
 }
 
 pub fn switcher_icon_grid(theme: &Theme) -> Option<switcher::Grid> {
-    theme.glass().map(|_| glass::switcher::ICON_GRID)
+    (theme.glass()).map(|_| glass::switcher::ICON_GRID.for_text(theme.text))
 }
 
 #[expect(clippy::too_many_arguments)]
