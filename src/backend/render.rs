@@ -811,13 +811,14 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     watch(state);
 }
 
-/// Let go of the swapchain of `head`, whose CRTC was just cleared: the next frame after a power on
-/// allocates again and draws whole.
+/// Let go of the swapchain of `head`, whose CRTC was just cleared, and of its wallpaper's fluid: the
+/// next frame after a power on allocates again and draws whole.
 fn free_buffers(state: &mut State, head: Head) {
     let Some(s) = state.backend.as_ref().and_then(|b| b.surfaces.get(&head)) else {
         return;
     };
     lock(&s.compositor).reset_buffers();
+    state.water.powered_off(&s.output);
     state.free_textures();
 }
 

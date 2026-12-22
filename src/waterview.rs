@@ -302,7 +302,8 @@ impl PaneState {
             return Ok(());
         };
         if self.covered {
-            // Nobody sees the fluid go, and a cover can stay for hours.
+            // It goes at once: a cover can stay for hours, and only a translucent full-screen
+            // window shows it go.
             if self.running {
                 self.still_fluid(profile, now);
             }
@@ -605,6 +606,22 @@ impl WaterCtx {
     /// uncovered desktop pane.
     pub fn prepare(&self, output: &Output, covered: bool, now: Instant) {
         self.prepare_named(&output.name(), covered, now);
+    }
+
+    /// `output` powered off: its fluid lets go of its grids now, as no frame comes to do it.
+    pub fn powered_off(&self, output: &Output) {
+        self.powered_off_named(&output.name(), Instant::now());
+    }
+
+    fn powered_off_named(&self, name: &str, now: Instant) {
+        let Some(profile) = self.style.get().fluid() else {
+            return;
+        };
+        for ((n, _), p) in self.panes.borrow_mut().iter_mut() {
+            if n == name && p.running {
+                p.still_fluid(profile, now);
+            }
+        }
     }
 
     fn prepare_named(&self, name: &str, covered: bool, now: Instant) {
@@ -1820,6 +1837,21 @@ mod tests {
         assert!(!active(&ctx), "held sources are cancelled");
         assert!(!ctx.stir("DP-1", true, |h, ms| h.hover((1.0, 1.0), ms)));
         assert!(!active(&ctx), "no stir while covered");
+    }
+
+    #[test]
+    fn a_powered_off_screens_fluid_stops_at_once() {
+        let ctx = WaterCtx::new();
+        ctx.configure(Water::Ink, [dp1()].into_iter());
+        ctx.stir("DP-1", true, |h, ms| {
+            h.down(Source::Finger(0), (5.0, 5.0), ms)
+        });
+        let running = |ctx: &WaterCtx| ctx.panes.borrow()[&dp1()].running;
+        ctx.powered_off_named("DP-2", Instant::now());
+        assert!(running(&ctx), "another screen's");
+        ctx.powered_off_named("DP-1", Instant::now());
+        assert!(!running(&ctx));
+        assert_eq!(wants(&ctx, false), None, "it asks for no frame");
     }
 
     #[test]
