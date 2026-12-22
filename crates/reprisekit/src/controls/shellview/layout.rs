@@ -125,7 +125,7 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
         Mode::List => {
             let x = lay.controls.text.len(ICON_PX) + listview::NAME_GAP;
             let w = (cell.width - x).max(0);
-            let shown = text.ellipsize(&e.name, w, false, px);
+            let shown = text.ellipsize_name(&e.name, w, false, px);
             Rect::new(
                 cell.x + x,
                 cell.y,

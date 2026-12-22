@@ -819,11 +819,12 @@ fn an_overrunning_label_is_ellipsized_to_the_fixed_column() {
         text.measure(long, false, px) > EXPECTED_LABEL_W,
         "the name must not already fit, or this test proves nothing"
     );
-    let shown = text.ellipsize(long, EXPECTED_LABEL_W, false, px);
+    let shown = text.ellipsize_name(long, EXPECTED_LABEL_W, false, px);
     assert!(shown.text.len() < long.len(), "the shown text is trimmed");
+    let (start, end) = shown.text.split_once("...").expect("an ellipsis");
     assert!(
-        shown.text.ends_with("..."),
-        "an end ellipsis, not a bare cut"
+        long.starts_with(start) && long.ends_with(end) && !end.is_empty(),
+        "cut in the middle, keeping the end"
     );
 
     let r = Rect::new(0, 0, 400, 100);
