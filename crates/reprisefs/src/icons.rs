@@ -167,13 +167,25 @@ pub fn item_icon(
 /// A folder row's own icon from its `.directory`. A drive row's or mount point's top is not read:
 /// the mount may never answer, and a drive wears its drive icon.
 pub fn own_icon(it: &Item) -> Option<String> {
+    if crate::appimage::is(it) {
+        return appimage_icon(it);
+    }
     reads_own_look(it)
         .then(|| crate::meta::folder_icon(&it.path))
         .flatten()
 }
 
-/// A folder row's own icon and picture ([`crate::meta::folder_look`]), read as [`own_icon`] is.
+fn appimage_icon(it: &Item) -> Option<String> {
+    let file = crate::appimage::icon_file(&it.path)?;
+    file.into_os_string().into_string().ok()
+}
+
+/// A folder row's own icon and picture ([`crate::meta::folder_look`]) or an AppImage's icon, read
+/// as [`own_icon`] is.
 pub fn own_look(it: &Item) -> (Option<String>, Option<PathBuf>) {
+    if crate::appimage::is(it) {
+        return (appimage_icon(it), None);
+    }
     match reads_own_look(it) {
         true => crate::meta::folder_look(&it.path),
         false => (None, None),
@@ -184,7 +196,7 @@ fn reads_own_look(it: &Item) -> bool {
     it.is_dir && it.shortcut.is_none() && it.drive.is_none() && !it.mount_root
 }
 
-/// [`item_icon`] with the folder's own icon (`meta::folder_icon`) read beforehand, so a host that
+/// [`item_icon`] with the item's own icon ([`own_look`]) read beforehand, so a host that
 /// must not touch the file system can read it with the listing.
 pub fn item_icon_with(
     it: &Item,
@@ -207,6 +219,9 @@ pub fn item_icon_with(
             }
         }
         return it.drive.map_or("folder", |k| k.icon()).to_string();
+    }
+    if let Some(own) = own.filter(|_| crate::appimage::is(it)) {
+        return own.to_string();
     }
     if it.program.is_some() || it.allow_launching {
         return pick_program_icon(it.mime.as_deref(), &it.path, has);
@@ -401,9 +416,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_listing_entry_picks_its_theme_icon_by_drive_then_mime() {
-        let item = |is_dir: bool, drive: Option<DriveKind>, mime: Option<&str>| Item {
+    fn item(is_dir: bool, drive: Option<DriveKind>, mime: Option<&str>) -> Item {
+        Item {
             name: "a".into(),
             path: PathBuf::from("/tmp/a"),
             is_dir,
@@ -424,7 +438,11 @@ mod tests {
             folder_sized: false,
             trashed: None,
             shortcut: None,
-        };
+        }
+    }
+
+    #[test]
+    fn a_listing_entry_picks_its_theme_icon_by_drive_then_mime() {
         let all = |_: &str| true;
         let icon = |it: &Item| item_icon(it, &[], &all);
         assert_eq!(icon(&item(true, None, None)), "folder");
@@ -453,6 +471,19 @@ mod tests {
             item_icon(&program, &[], &lacks),
             "gnome-mime-application-x-executable"
         );
+    }
+
+    #[test]
+    fn an_appimage_wears_the_icon_read_from_it_and_a_generic_one_until_then() {
+        let tool = Item {
+            program: Some(crate::program::Program::Binary),
+            ..item(false, None, Some(crate::appimage::MIME))
+        };
+        let icon = |it: &Item, own| item_icon_with(it, own, &[], &|_| true);
+        assert_eq!(icon(&tool, Some("/cache/tool.png")), "/cache/tool.png");
+        assert_eq!(icon(&tool, None), "application-x-executable");
+        let text = item(false, None, Some("text/plain"));
+        assert_eq!(icon(&text, Some("/cache/tool.png")), "text-plain");
     }
 
     #[test]

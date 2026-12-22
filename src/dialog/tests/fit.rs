@@ -544,6 +544,7 @@ fn bar_dialogs() -> Vec<Dialog> {
         ),
         Dialog::ask_open("/d/a|b.txt".into(), None, false, &q),
         Dialog::ask_mount("/d/a|b.iso".into()),
+        Dialog::ask_remove_from_start("/d/a|b.AppImage".into()),
         Dialog::confirm_hide(crate::desktop::Place::Computer, "a|b"),
         Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a|b".into()]),
         Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false),

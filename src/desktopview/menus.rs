@@ -362,7 +362,8 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     | Verb::Enqueue
                     | Verb::Sharing
                     | Verb::RunAs
-                    | Verb::Eject => return None,
+                    | Verb::Eject
+                    | Verb::StartMenu(_) => return None,
                 })
             });
             (item, command)

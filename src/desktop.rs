@@ -269,10 +269,13 @@ pub struct Zip {
 
 /// A folder's picture ([`reprisefs::meta::folder_picture`]) and, for one inside the folder, its
 /// modification time and size. One elsewhere may sit on a mount that never answers: no stamp.
+/// Or an AppImage, whose thumbnail is its icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderPicture {
     pub path: PathBuf,
     pub stamp: Option<(std::time::SystemTime, u64)>,
+    /// The icon itself, not a picture standing in a drawn folder.
+    pub whole: bool,
 }
 
 impl FolderPicture {
@@ -282,7 +285,11 @@ impl FolderPicture {
             .then(|| std::fs::symlink_metadata(&path).ok())
             .flatten()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
-        FolderPicture { path, stamp }
+        FolderPicture {
+            path,
+            stamp,
+            whole: false,
+        }
     }
 }
 
@@ -774,6 +781,13 @@ fn entry_with(
             locked: writes && reprisefs::archive::zip_flags_encryption(&path),
         }
     });
+    let picture = (mime.as_deref() == Some(reprisefs::appimage::MIME)).then(|| FolderPicture {
+        path: path.clone(),
+        stamp: meta
+            .as_ref()
+            .and_then(|m| Some((m.modified().ok()?, m.len()))),
+        whole: true,
+    });
     let target = target.unwrap_or_else(|| Target::Open(path.clone()));
     let icon = file_icon(
         mime.as_deref(),
@@ -784,7 +798,7 @@ fn entry_with(
     DesktopEntry {
         label: names::label_for(&file_name, globs, shown),
         allow_launching,
-        picture: None,
+        picture,
         name: file_name,
         icon,
         target,

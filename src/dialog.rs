@@ -437,6 +437,8 @@ pub enum Outcome {
     },
     /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),
+    /// Remove, for the Start menu entry of the AppImage at this path, which is gone.
+    RemoveFromStart(std::path::PathBuf),
     /// The untrusted launcher box's answer for the `.desktop` file at `path`: Allow Launching
     /// while it holds the bytes the box showed and run the plan it showed, or (None) open it in
     /// Notepad.

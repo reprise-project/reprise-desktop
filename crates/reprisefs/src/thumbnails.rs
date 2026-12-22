@@ -128,6 +128,14 @@ impl Thumbnails {
         })
     }
 
+    /// The file of the largest thumbnail (at most 256 px) on disk for `path` as `meta` describes it.
+    pub fn file_of(&self, path: &Path, meta: &Metadata) -> Option<PathBuf> {
+        [256, 128].into_iter().find_map(|edge| {
+            let entry = self.entry(path, edge)?;
+            read_valid(&entry, path, meta, self.volume, max_entry(edge)).map(|_| entry)
+        })
+    }
+
     /// Whether this program failed to thumbnail `path` as `meta`
     /// describes it. A hit counts as a use for the cap.
     pub fn failed(&self, path: &Path, meta: &Metadata) -> bool {

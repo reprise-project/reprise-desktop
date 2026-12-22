@@ -13,6 +13,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'bubblewrap: the jail the thumbnailers, ffprobe and the font preview run in; without it only pictures get thumbnails'
             'papers: PostScript, DjVu and comic book thumbnails in Explorer and the file dialogs (evince-thumbnailer from evince works too); Document Viewer draws PDF ones'
             'ffmpegthumbnailer: video thumbnails in Explorer and the file dialogs'
+            'squashfs-tools: the icon and name inside an AppImage (needs bubblewrap)'
             'mpv: a player for music and videos, recommended in Open With for them'
             'gnome-font-viewer: font thumbnails in Explorer and the file dialogs'
             'libgsf: OpenDocument and Office document thumbnails in Explorer and the file dialogs'
@@ -183,6 +184,7 @@ package() {
   install -Dm644 data/apps/reprise-install.desktop "$pkgdir/usr/share/applications/reprise-install.desktop"
   install -Dm644 data/mime/reprise.xml "$pkgdir/usr/share/mime/packages/reprise.xml"
   install -Dm644 data/thumbnailers/reprise-docview.thumbnailer "$pkgdir/usr/share/thumbnailers/reprise-docview.thumbnailer"
+  install -Dm644 data/thumbnailers/reprise-appimage.thumbnailer "$pkgdir/usr/share/thumbnailers/reprise-appimage.thumbnailer"
   install -Dm644 data/fontconfig/20-reprise-tahoma.conf "$pkgdir/usr/share/fontconfig/conf.avail/20-reprise-tahoma.conf"
   install -Dm644 data/fontconfig/64-reprise-cjk.conf "$pkgdir/usr/share/fontconfig/conf.avail/64-reprise-cjk.conf"
   install -d "$pkgdir/usr/share/fontconfig/conf.default"

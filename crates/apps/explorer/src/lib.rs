@@ -9,6 +9,7 @@ reprisekit::strings!("explorer");
 use reprisekit::tr;
 
 mod acting;
+mod appimage;
 mod bin_props;
 mod browse;
 mod checksums;
@@ -761,6 +762,8 @@ pub struct Explorer {
     /// Files whose thumbnail arrived without the picture's size in this listing: Tiles, which
     /// asks only for the size, asks for them no more.
     no_size: HashSet<PathBuf>,
+    /// The AppImages, as last modified, whose thumbnail landed for their row's icon.
+    icons_made: HashSet<(PathBuf, Option<i64>)>,
     /// Typed address text or the command line's place whose folder is still being checked.
     checking: Option<Checking>,
     /// The place shown when its folder went and the check of what is left
@@ -1645,6 +1648,7 @@ impl Explorer {
             dims_asked: HashSet::new(),
             media: mediaprobe::MediaProbes::default(),
             no_size: HashSet::new(),
+            icons_made: HashSet::new(),
             checking: None,
             going: None,
             following: None,
@@ -1921,6 +1925,7 @@ impl Explorer {
             edit: false,
             background: false,
             allow_launching: false,
+            start_menu: None,
             paste_into_zip: false,
             zip_password: None,
             choose_details: self.folder_columns(),
@@ -5150,6 +5155,15 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     if args.first().is_some_and(|a| a == thumbs::DECODE_FLAG) {
         if let Err(e) = thumbs::serve_decode(&args[1..]) {
             log::warn!("JPEG XL or AVIF thumbnail: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.first().is_some_and(|a| {
+        a == reprisefs::appimage::ICON_FLAG || a == reprisefs::appimage::ENTRY_FLAG
+    }) {
+        if let Err(e) = appimage::serve(&args) {
+            log::warn!("AppImage: {e}");
             std::process::exit(1);
         }
         return;

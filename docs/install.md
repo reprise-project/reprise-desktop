@@ -242,6 +242,6 @@ Missing packages disable only their feature.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.
 - **ffprobe (in `ffmpeg`):** The length of sound and video files, and a song's title, artist, album and track, in Explorer's details panes and the Details columns of Music and Videos folders. Requires `bubblewrap`.
-- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): Document Viewer's own (PDF), `papers` or `evince` (PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office). Requires `bubblewrap`.
+- **Freedesktop thumbnailers:** Extra thumbnails (`[thumbnail_cache] external_thumbnailers`): Document Viewer's own (PDF), `squashfs-tools` (the icon inside an AppImage, and its name and icon for `Add to Start Menu`), `papers` or `evince` (PostScript, DjVu, comics), `ffmpegthumbnailer` (videos), `gnome-font-viewer` (fonts), `libgsf` (OpenDocument and Office). Requires `bubblewrap`.
 - **A media player (`mpv` recommended):** Plays music and videos, including screen recordings. Open With recommends an installed player for the audio and video types its desktop entry declares.
 - **bubblewrap:** Sandboxes freedesktop thumbnailers, ffprobe, JPEG XL thumbnails, and Explorer Space previews for fonts and JPEG XL.

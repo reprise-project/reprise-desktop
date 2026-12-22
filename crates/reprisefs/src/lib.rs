@@ -12,6 +12,7 @@ reprisekit::strings!("reprisefs");
 // Marks the pin crate used for cargo's unused_dependencies lint (see Cargo.toml).
 use repriseapp_pins as _;
 
+pub mod appimage;
 pub mod apps;
 pub mod archive;
 pub mod archivecopy;

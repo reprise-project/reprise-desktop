@@ -249,6 +249,7 @@ fn a_stamped_picture_is_watched_for_its_file_alone() {
         picture: Some(desktop::FolderPicture {
             path: PathBuf::from("/d").join(name).join("cover.png"),
             stamp: stamp.then_some((std::time::UNIX_EPOCH, 3)),
+            whole: false,
         }),
         ..file(name)
     };
@@ -2354,6 +2355,35 @@ fn a_menu_entry_whose_folder_is_gone_says_so() {
         "{}",
         d.text
     );
+}
+
+#[test]
+fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
+    use crate::dialog::Outcome;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let file = crate::harness::scratch().join("gone-tool.AppImage");
+    let entry = reprisefs::appimage::entry_path(&file).expect("a data home");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "").unwrap();
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Tool\nExec=xdg-open {}\n",
+        file.display()
+    );
+    let app = reprisefs::apps::parse_desktop(&text, &"tool.desktop".parse().unwrap()).unwrap();
+    h.state.launch_entry(&app);
+    assert_eq!(
+        asked(&h),
+        [Outcome::RemoveFromStart(file.clone()), Outcome::Close]
+    );
+    let d = &h.state.dialogs.views.last().unwrap().dialog;
+    assert!(d.text.contains("gone-tool.AppImage"), "{}", d.text);
+    assert!(d.message_buttons()[1].2, "Enter cancels");
+    assert!(entry.exists(), "it stays until Remove");
+    h.state.remove_from_start(file);
+    assert!(!entry.exists());
+    assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
 /// A `.desktop` symlink to a program entry is refused with a box that says why, and Allow

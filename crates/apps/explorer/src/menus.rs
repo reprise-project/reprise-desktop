@@ -100,6 +100,8 @@ pub struct MenuState {
     /// The item is an application launcher not allowed to launch yet: the menu has Allow
     /// Launching.
     pub allow_launching: bool,
+    /// The item is a lone AppImage, and whether it is in the Start menu.
+    pub start_menu: Option<bool>,
     /// The item is a zip that pasted files go into: its menu has Paste.
     pub paste_into_zip: bool,
     /// The selection is one zip that takes writes, and whether it has a password: its menu has
@@ -186,6 +188,7 @@ impl Default for MenuState {
             edit: false,
             background: false,
             allow_launching: false,
+            start_menu: None,
             paste_into_zip: false,
             zip_password: None,
             choose_details: false,
@@ -1022,6 +1025,7 @@ fn item_facts(state: &MenuState, kind: ItemKind) -> itemmenu::Facts {
         extract: state.extract.clone().filter(|_| kind == ItemKind::File),
         zip_password: state.zip_password.filter(|_| kind == ItemKind::File),
         allow_launching: state.allow_launching,
+        start_menu: state.start_menu,
         compress: state.compress.clone(),
         no_bsdtar: state.no_bsdtar,
         cannot_extract: state.cannot_extract,
@@ -1056,6 +1060,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Extract(ExtractAt::Folder) => Command::Extract { here: false },
         Verb::ZipPassword(rekey) => Command::Password(rekey),
         Verb::AllowLaunching => Command::Open,
+        Verb::StartMenu(add) => Command::StartMenu(add),
         Verb::Compress => Command::Compress,
         Verb::Eject => Command::Eject,
         Verb::Cut => Command::Cut,
