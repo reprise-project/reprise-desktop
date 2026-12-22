@@ -514,6 +514,30 @@ fn the_dark_theme_is_the_published_looks_dark_mode_until_the_look_changes() {
 }
 
 #[test]
+fn a_dialog_is_sized_for_the_look_and_text_size_the_host_has_now() {
+    use reprisekit::interface::Interface;
+    for (interface, text_size, want) in [
+        (None, 100, Interface::Classic),
+        (Some("glass"), 125, Interface::Glass),
+        (Some("blue"), 100, Interface::Blue),
+        (None, 100, Interface::Classic),
+    ] {
+        let look = Look {
+            interface: interface.map(Into::into),
+            text_size,
+            ..Look::default()
+        };
+        publish_look(&look, false);
+        let forms = start_forms();
+        assert_eq!(reprisekit::interfaces::interface_of(&forms), want);
+        assert_eq!(forms.text, look.theme().with_form_text(text_size).text);
+        assert_eq!(start_text_size(), text_size, "{want:?}");
+        let text = start_text();
+        assert!(Rc::ptr_eq(&text, &text_for(&look.theme().fonts)));
+    }
+}
+
+#[test]
 fn the_light_theme_is_the_published_looks_light_mode_in_its_own_colours() {
     use reprisekit::blue::Variant;
     use reprisekit::interfaces::blue_theme_in;
