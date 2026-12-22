@@ -214,6 +214,8 @@ impl Fit {
     /// ([`regrown`]); both at least `min`. At another text size than the one it was given at, a
     /// given size scales toward the program's pick ([`rescaled`]), as a frame the compositor
     /// keeps does for a window opening at another text size, and comes back with that text size.
+    /// A scaled size is still the given one, even where it lands on the pick, so until it comes
+    /// back no side is [`Fit::held`].
     /// A new size is the program's own, sized away from the old one (`left`). A fixed window's
     /// pick is `natural` as asked, so bounds that grow give back what they cut.
     pub(crate) fn refitted(
@@ -230,7 +232,7 @@ impl Fit {
             (None, None, Some(pick)) if base_text != text => {
                 let to = rescaled(base, base_text, text, pick);
                 let size = (to.0.max(min.0), to.1.max(min.1));
-                (size, (size != base).then_some((base, base_text)))
+                (size, Some((base, base_text)))
             }
             _ => {
                 let given_text = self.given.map_or(self.text, |g| g.1);
@@ -249,7 +251,7 @@ impl Fit {
             text,
             ..self
         };
-        self.holding(match size == self.size {
+        let next = match size == self.size {
             true => fit,
             false => Fit {
                 size,
@@ -257,7 +259,14 @@ impl Fit {
                 left: Some(self.size),
                 ..fit
             },
-        })
+        };
+        match next.given.is_some_and(|g| g.1 != text) {
+            true => Fit {
+                held: (false, false),
+                ..next
+            },
+            false => self.holding(next),
+        }
     }
 }
 

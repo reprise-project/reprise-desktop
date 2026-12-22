@@ -1506,6 +1506,79 @@ fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     );
 }
 
+/// Notepad, sized by hand to 953x639, picks 568x328 at 100% and 852x492 at 150%: larger than both
+/// picks, it keeps its size at 150%.
+#[test]
+fn a_size_another_text_size_left_alone_is_still_the_one_given_at_the_first() {
+    let given = Fit {
+        size: (953, 639),
+        picked: (568, 328),
+        bounds: Some((1520, 780)),
+        asked: (Some(953), Some(639)),
+        own: false,
+        left: None,
+        given: None,
+        held: (false, false),
+        stated: false,
+        text: 100,
+    };
+    let at150 = given.refitted((1, 1), None, Some((852, 492)), 150);
+    assert_eq!(at150.size, (953, 639));
+    let back = at150.refitted((1, 1), None, Some((568, 328)), 100);
+    assert_eq!((back.size, back.given), ((953, 639), None));
+    let at200 = at150.refitted((1, 1), None, Some((1136, 656)), 200);
+    assert_eq!(at200.size, (1136, 656), "scaled from 100%, not from 150%");
+}
+
+/// Settings opened at the 834x765 it kept and sized by hand to 559x562. At 150% it comes to
+/// 834x765 again, held inside the bounds.
+#[test]
+fn a_given_size_that_scales_onto_the_pick_still_comes_back() {
+    let given = Fit {
+        size: (559, 562),
+        picked: (834, 765),
+        bounds: Some((1520, 786)),
+        asked: (Some(559), Some(562)),
+        own: false,
+        left: None,
+        given: None,
+        held: (false, false),
+        stated: false,
+        text: 100,
+    };
+    let bounds = Some((1520, 765));
+    let at150 = given.refitted((834, 786), None, Some((834, 786)), 150);
+    let at150 = at150.configured(given.asked, bounds, false, false);
+    assert_eq!(at150.size, (834, 765));
+    assert!(!at150.at_pick());
+    let back = at150.refitted((556, 562), None, Some((834, 765)), 100);
+    assert_eq!(back.size, (559, 562));
+}
+
+/// Notepad, made taller by hand, at its 568 pick across. At 150% the taller taskbar changes the
+/// bounds.
+#[test]
+fn a_side_left_at_its_pick_keeps_its_scaled_length_under_new_bounds() {
+    let given = Fit {
+        size: (568, 639),
+        picked: (568, 328),
+        bounds: Some((1520, 786)),
+        asked: (Some(568), Some(639)),
+        own: false,
+        left: None,
+        given: None,
+        held: (true, false),
+        stated: false,
+        text: 100,
+    };
+    let at150 = given.refitted((1, 1), None, Some((852, 492)), 150);
+    assert_eq!(at150.size, (852, 639));
+    let at150 = at150.configured(given.asked, Some((1520, 765)), false, false);
+    assert_eq!(at150.size, (852, 639));
+    let back = at150.refitted((1, 1), None, Some((568, 328)), 100);
+    assert_eq!((back.size, back.held), ((568, 639), (true, false)));
+}
+
 /// A window is at its program's pick until the user or the compositor gives a side another
 /// length.
 #[test]
