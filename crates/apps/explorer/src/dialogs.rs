@@ -1722,9 +1722,12 @@ impl Explorer {
                     ..
                 })) => self.delete_in_zip(zip, paths, for_good, ctx),
                 Some(Dialog::Confirm(c)) => {
-                    // A Folders node's: the keyboard leaves the tree for a view with nothing
-                    // selected, so a held Delete finds nothing more to take.
-                    if self.focus == crate::Focus::Tree {
+                    // The folder shown goes, from its Folders node: the keyboard leaves the tree
+                    // for a view with nothing selected, so a held Delete finds nothing more to
+                    // take.
+                    let shown = self.place.path();
+                    let goes = shown.is_some_and(|dir| c.paths.iter().any(|p| dir.starts_with(p)));
+                    if self.focus == crate::Focus::Tree && goes {
                         self.focus = crate::Focus::View;
                         self.sv.selection.clear();
                         self.refresh_chrome(ctx);
