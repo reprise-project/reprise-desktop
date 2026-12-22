@@ -488,6 +488,12 @@ impl State {
         (self.live_previews.thumbs.iter()).any(|t| t.id == id && t.marked)
     }
 
+    #[cfg(test)]
+    pub(crate) fn thumbs_of(&self, w: WindowId) -> usize {
+        let thumbs = &self.live_previews.thumbs;
+        thumbs.iter().filter(|t| t.window == w).count()
+    }
+
     /// The shortest time between two draws of a live picture: one frame
     /// of `[previews] fps`.
     pub fn preview_period(&self) -> Duration {
