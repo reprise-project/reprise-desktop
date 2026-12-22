@@ -530,9 +530,9 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
         panic!("one box names what was passed over");
     };
     assert_eq!(title, "Error Copying File or Folder");
-    assert!(!text.contains("gone1"), "its own box named it: {text}");
     for line in [
-        "Cannot copy 2 items: The file or folder no longer exists",
+        "Cannot copy 3 items: The file or folder no longer exists",
+        "gone1",
         "gone2",
         "gone3",
         "Docs/locked.txt: Access is denied",
@@ -581,10 +581,48 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     };
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
-        lines[0], "Cannot copy 11 items: Access is denied",
-        "the two asked about aside"
+        lines[..2],
+        ["Cannot copy 12 items: Access is denied", "f00"]
     );
-    assert_eq!((lines[1], lines.len()), ("f01", 12), "{text}");
+    let gone = "Cannot copy gone: The file or folder no longer exists";
+    assert_eq!((lines.len(), lines[14]), (15, gone), "{text}");
+}
+
+/// Skip All at a file inside a folder names it with the reason of those after it; one skipped by a
+/// plain Skip before it says so.
+#[test]
+fn skip_all_at_a_file_in_a_folder_names_it_with_its_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (from, dir) = (home.path().join("from"), home.path().join("to"));
+    std::fs::create_dir_all(from.join("Turn/sub")).expect("mkdir");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for name in ["a", "b", "ok", "sub/c"] {
+        let path = from.join("Turn").join(name);
+        std::fs::write(&path, "x").expect("write");
+        let mode = if name == "ok" { 0o600 } else { 0o000 };
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    let paths = vec![from.join("Turn")];
+    ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    for key in ['s', 'a'] {
+        assert!(ex.holds_a_job(), "a file that cannot be read asks");
+        ex.event(ex.dialog_win(), key_event_alt(key), &mut ctx);
+        ex.finish_puts(&mut ctx);
+    }
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("one box names what was passed over");
+    };
+    assert_eq!(
+        *text,
+        "These items of Turn were not copied:\n\n2 items: Access is denied\nTurn/b\nTurn/sub/c\n\n\
+         Turn/a (skipped)"
+    );
+    assert!(dir.join("Turn/ok").is_file());
 }
 
 /// The failure box's close box is its Cancel: the held paste ends at the failed file.
@@ -1777,6 +1815,7 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
             index: 0,
             error: drive_error(),
             merged: false,
+            inside: false,
         },
         PutEvent::Unflushed {
             error: drive_error(),

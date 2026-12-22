@@ -564,6 +564,7 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
         index: 0,
         error: std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
         merged,
+        inside: false,
     };
     let undo_after = |events: Vec<PutEvent>| {
         let mut ctx = test_ctx();
@@ -602,6 +603,7 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
         index: 0,
         error: PutError::NotResponding,
         merged: false,
+        inside: false,
     };
     assert_eq!(
         undo_after(vec![gave_up, PutEvent::Finished, failed(true)]),

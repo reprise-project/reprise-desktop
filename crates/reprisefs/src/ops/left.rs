@@ -333,9 +333,18 @@ impl ByReason {
         {
             return Message::list(&reason.names, reason.more);
         }
-        reasons.extend(lone.iter().map(|s| msgbox::Reason {
-            line: written(&s.line),
-            ..Default::default()
+        reasons.extend(lone.iter().map(|s| {
+            let line = match (&s.reason, &s.names[..]) {
+                // Beside other reasons its path alone would read as one of their names.
+                (Reason::Left(Why::Skipped), [path]) if self.shared.len() > 1 => {
+                    tr!("left-out-skipped-among", path = path.as_str())
+                }
+                _ => s.line.clone(),
+            };
+            msgbox::Reason {
+                line: written(&line),
+                ..Default::default()
+            }
         }));
         Message::reasons(&reasons, more)
     }
@@ -350,9 +359,26 @@ pub struct Told {
     /// The box of the one item told of so far, when that one landed ([`super::DropOp::left_out`]).
     alone: Option<Message>,
     last_failed: Option<String>,
+    asked: Option<Failed>,
 }
 
+/// An item as [`Told::failed`] takes it: its error box, its name and its reason.
+type Failed = ((String, String), String, Reason);
+
 impl Told {
+    /// Keeps `item`, which the job's question is about, for its [`Told::skipped_all`]; None for a
+    /// question about an entry in a folder, which the folder's [`LeftOut`] names.
+    pub fn asks(&mut self, item: Option<Failed>) {
+        self.asked = item;
+    }
+
+    /// Takes in the item asked about last ([`Told::asks`]), as its answer is Skip All.
+    pub fn skipped_all(&mut self) {
+        if let Some((failure, name, reason)) = self.asked.take() {
+            self.failed(failure, &name, reason);
+        }
+    }
+
     /// Takes in the item `name` the job failed at for `reason`, by its error box's `title` and
     /// `line`.
     pub fn failed(&mut self, (title, line): (String, String), name: &str, reason: Reason) {
@@ -617,6 +643,32 @@ mod tests {
             "These items of proj were not copied:\n\n2 items were skipped\nproj/a\nproj/b\n\n\
              proj/c (only files and folders can be copied)"
         );
+        left.named.remove(0);
+        assert_eq!(
+            left.text("proj", false),
+            "These items of proj were not copied:\n\nproj/b (skipped)\n\
+             proj/c (only files and folders can be copied)"
+        );
+    }
+
+    #[test]
+    fn the_item_skip_all_was_picked_at_counts_and_one_skipped_alone_does_not() {
+        let mut told = Told::default();
+        let item = |name: &str| {
+            let failure = DropOp::Copy.failure(name, &"full");
+            (failure, name.to_string(), copy("full"))
+        };
+        told.asks(Some(item("skipped")));
+        told.asks(Some(item("a")));
+        told.skipped_all();
+        let (failure, name, reason) = item("b");
+        told.failed(failure, &name, reason);
+        told.asks(Some(item("later")));
+        told.asks(None);
+        told.skipped_all();
+        assert_eq!(told.last_failed(), Some("Cannot copy b: full"));
+        let (_, text) = told.into_box().unwrap();
+        assert_eq!(text, "Cannot copy 2 items: full\na\nb");
     }
 
     #[test]
