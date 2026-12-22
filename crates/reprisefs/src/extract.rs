@@ -1435,7 +1435,7 @@ fn merge_into(from: &Path, to: &Path) -> Result<(Vec<PathBuf>, LeftOut), Failure
         true => Failure::Kept(tr!(
             "extract-kept",
             why = why.why(),
-            folder = from.display().to_string()
+            folder = crate::netshare::shown_path(from)
         )),
     })
 }

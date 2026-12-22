@@ -295,6 +295,7 @@ impl Explorer {
             .collect();
         let gone: Vec<PathBuf> = gone.iter().map(|s| s.path.clone()).collect();
         self.drop_force_questions(&gone);
+        netshare::note_names(&snap.shares);
         self.shares = snap;
         self.drive_mounts = place::drive_mounts(&self.drives, &self.shares.shares);
         self.refollow |= arrived;

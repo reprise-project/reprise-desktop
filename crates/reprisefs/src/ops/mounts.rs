@@ -1,3 +1,4 @@
+use crate::netshare::shown_path;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -41,7 +42,7 @@ pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
 
 /// The error naming `path` as a mounted drive's root, which a move or merge does not take.
 pub(crate) fn mount_root_error(path: &Path) -> io::Error {
-    let path = path.display().to_string();
+    let path = shown_path(path);
     io::Error::new(
         io::ErrorKind::ResourceBusy,
         reprisekit::tr!("mount-root", path = path.as_str()),
@@ -63,8 +64,8 @@ pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
             io::ErrorKind::ResourceBusy,
             reprisekit::tr!(
                 "holds-mount",
-                root = root.display().to_string(),
-                inner = inner.display().to_string()
+                root = shown_path(root),
+                inner = shown_path(&inner)
             ),
         ));
     }

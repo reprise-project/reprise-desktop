@@ -2,7 +2,7 @@
 //! a rename, Delete and Shift+Delete. Each blocks for as long as the file system does, so a host runs it off
 //! its loop.
 
-use crate::netshare::Address;
+use crate::netshare::{Address, shown_path};
 use crate::{bincap, hidden, names, places, trash};
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -156,7 +156,7 @@ pub fn alias(dir: &Path, path: &Path) -> Option<OsString> {
 
 /// The error box's text for a typed name whose folder `dir` is not there.
 pub fn no_folder_text(dir: &Path) -> String {
-    tr!("folder-missing", path = dir.display().to_string().as_str())
+    tr!("folder-missing", path = shown_path(dir))
 }
 
 /// The error box's text for a typed server address on no connected share.
@@ -177,24 +177,21 @@ pub fn too_long_text(path: &Path) -> Option<String> {
 
 /// The error box's text for a typed file to open, `path`, that is not there.
 pub fn not_found_text(path: &Path) -> String {
-    tr!("file-not-found", path = path.display().to_string().as_str())
+    tr!("file-not-found", path = shown_path(path))
 }
 
 /// The error box's text for a folder at `path` that could not be listed.
 pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
     tr!(
         "folder-unreadable",
-        path = path.display().to_string().as_str(),
+        path = shown_path(path),
         why = reprisekit::ioerr::why(e).as_str()
     )
 }
 
 /// The error box's text for a typed name whose folder `path` did not answer in time.
 pub fn not_responding_text(path: &Path) -> String {
-    tr!(
-        "path-not-responding",
-        path = path.display().to_string().as_str()
-    )
+    tr!("path-not-responding", path = shown_path(path))
 }
 
 #[cfg(test)]

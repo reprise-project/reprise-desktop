@@ -298,7 +298,7 @@ fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
     if e.raw_os_error().is_none() || !folder.is_dir() || crate::ops::can_write(folder) {
         return e;
     }
-    let folder = folder.display().to_string();
+    let folder = crate::netshare::shown_path(folder);
     let why = match e.kind() {
         io::ErrorKind::PermissionDenied => tr!("restore-folder-denied", folder = folder),
         io::ErrorKind::ReadOnlyFilesystem => tr!("restore-folder-read-only", folder = folder),

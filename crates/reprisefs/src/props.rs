@@ -317,10 +317,7 @@ pub fn glance_in(
         type_name,
         opens_with,
         opens_with_icon,
-        location: path
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        location: crate::netshare::shown_location(path),
         size,
         on_disk,
         contains: None,

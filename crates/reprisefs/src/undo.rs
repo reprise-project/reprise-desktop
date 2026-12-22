@@ -7,6 +7,7 @@
 //! back on top of the history. A new action drops the Redo list, as does an Undo that leaves
 //! nothing to redo (an item erased, a folder removed, a zip rewritten).
 
+use crate::netshare::shown_path;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::collections::HashSet;
@@ -891,7 +892,7 @@ fn not_back(zip: &Path, kept: &crate::zipwrite::Kept, e: &crate::zipwrite::Unwri
     {
         match crate::zipwrite::set_out(&kept.copy, zip) {
             Ok(out) => {
-                let copy = out.display().to_string();
+                let copy = shown_path(&out);
                 return io::Error::other(tr!("archive-undo-set-out", why = why, copy = copy));
             }
             Err(e) => log::warn!("reprisefs: cannot move {} out: {e}", kept.copy.display()),
@@ -907,7 +908,7 @@ pub struct CopyKept(String);
 
 impl CopyKept {
     fn new(why: &str, copy: &Path) -> Self {
-        let copy = copy.display().to_string();
+        let copy = shown_path(copy);
         CopyKept(tr!("archive-undo-kept", why = why, copy = copy))
     }
 
@@ -1104,7 +1105,7 @@ fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Mes
             })
         })
         .collect();
-    let shown = |p: &Path| on_a_line(&p.to_string_lossy());
+    let shown = |p: &Path| on_a_line(&shown_path(p));
     let (folder, kept) = (shown(into), shown(from.parent().unwrap_or(Path::new("/"))));
     Message::list(&lines, stayed.more).within(|items| match &stayed.stopped {
         None => tr!(
