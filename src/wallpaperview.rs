@@ -698,6 +698,8 @@ pub struct Slideshow {
     /// The picture last picked, which every desktop without its own shows; the state file keeps
     /// it for Settings' preview ([`repriseconf::SLIDESHOW_PICTURE`]).
     shown: Option<PathBuf>,
+    /// What `[wallpaper] shuffle` picked this round, for the pick thread.
+    order: Arc<Mutex<reprisefs::pictures::Shuffle>>,
 }
 
 struct WallpaperNode {
@@ -1208,6 +1210,7 @@ impl State {
             timer: None,
             picking: false,
             shown: None,
+            order: Arc::default(),
         });
         self.follow_desktop_wallpaper(FADE);
         self.next_slide();
@@ -1283,6 +1286,7 @@ impl State {
         }
         show.picking = true;
         let folder = show.folder.clone();
+        let order = show.order.clone();
         let picked_in = folder.clone();
         let (tx, rx) = channel::channel::<Option<PathBuf>>();
         let inserted = self.handle.insert_source(rx, move |event, _, state| {
@@ -1298,13 +1302,14 @@ impl State {
             .name("slideshow".into())
             .spawn(move || {
                 let list = reprisefs::pictures::in_folder(&folder);
-                let roll = reprisefs::pictures::roll();
-                let _ = tx.send(reprisefs::pictures::next(
-                    &list,
-                    current.as_deref(),
-                    shuffle,
-                    roll,
-                ));
+                let current = current.as_deref();
+                let _ = tx.send(if shuffle {
+                    let roll = reprisefs::pictures::roll();
+                    let mut order = order.lock().unwrap_or_else(|e| e.into_inner());
+                    order.next(&list, current, roll)
+                } else {
+                    reprisefs::pictures::next(&list, current)
+                });
             });
         if let Err(e) = spawned {
             log::warn!("slideshow: no thread: {e}");
@@ -3739,6 +3744,36 @@ mod tests {
         h.state.config.wallpaper.slideshow = None;
         h.state.apply_wallpaper_config();
         assert_eq!(kept(), None, "no slideshow runs");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_shuffled_slideshow_shows_every_picture_before_one_comes_again() {
+        let dir = std::env::temp_dir().join(format!("reprise-slides-mix-{}", std::process::id()));
+        let names: Vec<String> = (0..6).map(|i| format!("{i}.png")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (folder, p) = slides(&dir, "show", &names);
+        let text = format!("[wallpaper]\nslideshow = {folder:?}\nshuffle = true\n");
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.output("A-1", 320, 200);
+        h.state.apply_wallpaper_config();
+        let mut last = None;
+        for round in 0..3 {
+            let mut seen = Vec::new();
+            while seen.len() < p.len() {
+                h.until("a picture is picked", |s| {
+                    s.slideshow.as_ref().is_some_and(|s| !s.picking)
+                });
+                let shown = slide_shown(&h.state).cloned();
+                assert_ne!(shown, last, "round {round}: never twice in a row");
+                seen.extend(shown.clone());
+                last = shown;
+                h.state.next_slide();
+            }
+            seen.sort();
+            assert_eq!(seen, p, "round {round} shows each once");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

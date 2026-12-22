@@ -2,8 +2,10 @@
 //! monitor, then the Lock group, the paired-device lock (`[lock]`) included.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use reprisebus::bluez::Device;
+use reprisefs::pictures::Shuffle;
 use reprisekit::classic::assets::MONITOR_SCREEN;
 use reprisekit::classic::widgets::BUTTON_W;
 use reprisekit::controls::combo::{Combo, ListItem};
@@ -280,6 +282,8 @@ pub struct Preview {
     pub files: Vec<PathBuf>,
     /// The picture shown last, which the next pick skips.
     pub current: Option<PathBuf>,
+    /// The order the pictures come up in, for the pick thread.
+    pub order: Arc<Mutex<Shuffle>>,
 }
 
 pub fn screen_size() -> (u32, u32) {
@@ -298,6 +302,7 @@ impl Preview {
             folder: folder.to_string(),
             files: Vec::new(),
             current: None,
+            order: Arc::default(),
         }
     }
 
@@ -338,22 +343,22 @@ impl Preview {
     }
 }
 
-/// The next picture for Photos: one of `files` at random but `current`, as full screen picks,
+/// The next picture for Photos: `order`'s from `files` after `current`, as full screen picks,
 /// with `decode` skipping a file that does not decode (eight tries at most). `roll` gives each try
 /// its dice.
 pub fn pick_photo(
     files: &[PathBuf],
+    order: &Mutex<Shuffle>,
     current: Option<&Path>,
     mut roll: impl FnMut() -> u32,
     mut decode: impl FnMut(&Path) -> Option<Canvas>,
 ) -> Option<(PathBuf, Canvas)> {
-    let mut current = current.map(Path::to_path_buf);
     for _ in 0..files.len().min(8) {
-        let path = reprisefs::pictures::next(files, current.as_deref(), true, roll())?;
+        let path =
+            (order.lock().unwrap_or_else(|e| e.into_inner())).next(files, current, roll())?;
         if let Some(picture) = decode(&path) {
             return Some((path, picture));
         }
-        current = Some(path);
     }
     None
 }
@@ -478,21 +483,25 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_is_any_picture_in_the_folder_but_the_one_shown() {
+    fn photos_shows_every_picture_in_the_folder_before_one_comes_again() {
         let files: Vec<PathBuf> = ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]
             .map(PathBuf::from)
             .to_vec();
         let decode = |_: &Path| Some(Canvas::new(1, 1));
-        let picks: Vec<PathBuf> = (0..5)
-            .filter_map(|r| pick_photo(&files, None, || r, decode).map(|(p, _)| p))
-            .collect();
-        assert_eq!(
-            picks, files,
-            "every picture can come up, past the first three"
-        );
-        for r in 0..8 {
-            let (p, _) = pick_photo(&files, Some(Path::new("e.jpg")), || r, decode).unwrap();
-            assert_ne!(p, PathBuf::from("e.jpg"), "roll {r}");
+        let order = Mutex::default();
+        let mut current: Option<PathBuf> = None;
+        for round in 0..4 {
+            let mut picks: Vec<PathBuf> = (0..5)
+                .filter_map(|r| {
+                    let (p, _) =
+                        pick_photo(&files, &order, current.as_deref(), || r + round, decode)?;
+                    assert_ne!(Some(&p), current.as_ref(), "round {round}: twice in a row");
+                    current = Some(p.clone());
+                    Some(p)
+                })
+                .collect();
+            picks.sort();
+            assert_eq!(picks, files, "round {round}");
         }
     }
 
@@ -502,12 +511,13 @@ mod tests {
         let mut rolls = [0, 0].into_iter();
         let got = pick_photo(
             &files,
+            &Mutex::default(),
             None,
             || rolls.next().unwrap_or(0),
             |p| (p == Path::new("good.jpg")).then(|| Canvas::new(1, 1)),
         );
         assert_eq!(got.map(|(p, _)| p), Some(PathBuf::from("good.jpg")));
-        assert!(pick_photo(&files, None, || 0, |_| None).is_none());
+        assert!(pick_photo(&files, &Mutex::default(), None, || 0, |_| None).is_none());
     }
 
     #[test]
