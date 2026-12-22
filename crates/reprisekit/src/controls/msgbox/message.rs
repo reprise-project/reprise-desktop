@@ -218,7 +218,13 @@ pub fn cut(text: &str, lists: &[List], fit: impl Fn(&str) -> bool) -> Option<Str
     if most == 0 || fit(text) {
         return None;
     }
-    let (mut few, mut many) = (1, most);
+    // The first reason left out can add a line, for their count, so those cuts are searched apart.
+    let reasons: usize = lists.iter().map(List::reason_cuts).sum();
+    let named = most - reasons;
+    let (mut few, mut many) = match reasons == 0 || fit(&without(text, lists, named)) {
+        true => (1, named),
+        false => (named + 1, most),
+    };
     while few < many {
         let mid = (few + many) / 2;
         match fit(&without(text, lists, mid)) {
@@ -234,6 +240,14 @@ impl List {
     fn cuts(&self) -> usize {
         let names: usize = self.items.iter().map(|i| i.names.len()).sum();
         self.items.len().saturating_sub(1) + names
+    }
+
+    /// How many of them, the last ones, leave out a reason.
+    fn reason_cuts(&self) -> usize {
+        match self.reasons {
+            true => self.items.len().saturating_sub(1),
+            false => 0,
+        }
     }
 }
 
@@ -410,6 +424,11 @@ mod tests {
     #[test]
     fn a_box_too_short_for_its_reasons_counts_the_items_of_the_last_ones_on_a_line_apart() {
         let m = reasons(4, 2);
+        assert_eq!(
+            cut(&m, &m.lists, at_most(10)).as_deref(),
+            Some("why 0\n\nwhy 1\n\nwhy 2\n\nwhy 3\n\nlone 0\nlone 1"),
+            "every reason fits"
+        );
         assert_eq!(
             cut(&m, &m.lists, at_most(9)).as_deref(),
             Some("why 0\n\nwhy 1\n\nwhy 2\n\nwhy 3\n\nand 2 more items")
