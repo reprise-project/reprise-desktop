@@ -162,8 +162,8 @@ pub fn follow(form: &mut Form) {
     }
 }
 
-/// Lists `rows` as `old -> new`, each problem dimmed after its row; the line under the list
-/// counts the problems. OK is live only with `ok`.
+/// Lists `rows` as `old -> new`, each problem dimmed after its row and the first one picked and
+/// in view; the line under the list counts the problems. OK is live only with `ok`.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
         list.items = rows
@@ -175,8 +175,11 @@ pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
             .map(|r| r.problem.clone().unwrap_or_default())
             .collect();
         list.greyed = rows.iter().map(|r| r.problem.is_some()).collect();
-        list.selected = rows.iter().position(|r| r.problem.is_some());
+        list.selected = None;
         list.top = list.top.min(rows.len().saturating_sub(1));
+    }
+    if let Some(first) = rows.iter().position(|r| r.problem.is_some()) {
+        form.select_list_row(PREVIEW, first);
     }
     let bad = rows.iter().filter(|r| r.problem.is_some()).count();
     let status = match bad {
@@ -275,6 +278,37 @@ mod tests {
         assert_eq!(text, "1 new name cannot be used.");
         set_preview(&mut f, &rows()[..1], true);
         assert!(ok(&f));
+    }
+
+    #[test]
+    fn the_first_unusable_name_is_scrolled_into_view_and_no_problem_leaves_the_list_where_it_is() {
+        let many = |bad: Option<usize>| -> Vec<Row> {
+            (0..57)
+                .map(|i| Row {
+                    old: format!("{i}.txt"),
+                    new: format!("{i}.md"),
+                    problem: (bad == Some(i)).then(|| "too long".into()),
+                })
+                .collect()
+        };
+        let shown = |f: &Form| {
+            let it = f.item(PREVIEW).expect("the list");
+            let Control::ListBox { list, .. } = &it.control else {
+                unreachable!()
+            };
+            let cm = Theme::default().controls();
+            let visible = crate::controls::listbox::layout(list, it.rect, &cm).visible;
+            (list.selected, list.top, list.top..list.top + visible)
+        };
+        let mut f = form(&sample());
+        set_preview(&mut f, &many(None), true);
+        assert_eq!((shown(&f).0, shown(&f).1), (None, 0));
+        set_preview(&mut f, &many(Some(40)), false);
+        let (picked, top, rows) = shown(&f);
+        assert_eq!(picked, Some(40));
+        assert!(rows.contains(&40), "row 40 is in {rows:?}");
+        set_preview(&mut f, &many(None), true);
+        assert_eq!((shown(&f).0, shown(&f).1), (None, top));
     }
 
     #[test]

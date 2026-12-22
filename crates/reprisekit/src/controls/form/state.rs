@@ -355,6 +355,19 @@ impl Form {
         }
     }
 
+    /// Pick row `row` of list `id` and scroll it into view, as an arrow key would.
+    pub fn select_list_row(&mut self, id: &str, row: usize) {
+        let Some(i) = self.index_of(id) else {
+            return;
+        };
+        let rect = self.at(&self.items[i]);
+        let cm = self.rendered.controls.get();
+        if let Control::ListBox { list, .. } = &mut self.items[i].control {
+            let visible = listbox::layout(list, rect, &cm).visible;
+            list.select(row, visible);
+        }
+    }
+
     /// Show `s` in edit `id` from its start with nothing selected, as a read-only field does.
     pub fn show_edit_text(&mut self, id: &str, s: &str) {
         if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control)
