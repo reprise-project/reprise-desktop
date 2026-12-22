@@ -995,13 +995,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in BOUNCE_CONTROLS {
         ax.set_enabled(id, s.bounce_keys);
     }
-    let seconds = |tenths: i64| {
-        tr!(
-            "pages-bind-seconds",
-            whole = (tenths / 10).to_string(),
-            tenth = (tenths % 10).to_string()
-        )
-    };
+    let seconds = |tenths: i64| tr!("pages-bind-seconds", n = tenths as f64 / 10.0);
     ax.set_text("slow_delay_value", &seconds(s.slow_keys_delay));
     ax.set_text("bounce_delay_value", &seconds(s.bounce_keys_delay));
     let pointer = &mut sheet.pages[Page::PointerAlerts.index()];

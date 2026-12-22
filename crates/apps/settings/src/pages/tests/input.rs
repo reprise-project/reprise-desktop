@@ -147,6 +147,46 @@ fn text_and_keys_values_go_in_and_come_back_out() {
     assert_eq!(got, want);
 }
 
+/// Runs in a child of its own: the separators are read once.
+#[test]
+fn the_key_delays_take_the_locales_decimal_separator() {
+    const NAME: &str = "pages::tests::input::the_key_delays_take_the_locales_decimal_separator";
+    if std::env::var_os("REPRISE_LOCALE_DIR").is_some() {
+        let s = with(&Settings {
+            slow_keys_delay: 15,
+            bounce_keys_delay: 3,
+            ..Settings::default()
+        });
+        assert_eq!(
+            lines(&s, Page::TextKeys, "slow_delay_value"),
+            ["1,5 seconds"]
+        );
+        assert_eq!(
+            lines(&s, Page::TextKeys, "bounce_delay_value"),
+            ["0,3 seconds"]
+        );
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("reprise-delays-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("de")).unwrap();
+    let kit = "number-group-separator = .\nnumber-decimal-separator = ,\n";
+    std::fs::write(root.join("de/reprisekit.ftl"), kit).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME])
+        .env("REPRISE_LOCALE_DIR", &root)
+        .env("REPRISE_TEST_LOCALE", "1")
+        .env("LC_ALL", "de_XX")
+        .env_remove("LANGUAGE")
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("1 passed"),
+        "the child failed:\n{text}"
+    );
+}
+
 #[test]
 fn pointer_and_alerts_values_go_in_and_come_back_out() {
     let want = Settings {
