@@ -95,6 +95,31 @@ fn a_copy_names_the_compressed_folder_it_came_from() {
 }
 
 #[test]
+fn a_copy_out_of_a_copied_compressed_folder_names_both_that_one_and_the_outer() {
+    let (middle, inner) = (copy("middle.zip", b"zip"), copy("a.txt", b"inside"));
+    let zip = Path::new("/home/user/outer.zip");
+    match archivecopy::set_origin(&middle, zip, Path::new("docs/middle.zip")) {
+        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => return,
+        made => made.expect("mark the scratch folder"),
+    }
+    archivecopy::set_origin(&inner, &middle, Path::new("sub/a.txt")).expect("mark");
+    assert_eq!(
+        archivecopy::holder(&middle),
+        Some((zip.to_path_buf(), "docs/middle.zip".into()))
+    );
+    assert_eq!(
+        archivecopy::holder(&inner),
+        Some((middle, "sub/a.txt".into()))
+    );
+    assert_eq!(archivecopy::origin(&inner).as_deref(), Some(zip));
+    assert_eq!(
+        archivecopy::origin_entry(&inner),
+        None,
+        "a save never writes into the outer zip under the inner path"
+    );
+}
+
+#[test]
 fn an_entry_not_ending_in_the_copys_name_is_not_its_origin() {
     let copy = copy("report.txt", b"inside");
     let zip = Path::new("/home/user/Downloads/test.zip");

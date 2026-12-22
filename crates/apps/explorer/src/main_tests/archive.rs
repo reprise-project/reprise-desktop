@@ -55,6 +55,67 @@ fn a_zip_opens_as_a_read_only_folder_that_up_leaves() {
     );
 }
 
+/// `outer.zip` in a fresh folder, holding `docs/pack.zip` ([`pack`]).
+fn nested() -> (tempfile::TempDir, PathBuf) {
+    let (dir, zip) = pack();
+    std::fs::create_dir(dir.path().join("docs")).expect("mkdir");
+    std::fs::rename(&zip, dir.path().join("docs/pack.zip")).expect("rename");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(dir.path())
+        .args(["-a", "-cf", "outer.zip", "docs"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let outer = dir.path().join("outer.zip");
+    (dir, outer)
+}
+
+#[test]
+fn a_zip_opened_from_inside_a_zip_shows_its_place_in_it_and_up_goes_back_there() {
+    let (_dir, outer) = nested();
+    let mut ctx = test_ctx();
+    let docs = Place::Archive(outer.clone(), "docs".into());
+    let mut ex = test_explorer(docs.clone(), &mut ctx);
+    ex.select_paths(&[outer.join("docs/pack.zip")]);
+    ex.open_selected(&mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place != docs);
+    assert_eq!(names(&ex), ["docs", "top.txt"]);
+    let Place::Archive(copy, _) = ex.place.clone() else {
+        panic!("the inner zip is shown: {:?}", ex.place);
+    };
+    if reprisefs::archivecopy::holder(&copy).is_none() {
+        eprintln!("SKIPPED: the cache folder takes no user xattrs");
+        return;
+    }
+    let shown = outer.join("docs/pack.zip").display().to_string();
+    assert_eq!(ex.place.address_in(&[]), shown);
+    ex.select_paths(&[copy.join("docs")]);
+    ex.open_selected(&mut ctx);
+    assert_eq!(ex.place.address_in(&[]), format!("{shown}/docs"));
+
+    ex.navigate(&shown, |d| d.is_dir(), &mut ctx);
+    let top = Place::Archive(copy, PathBuf::new());
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == top);
+
+    ex.run(Command::Up, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place != top);
+    assert_eq!(ex.place, docs);
+    let inner = ex.index_of(&outer.join("docs/pack.zip"));
+    assert!(inner.is_some(), "the inner zip is listed");
+    assert_eq!(
+        ex.sv.selection.single(),
+        inner,
+        "the inner zip is selected on the way out"
+    );
+}
+
+#[test]
+fn a_zips_copy_that_names_no_holder_has_no_parent() {
+    test_env();
+    let copy = (reprisefs::archive::scratch().expect("a scratch folder")).join("a.zip");
+    assert_eq!(Place::Archive(copy, PathBuf::new()).parent(), None);
+}
+
 #[test]
 fn a_view_picked_inside_a_zip_leaves_the_general_view_alone() {
     use shellview::Mode;
