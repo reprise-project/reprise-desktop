@@ -289,7 +289,11 @@ impl Notepad {
         }
     }
 
-    pub(crate) fn ask_event(&mut self, win: WinId, ev: Event) -> Reply {
+    /// `ev` for the box up in `win`, or for the text when it is typing under the recovery box.
+    pub(crate) fn ask_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if self.types_under(win, &ev, std::time::Instant::now()) {
+            return self.main_event(ev, ctx).and(Reply::redraw_all());
+        }
         match self.asks.event(win, &ev, &self.dialog_text, &self.forms) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),

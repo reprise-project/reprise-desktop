@@ -1,6 +1,7 @@
 //! New, Open and Save as the document sees them, and the unsaved-changes prompt.
 
 use super::*;
+use std::time::Instant;
 
 impl Notepad {
     /// Writes the document over its file, on the save job; a file another program wrote since it
@@ -532,6 +533,40 @@ impl Notepad {
         }
     }
 
+    /// Whether `ev`, for window `win` at `now`, is typing under the recovery box and goes to the
+    /// text. A letter and a paste always are: only Alt+letter answers the box. Space, Enter, Tab
+    /// and the keys that move the caret are while typing goes on: from the box first getting the
+    /// keyboard, a letter or a paste until the keys rest for [`TYPING_REST`], a click, or the box
+    /// losing the keyboard.
+    pub(crate) fn types_under(&mut self, win: WinId, ev: &Event, now: Instant) -> bool {
+        if !self.offers_in(win) {
+            return false;
+        }
+        let goes_on = matches!(self.typing, Typing::Since(t)
+            if now.saturating_duration_since(t) < TYPING_REST);
+        let typed = match ev {
+            Event::Key(k) => starts_typing(k) || (goes_on && types(k)),
+            Event::Pasted(_) => true,
+            _ => false,
+        };
+        match ev {
+            _ if typed => self.typing = Typing::Since(now),
+            Event::Focus(true) if self.typing == Typing::Offered => {
+                self.typing = Typing::Since(now);
+            }
+            Event::Focus(false) | Event::Pointer(PointerInput::Press { .. }) => {
+                self.typing = Typing::Over;
+            }
+            _ => {}
+        }
+        typed
+    }
+
+    /// Whether the recovery box is up in `win`.
+    fn offers_in(&self, win: WinId) -> bool {
+        self.asks.win() == Some(win) && matches!(self.asks.up(), Some((_, Ask::Recovered(..))))
+    }
+
     fn recovered_box(&self, name: &str, index: usize, count: usize) -> MsgBox {
         MsgBox::new(
             tr!("name"),
@@ -558,6 +593,7 @@ impl Notepad {
         name: String,
         answer: Option<usize>,
     ) -> Reply {
+        self.typing = Typing::Offered;
         match answer {
             Some(0) => {
                 self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
@@ -993,6 +1029,41 @@ const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
 } else {
     repriseapp::listjob::WAIT
 };
+
+/// Typing under the recovery box ([`Notepad::types_under`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Typing {
+    /// The box up, or the next to come up, has not had the keyboard yet.
+    #[default]
+    Offered,
+    /// When the box got the keyboard, or the last key or paste went to the text.
+    Since(Instant),
+    Over,
+}
+
+/// The pause after which the recovery box takes keys. Tests type as slowly as they run.
+const TYPING_REST: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_secs(60)
+} else {
+    form::CONSENT_ARM
+};
+
+/// Whether `k` types in the text or moves the caret there; a copy or cut does not.
+fn types(k: &KeyInput) -> bool {
+    let entered = matches!(k.sym, keysym::RETURN | keysym::KP_ENTER | keysym::TAB);
+    let edits = (k.edit.as_ref()).is_some_and(|e| !matches!(e, EditKey::Copy | EditKey::Cut));
+    !k.mods.alt && (entered || edits)
+}
+
+/// Whether `k` types a character or pastes; a Space presses the box's button.
+fn starts_typing(k: &KeyInput) -> bool {
+    let starts = match &k.edit {
+        Some(EditKey::Insert(s)) => s != " ",
+        Some(EditKey::Paste) => true,
+        _ => false,
+    };
+    !k.mods.alt && starts
+}
 
 /// The name a declined recovery file takes in the Recycle Bin: its document's, and for an
 /// Untitled one the time its text was kept.
