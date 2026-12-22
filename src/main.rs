@@ -107,6 +107,7 @@ mod notifylog;
 mod notifyview;
 mod offlineupdate;
 mod offscreen;
+mod ondemand;
 mod ontopproto;
 mod opaquebar;
 mod outputmgmt;

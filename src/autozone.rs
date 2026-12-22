@@ -4,11 +4,9 @@
 //! A look runs when the switch turns on, session start included. A resume, or NetworkManager
 //! coming up or taking a new primary connection, asks for one no sooner than an hour after the
 //! last look, or five minutes after one that found no place; time asleep counts. A look started
-//! before the switch last turned sets nothing.
+//! before the switch last turned sets nothing. The thread runs only while the switch is on.
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -19,6 +17,7 @@ use smithay::reexports::calloop::{
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::compositor::State;
+use crate::ondemand::OnDemand;
 
 const HOUR: u64 = 3600;
 /// How long a look that found no place holds off the next trigger.
@@ -47,35 +46,20 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 #[derive(Default)]
 pub struct AutoZone {
-    wake: Option<async_channel::Sender<Wake>>,
-    turns: Turns,
-}
-
-/// Counts the switch's turns on and off, so a look started before a turn sets nothing.
-#[derive(Clone, Default)]
-struct Turns(Arc<AtomicU64>);
-
-impl Turns {
-    fn now(&self) -> u64 {
-        self.0.load(Ordering::SeqCst)
-    }
-
-    fn still(&self, turn: u64) -> bool {
-        self.now() == turn
-    }
+    looks: OnDemand<Wake>,
 }
 
 #[derive(Debug, PartialEq)]
 enum Wake {
-    /// `[time_zone] automatic` with `[privacy] location` allowing it.
-    On(bool),
+    /// The switch turned off.
+    Off,
     Resumed,
     Network,
     Due,
 }
 
 impl AutoZone {
-    /// Start the thread, reporting a zone it set on `handle`'s loop; `on` as for [`Wake::On`].
+    /// Start the thread while `on`, reporting a zone it set on `handle`'s loop.
     pub fn start(handle: &LoopHandle<'static, State>, on: bool) -> AutoZone {
         let (tx, rx) = channel::<String>();
         let inserted = handle.insert_source(rx, |event, _, state| {
@@ -88,68 +72,47 @@ impl AutoZone {
             log::warn!("time zone: channel: {e}");
             return AutoZone::default();
         }
-        let (wake, wakes) = async_channel::unbounded();
-        let _ = wake.try_send(Wake::On(on));
-        let turns = Turns::default();
-        let theirs = turns.clone();
-        let spawned = std::thread::Builder::new()
-            .name("auto-timezone".into())
-            .spawn(move || zbus::block_on(run(wakes, tx, theirs)));
-        if let Err(e) = spawned {
-            log::warn!("time zone: no thread: {e}");
-            return AutoZone::default();
-        }
-        AutoZone {
-            wake: Some(wake),
-            turns,
-        }
-    }
-
-    fn send(&self, w: Wake) {
-        // Ahead of the message: a look in flight reads the turn before its next one is queued.
-        if matches!(w, Wake::On(_)) {
-            self.turns.0.fetch_add(1, Ordering::SeqCst);
-        }
-        if let Some(tx) = &self.wake {
-            let _ = tx.try_send(w);
-        }
+        let mut looks = OnDemand::new("auto-timezone", move |wakes| run(wakes, tx.clone()));
+        looks.want(on);
+        AutoZone { looks }
     }
 }
 
-/// Whether the config turns the automatic zone on.
+/// Whether the config turns the automatic zone on: `[time_zone] automatic` with
+/// `[privacy] location` allowing it.
 pub fn wanted(config: &crate::config::Config) -> bool {
     config.auto_time_zone && config.location
 }
 
 pub fn config_changed(state: &mut State) {
-    state.auto_zone.send(Wake::On(wanted(&state.config)));
+    state.auto_zone.looks.want(wanted(&state.config));
 }
 
 pub fn resumed(state: &mut State) {
-    state.auto_zone.send(Wake::Resumed);
+    state.auto_zone.looks.send(Wake::Resumed);
 }
 
 /// When the next look is due, in seconds since boot.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Pace {
-    on: bool,
     /// A trigger before this waits for it: an hour after a look, `RETRY` after a missed one.
     rest_until: Option<u64>,
     due: Option<u64>,
 }
 
 impl Pace {
+    /// The switch turned on at `now`: a look at once.
+    fn new(now: u64) -> Pace {
+        Pace {
+            rest_until: None,
+            due: Some(now),
+        }
+    }
+
     fn wake(&mut self, w: &Wake, now: u64) {
-        match *w {
-            Wake::On(on) => {
-                self.on = on;
-                self.due = on.then_some(now);
-            }
-            Wake::Resumed | Wake::Network if self.on => {
-                let at = self.rest_until.map_or(now, |r| r.max(now));
-                self.due = Some(self.due.map_or(at, |d| d.min(at)));
-            }
-            Wake::Resumed | Wake::Network | Wake::Due => {}
+        if matches!(w, Wake::Resumed | Wake::Network) {
+            let at = self.rest_until.map_or(now, |r| r.max(now));
+            self.due = Some(self.due.map_or(at, |d| d.min(at)));
         }
     }
 
@@ -181,7 +144,6 @@ fn boot_secs() -> u64 {
 async fn run(
     wakes: async_channel::Receiver<Wake>,
     tx: smithay::reexports::calloop::channel::Sender<String>,
-    turns: Turns,
 ) {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
@@ -191,7 +153,8 @@ async fn run(
         }
     };
     let mut events: SelectAll<BoxStream<'static, Wake>> = SelectAll::new();
-    events.push(wakes.boxed());
+    let off = futures_util::stream::once(std::future::ready(Wake::Off));
+    events.push(wakes.clone().chain(off).boxed());
     // NetworkManager's signals queue on a connection of their own: unread during a look, they
     // would stall the look's replies behind them.
     if let (Ok(rule), Ok(watch)) = (properties_rule(NM_PATH), zbus::Connection::system().await) {
@@ -202,12 +165,12 @@ async fn run(
                 .boxed(),
         );
     }
-    let mut pace = Pace::default();
+    let mut pace = Pace::new(boot_secs());
     loop {
         let now = boot_secs();
         if pace.take(now) {
-            let turn = turns.now();
-            let looked = look(&conn, || turns.still(turn)).await;
+            // A switch turned on again has a thread of its own.
+            let looked = look(&conn, || !wakes.is_closed()).await;
             pace.done(matches!(looked, Err(Miss::Retry(_))), boot_secs());
             match looked {
                 Ok(Some(zone)) => {
@@ -229,7 +192,7 @@ async fn run(
             }
             None => events.next().await,
         };
-        let Some(w) = next else {
+        let Some(w) = next.filter(|w| *w != Wake::Off) else {
             return;
         };
         let now = boot_secs();
@@ -305,7 +268,7 @@ async fn look(
         return Ok(None);
     }
     if !still_on() {
-        log::info!("time zone: turned off or on during the look; {zone} is not set");
+        log::info!("time zone: turned off during the look; {zone} is not set");
         return Ok(None);
     }
     let set = conn
@@ -446,10 +409,7 @@ mod tests {
 
     #[test]
     fn turning_on_looks_at_once_and_triggers_wait_out_the_hour() {
-        let mut p = Pace::default();
-        p.wake(&Wake::Network, 10);
-        assert!(!p.take(10), "off: a network change does nothing");
-        p.wake(&Wake::On(true), 10);
+        let mut p = Pace::new(10);
         assert!(p.take(10));
         p.done(false, 10);
         p.wake(&Wake::Resumed, 600);
@@ -461,19 +421,12 @@ mod tests {
         p.done(false, 10 + HOUR);
         p.wake(&Wake::Resumed, 20_000);
         assert!(p.take(20_000), "past the hour a resume looks at once");
-        p.done(false, 20_000);
-        p.wake(&Wake::On(false), 20_001);
-        p.wake(&Wake::Network, 30_000);
-        assert!(!p.take(30_000));
-        p.wake(&Wake::On(true), 30_001);
-        assert!(p.take(30_001), "turning on again does not wait");
     }
 
     #[test]
     fn a_look_that_found_no_place_lets_a_trigger_look_after_five_minutes() {
-        let mut p = Pace::default();
+        let mut p = Pace::new(0);
         p.wake(&Wake::Resumed, 0);
-        p.wake(&Wake::On(true), 0);
         assert!(p.take(0));
         p.done(true, 60);
         p.wake(&Wake::Network, 90);
@@ -489,20 +442,27 @@ mod tests {
     }
 
     #[test]
-    fn turning_the_switch_leaves_a_look_in_flight_behind() {
-        let zone = AutoZone::default();
-        let turn = zone.turns.now();
-        zone.send(Wake::Resumed);
-        zone.send(Wake::Network);
-        assert!(zone.turns.still(turn), "triggers are not turns");
-        zone.send(Wake::On(false));
-        assert!(!zone.turns.still(turn), "turned off: the look sets nothing");
-        let turn = zone.turns.now();
-        zone.send(Wake::On(true));
-        assert!(
-            !zone.turns.still(turn),
-            "turned on again: a fresh look follows"
-        );
+    fn the_thread_runs_only_while_the_switch_and_the_location_are_on() {
+        let mut h = crate::harness::Harness::new();
+        let (looks, starts) = OnDemand::recorded();
+        h.state.auto_zone = AutoZone { looks };
+        let set = |h: &mut crate::harness::Harness, automatic: bool, location: bool| {
+            h.state.config.auto_time_zone = automatic;
+            h.state.config.location = location;
+            config_changed(&mut h.state);
+        };
+        set(&mut h, false, true);
+        resumed(&mut h.state);
+        assert!(starts.try_recv().is_err(), "off: no thread");
+        set(&mut h, true, true);
+        let first = starts.try_recv().expect("a thread to look");
+        resumed(&mut h.state);
+        assert_eq!(first.try_recv(), Ok(Wake::Resumed));
+        set(&mut h, true, false);
+        assert!(first.is_closed(), "a look in flight sets nothing");
+        set(&mut h, true, true);
+        assert!(first.is_closed(), "nor does it once turned on again");
+        assert!(starts.try_recv().is_ok(), "a fresh look follows");
     }
 
     #[test]
