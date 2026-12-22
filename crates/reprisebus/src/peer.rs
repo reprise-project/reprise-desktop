@@ -346,7 +346,7 @@ fn snap_of_label(label: &str) -> Option<String> {
 }
 
 /// `<snap>_<app>` from the scope snapd runs a snap's app in, `snap.<snap>.<app>-<uuid>.scope`.
-fn snap_of_scope(unit: &str) -> Option<String> {
+pub fn snap_of_scope(unit: &str) -> Option<String> {
     const UUID_CHARS: usize = 36;
     let named = unit.strip_prefix("snap.")?.strip_suffix(".scope")?;
     let cut = named.len().checked_sub(UUID_CHARS + 1)?;
