@@ -139,6 +139,16 @@ pub fn close(state: &mut State) {
     crate::access::touch(state);
 }
 
+/// The px a row's icon is drawn at on each output, and the sizes up to 48 px, so an older row
+/// stays sharp once another scale comes.
+pub fn icon_sizes(state: &State) -> Vec<i32> {
+    let px = grouplist::icon_px(state.config.theme.controls().text);
+    (state.scene.outputs().iter())
+        .map(|o| px * state.draw_scale_at(Some(o)))
+        .chain([16, 32, 48])
+        .collect()
+}
+
 pub fn refresh(state: &mut State) {
     let Some(scale) = state.notify.center.as_ref().map(|v| v.target.scale()) else {
         return;
@@ -682,6 +692,25 @@ mod tests {
         let icon = header(&h);
         let mid = icon.get(icon.width as i32 / 2, icon.height as i32 / 2);
         assert_eq!(mid, 0xFF00_00FF, "the app icon, not the picture");
+    }
+
+    #[test]
+    fn a_row_kept_at_scale_1_draws_sharp_at_scale_2() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut note = mail(1);
+        note.app_icon = crate::tray::NOTIFY_SIZES
+            .map(|w| reprisekit::icon::IconSource {
+                width: w as u32,
+                height: w as u32,
+                pixels: vec![0xFF00_0000 | w as u32; (w * w) as usize],
+            })
+            .into();
+        crate::notifyview::show(&mut h.state, note);
+        let kept = &h.state.notify.log.get(1).unwrap().n.app_icon;
+        let drawn_from = |px| crate::tray::closest(kept, px).unwrap().get(0, 0) & 0xFF;
+        assert_eq!([16, 32, 48].map(drawn_from), [16, 32, 48]);
+        assert_eq!(kept.len(), 3, "no screen draws the 96 px one");
     }
 
     #[test]

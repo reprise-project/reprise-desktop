@@ -20,7 +20,7 @@ pub use customize::{Remembered, apply_choices, customize, system_icons};
 pub(crate) use customize::{customize_icon_landed, customize_interface_changed};
 pub use icons::{
     ACTION_ICON_SIZES, IconFiles, NOTIFY_SIZES, bar_icons, closest, decode_item_icons,
-    decode_named_at, invalidate_icons, item_icon, item_pixmaps, sync_icon_sizes,
+    decode_named_at, drawn_from, invalidate_icons, item_icon, item_pixmaps, sync_icon_sizes,
 };
 pub use menu::{
     DEFAULT_PROP, MenuNode, Submenus, forget_output, menu_activate, menu_hover, menus_closed,
