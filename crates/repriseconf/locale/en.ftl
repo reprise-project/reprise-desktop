@@ -170,7 +170,7 @@ page-backup = Backup
 
 # The words a search finds each Settings page by besides its name, in lower case and separated
 # by commas. A keyword may hold spaces ("back up"); a translation keeps the commas between them.
-page-appearance-keywords = theme, interface, classic, blue, glass, colors, colours, scheme, dark mode, transparency, blur, high contrast
+page-appearance-keywords = theme, interface, classic, blue, glass, colors, colours, scheme, dark mode, transparency, blur, high contrast, onyx, accent color, accent colour
 page-background-keywords = wallpaper, picture, slide show, slideshow, extensions, widgets, water, desktop icons
 page-screen-saver-lock-keywords = screensaver, starfield, mystify, photos, idle, away
 page-display-keywords = monitor, screen, night light, text size, larger text, resolution, refresh rate, scale, scaling, dpi, vrr, variable refresh rate, adaptive sync, freesync, icc, color profile, colour profile, calibration
@@ -184,16 +184,16 @@ page-switcher-keywords = alt tab, alt+tab, task switcher, overview, hot corner, 
 page-virtual-desktops-keywords = workspaces
 page-window-behavior-keywords = windows, tiling, snap, snapping, layouts, tabs, tab groups, window position, placement
 page-window-rules-keywords = app id, always open here, window size, window position, always on top, every desktop, open on desktop, maximized, full screen, tab group
-page-keyboard-keywords = keyboard layout, repeat, language, on-screen display
+page-keyboard-keywords = keyboard layout, repeat, language, on-screen display, accents, accented letters, special characters
 page-shortcuts-keywords = brightness, brighter, dimmer, volume keys, media keys, keyboard shortcuts, hotkeys, keybindings, key bindings, mouse bindings, shortcut overlay, record the screen, record an area, screen recording
 page-mouse-keywords = pointer speed, natural scrolling, scrolling, scroll speed, wheel, double-click, acceleration, middle click
 page-touchpad-keywords = trackpad, clickpad, pointer speed, natural scrolling, scrolling, scroll speed, tapping, clicking, acceleration, middle click, external mouse, gestures, swipe, three fingers, four fingers
 page-tablet-keywords = pen, drawing tablet, pad, express keys, wacom
 page-thunderbolt-keywords = usb4, dock, egpu, authorize, bolt
 page-cursor-keywords = pointers, cursor theme, large cursor
-page-text-keys-keywords = accessibility, sticky keys, slow keys, bounce keys, text size, large text, a11y
-page-pointer-alerts-keywords = accessibility, mouse keys, pointer location, find the pointer, visual bell, visual alerts, flash, attention, deaf, hearing
-page-magnifier-filters-keywords = vision, color, colour, grayscale, invert, colour blindness, color blindness, zoom, orca, speech, blind
+page-text-keys-keywords = accessibility, sticky keys, slow keys, bounce keys, text size, large text, a11y, bigger text, ease of access
+page-pointer-alerts-keywords = accessibility, mouse keys, pointer location, find the pointer, visual bell, visual alerts, flash, attention, deaf, hearing, ease of access
+page-magnifier-filters-keywords = vision, color, colour, grayscale, invert, colour blindness, color blindness, zoom, orca, speech, blind, ease of access, bigger, caret
 page-sound-keywords = sounds, sound theme, bell, beep, volume, boost, louder, audio, speakers, microphone, headphones
 page-screen-capture-keywords = screenshots, screenshot files, screenshot format, screen recording, screencast, audio, video, codec, hevc, h.265, av1, bitrate, frame rate, keyframe, opus, flac, aac, jpeg xl, jxl, jpg, png, record microphone, monitor, pointer
 page-notifications-keywords = balloons, notification sounds, do not disturb, dnd, quiet hours, popups

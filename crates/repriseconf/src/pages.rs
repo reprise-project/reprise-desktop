@@ -921,6 +921,24 @@ mod tests {
     }
 
     #[test]
+    fn everyday_words_for_seeing_and_typing_find_their_pages() {
+        for (q, pages) in [
+            ("bigger", &[Page::TextKeys, Page::MagnifierFilters][..]),
+            ("accent", &[Page::Keyboard, Page::Appearance]),
+            ("caret", &[Page::MagnifierFilters]),
+            (
+                "ease of access",
+                &[Page::TextKeys, Page::PointerAlerts, Page::MagnifierFilters],
+            ),
+            ("onyx", &[Page::Appearance]),
+        ] {
+            for p in pages {
+                assert!(p.find(q).is_some(), "{q}: {}", p.label());
+            }
+        }
+    }
+
+    #[test]
     fn power_names_power_options() {
         assert_eq!(Page::named("power"), None);
         assert_eq!(
