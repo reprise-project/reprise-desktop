@@ -626,6 +626,7 @@ notify-action-reply = Reply
 notify-burst-title = { $count } new from { $app }
 notify-program-no-balloons = Don't Show &Balloons
 notify-program-no-sounds = No &Sounds
+notify-program-clear = &Clear
 dnd-menu-on = &Do not disturb
 dnd-menu-until = &Do not disturb until { $time }
 dnd-menu-hour = Do not disturb for 1 &hour
