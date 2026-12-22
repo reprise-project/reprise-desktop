@@ -199,6 +199,10 @@ impl SettingsApp {
                     self.open_page(Page::TextKeys, Some("text_size"));
                     Reply::redraw_all()
                 }
+                pages::MANAGED_NOTE => {
+                    self.open_page(Page::LoginManager, Some(pages::LOGIN_REMOTE));
+                    Reply::redraw_all()
+                }
                 pages::POINTER_SIZE_NOTE => {
                     self.open_page(Page::Cursor, Some("cursor_size"));
                     Reply::redraw_all()

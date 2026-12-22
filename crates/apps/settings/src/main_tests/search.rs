@@ -316,3 +316,37 @@ fn tab_passes_over_a_page_list_that_matches_nothing() {
         );
     }
 }
+
+#[test]
+fn enter_on_the_remote_logins_box_lands_on_login_manager_where_it_sets_them() {
+    for answered_first in [true, false] {
+        let (mut a, mut ctx) = (app("search-managed"), test_ctx());
+        let answer = |a: &mut SettingsApp| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let remote = remotehost::Remote {
+                manager: true,
+                ..remotehost::Remote::default()
+            };
+            tx.send(remotehost::Reading {
+                remote,
+                failed: None,
+            })
+            .unwrap();
+            a.remote_job = Some(rx);
+            assert!(a.remote_done());
+        };
+        if answered_first {
+            answer(&mut a);
+        }
+        find(&mut a, &mut ctx, "allow remote connections");
+        plain_key(&mut a, &ctx, keysym::RETURN);
+        if !answered_first {
+            assert_eq!(registry::open(&a.sheet), Page::RemoteDesktop);
+            assert_eq!(focused_id(&a), Some(pages::REMOTE_ALLOW));
+            answer(&mut a);
+        }
+        assert_eq!(registry::open(&a.sheet), Page::LoginManager);
+        assert_eq!(focused_id(&a), Some(pages::LOGIN_REMOTE));
+        assert!(!a.sheet.search_focused && !a.sheet.tabs.focused);
+    }
+}

@@ -3,7 +3,8 @@
 //! row, and a page so opened focuses the control the query named.
 
 use crate::SettingsApp;
-use crate::registry::Page;
+use crate::registry::{self, Page};
+use crate::wake;
 use repriseapp::{Ctx, Reply};
 use repriseconf::keybind;
 use repriseconf::pages::{Hit, links};
@@ -119,7 +120,8 @@ impl SettingsApp {
     }
 
     /// Call after Enter in the field or a press on a found row opened a page: the control the
-    /// query named takes the keyboard, unless it is missing or greyed and the list keeps it. A
+    /// query named takes the keyboard, on the Login Manager page where the login manager moved it,
+    /// unless it is missing or greyed and the list keeps it. A
     /// query naming no control picks the first row of the page's side list whose text holds
     /// every word of it ("volume" the Volume up shortcut), and the side list takes the keyboard.
     pub(crate) fn search_opened(&mut self, cm: &ControlMetrics) {
@@ -131,7 +133,12 @@ impl SettingsApp {
         else {
             return;
         };
+        let page = registry::open(&self.sheet);
         match hit.focus() {
+            // The login manager may answer only after the page opened, and moves a pending request.
+            Some(id) if wake::login_twin(page, id).is_some() => {
+                self.open_page(page, Some(id));
+            }
             Some(id) => {
                 if self.sheet.focus_control(id) {
                     self.blur_side_lists();

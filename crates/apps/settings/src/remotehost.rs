@@ -15,8 +15,8 @@ const POLL: Duration = Duration::from_secs(2);
 const START_WAIT: Duration = Duration::from_secs(2);
 
 /// What the page shows: the unit's switch, what the server reports, why its unit failed, this
-/// computer's address, and whether the login manager runs remote logins, with its certificate's
-/// fingerprint.
+/// computer's address, and whether the login manager runs remote logins, with its settings for
+/// them and its certificate's fingerprint.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Remote {
     pub(crate) enabled: bool,
@@ -25,6 +25,7 @@ pub(crate) struct Remote {
     pub(crate) address: Option<String>,
     pub(crate) manager: bool,
     pub(crate) machine_fingerprint: Option<pages::Prints>,
+    pub(crate) logins: Option<pages::Logins>,
 }
 
 /// A read or an act off the loop: the state afterwards, and what to tell when the act failed.
@@ -56,13 +57,23 @@ fn read() -> Remote {
         .then(remote::failed)
         .flatten()
         .and_then(|e| e.why());
+    let prints = manager.then(loginhost::machine_fingerprint).flatten();
+    let machine = manager.then(loginhost::machine_remote).flatten();
+    let logins = machine.map(|r| pages::Logins {
+        enabled: r.enabled,
+        port: r.port,
+        running: prints.is_some(),
+    });
     Remote {
         enabled,
-        address: status.as_ref().and_then(|_| address()),
+        address: (status.is_some() || logins.is_some_and(|l| l.enabled))
+            .then(address)
+            .flatten(),
         status,
         stopped,
         manager,
-        machine_fingerprint: manager.then(loginhost::machine_fingerprint).flatten(),
+        machine_fingerprint: prints,
+        logins,
     }
 }
 
@@ -208,12 +219,16 @@ impl SettingsApp {
             .manager
             .then(|| (r.machine_fingerprint.clone()).unwrap_or_else(pages::Prints::not_running));
         if pages::managed(&self.sheet.pages[at]) != r.manager {
+            let asked = self.asked_control(Page::RemoteDesktop);
             let page = pages::remote_desktop(self.area(), None, false, machine.as_ref());
             self.sheet.set_page(at, page);
             pages::write_form(&mut self.sheet.pages[at], &self.want);
             pages::follow(&mut self.sheet, &self.want);
             // User Accounts... greys without a shown entry.
             self.show_links();
+            if let Some(id) = asked {
+                self.open_page(Page::RemoteDesktop, Some(&id));
+            }
         }
         let r = &self.remote;
         pages::show_remote(
@@ -224,6 +239,7 @@ impl SettingsApp {
             keep.as_deref(),
             machine.as_ref(),
         );
+        pages::show_logins(&mut self.sheet.pages[at], r.logins, r.address.as_deref());
         if let (Some(why), None) = (&r.stopped, &machine) {
             pages::show_remote_stopped(&mut self.sheet.pages[at], why);
         }

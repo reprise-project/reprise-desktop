@@ -1683,9 +1683,25 @@ fn copying_the_print_block_gives_the_print_on_one_line() {
 
 #[test]
 fn the_print_block_shows_a_whole_sha256_print_without_scrollbars_at_every_text_size() {
-    use reprisekit::interface::Interface;
     let page = remote_desktop(Area::MIN, Some(&serving(Vec::new())), true, None);
-    let it = page.item("fingerprint").unwrap();
+    shows_the_whole_print(page.item("fingerprint").unwrap());
+    let mut page = login_manager(Area::MIN);
+    let prints = Prints {
+        fingerprint: serving(Vec::new()).fingerprint,
+        thumbprint: String::new(),
+    };
+    show_login(
+        &mut page,
+        &Default::default(),
+        &[],
+        Some(&prints),
+        Default::default(),
+    );
+    shows_the_whole_print(page.item("login_fingerprint").unwrap());
+}
+
+fn shows_the_whole_print(it: &Item) {
+    use reprisekit::interface::Interface;
     let Control::Memo(memo) = &it.control else {
         panic!("the print is a memo");
     };
@@ -2390,6 +2406,12 @@ fn the_remote_desktop_page_under_the_login_manager_pins_its_pixels_in_every_look
     let machine = prints();
     let mut page = remote_desktop(Area::MIN, None, false, Some(&machine));
     show_remote(&mut page, None, false, None, None, Some(&machine));
+    let logins = crate::pages::Logins {
+        enabled: true,
+        port: 3389,
+        running: true,
+    };
+    crate::pages::show_logins(&mut page, Some(logins), Some("192.168.100.200"));
     let row = Rect::new(20, 44, 358, 441);
     check_rows(
         "remote_desktop_under_login_manager",

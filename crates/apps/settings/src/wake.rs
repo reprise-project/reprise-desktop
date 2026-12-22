@@ -346,6 +346,7 @@ impl SettingsApp {
             return false;
         }
         self.pending_focus = None;
+        let (page, focus) = self.moved_to_login(page, focus);
         let hidden = self
             .search_hits
             .get(page.index())
@@ -370,6 +371,25 @@ impl SettingsApp {
                 given: false,
             });
         true
+    }
+
+    /// Where a request for `focus` on `page` goes: the login manager sets on its own page what
+    /// Remote Desktop's switch and port set without it.
+    fn moved_to_login<'a>(&self, page: Page, focus: Option<&'a str>) -> (Page, Option<&'a str>) {
+        let managed = pages::managed(&self.sheet.pages[Page::RemoteDesktop.index()]);
+        match focus.and_then(|id| login_twin(page, id)) {
+            Some(twin) if managed => (Page::LoginManager, Some(twin)),
+            _ => (page, focus),
+        }
+    }
+
+    /// The control a request named on `page`, while `page` is open and the keyboard has not moved
+    /// off it.
+    pub(crate) fn asked_control(&self, page: Page) -> Option<String> {
+        let p = self.pending_focus.as_ref().filter(|p| p.page == page)?;
+        let form = &self.sheet.pages[page.index()];
+        let on = form.focus().is_some_and(|i| form.items[i].id == p.id);
+        (registry::open(&self.sheet) == page && (on || !p.given)).then(|| p.id.clone())
     }
 
     /// Give the pending control the keyboard, scrolled into view, once it is lit on its open page;
@@ -400,6 +420,15 @@ impl SettingsApp {
         p.given = true;
         self.pending_focus = Some(p);
         true
+    }
+}
+
+/// The Login Manager page's control for what `id` on `page` sets without the login manager.
+pub(crate) fn login_twin(page: Page, id: &str) -> Option<&'static str> {
+    match (page, id) {
+        (Page::RemoteDesktop, pages::REMOTE_ALLOW) => Some(pages::LOGIN_REMOTE),
+        (Page::RemoteDesktop, pages::REMOTE_PORT) => Some(pages::LOGIN_PORT),
+        _ => None,
     }
 }
 

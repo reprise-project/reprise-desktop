@@ -1,7 +1,8 @@
 //! The Login Manager page: the login screen and remote logins, held in the machine settings
 //! (`repriselogin::machine`) rather than in `config.toml`.
 
-use super::{Area, GX, X, combo_of, edit, group, spin};
+use super::system::{print_items, show_print};
+use super::{Area, GX, X, combo_of, group, spin};
 use crate::appearancepage;
 use crate::model::Label;
 use reprisekit::blue;
@@ -25,7 +26,8 @@ pub const LOGIN_GROUP_NOTE: &str = "login_group_note";
 pub const LOGIN_SESSIONS: &str = "login_sessions";
 pub const LOGIN_END_AFTER: &str = "login_end_after";
 pub const LOGIN_FINGERPRINT: &str = "login_fingerprint";
-pub const LOGIN_THUMBPRINT: &str = "login_thumbprint";
+/// Which print of the front's certificate [`LOGIN_FINGERPRINT`] shows.
+pub const LOGIN_PRINT: &str = "login_print";
 pub const LOGIN_BACKGROUND: &str = "login_background";
 pub const LOGIN_BROWSE: &str = "login_browse";
 pub const LOGIN_SCREENS: &str = "login_screens";
@@ -101,17 +103,15 @@ const END_AFTER: [(Option<u32>, Label); 5] = [
 ];
 
 /// What greys with remote logins off, [`LOGIN_GROUP_NOTE`] too.
-const REMOTE_CONTROLS: [&str; 10] = [
+const REMOTE_CONTROLS: [&str; 8] = [
     "login_port_label",
     LOGIN_PORT,
     "login_sessions_label",
     LOGIN_SESSIONS,
     "login_end_after_label",
     LOGIN_END_AFTER,
-    "login_fingerprint_label",
+    LOGIN_PRINT,
     LOGIN_FINGERPRINT,
-    "login_thumbprint_label",
-    LOGIN_THUMBPRINT,
 ];
 
 /// How far the Remote Logins group sits below where it would without the colour scheme,
@@ -276,35 +276,13 @@ pub fn login_manager(a: Area) -> Form {
             a.combo(COMBO_W - 60),
             &END_AFTER,
         ),
-        Item::label_at(
-            "login_fingerprint_label",
-            GX,
-            282 + REMOTE_DY,
-            LABEL_W,
-            &tr!("pages-login-certificate-fingerprint"),
-        ),
-        edit(
-            LOGIN_FINGERPRINT,
-            COMBO_X,
-            278 + REMOTE_DY,
-            a.gright() - COMBO_X,
-        )
-        .read_only(),
-        Item::label_at(
-            "login_thumbprint_label",
-            GX,
-            306 + REMOTE_DY,
-            LABEL_W,
-            &tr!("pages-login-thumbprint-sha-1"),
-        ),
-        edit(
-            LOGIN_THUMBPRINT,
-            COMBO_X,
-            302 + REMOTE_DY,
-            a.gright() - COMBO_X,
-        )
-        .read_only(),
     ]);
+    items.extend(print_items(
+        LOGIN_PRINT,
+        LOGIN_FINGERPRINT,
+        (GX, 278 + REMOTE_DY),
+        a.gright(),
+    ));
     for it in &mut items {
         it.rect.y += NOTE_H;
     }
@@ -496,8 +474,7 @@ pub fn show_login(
     let labels: Vec<String> = ends.into_iter().map(|e| e.1).collect();
     page.set_combo_rows(LOGIN_END_AFTER, &labels, end, DROP_ROWS);
     let prints = prints.cloned().unwrap_or_else(Prints::not_running);
-    page.show_edit_text(LOGIN_FINGERPRINT, &prints.fingerprint);
-    page.show_edit_text(LOGIN_THUMBPRINT, &prints.thumbprint);
+    show_print(page, LOGIN_PRINT, LOGIN_FINGERPRINT, &prints);
     follow_login(page, c.login.show_users);
 }
 
