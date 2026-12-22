@@ -2,6 +2,7 @@
 
 pub(crate) mod at;
 mod copy;
+mod cut;
 mod erase;
 mod fileio;
 mod left;
@@ -16,6 +17,8 @@ pub use copy::copy_dir_all;
 pub(crate) use copy::{
     Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
 };
+#[cfg(test)]
+pub(crate) use cut::LOST;
 #[cfg(test)]
 pub(crate) use erase::LISTED;
 pub use erase::erase;
@@ -37,7 +40,7 @@ pub(crate) use fileio::{
 pub use left::{Left, LeftOut, Stayed, Told, Why};
 pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
-pub(crate) use parts::Part;
+pub(crate) use parts::{Part, collect_left, settle_left};
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, FLUSHES, IN_FLUSH};
 pub(crate) use put::{

@@ -1,5 +1,6 @@
 use super::MAX_DEPTH;
 use super::at;
+use super::cut::Cut;
 use super::left::{LeftOut, Why};
 use super::parts::Dest;
 use crate::progress::Decision;
@@ -102,6 +103,8 @@ pub(crate) struct Made {
     id: Ident,
     entries: HashMap<OsString, Entry>,
     left: Vec<(OsString, Why)>,
+    /// The skipped entries whose unfinished copy was still there after the answer.
+    cut: Vec<(OsString, Why, Cut)>,
 }
 
 /// What a folder copy made of one entry: a file or link as the copy read it, or a folder.
@@ -117,7 +120,40 @@ impl Made {
             id,
             entries: HashMap::new(),
             left: Vec::new(),
+            cut: Vec::new(),
         }
+    }
+
+    /// Removes what the skipped entries of the whole tree left unfinished, now that the copy is
+    /// about to land, and names in `left` each that still stays. `dir` is the copied folder, or why it
+    /// cannot be reached.
+    fn settle(&mut self, dir: Result<BorrowedFd, &str>) {
+        let words = |e| reprisekit::ioerr::why(&e);
+        for (name, why, cut) in self.cut.drain(..) {
+            crate::progress::step();
+            let removed = dir.map_err(str::to_owned);
+            let why = match removed.and_then(|d| cut.remove(d).map_err(words)) {
+                Ok(()) => why,
+                Err(stays) => Why::Unfinished(stays),
+            };
+            self.left.push((name, why));
+        }
+        for (name, entry) in &mut self.entries {
+            let Entry::Folder(made) = entry else { continue };
+            if !made.has_cut() {
+                continue;
+            }
+            let sub = dir.map_err(str::to_owned).and_then(|d| {
+                let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+                (at::c_name(name).and_then(|n| at::open_at(d, &n, flags))).map_err(words)
+            });
+            made.settle(sub.as_ref().map(AsFd::as_fd).map_err(String::as_str));
+        }
+    }
+
+    fn has_cut(&self) -> bool {
+        !self.cut.is_empty()
+            || (self.entries.values()).any(|e| matches!(e, Entry::Folder(m) if m.has_cut()))
     }
 
     /// The entries the copy skipped or left, by their path under this folder.
@@ -227,6 +263,7 @@ pub(crate) fn build_dir(
     let dest = to.path();
     let id = Ident::of(&std::fs::symlink_metadata(src)?);
     let from = top.open(src, libc::O_DIRECTORY)?;
+    let from_meta = from.metadata()?;
     let entries = listing(from.as_fd())?;
     let (parent, name) = super::erase::parent_and_name(dest)?;
     at::mkdir_at(parent.as_fd(), &name, 0o700)?;
@@ -234,7 +271,7 @@ pub(crate) fn build_dir(
     let st = at::stat_fd(made_here.as_fd())?;
     own_made(&at::stat_fd(parent.as_fd())?, &st)?;
     let here = (st.st_dev, st.st_ino);
-    to.made_as(here);
+    to.made_as(made_here.as_fd(), here);
     let mut made = Made::new(id);
     let gadget = super::fileio::gadget_umask(src);
     let (held_from, held_to) = (
@@ -249,10 +286,11 @@ pub(crate) fn build_dir(
     );
     copy_entries(held_from, held_to, entries, 0, stop, gadget, &mut made)
         .and_then(|()| still_at(parent.as_fd(), &name, here))
-        .and_then(|()| copy_dir_meta(&from, &made_here, gadget))
+        .map(|()| made.settle(Ok(made_here.as_fd())))
+        .and_then(|()| super::fileio::copy_meta(&from, &from_meta, &made_here, false, gadget))
         .map(|()| made)
         .inspect_err(|_| {
-            let _ = super::erase::remove_built(dest, Some(here));
+            super::cut::clear(parent.as_fd(), &name, Some(here));
         })
 }
 
@@ -276,12 +314,6 @@ pub(crate) fn still_at(dir: BorrowedFd, name: &CStr, id: FileId) -> io::Result<(
         Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::other(tr!("copy-moved"))),
         Err(e) => Err(e),
     }
-}
-
-/// Give the folder `to` the mode, xattrs and times of `from` ([`super::fileio::copy_meta`]), once
-/// its entries have landed: each one landing moves the folder's mtime.
-fn copy_dir_meta(from: &File, to: &File, gadget: Option<u32>) -> io::Result<()> {
-    super::fileio::copy_meta(from, &from.metadata()?, to, false, gadget)
 }
 
 /// Opens `path` for a copy to read, beneath the document portal's root following no link when it
@@ -344,8 +376,14 @@ fn copy_entries(
             dir: to.dir,
             path: &to_path,
         };
+        let mut cut: Option<Cut> = None;
         loop {
-            let e = match copy_entry(entry_from, entry_to, &name, depth, stop, gadget) {
+            let cleared = (cut.as_ref()).map_or(Ok(()), |c| c.remove(to.dir.as_fd()));
+            let copied = cleared.and_then(|()| {
+                cut = None;
+                copy_entry(entry_from, entry_to, &name, depth, stop, gadget, &mut cut)
+            });
+            let e = match copied {
                 Ok(Some(entry)) => {
                     made.entries.insert(os.to_os_string(), entry);
                     break;
@@ -361,7 +399,10 @@ fn copy_entries(
                 Err(e) => return Err(in_tree(os.as_ref(), e)),
                 Ok((Decision::Retry, _)) => {}
                 Ok((Decision::Skip, why)) => {
-                    made.left.push((os.to_os_string(), why));
+                    match cut.take_if(|c| c.remove(to.dir.as_fd()).is_err()) {
+                        Some(cut) => made.cut.push((os.to_os_string(), why, cut)),
+                        None => made.left.push((os.to_os_string(), why)),
+                    }
                     break;
                 }
                 Ok((Decision::Abort | Decision::Pending, _)) => {
@@ -394,7 +435,8 @@ impl std::error::Error for Declined {}
 
 /// One entry of [`copy_entries`], `name` in `from.dir` copied to `name` in `to.dir`, and what was
 /// made of it: none for a FIFO, socket or device, which is left as it is. Nothing is followed: a
-/// link is copied as a link, and an entry that is no longer what the `lstat` found fails.
+/// link is copied as a link, and an entry that is no longer what the `lstat` found fails. A failure
+/// leaves in `cut` what it made and could not remove.
 fn copy_entry(
     from: Held,
     to: Held,
@@ -402,6 +444,7 @@ fn copy_entry(
     depth: usize,
     stop: &AtomicBool,
     gadget: Option<u32>,
+    cut: &mut Option<Cut>,
 ) -> io::Result<Option<Entry>> {
     let clash = |e: io::Error| twin_name(e, to.path);
     let st = at::stat_at(from.dir.as_fd(), name)?;
@@ -410,7 +453,9 @@ fn copy_entry(
     match st.st_mode & libc::S_IFMT {
         libc::S_IFLNK => {
             let target = super::links::read_at(from.dir.as_fd(), name)?;
-            super::links::make_at(&target, to.dir.as_fd(), name, to.path).map_err(clash)?;
+            super::links::make_at(&target, to.dir.as_fd(), name, to.path)
+                .inspect_err(|e| *cut = Cut::unmade(to.dir.as_fd(), name, e))
+                .map_err(clash)?;
             Ok(Some(Entry::Leaf(id)))
         }
         libc::S_IFDIR => {
@@ -421,9 +466,13 @@ fn copy_entry(
                 ));
             }
             let src = open(libc::O_DIRECTORY)?;
+            let src_meta = src.metadata()?;
             let entries = listing(src.as_fd())?;
-            at::mkdir_at(to.dir.as_fd(), name, 0o700).map_err(clash)?;
-            let dst = File::from(at::open_dir(to.dir.as_fd(), name, false)?);
+            let dst = at::mkdir_at(to.dir.as_fd(), name, 0o700)
+                .and_then(|()| at::open_dir(to.dir.as_fd(), name, false))
+                .inspect_err(|e| *cut = Cut::unmade(to.dir.as_fd(), name, e))
+                .map_err(clash)?;
+            let dst = File::from(dst);
             let mut made = Made::new(id);
             let (from, to) = (
                 Held {
@@ -436,14 +485,15 @@ fn copy_entry(
                 },
             );
             copy_entries(from, to, entries, depth + 1, stop, gadget, &mut made)?;
-            copy_dir_meta(&src, &dst, gadget)?;
+            // Once its entries have landed: each one landing moves the folder's mtime.
+            super::fileio::copy_meta(&src, &src_meta, &dst, false, gadget)?;
             Ok(Some(Entry::Folder(made)))
         }
         libc::S_IFREG => {
             #[cfg(test)]
             before_read(from.path);
             let src = open(libc::O_NONBLOCK)?;
-            let made = copy_file(src, from.path, to.dir.as_fd(), name, gadget, |_| {});
+            let made = copy_file(src, from.path, to.dir.as_fd(), name, gadget, |_, _| {}, cut);
             Ok(Some(Entry::Leaf(made.map_err(clash)?)))
         }
         _ => Ok(None),
@@ -581,18 +631,21 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
     let src = top.open(from, libc::O_NONBLOCK)?;
     let (dir, name) = super::erase::parent_and_name(dest.path())?;
     let gadget = super::fileio::gadget_umask(from);
-    copy_file(src, from, dir.as_fd(), &name, gadget, |id| dest.made_as(id))
+    let made = |held: BorrowedFd, id| dest.made_as(held, id);
+    copy_file(src, from, dir.as_fd(), &name, gadget, made, &mut None)
 }
 
 /// [`copy_read`] of the open `src`, read from path `from`, into a new file `name` in `dir`, with
-/// `made` run with its device and inode once that exists. `gadget` is as [`copy_entries`]'.
+/// `made` run with it, held open, and its device and inode once that exists. `gadget` is as
+/// [`copy_entries`]', `cut` as [`copy_entry`]'s.
 fn copy_file(
     mut src: File,
     from: &Path,
     dir: BorrowedFd,
     name: &CStr,
     gadget: Option<u32>,
-    made: impl FnOnce(FileId),
+    made: impl FnOnce(BorrowedFd, FileId),
+    cut: &mut Option<Cut>,
 ) -> io::Result<Ident> {
     let opened = src.metadata()?;
     if !opened.is_file() {
@@ -602,11 +655,14 @@ fn copy_file(
         ));
     }
     // Owner read and write until `copy_meta`: setting an xattr needs write permission.
-    let mut dst = File::from(at::create_at(dir, name, 0o600)?);
-    // `create_at` made `name`, so it is ours to remove on failure.
-    (|| {
+    let mut dst = File::from(
+        at::create_at(dir, name, 0o600).inspect_err(|e| *cut = Cut::unmade(dir, name, e))?,
+    );
+    let mut id = None;
+    let copied = (|| {
         let st = at::stat_fd(dst.as_fd())?;
-        made((st.st_dev, st.st_ino));
+        id = Some((st.st_dev, st.st_ino));
+        made(dst.as_fd(), (st.st_dev, st.st_ino));
         let size = match crate::progress::current() {
             Some(meter) => {
                 meter.set_current(from.file_name().unwrap_or_default());
@@ -619,16 +675,17 @@ fn copy_file(
             size,
             ..Ident::of(&opened)
         })
-    })()
-    .inspect_err(|_| {
+    })();
+    if copied.is_err() {
         // gvfs's FUSE folder of a phone sends an open file's data to the device before it
-        // unlinks it; emptied first, a cancelled copy goes at once.
+        // unlinks it; emptied first, a cancelled copy goes at once. Closed, as gvfs says a file it
+        // lost is there for as long as it is open.
         let _ = dst.set_len(0);
-        let ours = dst.metadata().map(|m| (m.dev(), m.ino()));
-        if ours.is_ok_and(|id| still_at(dir, name, id).is_ok()) {
-            let _ = super::erase::unlink_at(dir, name, 0);
-        }
-    })
+        let held = at::hold(dst.as_fd()).ok();
+        drop(dst);
+        *cut = Cut::of(dir, name, id, held);
+    }
+    copied
 }
 
 /// [`copy_new`] under a put's meter: 1 MiB chunks through `copy_file_range` (else read and
@@ -647,6 +704,10 @@ fn copy_metered(
     let mut out = dst;
     let mut ranged = true;
     loop {
+        #[cfg(test)]
+        if len > 0 {
+            super::cut::lost()?;
+        }
         let n = if ranged {
             // SAFETY: both fds are open; null offsets use and advance each file's own position.
             let n = unsafe {

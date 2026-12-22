@@ -23,6 +23,8 @@ pub enum Why {
     /// It failed for this reason, in a folder merge that keeps what it merged: the host answered
     /// Cancel, or a file a restore sent to the bin could not go back.
     Failed(String),
+    /// Skipped, and its unfinished copy could not be removed for this reason.
+    Unfinished(String),
     /// The move landed as the job stopped, and putting it back kept the source's name as a second
     /// link to the moved file.
     LinkedBack,
@@ -38,6 +40,9 @@ impl Why {
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
             Why::Failed(why) => tr!("left-out-failed", path = path, why = why.as_str()),
+            Why::Unfinished(why) => {
+                tr!("left-out-unfinished", path = path, why = why.as_str())
+            }
             Why::LinkedBack => tr!("left-out-linked", path = path),
         }
     }
@@ -117,7 +122,11 @@ impl LeftOut {
                     return tr!("left-out-kept-stuck", name = name, why = why.as_str()).into();
                 }
                 Why::LinkedBack => return tr!("left-out-kept-linked", name = name).into(),
-                Why::Skipped | Why::Special | Why::Stopped | Why::Failed(_) => {}
+                Why::Skipped
+                | Why::Special
+                | Why::Stopped
+                | Why::Failed(_)
+                | Why::Unfinished(_) => {}
             }
         }
         let lines: Vec<String> = (self.named.iter())
@@ -152,6 +161,15 @@ impl Told {
         self.alone = None;
         self.last_failed = Some(line.clone());
         self.push(line);
+    }
+
+    /// Takes in the unfinished copies a put could not remove ([`crate::jobs::PutEvent::Unfinished`]).
+    pub fn unfinished(&mut self, paths: &[PathBuf]) {
+        for path in paths {
+            let path = path.to_string_lossy();
+            let line = tr!("unfinished-copy", path = path.into_owned());
+            self.failed(tr!("unfinished-copy-title"), line);
+        }
     }
 
     /// Takes in what `op` left out of the item `name` that landed.

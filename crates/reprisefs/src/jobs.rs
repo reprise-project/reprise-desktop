@@ -58,6 +58,11 @@ pub enum PutEvent {
     Unflushed {
         error: ops::PutError,
     },
+    /// Hidden parts of failed items that could not be removed, as their drive went away. Comes before
+    /// [`PutEvent::Finished`], or late.
+    Unfinished {
+        paths: Vec<PathBuf>,
+    },
     Finished,
 }
 
@@ -233,6 +238,8 @@ impl PutJob {
         #[cfg(test)]
         let onto_a_drive = ONTO_A_DRIVE.get();
         #[cfg(test)]
+        let lost = ops::LOST.get();
+        #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
         let spawned = std::thread::Builder::new()
             .name("reprisefs-put".into())
@@ -242,10 +249,17 @@ impl PutJob {
                 #[cfg(test)]
                 ONTO_A_DRIVE.set(onto_a_drive);
                 #[cfg(test)]
+                ops::LOST.set(lost);
+                #[cfg(test)]
                 progress::FLUSH_FAULT.set(flush_fault);
                 let _settle = settle;
                 let stop = &m.cancel;
+                ops::collect_left();
                 let finish = |unflushed: Option<ops::PutError>| {
+                    let paths = progress::metered(&m, ops::settle_left);
+                    if !paths.is_empty() {
+                        let _ = tx.send(PutEvent::Unfinished { paths });
+                    }
                     if !ended.swap(true, Ordering::AcqRel) {
                         if let Some(error) = unflushed {
                             let _ = tx.send(PutEvent::Unflushed { error });
@@ -364,7 +378,7 @@ impl PutJob {
                         false => tx.send(ev).is_ok(),
                     };
                     if !sent {
-                        ended.store(true, Ordering::Release);
+                        finish(None);
                         return;
                     }
                     (*wake)();
@@ -1011,6 +1025,37 @@ mod tests {
         );
         let left = std::fs::read_dir(t.path().join("dest")).unwrap().count();
         assert_eq!(left, 0, "the part copied so far is removed");
+    }
+
+    #[test]
+    fn a_cancel_with_the_drive_gone_names_the_part_it_leaves() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        std::fs::create_dir(&src).unwrap();
+        std::fs::create_dir(&dest).unwrap();
+        std::fs::write(src.join("big.bin"), vec![7; 2 << 20]).unwrap();
+        let (wtx, woke) = channel();
+        ops::LOST.set(true);
+        let job = PutJob::start_asking(
+            vec![item(src, DropOp::Copy)],
+            dest.clone(),
+            ACTION_DEADLINE,
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        ops::LOST.set(false);
+        let got = run_deciding(job, woke, Decision::Abort);
+        let [
+            PutEvent::Failed { index: 0, .. },
+            PutEvent::Unfinished { paths },
+            PutEvent::Finished,
+        ] = got.as_slice()
+        else {
+            panic!("{got:?}");
+        };
+        let part = std::fs::read_dir(&dest).unwrap().next().unwrap().unwrap();
+        assert_eq!(*paths, [part.path()]);
     }
 
     #[test]

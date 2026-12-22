@@ -264,6 +264,12 @@ left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
 left-out-failed = { $path }: { $why }
 left-out-linked = { $path } (it was moved, but it also stays where it was)
+# $why is why the drive did not let it go.
+left-out-unfinished = { $path } (an unfinished copy is left there: { $why })
+# A copy whose drive or server went away before what it had written could be removed. $path is the
+# hidden item left there.
+unfinished-copy-title = Unfinished Copy Left Behind
+unfinished-copy = An unfinished copy could not be removed. Once the drive or server answers again, you can delete it: { $path } (a hidden item)
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }

@@ -9,13 +9,14 @@
 //! all stay. A record still empty names no entry: its part, if any, stays and the record goes.
 
 use crate::undo::FileId;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::io::{Read, Write};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const PREFIX: &str = ".reprise-";
 const SUFFIX: &str = ".part";
@@ -113,8 +114,44 @@ fn read_record(record: &Path) -> Option<Recorded> {
 /// A part this process makes, recorded until it is dropped.
 pub(crate) struct Part {
     path: PathBuf,
+    /// Its folder, open, and its name there: `path` may lead through a descriptor that is closed by
+    /// the time the drive answers again. The parts a put gives up in one folder share it.
+    at: Option<(Arc<std::fs::File>, CString)>,
+    /// `path` as the host names it.
+    shown: PathBuf,
     id: Cell<Option<FileId>>,
+    /// Keeps the entry's inode number its own ([`super::cut`]).
+    held: Cell<Option<OwnedFd>>,
     record: Option<PathBuf>,
+}
+
+thread_local! {
+    /// The parts this thread's put gave up that are still there ([`collect_left`]).
+    static LEFT: RefCell<Option<Vec<Part>>> = const { RefCell::new(None) };
+}
+
+/// The parts on gvfs shares that ended puts left, for the next put into their folder ([`sweep`]): a
+/// new connection numbers files anew, so no record finds them once this process lets go of them.
+static KEPT: Mutex<Vec<Part>> = Mutex::new(Vec::new());
+
+/// This thread, a put's, keeps the parts it gives up and cannot remove until [`settle_left`].
+pub(crate) fn collect_left() {
+    LEFT.set(Some(Vec::new()));
+}
+
+/// Tries the parts [`collect_left`] kept again, now that the put ends, and returns the paths of those
+/// that stay.
+pub(crate) fn settle_left() -> Vec<PathBuf> {
+    let mut left = LEFT.take().unwrap_or_default();
+    left.retain(|part| {
+        crate::progress::step();
+        part.stays()
+    });
+    let paths = left.iter().map(|p| p.shown.clone()).collect();
+    for part in left {
+        part.keep();
+    }
+    paths
 }
 
 impl Part {
@@ -129,9 +166,18 @@ impl Part {
                     false
                 }
             });
+        let at = super::erase::parent_and_name(&path).ok();
+        let at = at.map(|(dir, name)| (Arc::new(dir), name));
+        // A merge's folder is a descriptor's path.
+        let folder = path.parent().filter(|d| d.starts_with("/proc/self/fd"));
+        let shown = (folder.and_then(|d| std::fs::read_link(d).ok()))
+            .map(|d| d.join(path.file_name().unwrap_or_default()));
         Part {
+            shown: shown.unwrap_or_else(|| path.clone()),
             path,
+            at,
             id: Cell::new(None),
+            held: Cell::new(None),
             record,
         }
     }
@@ -140,12 +186,19 @@ impl Part {
     /// calls keep the first entry.
     pub(super) fn made(&self) {
         if let Ok(m) = std::fs::symlink_metadata(&self.path) {
-            self.made_as((m.dev(), m.ino()));
+            self.note((m.dev(), m.ino()));
         }
     }
 
-    /// [`Part::made`] with the top entry's device and inode read from the entry held open.
-    pub(super) fn made_as(&self, (dev, ino): FileId) {
+    /// [`Part::made`] with the top entry's device and inode read from the entry open as `fd`.
+    pub(super) fn made_as(&self, fd: BorrowedFd, id: FileId) {
+        if self.id.get().is_none() {
+            self.held.set(super::at::hold(fd).ok());
+        }
+        self.note(id);
+    }
+
+    fn note(&self, (dev, ino): FileId) {
         if self.id.get().is_some() {
             return;
         }
@@ -167,12 +220,79 @@ impl Part {
         self.id.get()
     }
 
-    /// Give up the part after a failure and its cleanup: the record stays past this process while
-    /// the entry it names is still there, so a later sweep removes it.
+    /// [`Part::give_up`] where making the part failed with `e`, which a drive may report after it made
+    /// the entry.
+    pub(super) fn unmade(self, e: &std::io::Error) {
+        if self.id().is_some() || e.kind() != std::io::ErrorKind::AlreadyExists {
+            self.give_up();
+        }
+    }
+
+    /// Give up the part after a failure and remove its entry. One that stays, as its drive went away,
+    /// waits for the end of this thread's put ([`collect_left`]) or keeps its record for a later
+    /// sweep.
     pub(super) fn give_up(mut self) {
-        let meta = std::fs::symlink_metadata(&self.path).ok();
-        if self.id().is_some() && meta.map(|m| (m.dev(), m.ino())) == self.id() {
+        if !self.stays() {
+            return;
+        }
+        let alone = LEFT.with_borrow_mut(|left| {
+            let Some(left) = left else {
+                return Some(self);
+            };
+            let near = left
+                .iter()
+                .find(|p| p.shown.parent() == self.shown.parent());
+            if let (Some((dir, _)), Some((same, _))) =
+                (&mut self.at, near.and_then(|p| p.at.as_ref()))
+            {
+                *dir = same.clone();
+            }
+            self.held.set(super::cut::spare(self.held.take()));
+            left.push(self);
+            None
+        });
+        if let Some(part) = alone {
+            part.keep();
+        }
+    }
+
+    /// Removes the entry this process made; whether it, or a drive that does not say, is still
+    /// there. Without an id only the record, which one part has at a time, says the name is this one's.
+    fn stays(&self) -> bool {
+        let Some((dir, name)) = &self.at else {
+            return false;
+        };
+        if self.id().is_none() && self.record.is_none() {
+            return false;
+        }
+        matches!(
+            super::cut::clear(dir.as_fd(), name, self.id()),
+            super::cut::Cleared::Stays(_)
+        )
+    }
+
+    /// Leaves the entry to a later put: its record stays past this process, and on a gvfs share the
+    /// part too, in [`KEPT`].
+    fn keep(mut self) {
+        let share = |dir: &std::fs::File| super::fileio::on_gvfs(dir);
+        if self.at.as_ref().is_some_and(|(dir, _)| share(dir)) {
+            let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+            kept.push(self);
+        } else {
             self.record = None;
+        }
+    }
+}
+
+/// Removes what [`KEPT`] holds of `folder`, now that a put into it reached it.
+fn clear_kept(folder: &Path) {
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let here = kept.extract_if(.., |p| p.shown.parent() == Some(folder));
+    let here: Vec<Part> = here.collect();
+    drop(kept);
+    for part in here {
+        if part.stays() {
+            part.keep();
         }
     }
 }
@@ -181,8 +301,8 @@ impl Part {
 /// it exists.
 pub(crate) trait Dest {
     fn path(&self) -> &Path;
-    /// The top entry now exists, as the device and inode `id` read from it held open.
-    fn made_as(&self, _id: FileId) {}
+    /// The top entry now exists, open as `fd`, with the device and inode `id`.
+    fn made_as(&self, _fd: BorrowedFd, _id: FileId) {}
 }
 
 impl Dest for Path {
@@ -201,8 +321,8 @@ impl Dest for Part {
     fn path(&self) -> &Path {
         &self.path
     }
-    fn made_as(&self, id: FileId) {
-        Part::made_as(self, id);
+    fn made_as(&self, fd: BorrowedFd, id: FileId) {
+        Part::made_as(self, fd, id);
     }
 }
 
@@ -292,6 +412,11 @@ fn alive(pid: u32, start: u64) -> bool {
 /// loss can leave a part that stays.
 pub(super) fn sweep(dir: &Path) {
     static SWEPT: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+    LEFT.with_borrow_mut(|left| {
+        if let Some(left) = left {
+            left.retain(Part::stays);
+        }
+    });
     if own_start().is_none() {
         return;
     }
@@ -302,6 +427,7 @@ pub(super) fn sweep(dir: &Path) {
         false => Some(dir.to_path_buf()),
     };
     if let Some(folder) = folder {
+        clear_kept(&folder);
         let first = SWEPT
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -577,8 +703,8 @@ mod tests {
         fn path(&self) -> &Path {
             self.0
         }
-        fn made_as(&self, id: FileId) {
-            self.0.made_as(id);
+        fn made_as(&self, fd: BorrowedFd, id: FileId) {
+            self.0.made_as(fd, id);
             *self.1.borrow_mut() = read_record(self.0.record.as_ref().unwrap());
         }
     }
@@ -610,10 +736,25 @@ mod tests {
         let stays = part_in("stays");
         fs::create_dir(&*stays).unwrap();
         stays.made();
-        let kept = stays.record.clone().unwrap();
+        let (kept, path) = (stays.record.clone().unwrap(), stays.to_path_buf());
+        super::super::LOST.set(true);
         stays.give_up();
-        assert!(kept.exists(), "the record of a part still there stays");
+        super::super::LOST.set(false);
+        assert!(
+            path.exists() && kept.exists(),
+            "the record of a part still there stays"
+        );
         fs::remove_file(&kept).unwrap();
+
+        let made = part_in("made");
+        fs::create_dir(&*made).unwrap();
+        made.made();
+        let (dropped, path) = (made.record.clone().unwrap(), made.to_path_buf());
+        made.give_up();
+        assert!(
+            !path.exists() && !dropped.exists(),
+            "a part given up goes with its record"
+        );
 
         let gone = part_in("gone");
         fs::create_dir(&*gone).unwrap();
@@ -627,6 +768,72 @@ mod tests {
         let dropped = unmade.record.clone().unwrap();
         unmade.give_up();
         assert!(!dropped.exists(), "the record of a part never made goes");
+    }
+
+    #[test]
+    fn a_part_whose_making_failed_after_its_entry_was_there_is_removed_or_named() {
+        use std::io::ErrorKind;
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join(own());
+        let half_made = |e: ErrorKind| {
+            let part = Part::making(path.clone());
+            std::fs::write(&path, "").unwrap();
+            part.unmade(&e.into());
+        };
+        half_made(ErrorKind::NotConnected);
+        assert!(!path.exists());
+        half_made(ErrorKind::AlreadyExists);
+        assert!(path.exists(), "another's entry stays");
+
+        collect_left();
+        super::super::LOST.set(true);
+        half_made(ErrorKind::NotConnected);
+        half_made(ErrorKind::NotConnected);
+        assert_eq!(settle_left(), [path.as_path()], "named once");
+        std::fs::remove_file(record_path(&path)).unwrap();
+        collect_left();
+        half_made(ErrorKind::NotConnected);
+        super::super::LOST.set(false);
+        assert!(settle_left().is_empty(), "the drive is back");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn parts_left_on_a_lost_drive_share_their_folders_descriptor() {
+        let t = tempfile::tempdir().unwrap();
+        collect_left();
+        super::super::LOST.set(true);
+        for n in 0..200 {
+            let part = Part::making(t.path().join(format!("{n}{SUFFIX}")));
+            let made = std::fs::File::create(&*part).unwrap();
+            let m = made.metadata().unwrap();
+            part.made_as(made.as_fd(), (m.dev(), m.ino()));
+            part.give_up();
+        }
+        let open = crate::ops::cut::open_below(t.path());
+        super::super::LOST.set(false);
+        assert!(settle_left().is_empty());
+        assert!(open < 200, "{open} descriptors for 200 parts");
+    }
+
+    #[test]
+    fn the_next_put_into_a_share_removes_what_the_last_one_left_there() {
+        let t = tempfile::tempdir().unwrap();
+        let (share, other) = (t.path().join("share"), t.path().join("other"));
+        let left = [&share, &other].map(|dir| {
+            std::fs::create_dir(dir).unwrap();
+            let part = Part::making(dir.join(own()));
+            std::fs::write(&*part, "half").unwrap();
+            part.made();
+            let path = part.to_path_buf();
+            KEPT.lock().unwrap().push(part);
+            path
+        });
+        copy_into(t.path(), &share);
+        assert!(!left[0].exists(), "the folder copied into is cleared");
+        assert!(left[1].exists(), "no other folder is touched");
+        clear_kept(&other);
+        assert!(!left[1].exists());
     }
 
     #[test]

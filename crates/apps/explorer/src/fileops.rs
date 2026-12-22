@@ -1414,6 +1414,12 @@ impl Explorer {
                     replaced_any = true;
                     continue;
                 }
+                if let PutEvent::Unfinished { paths } = &ev {
+                    let mut left = reprisefs::ops::Told::default();
+                    left.unfinished(paths);
+                    told.extend(left.into_box());
+                    continue;
+                }
                 let PutEvent::Landed {
                     index,
                     landed,
@@ -1544,6 +1550,7 @@ impl Explorer {
                     let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
                     put.failed.get_or_insert(op.unflushed(&error));
                 }
+                PutEvent::Unfinished { paths } => put.left_out.unfinished(&paths),
                 PutEvent::Finished => finished = true,
             }
         }
