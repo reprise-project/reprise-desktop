@@ -222,7 +222,7 @@ Open from Accessories, Settings > Backup or Welcome to read GNOME (`dconf dump /
 | Double-click time, workspaces, hot corner | `double_click_ms`, `[workspaces] count`, `hot_corner` |
 | Favorites / pinned launchers | Quick Launch, `[taskbar] pinned` |
 
-Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon themes, fonts, disabled key repeat, title bar buttons) appear greyed out.
+Settings without a Reprise equivalent (12/24-hour clock, input methods, GTK/icon themes, fonts, disabled key repeat, title bar buttons) and GNOME's changed and custom keyboard shortcuts appear greyed out.
 
 ## Other system tools
 

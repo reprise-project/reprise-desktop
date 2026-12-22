@@ -185,6 +185,73 @@ const BACKGROUND: &str = "org/gnome/desktop/background";
 const COLOR: &str = "org/gnome/settings-daemon/plugins/color";
 const WM: &str = "org/gnome/desktop/wm/preferences";
 
+const MEDIA_KEYS: &str = "org/gnome/settings-daemon/plugins/media-keys";
+/// The dconf folders whose keys each name an action and hold its chords.
+const KEYBINDINGS: [&str; 5] = [
+    "org/gnome/desktop/wm/keybindings",
+    "org/gnome/shell/keybindings",
+    "org/gnome/mutter/keybindings",
+    "org/gnome/mutter/wayland/keybindings",
+    MEDIA_KEYS,
+];
+
+/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+C`, a key it names that xkb does not as it is.
+fn chord(accel: &str) -> String {
+    let mut rest = accel;
+    let mut out = String::new();
+    while let Some((name, after)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        out.push_str(match name.to_ascii_lowercase().as_str() {
+            "primary" | "control" | "ctrl" | "ctl" => "Ctrl",
+            "shift" | "shft" => "Shift",
+            "alt" | "mod1" => "Alt",
+            "super" | "mod4" => "Super",
+            _ => name,
+        });
+        out.push('+');
+        rest = after;
+    }
+    let key = reprisekit::keycap::keysym(rest).map(reprisekit::keycap::key_text);
+    out.push_str(key.as_deref().unwrap_or(rest));
+    reprisekit::keycap::shown_chord(&out)
+}
+
+/// The shortcuts the user changed or added, `action: chords` each, sorted.
+fn shortcuts(keys: &HashMap<(String, String), Value>) -> Vec<String> {
+    let chords = |v: &Value| {
+        let all: Vec<&str> = match v {
+            Value::Str(s) => vec![s],
+            Value::List(l) => l.iter().filter_map(Value::str).collect(),
+            _ => return None,
+        };
+        let all: Vec<String> = (all.into_iter().filter(|a| !a.is_empty()))
+            .map(chord)
+            .collect();
+        Some(match all.is_empty() {
+            true => tr!("import-none"),
+            false => all.join(", "),
+        })
+    };
+    const CUSTOM: &str = "custom-keybindings";
+    let get = |dir: &str, key: &str| keys.get(&(dir.to_string(), key.to_string()));
+    let changed = (keys.iter())
+        .filter(|((dir, key), _)| KEYBINDINGS.contains(&dir.as_str()) && key != CUSTOM)
+        .filter_map(|((_, key), v)| Some(format!("{key}: {}", chords(v)?)));
+    // GNOME leaves a removed shortcut's folder behind, off this list.
+    let custom = get(MEDIA_KEYS, CUSTOM).map_or(&[][..], Value::list);
+    let added = custom.iter().filter_map(|path| {
+        let dir = path.str()?.trim_matches('/');
+        let text = |key| (get(dir, key)?.str()).filter(|t| !t.is_empty());
+        let keys = chords(get(dir, "binding")?)?;
+        Some(match text("name").or_else(|| text("command")) {
+            Some(name) => format!("{name}: {keys}"),
+            None => keys,
+        })
+    });
+    let mut out: Vec<String> = changed.chain(added).collect();
+    out.sort();
+    out
+}
+
 /// A dconf `file://` URI's path, or the text when it is a plain path.
 fn uri_path(uri: &str) -> Option<String> {
     let path = match uri.strip_prefix("file://") {
@@ -282,6 +349,11 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
     }
     if let Some(ms) = get(KEYBOARD, "delay").and_then(Value::num) {
         out.push(Setting::RepeatDelay(ms.round() as i64));
+    }
+
+    for shortcut in shortcuts(&keys) {
+        let why = tr!("import-shortcut-why");
+        out.push(other(&tr!("import-shortcut"), &shortcut, why));
     }
 
     for (dir, dev) in [(MOUSE, Device::Mouse), (TOUCHPAD, Device::Touchpad)] {

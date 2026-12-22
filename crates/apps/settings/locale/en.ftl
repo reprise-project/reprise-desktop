@@ -1559,6 +1559,8 @@ import-no-setting = no setting
 import-clock-why = the clock follows the formats locale
 import-look-why = Reprise's look sets it
 import-ime-why = set up in the input method
+# Settings' Shortcuts page (page-shortcuts).
+import-shortcut-why = set it on the Shortcuts page
 import-per-second = { $n } a second
 import-ms = { $n } ms
 import-percent = { $n }%
@@ -1577,6 +1579,7 @@ import-gtk-theme = GTK theme
 import-icon-theme = Icon theme
 import-input-method = Input method
 import-key-repeat = Key repeat
+import-shortcut = Shortcut
 import-title-bar-buttons = Title bar buttons
 
 ## thunderbolthost.rs
