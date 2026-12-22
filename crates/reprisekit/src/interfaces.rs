@@ -44,6 +44,12 @@ pub fn forget(old: Interface) {
     startpanel::search::forget_text();
 }
 
+/// Drops the Glass styles nothing draws with once `glass` is worn; a host calls it once a change
+/// of look has drawn and the old theme is gone.
+pub fn forget_unused_styles(glass: &glass::Settings) {
+    glass::forget_unused(glass);
+}
+
 /// `art` as interface `i` draws it in the notification area, `px` square.
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Canvas {
     match i {

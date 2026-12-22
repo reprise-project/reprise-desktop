@@ -382,8 +382,14 @@ pub(crate) fn forget() {
     startparts::forget();
 }
 
-fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
-    let mut styles = lock(&STYLES);
+/// Drops the styles nothing holds, but for the ones `s` and its opaque bars draw with: a bar asks
+/// for its style at each draw.
+pub(crate) fn forget_unused(s: &Settings) {
+    lock(&STYLES).drop_unused(s);
+}
+
+/// The settings [`cached`] keys `s`'s style on: those its art depends on.
+fn style_key(s: &Settings) -> Settings {
     let key = Settings {
         blur: Settings::default().blur,
         streaks: Settings::default().streaks,
@@ -396,13 +402,18 @@ fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
         ..*s
     };
     // A scheme discards the glass colour, mode and material, so they key nothing then.
-    let key = match key.contrast {
+    match key.contrast {
         Some(_) => Settings {
             contrast: key.contrast,
             ..contrast::base(&key)
         },
         None => key,
-    };
+    }
+}
+
+fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
+    let mut styles = lock(&STYLES);
+    let key = style_key(s);
     styles.get_or_insert_with((key, small_bar), || {
         Arc::new(made(&key, small_bar, 1).with_rescale(move |n| made(&key, small_bar, n)))
     })
@@ -565,6 +576,14 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
         let v = entry.1.clone();
         self.entries.push(entry);
         v
+    }
+}
+
+impl<V> Kept<(Settings, bool), Arc<V>> {
+    fn drop_unused(&mut self, s: &Settings) {
+        let live = [style_key(s), style_key(&opaque_bar(s))];
+        self.entries
+            .retain(|((k, _), v)| Arc::strong_count(v) > 1 || live.contains(k));
     }
 }
 
@@ -1896,6 +1915,29 @@ mod tests {
             "the least recently used went"
         );
         assert_eq!(kept.entries.len(), 8, "the cache stays at its cap");
+    }
+
+    #[test]
+    fn a_change_drops_the_styles_nothing_draws_with() {
+        let of = |n| Settings {
+            color: Color::rgb(n, 0, 0),
+            ..Settings::default()
+        };
+        let mut kept = Kept::new(STYLES_KEPT);
+        let mut ask = |s: Settings, small| {
+            kept.get_or_insert_with((style_key(&s), small), || Arc::new((s.color.r, small)))
+        };
+        ask(of(1), false);
+        let held = ask(of(2), false);
+        let live = of(3);
+        for small in [false, true] {
+            ask(live, small);
+            ask(opaque_bar(&live), small);
+        }
+        kept.drop_unused(&live);
+        let left: Vec<_> = kept.entries.iter().map(|(_, v)| **v).collect();
+        let ours = [(3, false), (3, false), (3, true), (3, true)];
+        assert_eq!(left, [&[*held], &ours[..]].concat());
     }
 
     #[test]
