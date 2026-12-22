@@ -112,6 +112,8 @@ pub struct Queue {
     is_12h: bool,
     /// Which menu rows ask for an administrator ([`Queue::shield`]).
     prompts: cups::Prompts,
+    /// The menu bar's rows waited for its open menu to close ([`Queue::freshen`]).
+    stale: bool,
     /// The login name, whose own documents change without a password.
     user: String,
 }
@@ -146,6 +148,7 @@ impl Queue {
             status: String::new(),
             is_12h: reprisefs::locale::is_12h(),
             prompts: cups::Prompts::default(),
+            stale: false,
             user: login_name(),
         };
         q.refresh(&Snapshot::default());
@@ -196,8 +199,17 @@ impl Queue {
         self.set_menus(s);
     }
 
+    /// Rebuilds the menu bar's rows when they changed while a menu was open. Called before each
+    /// event, so a menu opens with the rows of now however the last one closed.
+    pub fn freshen(&mut self, s: &Snapshot) {
+        if self.stale {
+            self.set_menus(s);
+        }
+    }
+
     fn set_menus(&mut self, s: &Snapshot) {
-        if self.bar.open.is_some() {
+        self.stale = self.bar.open.is_some();
+        if self.stale {
             return;
         }
         let p = s.printer(&self.printer);
@@ -815,6 +827,33 @@ mod tests {
             Outcome::Job(2, JobOp::Resume),
             "the held document's first live row is picked"
         );
+    }
+
+    #[test]
+    fn a_menu_open_when_the_prompts_arrive_wears_the_shield_when_it_opens_again() {
+        let ctx = ctx();
+        let s = snap();
+        let mut q = Queue::new("Laser");
+        q.refresh(&s);
+        let pause_shielded = |q: &Queue| {
+            matches!(
+                q.bar.menus[PRINTER_MENU].items()[1],
+                MenuItem::Entry { shield: true, .. }
+            )
+        };
+        q.key(&key(keysym::F10), &s, &ctx);
+        q.key(&key(keysym::RETURN), &s, &ctx);
+        assert_eq!(q.bar.open, Some(PRINTER_MENU));
+        let any = cups::Prompts {
+            any: true,
+            ..Default::default()
+        };
+        q.shield(any, &s);
+        q.freshen(&s);
+        assert_eq!(q.bar.open, Some(PRINTER_MENU), "the open menu stays");
+        q.blur();
+        q.freshen(&s);
+        assert!(pause_shielded(&q));
     }
 
     #[test]
