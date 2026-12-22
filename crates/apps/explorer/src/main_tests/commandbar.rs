@@ -149,7 +149,13 @@ fn extract_all_files_is_dropped_without_bsdtar() {
     };
     for (place, picked) in [
         (BarPlace::Folder, archive),
-        (BarPlace::Folder, Picked::Several { archives: true }),
+        (
+            BarPlace::Folder,
+            Picked::Several {
+                archives: true,
+                print: false,
+            },
+        ),
         (BarPlace::Archive, Picked::Nothing),
     ] {
         assert!(
@@ -181,6 +187,15 @@ fn a_printable_document_offers_print_after_open() {
             ("Print".to_string(), Command::Print)
         ]
     );
+    let several = |print| {
+        let picked = Picked::Several {
+            archives: false,
+            print,
+        };
+        runs(&facts(BarPlace::Folder, picked))
+    };
+    assert_eq!(several(true)[1], ("Print".to_string(), Command::Print));
+    assert!(!several(false).iter().any(|(_, c)| *c == Command::Print));
 }
 
 #[test]
@@ -245,7 +260,13 @@ fn the_recycle_bin_offers_empty_and_restore_and_an_archive_extract_all() {
     };
     assert_eq!(bin(3, file)[1..], [restore("Restore this item")]);
     assert_eq!(
-        bin(3, Picked::Several { archives: false })[1..],
+        bin(
+            3,
+            Picked::Several {
+                archives: false,
+                print: false
+            }
+        )[1..],
         [restore("Restore the selected items")]
     );
     assert_eq!(
