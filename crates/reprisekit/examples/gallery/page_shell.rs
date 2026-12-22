@@ -192,6 +192,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
         .map(|(i, (label, icon))| Row {
             id: i as u64,
             label: label.into(),
+            searched: Vec::new(),
             icon,
             image: false,
         })

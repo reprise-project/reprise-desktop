@@ -458,6 +458,7 @@ pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     .map(|(i, label)| Row {
         id: i as u64,
         label: label.into(),
+        searched: Vec::new(),
         icon: None,
         image: false,
     })
@@ -866,6 +867,7 @@ pub fn render_clip_pictures(scale: i32) -> Canvas {
                 .map(|(i, (label, icon))| Row {
                     id: i as u64,
                     label: label.into(),
+                    searched: Vec::new(),
                     image: icon.is_some(),
                     icon,
                 })
@@ -1353,6 +1355,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
                 .map(|(i, label)| Row {
                     id: i as u64,
                     label: label.into(),
+                    searched: Vec::new(),
                     icon: None,
                     image: false,
                 })
