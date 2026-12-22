@@ -1,7 +1,7 @@
 //! The display switcher in Reprise Glass: the snap layouts sheet with the Alt+Tab switcher's
 //! selection and hot boxes.
 
-use super::switcher::draw_title;
+use super::switcher::{draw_title, title_ink};
 use crate::projection::Projection;
 use crate::projector::{Ink, ProjectorLayout, draw_picture};
 use crate::raster::{Canvas, Rect};
@@ -31,8 +31,9 @@ pub fn draw(
     let s = layout.scale.max(1);
     let whole = Rect::new(0, 0, layout.width, layout.height);
     style.draw(canvas, whole, Part::SnapFrame, State::Normal, s);
+    let caption = title_ink(style);
     let ink = Ink {
-        frame: style.caption_text.color,
+        frame: caption,
         screen: Some(hilight),
         mark: MARK,
     };
@@ -60,7 +61,7 @@ pub fn draw(
         let clip = t.bounds();
         let label = choice.label();
         draw_title(
-            &mut t, style, text, size_px, band, baseline, clip, &label, s,
+            &mut t, style, caption, text, size_px, band, baseline, clip, &label, s,
         );
         let alpha = if enabled[i] { 255 } else { GREYED };
         canvas.blit_over_faded(tile.x, tile.y, &t, alpha, 255);

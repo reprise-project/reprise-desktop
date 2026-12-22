@@ -111,6 +111,7 @@ pub fn draw(
         draw_title(
             canvas,
             style,
+            style.caption_text.color,
             text,
             size_px,
             band,

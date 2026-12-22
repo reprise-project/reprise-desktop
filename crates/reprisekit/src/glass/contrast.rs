@@ -410,6 +410,12 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
             bar(img, inks(&cs, part, State::Normal), rule)
         }
         Role::Glow => clear(img),
+        _ if matches!(part, Part::SwitcherSelect | Part::SwitcherHot) => {
+            choice_box(img, part == Part::SwitcherSelect, &cs)
+        }
+        _ if matches!(part, Part::Radio | Part::CheckBox) => {
+            flat_choice(img, part, |state| inks(&cs, part, state))
+        }
         _ if matches!(part, Part::CommandButton | Part::HeaderItem) => flat_box(img, part, &cs),
         _ if part == Part::StartHotRight => {
             ringed_row(img, inks(&cs, part, State::Normal), RIGHT_ROW_OUTLINE)
@@ -431,7 +437,6 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
                 | Part::PictureStep
                 | Part::RibbonKeyTip
                 | Part::MenuRadioMark
-                | Part::Radio
                 | Part::SlideShow => greyed_as_rest(img),
                 _ => img,
             };
@@ -594,6 +599,91 @@ fn lit_filled(mut img: PartImage, fill: Color) -> PartImage {
     }
     img
 }
+
+/// The check box or radio button from geometry at the size of `img`'s frames: the ground in a
+/// 1 px border of the ink, a hovered one's [`FLAT_HOT_RING`] wide where its ink is the rest ink,
+/// holding the tick, dot or mixed square in the ink. The shaded art's middle lightness moves with
+/// the mark and the size, so [`recolor`] can lose the border.
+fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> PartImage {
+    use super::controls::{DOT_SHARE, MIXED_INSET, tick};
+    use crate::shape::ellipse;
+    use crate::style::Check;
+    let rest = inks(State::Normal).ink;
+    let k = f64::from(img.scale.max(1));
+    let stride = img.atlas.width as usize * img.atlas.scale() as usize;
+    for i in 0..img.states.len() {
+        let (x0, y0, w, h) = frame_px(&img, i);
+        let state = img.states[i];
+        let Inks { ground, ink, .. } = inks(state);
+        let line = match state == State::Hot && ink == rest {
+            true => FLAT_HOT_RING * k,
+            false => k,
+        };
+        let side = w as f64;
+        let check = img.checks.get(i).copied().unwrap_or(Check::Unchecked);
+        let tick = tick(side);
+        let square = |x: f64, y: f64, inset: f64| {
+            let inside = |v: f64| v >= inset && v + 1.0 <= side - inset;
+            f64::from(u8::from(inside(x) && inside(y)))
+        };
+        let disc = |x: f64, y: f64, r: f64| ellipse(x, y, side / 2.0, side / 2.0, r, r);
+        for y in 0..h {
+            for x in 0..w {
+                let (px, py) = (x as f64, y as f64);
+                let (whole, face, mark) = match (part, check) {
+                    (Part::Radio, _) => (
+                        disc(px, py, side / 2.0),
+                        disc(px, py, side / 2.0 - line),
+                        match check {
+                            Check::Checked => disc(px, py, side / 2.0 * DOT_SHARE),
+                            _ => 0.0,
+                        },
+                    ),
+                    (_, _) => (
+                        1.0,
+                        square(px, py, line),
+                        match check {
+                            Check::Unchecked => 0.0,
+                            Check::Checked => tick(px, py),
+                            Check::Mixed => square(px, py, MIXED_INSET * k),
+                        },
+                    ),
+                };
+                let mark = mark.min(face);
+                img.atlas.pixels[(y0 + y) * stride + x0 + x] = pack(shares(&[
+                    (premul(ink, 255), whole - face + mark),
+                    (premul(ground, 255), face - mark),
+                ]));
+            }
+        }
+    }
+    img
+}
+
+/// The box round a switcher's picture, or its tile under the pointer, from geometry: the face in
+/// a 1 px line of its text colour, the `chosen` one with a wide band of the highlight inside it.
+/// The highlight alone is too dark on some schemes' face.
+fn choice_box(mut img: PartImage, chosen: bool, cs: &ColorScheme) -> PartImage {
+    let o = Outline {
+        inset: [0.0; 4],
+        radius: super::switcher::SELECT.radius,
+    };
+    let band = 1.0 + if chosen { CHOICE_BAND } else { 0.0 };
+    let bands = [
+        (0.0, 1.0, cs.button_text),
+        (1.0, band, cs.hilight),
+        (band, f64::INFINITY, cs.button_face),
+    ];
+    for i in 0..img.states.len() {
+        let frame = frame_px(&img, i);
+        clear_frame(&mut img, frame);
+        paint_bands(&mut img, frame, o, &bands);
+    }
+    img
+}
+
+/// The highlight inside the line of a [`choice_box`], design px.
+const CHOICE_BAND: f64 = 3.0;
 
 fn clear_frame(img: &mut PartImage, (x, y, w, h): (usize, usize, usize, usize)) {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
@@ -2679,6 +2769,121 @@ mod tests {
             faint.is_empty(),
             "a greyed dot reads at 3:1 on its well: {faint:#?}"
         );
+    }
+
+    /// Under High Contrast, a switcher's boxes and titles in each look, scheme and scale.
+    #[test]
+    fn a_switchers_picked_box_hot_box_and_title_stand_out_on_its_panel() {
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                let cs = c.colors();
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    let what = format!("{look:?} {} @{d}", c.name());
+                    let title = super::super::switcher::title_ink(&st);
+                    assert!(title.contrast(cs.button_face) >= 7.0, "{what}: the title");
+                    // The line's rows and columns from the middle of the left side inwards.
+                    let across = |part| {
+                        let mut cv = Canvas::with_scale(144, 85, d);
+                        let r = cv.bounds();
+                        cv.fill_rect(r, cs.button_face);
+                        st.draw(&mut cv, r, part, State::Normal, 1);
+                        let row = 40 * d as usize * 144 * d as usize;
+                        (0..6 * d as usize)
+                            .step_by(d as usize)
+                            .map(|x| cv.pixels[row + x])
+                            .collect::<Vec<_>>()
+                    };
+                    let (text, lit, face) = (
+                        cs.button_text.argb(),
+                        cs.hilight.argb(),
+                        cs.button_face.argb(),
+                    );
+                    assert_eq!(
+                        across(Part::SwitcherSelect),
+                        [text, lit, lit, lit, face, face],
+                        "{what}: the picked box"
+                    );
+                    assert_eq!(
+                        across(Part::SwitcherHot),
+                        [text, face, face, face, face, face],
+                        "{what}: the hot box"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether `px` is `c` but for rounding or a sliver of an edge.
+    fn near(px: u32, c: Color) -> bool {
+        let of = |k: u32| (px >> k) as u8;
+        px >> 24 == 0xFF && Color::rgb(of(16), of(8), of(0)).contrast(c) < 1.1
+    }
+
+    #[test]
+    fn a_picked_radio_keeps_the_ring_of_an_unpicked_one_round_its_dot_at_every_size() {
+        use crate::style::Check;
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                for d in [1, 2] {
+                    let st = style(look, c, d);
+                    for side in [12, 13, 16, 18, 20, 24, 26] {
+                        let grown = st.at_choice_side(side).unwrap_or_else(|| st.clone());
+                        for state in crate::style::CHECK_STATES {
+                            let what = format!("{look:?} {} @{d} {side} {state:?}", c.name());
+                            let inks = inks(&c.colors(), Part::Radio, state);
+                            let row = |check| {
+                                let mut cv = Canvas::with_scale(side as u32, side as u32, d);
+                                let r = cv.bounds();
+                                cv.fill_rect(r, c.colors().button_face);
+                                grown.draw_check(&mut cv, r, Part::Radio, check, state, 1);
+                                let n = (side * d) as usize;
+                                cv.pixels[n / 2 * n..][..n].to_vec()
+                            };
+                            let (on, off) = (row(Check::Checked), row(Check::Unchecked));
+                            let quarter = on.len() / 5;
+                            assert_eq!(on[..quarter], off[..quarter], "{what}: the ring");
+                            let ring = on[..quarter].iter().any(|&px| near(px, inks.ink));
+                            assert!(ring, "{what}: solid");
+                            assert_eq!(on[on.len() / 2], inks.ink.argb(), "{what}: the dot");
+                            assert_eq!(off[on.len() / 2], inks.ground.argb(), "{what}: none");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ticked_box_keeps_the_border_of_an_unticked_one_at_every_size() {
+        use crate::style::Check;
+        let mut lost = Vec::new();
+        for look in [Style::Glass, Style::Onyx] {
+            for c in Contrast::ALL {
+                for (d, side) in [1, 2]
+                    .iter()
+                    .flat_map(|&d| [13, 16, 20, 26].map(|s| (d, s)))
+                {
+                    let st = style(look, c, d);
+                    let grown = st.at_choice_side(side).unwrap_or(st);
+                    for state in crate::style::CHECK_STATES {
+                        let edge = |check| {
+                            let mut cv = Canvas::with_scale(side as u32, side as u32, d);
+                            let r = cv.bounds();
+                            grown.draw_check(&mut cv, r, Part::CheckBox, check, state, 1);
+                            cv.pixels[..(side * d) as usize].to_vec()
+                        };
+                        let off = edge(Check::Unchecked);
+                        let ink = inks(&c.colors(), Part::CheckBox, state).ink;
+                        let same = [Check::Checked, Check::Mixed].map(|k| edge(k) == off);
+                        if same != [true; 2] || !near(off[off.len() / 2], ink) {
+                            lost.push(format!("{look:?} {} @{d} {side} {state:?}", c.name()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty(), "the top border: {lost:#?}");
     }
 
     #[test]

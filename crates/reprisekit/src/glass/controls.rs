@@ -161,6 +161,16 @@ const TICK: [(f64, f64); 3] = [(3.0, 7.2), (5.6, 9.6), (9.7, 2.7)];
 const TICK_WIDTH: f64 = 1.9;
 const HALO_WIDTH: f64 = 3.6;
 
+/// How much of a device pixel the tick covers in a check box `side` device px square.
+pub(super) fn tick(side: f64) -> impl Fn(f64, f64) -> f64 {
+    let k = side / f64::from(BOX);
+    let line = TICK.map(|(x, y)| (x * k, y * k));
+    move |x, y| stroke(x, y, &line, TICK_WIDTH * k)
+}
+
+/// How far the flat mixed square sits inside its box, design px.
+pub(super) const MIXED_INSET: f64 = 3.0;
+
 /// The colour [`Bevel`] `b`, `n` design px wide from design px `at` both ways, gives the design pixel
 /// `(cx, cy)`, shaded at its middle `(u, v)` (design px, [`centre`]).
 fn bevel(b: &Bevel, at: i32, n: i32, (cx, cy): (i32, i32), (u, v): (f64, f64)) -> Px {
@@ -293,6 +303,8 @@ const RIM: f64 = 6.0;
 const RING: f64 = 5.0;
 const WELL: f64 = 4.0;
 const DOT: f64 = 3.3;
+/// The dot's share of the disc's radius.
+pub(super) const DOT_SHARE: f64 = DOT / RIM;
 const DOT_BODY: f64 = 2.3;
 const GLOSS: (f64, f64, f64, f64) = (5.3, 4.9, 1.4, 1.0);
 
