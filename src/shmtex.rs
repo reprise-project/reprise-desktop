@@ -12,8 +12,9 @@
 //! left alone.
 //!
 //! Once a surface's buffer is in its texture the buffer goes back to the client, before the frame
-//! callbacks do, so a client drawing at their pace needs one buffer and not two. Frames, captures
-//! and previews read the texture. Two readers go to the buffer itself, and what they read stays
+//! callbacks do, so a client drawing at their pace needs one buffer and not two. A buffer no frame
+//! has uploaded by then (its commit changed nothing, or came as a frame was being shown) is uploaded
+//! for it ([`ShmTextures::upload_shown`]). Frames, captures and previews read the texture. Two readers go to the buffer itself, and what they read stays
 //! with the compositor until the next commit: the cursor plane ([`release_uploaded`]) and
 //! `zerocopy`.
 
@@ -26,17 +27,18 @@ use smithay::backend::drm::DrmDeviceFd;
 use smithay::backend::egl::{display::EGLDisplayHandle, ffi::egl};
 
 type EGLImage = egl::types::EGLImage;
+use crate::constraint::root_of;
 use smithay::backend::renderer::{
     BufferType, ContextId, Renderer, buffer_type,
     gles::{GlesRenderer, GlesTexture, ffi},
-    utils::{CommitCounter, with_renderer_surface_state},
+    utils::{CommitCounter, import_surface, with_renderer_surface_state},
 };
 use smithay::reexports::wayland_server::{
     Resource, Weak, backend::ObjectId, protocol::wl_buffer::WlBuffer, protocol::wl_shm,
     protocol::wl_surface::WlSurface,
 };
 use smithay::wayland::{
-    compositor::{get_parent, get_role},
+    compositor::{get_role, with_states},
     seat::CURSOR_IMAGE_ROLE,
 };
 use std::collections::HashMap;
@@ -174,14 +176,53 @@ impl ShmTextures {
                 self.seen.remove(&id);
                 continue;
             };
-            match self.look(renderer, &ctx, &surface) {
-                Some(()) if self.zero.is_none() => release_uploaded(&surface, &ctx),
-                Some(()) => {}
-                None => {
-                    self.committed.insert(id, weak);
-                }
+            if !self.settle(renderer, &ctx, &surface) {
+                self.committed.insert(id, weak);
             }
         }
+    }
+
+    /// Before an output's frame callbacks: upload the buffers committed since its last frame that
+    /// the output `shows` (asked with the root of each surface's tree) and give them back. Without
+    /// it the client draws its next frame into a second buffer. What no output shows stays as it
+    /// is, since no frame would upload it.
+    pub fn upload_shown(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        shows: impl Fn(&WlSurface) -> bool,
+    ) {
+        if self.zero.is_some() {
+            return;
+        }
+        let ready: Vec<WlSurface> = (self.committed.values())
+            .filter_map(|weak| weak.upgrade().ok())
+            .filter(|s| shows_shm(s) && shows(&root_of(s)))
+            .collect();
+        if ready.is_empty() {
+            return;
+        }
+        let ctx = renderer.context_id();
+        for surface in ready {
+            // Smithay logs a buffer that fails to import; it waits for the next frame.
+            let imported = with_states(&surface, |states| import_surface(renderer, states));
+            if imported.is_ok() && self.settle(renderer, &ctx, &surface) {
+                self.committed.remove(&surface.id());
+            }
+        }
+    }
+
+    /// Looks at `surface`'s texture and gives its buffer back; false while it has no texture.
+    fn settle(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        ctx: &ContextId<GlesTexture>,
+        surface: &WlSurface,
+    ) -> bool {
+        let looked = self.look(renderer, ctx, surface).is_some();
+        if looked && self.zero.is_none() {
+            release_uploaded(surface, ctx);
+        }
+        looked
     }
 
     fn look(
@@ -354,14 +395,17 @@ impl ShmTextures {
     }
 }
 
+fn shows_shm(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |st| {
+        (st.buffer()).is_some_and(|b| matches!(buffer_type(b), Some(BufferType::Shm)))
+    })
+    .unwrap_or(false)
+}
+
 /// Gives `surface`'s shm buffer back to its client once the renderer of `ctx` holds its pixels. The
 /// cursor plane copies the buffers of a cursor surface's tree again later, so those stay.
 fn release_uploaded(surface: &WlSurface, ctx: &ContextId<GlesTexture>) {
-    let mut top = surface.clone();
-    while let Some(parent) = get_parent(&top) {
-        top = parent;
-    }
-    if get_role(&top) == Some(CURSOR_IMAGE_ROLE) {
+    if get_role(&root_of(surface)) == Some(CURSOR_IMAGE_ROLE) {
         return;
     }
     with_renderer_surface_state(surface, |st| {
@@ -576,6 +620,9 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smithay::backend::egl::EGLDevice;
+    use smithay::utils::DeviceFd;
+    use std::os::fd::OwnedFd;
 
     #[test]
     fn only_running_out_of_fds_counts_as_out_of_fds() {
@@ -703,6 +750,72 @@ mod tests {
         h.roundtrip(&mut c);
         prune(&mut seen);
         assert!(seen.is_empty(), "a destroyed surface's entry goes");
+    }
+
+    /// `ShmTextures` for `renderer` on its render node; None where it has none.
+    fn textures(renderer: &mut GlesRenderer) -> Option<ShmTextures> {
+        let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
+        let node = device.try_get_render_node().ok().flatten()?.dev_path()?;
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(node)
+            .ok()?;
+        let gbm = GbmDevice::new(DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file)))).ok()?;
+        Some(ShmTextures::new(gbm, renderer, None, ""))
+    }
+
+    #[test]
+    fn a_shown_buffer_is_uploaded_and_goes_back_before_the_frame_callbacks() {
+        let mut renderer = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let Some(mut shm) = textures(&mut renderer) else {
+            eprintln!("skipped: no render node");
+            return;
+        };
+        let mut h = crate::harness::Harness::new();
+        let mut c = h.connect();
+        let window = h.bare_surface_drawn(&mut c, 8, 8);
+        shm.committed(&mut renderer, &window);
+        shm.update(&mut renderer);
+        shm.upload_shown(&mut renderer, |_| false);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            c.side.buffers_released, 0,
+            "no frame drew it, none shows it"
+        );
+        shm.upload_shown(&mut renderer, |s| *s == window);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buffers_released, 1);
+        let ctx = renderer.context_id();
+        let uploaded = with_renderer_surface_state(&window, |st| {
+            st.texture::<GlesTexture>(ctx.clone()).is_some()
+        });
+        assert_eq!(uploaded, Some(true), "its pixels are kept");
+        assert!(shm.committed.is_empty());
+    }
+
+    #[test]
+    fn a_frame_gives_back_the_buffers_it_drew() {
+        use smithay::backend::renderer::utils::import_surface_tree;
+        let mut renderer = match reprisefx::headless::renderer() {
+            Ok(r) => r,
+            Err(e) => return reprisekit::pins::skipped(&e),
+        };
+        let Some(mut shm) = textures(&mut renderer) else {
+            eprintln!("skipped: no render node");
+            return;
+        };
+        let mut h = crate::harness::Harness::new();
+        let mut c = h.connect();
+        let window = h.bare_surface_drawn(&mut c, 8, 8);
+        shm.committed(&mut renderer, &window);
+        import_surface_tree(&mut renderer, &window).unwrap();
+        shm.update(&mut renderer);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.buffers_released, 1);
     }
 
     #[test]
