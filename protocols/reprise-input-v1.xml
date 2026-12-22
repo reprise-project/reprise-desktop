@@ -212,7 +212,8 @@
       <description summary="this connection captures for an app">
         The portal sends it on the connection that captures the screen
         for an app's ScreenCast session, before it opens the capture
-        session, naming the app as connect_app_sender does. The sharing
+        session, naming the app as connect_app_sender does. Its capture
+        sessions count as shared from their start. The sharing
         indicator's menu lists the app, and its Stop sharing stops this
         connection's capture sessions, which ends the portal session.
       </description>

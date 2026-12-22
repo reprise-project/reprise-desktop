@@ -22,7 +22,7 @@
 //! framed window or the pointer draw and report all.
 //! A pointer cursor session on an output copies the pointer's image and
 //! follows it over the output. A session is ongoing (a screencast, not a
-//! screenshot) from its second frame.
+//! screenshot) from its second frame, one the portal casts to an app from its start.
 //!
 //! The shm copy follows niri's `render_to_shm` in
 //! `src/render_helpers/mod.rs` (GPL-3.0-or-later).
@@ -268,7 +268,7 @@ impl Captures {
     /// their waiting frames; whether one shared. Its other connections (one-shot captures) go on.
     fn stop_ext_sharer(&mut self, sharer: &Sharer) -> bool {
         let sharing: Vec<ClientId> = (self.sessions.iter())
-            .filter(|s| asked(s).ongoing() && sharer_of(s).as_ref() == Some(sharer))
+            .filter(|s| ongoing(s) && sharer_of(s).as_ref() == Some(sharer))
             .filter_map(|s| s.client().map(|c| c.id()))
             .collect();
         if sharing.is_empty() {
@@ -317,7 +317,7 @@ impl Captures {
     ) -> Vec<Captured<Output, WindowId>> {
         self.sessions
             .iter()
-            .filter(|s| asked(s).ongoing())
+            .filter(|s| ongoing(s))
             .filter(|s| with_remote || !for_remote_desktop(s))
             .filter_map(|s| match shown(&s.source())? {
                 Shown::Output(o) if for_recorder(s) && recorded == Some(&o) => None,
@@ -1647,6 +1647,15 @@ fn asked(session: &SessionRef) -> &Asked {
     session.user_data().get::<Asked>().expect("inserted above")
 }
 
+/// A session on a connection the portal captures on for an app (`ClientState::capture_app`).
+struct AppCast;
+
+/// Whether `session` is a share rather than a screenshot. The portal's cast for an app is one from
+/// its start, or an app could take one frame per session unseen.
+fn ongoing(session: &SessionRef) -> bool {
+    session.user_data().get::<AppCast>().is_some() || asked(session).ongoing()
+}
+
 /// Whom a capture session shares the screen with.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sharer {
@@ -1686,7 +1695,7 @@ fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
 /// sorted.
 pub fn sharers(state: &State) -> Vec<Share> {
     let ext = (state.captures.sessions.iter())
-        .filter(|s| asked(s).ongoing())
+        .filter(|s| ongoing(s))
         .filter_map(|s| {
             Some((
                 sharer_of(s)?,
@@ -2100,7 +2109,18 @@ impl ImageCopyCaptureHandler for State {
 
     fn new_session(&mut self, session: Session) {
         let shows = shown(&session.source());
+        let app_cast = (session.client()).is_some_and(|c| {
+            c.get_data::<ClientState>()
+                .is_some_and(|d| d.capture_app.get().is_some())
+        });
+        if app_cast {
+            session.user_data().insert_if_missing_threadsafe(|| AppCast);
+        }
         self.captures.sessions.push(session);
+        if app_cast {
+            crate::privacy::captures_changed(self);
+            crate::captureborder::refresh(self);
+        }
         self.sync_grey_text();
         if let Some(Shown::Window(w)) = shows
             && self.mark_suspended(w)
@@ -2173,7 +2193,7 @@ impl ImageCopyCaptureHandler for State {
             }
         }
         // An ongoing session already lights the sharing dot; only its first frame is a still.
-        if taken && !asked(session).ongoing() {
+        if taken && !ongoing(session) {
             crate::privacy::frame_taken(self, session.client().as_ref(), window);
         }
     }

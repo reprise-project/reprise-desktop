@@ -257,17 +257,17 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_ends_the_apps_session_that_has_not_shared_yet() {
+    fn a_stop_ends_the_clients_session_that_has_not_shared_yet() {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
-        let mut firefox = h.connect_app_capture(SIZE, "firefox");
-        let s = sharing(&mut h, &mut firefox);
-        let mut next = firefox.ext_session(&mut h);
-        firefox.ext_frame(&mut h, &mut next);
-        pick(&mut h.state, app("firefox"));
-        firefox.roundtrip(&mut h);
-        assert!(firefox.stopped(&s));
-        assert!(firefox.stopped(&next), "it would share on its next frame");
+        let mut client = h.connect_capture(SIZE);
+        let s = sharing(&mut h, &mut client);
+        let mut next = client.ext_session(&mut h);
+        client.ext_frame(&mut h, &mut next);
+        pick(&mut h.state, app(""));
+        client.roundtrip(&mut h);
+        assert!(client.stopped(&s));
+        assert!(client.stopped(&next), "it would share on its next frame");
     }
 
     #[test]
@@ -405,6 +405,32 @@ mod tests {
         assert_eq!(open_shares(&h).map(|s| s.len()), Some(2));
         firefox.ext_end(&mut h, s);
         assert_eq!(open_shares(&h), None, "closed as firefox ended");
+    }
+
+    #[test]
+    fn an_apps_cast_is_shared_from_its_start_and_lights_the_dot_with_a_single_frame() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        h.state.config.capture_border = true;
+        let mut firefox = h.connect_app_capture(SIZE, "firefox");
+        let mut s = firefox.ext_session(&mut h);
+        assert!(h.state.privacy.sharing_shown(), "before its first frame");
+        assert_eq!(crate::captureborder::ongoing(&h.state).len(), 1, "a border");
+        click(&mut h, BTN_LEFT);
+        assert_eq!(
+            open_shares(&h),
+            Some(vec![share(app("firefox"), true, false)])
+        );
+        h.state.close_menu();
+        firefox.ext_frame(&mut h, &mut s);
+        firefox.ext_end(&mut h, s);
+        assert!(h.state.privacy.sharing_shown(), "the dot outlasts it");
+        h.until("the dot goes", |s| !s.privacy.sharing_shown());
+
+        let mut unnamed = h.connect_capture(SIZE);
+        let mut s = unnamed.ext_session(&mut h);
+        unnamed.ext_frame(&mut h, &mut s);
+        assert!(!h.state.privacy.sharing_shown(), "a screenshot shows none");
     }
 
     #[test]
