@@ -483,7 +483,7 @@ mod tests {
             s.dialogs.browsing.first().and_then(|b| b.pid).is_some()
         });
         let pid = h.state.dialogs.browsing[0].pid.expect("its pid");
-        let launch = crate::mapfocus::take_recorded_launch(&[pid], None, at_press);
+        let launch = crate::mapfocus::take_recorded_launch(&[pid], None, None, at_press);
         assert_eq!(launch.map(|l| l.turns), Some(at_press));
         h.state.close_all_dialogs();
         std::fs::remove_dir_all(&dir).unwrap();

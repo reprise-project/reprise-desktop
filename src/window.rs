@@ -443,6 +443,9 @@ pub struct Window {
     /// The Flatpak or snap app an X11 window's client ran in as the window was tied to its
     /// surface ([`crate::sandbox::x11_sandbox_app`]); None on an override-redirect window.
     pub x11_sandbox: Option<reprisefs::apps::AppId>,
+    /// The startup id an X11 window's program was started with, once it told it
+    /// ([`crate::mapfocus::Launch::token`]).
+    pub x11_startup: Option<String>,
     /// The shadow an X11 client draws inside its window around the frame it shows
     /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
     pub client_shadow: crate::raster::Insets,
