@@ -2,7 +2,8 @@
 //! a 19 px disc with a rim, a shaded face, and a chevron pointing at the
 //! hidden icons (‹ while folded away, › while shown). Each scheme's
 //! [`ArrowRecipe`] holds the shapes and inks; [`art`] paints the six frames
-//! (‹ and ›, each at rest, lit and held) at `d` device px per design px.
+//! (‹ and ›, each at rest, lit and held) at `d` device px per design px, a
+//! number of design px larger where the text size grows the tray icons.
 //!
 //! Navy, olive green and silver are a sphere lit from the top left
 //! ([`Shading::Lit`]); slate, sapphire, obsidian and ember a glass bead
@@ -117,8 +118,10 @@ pub struct ArrowRecipe {
     pub(crate) states: [ArrowInks; 3],
 }
 
-pub(crate) fn art(recipe: &ArrowRecipe, d: i32) -> TrayArrowArt {
-    let frame = |open, st: usize| paint(recipe, &recipe.states[st], open, d);
+/// The six frames, `grow` design px larger than [`SIZE`].
+pub(crate) fn art(recipe: &ArrowRecipe, d: i32, grow: i32) -> TrayArrowArt {
+    let side = (SIZE + grow) * d;
+    let frame = |open, st: usize| paint(recipe, &recipe.states[st], open, side);
     TrayArrowArt {
         scale: d,
         rest: frame(false, 0),
@@ -130,13 +133,14 @@ pub(crate) fn art(recipe: &ArrowRecipe, d: i32) -> TrayArrowArt {
     }
 }
 
-fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, d: i32) -> Canvas {
-    let k = f64::from(d);
+/// One frame, `side` device px square.
+fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canvas {
+    let k = f64::from(side) / f64::from(SIZE);
     let c = CENTRE * k;
     let disc = |x: f64, y: f64, r: f64| ellipse(x, y, c, c, r * k, r * k);
     let solid = |c: Color| premul(c, 255);
     let pts = recipe.chevron.points(open).map(|(x, y)| (x * k, y * k));
-    draw(SIZE, SIZE, d, |x, y| {
+    draw(side, side, 1, |x, y| {
         let outer = disc(x, y, recipe.radius);
         if outer == 0.0 {
             return CLEAR;
@@ -144,7 +148,7 @@ fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, d: i32) -> Canvas {
         let (u, v) = ((x + 0.5) / k, (y + 0.5) / k);
         let inner = disc(x, y, recipe.radius - recipe.rim_width);
         let rim_ink = rim_at(recipe, u, v);
-        let face = face_at(recipe, inks, x, y, v, d);
+        let face = face_at(recipe, inks, x, y, v, k);
         let ring = match recipe.shading {
             Shading::Banded { ring: Some(r), .. } => {
                 let band = disc(x, y, r + 1.0) - disc(x, y, r);
@@ -174,8 +178,7 @@ fn rim_at(recipe: &ArrowRecipe, u: f64, v: f64) -> Px {
     Stops(&[(0.0, a), (RIM_HOLD, a), (1.0, b)]).at(along * 0.5 + 0.5)
 }
 
-fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, d: i32) -> Px {
-    let k = f64::from(d);
+fn face_at(recipe: &ArrowRecipe, inks: &ArrowInks, x: f64, y: f64, v: f64, k: f64) -> Px {
     let solid = |c: Color| premul(c, 255);
     let [a, b, z] = inks.face.map(solid);
     match recipe.shading {
@@ -294,7 +297,7 @@ mod tests {
     fn every_frame_is_19_px_a_side_times_the_scale() {
         for v in Variant::ALL {
             for d in [1, 2, 3] {
-                let a = art(&recipe(v.into()), d);
+                let a = art(&recipe(v.into()), d, 0);
                 assert_eq!(a.scale, d);
                 let n = (SIZE * d) as u32;
                 for f in frames(&a) {
@@ -304,12 +307,43 @@ mod tests {
         }
     }
 
+    /// Grown 7 px, each frame is drawn at 26 px: a round disc of the same share of its box, its
+    /// chevron in ink at the same place.
+    #[test]
+    fn a_grown_arrow_is_the_same_button_drawn_larger() {
+        for v in Variant::ALL {
+            let r = recipe(v.into());
+            for d in [1, 2] {
+                let a = art(&r, d, 7);
+                let n = 26 * d;
+                let k = f64::from(n) / f64::from(SIZE);
+                let c = f64::from(n) / 2.0;
+                for f in frames(&a) {
+                    assert_eq!((f.width as i32, f.height as i32), (n, n), "{v:?} at {d}");
+                    for y in 0..n {
+                        for x in 0..n {
+                            let from = (f64::from(x) + 0.5 - c).hypot(f64::from(y) + 0.5 - c);
+                            if from > r.radius * k + 0.75 {
+                                assert_eq!(f.get(x, y), 0, "{v:?} at {d}: ({x}, {y})");
+                            } else if from < r.radius * k - 0.75 {
+                                assert_eq!(alpha(f, x, y), 255, "{v:?} at {d}: ({x}, {y})");
+                            }
+                        }
+                    }
+                }
+                let ink = r.states[0].glyph.argb();
+                let tip = (r.chevron.tip * k) as i32;
+                assert_eq!(a.rest.get(tip, n / 2), ink, "{v:?} at {d}: the ‹'s tip");
+            }
+        }
+    }
+
     #[test]
     fn beyond_the_disc_the_frame_is_clear() {
         for v in Variant::ALL {
             let r = recipe(v.into());
             for d in [1, 2] {
-                let a = art(&r, d);
+                let a = art(&r, d, 0);
                 let reach = r.radius * f64::from(d) + 0.75;
                 for f in frames(&a) {
                     for y in 0..SIZE * d {
@@ -328,7 +362,7 @@ mod tests {
     #[test]
     fn slate_and_ember_draw_a_disc_a_pixel_smaller_round() {
         for v in Variant::ALL {
-            let a = art(&recipe(v.into()), 1);
+            let a = art(&recipe(v.into()), 1, 0);
             let small = matches!(v, Variant::Slate | Variant::Ember);
             assert_eq!(alpha(&a.rest, 9, 0) == 0, small, "{v:?}: the top row");
             assert_eq!(alpha(&a.rest, 9, 1), 255, "{v:?}: the second row");
@@ -339,7 +373,7 @@ mod tests {
     fn each_state_and_direction_draws_its_own_frame() {
         for v in Variant::ALL {
             for d in [1, 2] {
-                let a = art(&recipe(v.into()), d);
+                let a = art(&recipe(v.into()), d, 0);
                 let f = frames(&a);
                 for i in 0..f.len() {
                     for j in i + 1..f.len() {
@@ -352,7 +386,7 @@ mod tests {
 
     #[test]
     fn every_scheme_draws_its_own_button() {
-        let rest = Variant::ALL.map(|v| art(&recipe(v.into()), 1).rest);
+        let rest = Variant::ALL.map(|v| art(&recipe(v.into()), 1, 0).rest);
         for i in 0..rest.len() {
             for j in i + 1..rest.len() {
                 let (a, b) = (Variant::ALL[i], Variant::ALL[j]);
@@ -365,7 +399,7 @@ mod tests {
     fn the_disc_edge_is_smooth_at_scale_2() {
         for v in Variant::ALL {
             let r = recipe(v.into());
-            let a = art(&r, 2);
+            let a = art(&r, 2, 0);
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 let soft = (0..2 * SIZE)
                     .flat_map(|y| (0..2 * SIZE).map(move |x| (x, y)))
@@ -392,7 +426,7 @@ mod tests {
         for v in Variant::ALL {
             let r = recipe(v.into());
             for d in [1, 2] {
-                let a = art(&r, d);
+                let a = art(&r, d, 0);
                 let k = f64::from(d);
                 for y in 0..SIZE * d {
                     for x in 0..SIZE * d {
@@ -426,7 +460,7 @@ mod tests {
     fn the_chevron_holds_solid_pixels_on_each_arm_at_scale_1() {
         for v in Variant::ALL {
             let r = recipe(v.into());
-            let a = art(&r, 1);
+            let a = art(&r, 1, 0);
             for (i, f) in frames(&a).into_iter().enumerate() {
                 let ink = r.states[i % 3].glyph.argb();
                 let solid = |rows: std::ops::Range<i32>| {
@@ -443,7 +477,7 @@ mod tests {
     fn the_chevron_points_back_while_shut_and_on_while_open() {
         for v in Variant::ALL {
             let r = recipe(v.into());
-            let a = art(&r, 1);
+            let a = art(&r, 1, 0);
             let ink = r.states[0].glyph.argb();
             let tip = r.chevron.tip.floor() as i32;
             assert_eq!(a.rest.get(tip, 9), ink, "{v:?}: the ‹'s tip");
@@ -469,7 +503,7 @@ mod tests {
         let mut got = Vec::new();
         for v in Tone::ALL {
             for d in [1, 2] {
-                let hashes = frames(&art(&recipe(v), d)).map(fnv);
+                let hashes = frames(&art(&recipe(v), d, 0)).map(fnv);
                 for (name, h) in FRAMES.into_iter().zip(hashes) {
                     got.push((format!("{v:?} {name} {d}"), h));
                 }

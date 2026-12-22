@@ -352,6 +352,7 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_button_side(move |side| sided_buttons(v, scale, side))
     .with_choice_side(move |side| controls::choices(v, side, scale))
     .with_task_marks(move |g| controls::taskpane::grown_marks(v, scale, g))
+    .with_bar_close(move |w, h| controls::bar_close_sized(v, scale, w, h))
     .with_painted(Part::Taskbar, move || bar::taskbar(v.scheme(), scale))
     .with_painted(Part::StartButton, move || {
         start::start_button(v.scheme(), scale)
@@ -386,8 +387,9 @@ fn build(v: Tone, scale: i32) -> Style {
             st.with_text_color(part, state, ink)
         });
     let tabs = caption_tabs(&style.caption_text);
-    let arrow = trayarrow::art(&trayarrow::recipe(v), scale);
-    style.with_caption_tabs(tabs).with_tray_arrow(arrow)
+    style
+        .with_caption_tabs(tabs)
+        .with_tray_arrow(move |g| trayarrow::art(&trayarrow::recipe(v), scale, g))
 }
 
 /// Blue's caption tabs over a band whose titles are inked as `title`: rounded 3 px washes,

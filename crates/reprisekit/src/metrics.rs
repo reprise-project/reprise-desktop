@@ -511,10 +511,10 @@ impl ControlMetrics {
             },
             bar: BarMetrics {
                 header: u.len(self.bar.header),
-                close_w: k * self.bar.close_w,
-                close_h: k * self.bar.close_h,
-                close_right: k * self.bar.close_right,
-                close_top: k * self.bar.close_top,
+                close_w: u.len(self.bar.close_w),
+                close_h: u.len(self.bar.close_h),
+                close_right: u.len(self.bar.close_right),
+                close_top: u.len(self.bar.close_top),
                 ..self.bar
             },
             text: u,

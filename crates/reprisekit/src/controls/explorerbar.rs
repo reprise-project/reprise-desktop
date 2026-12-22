@@ -79,10 +79,6 @@ pub struct Layout {
     /// Title text box start from the strip's left, and its line's offset below the strip's middle.
     pub title_x: i32,
     pub title_dy: i32,
-    /// How many times its 100% size the close box's mark is drawn: [`TextUnits::small`].
-    ///
-    /// [`TextUnits::small`]: crate::theme::TextUnits::small
-    pub close_k: i32,
     /// The navigation pane's frame ([`nav_layout`]): no strip, no close box.
     pub nav: bool,
 }
@@ -140,7 +136,6 @@ pub fn layout(eb: &ExplorerBar, r: Rect, cm: &ControlMetrics) -> Layout {
         splitter: Rect::new(r.x + width, r.y, SPLITTER_W, r.height),
         title_x,
         title_dy,
-        close_k: cm.text.small(),
         nav: false,
     }
 }
@@ -157,7 +152,6 @@ pub fn nav_layout(eb: &ExplorerBar, r: Rect) -> Layout {
         splitter: Rect::new(r.x + width, r.y, NAV_DIVIDER_W, r.height),
         title_x: 0,
         title_dy: 0,
-        close_k: 1,
         nav: true,
     }
 }
@@ -258,7 +252,7 @@ pub fn draw(
         } else {
             Interaction::Idle
         };
-        look::draw_close(c, p, lay.close.scaled(s), ptr, lay.close_k);
+        look::draw_close(c, p, lay.close.scaled(s), ptr);
     });
 }
 
@@ -542,7 +536,6 @@ mod tests {
                 (2 * a.close.width, 2 * a.close.height),
                 "{at}"
             );
-            assert_eq!(b.close_k, 2, "{at}");
             assert!(
                 b.close.y >= b.header.y && b.close.bottom() <= b.header.bottom(),
                 "{at}"
@@ -552,7 +545,7 @@ mod tests {
                 let mut c = Canvas::new(b.close.width as u32, b.close.height as u32);
                 c.fill_rect(c.bounds(), two.colors.button_face);
                 let box_ = Rect::new(0, 0, b.close.width, b.close.height);
-                look::draw_close(&mut c, &p, box_, ptr, b.close_k);
+                look::draw_close(&mut c, &p, box_, ptr);
                 got.push((format!("{at} {ptr:?}"), crate::pins::fnv(&c)));
             }
         }
@@ -563,9 +556,8 @@ mod tests {
             look::draw_close(
                 &mut c,
                 &classic_paint(&cs, 1),
-                Rect::new(0, 0, 32, 28),
+                Rect::new(0, 0, 16 * k, 14 * k),
                 Interaction::Idle,
-                k,
             );
             c.pixels
                 .iter()
@@ -574,6 +566,54 @@ mod tests {
         };
         assert_eq!(ink(2), 4 * ink(1), "the Classic mark's every pixel doubles");
         crate::pins::check("explorerbar/close_text_200", &got);
+    }
+
+    /// At every text size the close box is as much larger as the text, takes a press over all of
+    /// it, stays inside the strip and holds its mark in the middle, in every look.
+    #[test]
+    fn the_close_box_grows_with_the_text_and_is_hit_all_over() {
+        use crate::interface::Interface;
+        use crate::interfaces::theme_for;
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let at_100 = layout(&bar(), BAR, &theme_for(i).controls()).close;
+            for pct in [125, 150, 175, 200] {
+                let theme = theme_for(i).with_text_size(pct);
+                let at = format!("{i:?} at {pct}%");
+                let lay = layout(&bar(), BAR, &theme.controls());
+                let (r, u) = (lay.close, theme.text);
+                assert_eq!(
+                    (r.width, r.height),
+                    u.size((at_100.width, at_100.height)),
+                    "{at}"
+                );
+                assert!(
+                    r.y >= lay.header.y && r.bottom() <= lay.header.bottom(),
+                    "{at}"
+                );
+                assert!(r.right() <= lay.header.right(), "{at}");
+                for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
+                    assert_eq!(hit(&lay, x, y), Hit::Close, "{at}: ({x}, {y})");
+                }
+                let mut c = Canvas::new(r.width as u32, r.height as u32);
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                let face = c.get(0, 0);
+                let all = Rect::new(0, 0, r.width, r.height);
+                look::draw_close(&mut c, &theme.paint(), all, Interaction::Idle);
+                let inked: Vec<(i32, i32)> = (0..r.height)
+                    .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+                    .filter(|&(x, y)| c.get(x, y) != face)
+                    .collect();
+                let middle = |side: i32, v: Vec<i32>| {
+                    let (lo, hi) = (v.iter().min().unwrap(), v.iter().max().unwrap() + 1);
+                    (lo + hi - side).abs() <= 3
+                };
+                assert!(middle(r.width, inked.iter().map(|p| p.0).collect()), "{at}");
+                assert!(
+                    middle(r.height, inked.iter().map(|p| p.1).collect()),
+                    "{at}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -673,7 +713,7 @@ mod tests {
                 );
                 c.fill_rect(lay.body, theme.colors.window);
                 draw(&mut c, &text, &p, &bar(), &lay, theme.fonts.size_px);
-                look::draw_close(&mut c, &p, lay.close, ptr, lay.close_k);
+                look::draw_close(&mut c, &p, lay.close, ptr);
             }
             crate::raster::write_preview(
                 &c,

@@ -19,7 +19,7 @@ pub use badge::BadgeArt;
 pub(crate) use draw::{ButtonFade, draw_ghosts, draw_tray};
 pub use draw::{
     clock_px, draw_bar_icon, draw_chevron, draw_clock_lines, draw_more, draw_tray_arrow,
-    draw_tray_arrow_side, draw_tray_icon, quick_icon_origin,
+    draw_tray_arrow_side, draw_tray_icon, mark_px, quick_icon_origin,
 };
 pub use hit::slot_at;
 pub use layout::{QUICK_W, RESIZE_W, TASK_GAP, TaskRows, bar_rows, reveal_width, revealed};
@@ -594,8 +594,8 @@ pub struct TaskbarShape {
     /// a two-line clock's box and lines grow by it per line, a Start of its own height by it once.
     pub line_growth: i32,
     /// How far the bar's icons outgrow their 100% size at the text size
-    /// ([`crate::theme::Theme::icon_size`]): tray cells, Quick Launch and pager cells, task icons
-    /// and a labelled button's icon box and label grow or move by it.
+    /// ([`crate::theme::Theme::icon_size`]): tray cells and arrow, Quick Launch and pager cells,
+    /// task icons and a labelled button's icon box and label grow or move by it.
     pub icon_grow: i32,
     /// The text size the bar is laid out at: the task band's least length and the grouping width
     /// grow with it.
@@ -657,6 +657,19 @@ impl TrayArrow {
         side_lead: 1,
         side_inset: 0,
     };
+
+    /// This box `g` px larger each way, as the tray icons beside it grow; one across the well's
+    /// edge (a negative lead) stays centred on it.
+    fn grown(self, g: i32) -> TrayArrow {
+        let lead = |l: i32| if l < 0 { l - g / 2 } else { l };
+        TrayArrow {
+            size: (self.size.0 + g, self.size.1 + g),
+            well_lead: lead(self.well_lead),
+            side_size: (self.side_size.0.map(|w| w + g), self.side_size.1 + g),
+            side_lead: lead(self.side_lead),
+            ..self
+        }
+    }
 }
 
 /// Clock box: text width plus `pad`, at least `min_width`, ending `right` px before the bar's end.
@@ -755,6 +768,7 @@ impl TaskbarShape {
         TaskbarShape {
             icon_grow: g,
             task_icon: self.task_icon + g,
+            tray_arrow: self.tray_arrow.map(|a| a.grown(g)),
             labelled: LabelledButton {
                 icon_box: self.labelled.icon_box + g,
                 text_x: self.labelled.text_x + g,

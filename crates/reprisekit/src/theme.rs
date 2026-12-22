@@ -742,7 +742,7 @@ impl Theme {
                 m.start_button_width = 21 + (label * pct as i32 + 50) / 100;
             }
             crate::paint::Look::Styled(s) => {
-                let grown = s.with_text_size(pct, grow);
+                let grown = s.with_text_size(pct, grow, t.text);
                 m.start_button_width +=
                     grown.metrics.start_button_width - s.metrics.start_button_width;
                 t.look = crate::paint::Look::Styled(grown);

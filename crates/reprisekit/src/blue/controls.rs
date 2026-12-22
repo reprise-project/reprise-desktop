@@ -117,6 +117,11 @@ pub(super) fn help_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage
     help::parts_sized(v, scale, side)
 }
 
+/// The Explorer bar's Close box `w` x `h` design px at `scale`.
+pub(super) fn bar_close_sized(v: Tone, scale: i32, w: i32, h: i32) -> PartImage {
+    explorerbar::close_sized(v, scale, w, h)
+}
+
 /// The parts cheap enough to paint with the style; which ones depends on the variant.
 pub(super) fn eager(v: Tone) -> Vec<(Part, PartImage)> {
     let mut parts = field::parts(v);
