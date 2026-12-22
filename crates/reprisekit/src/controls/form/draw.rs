@@ -257,7 +257,7 @@ pub fn draw_only(
             }
             Control::Separator if form.under_rule(p, placed) => {}
             Control::Separator => c.etched_divider_t(r.x, r.right() - s, r.y, cs, s),
-            Control::Rule => c.fill_rect(r, cs.button_shadow),
+            Control::Rule => c.fill_rect(r, crate::schemes::line(cs)),
             Control::Blank => p.fill_back(c, r),
             Control::Check {
                 label,

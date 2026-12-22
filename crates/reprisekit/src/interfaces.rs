@@ -552,7 +552,16 @@ pub fn draw_overview_desktops(
     }
     if let Some(&cell) = focus.and_then(|f| row.cells.get(f)) {
         let ring = cell.inset(overview::DESK_RING * s);
-        look::widgets::draw_focus_ring(canvas, &theme.paint(), ring, theme.colors.hilight_text);
+        let cs = &theme.colors;
+        // Under High Contrast Glass fills the current and the hot cell's box with the face.
+        let on_face = crate::schemes::is_high_contrast(cs)
+            && theme.look.style().is_some_and(|s| s.glass.is_some())
+            && (focus == Some(current) || focus == hot);
+        let ink = match on_face {
+            true => cs.button_text,
+            false => crate::schemes::on_dim(cs),
+        };
+        look::widgets::draw_focus_ring(canvas, &theme.paint(), ring, ink);
     }
 }
 
@@ -835,7 +844,9 @@ mod tests {
 
     #[test]
     fn the_overview_desktops_row_rings_the_desktop_the_keys_are_on() {
+        use crate::glass::contrast::Contrast;
         use crate::overview::{DESK_RING, Desk, desktops_row};
+        use crate::theme::Color;
         let area = Rect::new(0, 0, 640, 360);
         let desks: Vec<Desk> = ["Desktop 1", "Mail", "Desktop 3"]
             .iter()
@@ -847,12 +858,40 @@ mod tests {
                 wallpaper: None,
             })
             .collect();
+        let contrasted = |style, c: Contrast| {
+            let settings = glass::Settings {
+                style,
+                contrast: Some(c),
+                ..Default::default()
+            };
+            theme_with(Interface::Glass, Default::default(), false, &settings)
+        };
+        // Each look with the ring's colour on a desktop beside the current one and on that one.
+        let mut looks: Vec<(String, Theme, [Color; 2])> =
+            [Interface::Classic, Interface::Blue, Interface::Glass]
+                .map(|i| {
+                    let theme = theme_for(i);
+                    let ink = theme.colors.hilight_text;
+                    (format!("{i:?}"), theme, [ink; 2])
+                })
+                .into();
+        let two = Theme {
+            colors: Contrast::Two.colors(),
+            ..Theme::default()
+        };
+        let green = two.colors.button_text;
+        looks.push(("Classic Two".into(), two, [green; 2]));
+        for style in [glass::Style::Glass, glass::Style::Onyx] {
+            let theme = contrasted(style, Contrast::White);
+            let (white, black) = (theme.colors.hilight_text, theme.colors.button_text);
+            looks.push((format!("{style:?} White"), theme, [white, black]));
+        }
         let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for (name, base, inks) in &looks {
             for s in [1, 2] {
-                let theme = theme_for(i).scaled(s);
+                let theme = base.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
-                let row = desktops_row(3, area, theme_for(i).line_growth()).scaled(s);
+                let row = desktops_row(3, area, base.line_growth()).scaled(s);
                 let draw = |focus| {
                     let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
                     draw_overview_desktops(
@@ -873,15 +912,17 @@ mod tests {
                             }
                             assert!(
                                 ring.contains(x, y) && !band.contains(x, y),
-                                "{i:?}@{s}: desktop {f}'s ring alone changes, not ({x}, {y})"
+                                "{name}@{s}: desktop {f}'s ring alone changes, not ({x}, {y})"
                             );
-                            assert_eq!(ringed.get(x, y), theme.colors.hilight_text.argb());
+                            assert_eq!(ringed.get(x, y), inks[f].argb());
                             changed += 1;
                         }
                     }
-                    assert!(changed > ring.width, "{i:?}@{s}: desktop {f} is ringed");
+                    assert!(changed > ring.width, "{name}@{s}: desktop {f} is ringed");
                     if f == 0 {
-                        got.push((format!("{i:?}@{s}"), crate::pins::fnv(&ringed)));
+                        got.push((format!("{name}@{s}"), crate::pins::fnv(&ringed)));
+                    } else if inks[0] != inks[1] {
+                        got.push((format!("{name}@{s} current"), crate::pins::fnv(&ringed)));
                     }
                 }
             }

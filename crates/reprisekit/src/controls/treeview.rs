@@ -1121,7 +1121,7 @@ pub fn draw_focused(
     let row_h = lay.row_h * s;
     let left = tv.left_in(lay) * s;
     // The dotted lines are 128 grey, `button_shadow` in every stock scheme; a dark scheme's follows.
-    let line = cs.button_shadow;
+    let line = crate::schemes::line(cs);
     // Which depths still have siblings below the shown rows, for vertical lines running past a row, seeded from the top row's ancestors so a scrolled tree keeps them.
     let mut open_levels: Vec<bool> = Vec::new();
     if let Some(row) = rows.get(tv.top) {

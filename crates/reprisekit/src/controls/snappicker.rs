@@ -111,10 +111,11 @@ fn vertical(layout: &PickerLayout, order: &[Zone], hot: Zone, down: bool) -> Opt
 
 /// Classic's and Blue's panel, `layout` in device pixels at
 /// `theme.scale`: the look's flyout frame in the face colour, each tile
-/// flat in the face colour inside a 1 px `button_shadow` edge, the lit
-/// one `hilight`; a filled tile `button_shadow` with its window's icon
-/// (`icons`) centred, its edge `hilight` while its cell holds the lit
-/// tile.
+/// flat in the face colour inside a 1 px [`line`](crate::schemes::line)
+/// edge, the lit one `hilight`; a filled tile `button_shadow` with its
+/// window's icon (`icons`) centred, its edge `hilight` while its cell
+/// holds the lit tile. A High Contrast scheme's lit tile keeps the line,
+/// and its filled one is `gray_text`.
 pub fn draw(
     theme: &Theme,
     layout: &PickerLayout,
@@ -126,21 +127,21 @@ pub fn draw(
     let mut c = Canvas::new(layout.width.max(1) as u32, layout.height.max(1) as u32);
     let all = Rect::new(0, 0, layout.width, layout.height);
     flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::None);
+    let line = crate::schemes::line(cs);
+    let (taken, lit_line) = match crate::schemes::is_high_contrast(cs) {
+        true => (cs.gray_text, line),
+        false => (cs.button_shadow, cs.hilight),
+    };
     for (l, tiles) in layout.tiles.iter().enumerate() {
         let lit_cell = layout.cell_lit(hot, l);
         for (z, r) in tiles.iter().enumerate() {
             let filled = layout.filled[l][z];
             let (edge, fill) = if hot == Some((l, z)) {
-                (cs.hilight, cs.hilight)
+                (lit_line, cs.hilight)
             } else if filled {
-                let edge = if lit_cell {
-                    cs.hilight
-                } else {
-                    cs.button_shadow
-                };
-                (edge, cs.button_shadow)
+                (if lit_cell { cs.hilight } else { line }, taken)
             } else {
-                (cs.button_shadow, cs.button_face)
+                (line, cs.button_face)
             };
             c.fill_rect(*r, edge);
             c.fill_rect(r.inset(s), fill);
@@ -341,6 +342,35 @@ mod tests {
         assert_eq!(c.get(filled.x + 2, filled.y + 2), cs.button_shadow.argb());
         let mid = (filled.x + filled.width / 2, filled.y + filled.height / 2);
         assert_eq!(c.get(mid.0, mid.1), i.get(8, 8), "the icon in the middle");
+    }
+
+    #[test]
+    fn every_zone_has_a_line_in_the_text_colour_under_high_contrast() {
+        let i = icon();
+        let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
+        for contrast in crate::glass::contrast::Contrast::ALL {
+            let t = Theme {
+                colors: contrast.colors(),
+                ..Theme::default()
+            };
+            let cs = &t.colors;
+            let c = draw(&t, &l, &[((0, 0), &i)], Some((1, 0)));
+            for (z, r) in l.tiles.iter().flatten().enumerate() {
+                assert_eq!(c.get(r.x, r.y), cs.button_text.argb(), "{contrast:?} {z}");
+            }
+            let fill = |r: Rect| c.get(r.x + 2, r.y + 2);
+            assert_eq!(
+                fill(l.tiles[0][0]),
+                cs.gray_text.argb(),
+                "{contrast:?}: taken"
+            );
+            assert_eq!(fill(l.tiles[1][0]), cs.hilight.argb(), "{contrast:?}: lit");
+            assert_eq!(
+                fill(l.tiles[2][0]),
+                cs.button_face.argb(),
+                "{contrast:?}: free"
+            );
+        }
     }
 
     #[test]
