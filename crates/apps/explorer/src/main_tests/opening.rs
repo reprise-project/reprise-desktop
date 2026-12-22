@@ -467,7 +467,7 @@ fn opening_an_elf_file_asks_run_or_cancel() {
 }
 
 /// Opening a type its program runs (a `.exe` under Wine) asks Run / Cancel before the program opens
-/// it, with or without the execute bit.
+/// it, with or without the execute bit, and once its token is in only while it is the file shown.
 #[test]
 fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
@@ -479,7 +479,18 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
         "50:application/x-msdownload:*.exe\n",
     ]));
-    ex.app_index = opener_index();
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let opener = program_in(bin.path(), "opener");
+    let script = "#!/bin/sh\nprintf %s \"$1\" >\"$0.part\" && mv \"$0.part\" \"$0.ran\"\n";
+    std::fs::write(&opener, script).expect("write");
+    let ran = bin.path().join("opener.ran");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Opener\nExec={} %f\n\
+         MimeType=application/x-msdownload;\n",
+        opener.display()
+    );
+    let entry = reprisefs::apps::parse_desktop(&text, &"opener.desktop".parse().unwrap());
+    ex.app_index = vec![entry.expect("an entry")].into();
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
@@ -494,11 +505,39 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
         "Cancel, the default, opens nothing"
     );
 
-    ex.open_selected(&mut ctx);
-    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
-    assert!(
-        opens(&reply, &exe),
-        "Run opens it in its program: {reply:?}"
+    let run = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.open_selected(ctx);
+        let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), ctx);
+        assert!(reply.spawn.is_empty(), "Explorer starts it itself");
+        assert_eq!(reply.handoffs, 1, "once its token is in");
+    };
+    run(&mut ex, &mut ctx);
+    // Past the change time's granularity.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&exe, b"MZ\x90\0swapped").expect("write");
+    hand(&mut ex, Some("run"), &mut ctx);
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Message { text, .. }) => {
+            assert!(
+                text.contains("setup.exe") && text.contains("changed"),
+                "{text}"
+            )
+        }
+        other => panic!("no box: {:?}", other.is_some()),
+    }
+    ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(!ran.exists(), "nothing started");
+
+    run(&mut ex, &mut ctx);
+    hand(&mut ex, Some("run"), &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !ran.exists() {
+        assert!(std::time::Instant::now() < end, "its program opens it");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&ran).unwrap(),
+        exe.to_string_lossy()
     );
 }
 
