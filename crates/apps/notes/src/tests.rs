@@ -106,6 +106,33 @@ fn a_first_start_opens_one_empty_note_and_keeps_it() {
 }
 
 #[test]
+fn alt_and_a_letter_types_nothing() {
+    let mut ctx = test_ctx();
+    let mut n = Notes::new(None, false);
+    let win = n.add(Saved {
+        id: "1".into(),
+        text: "milk".into(),
+        colour: Colour::Yellow,
+        size: None,
+    });
+    let key = |alt: bool| {
+        Event::Key(KeyInput {
+            sym: 'z' as u32,
+            utf8: Some("z".into()),
+            mods: Mods {
+                alt,
+                ..Mods::default()
+            },
+            edit: Some(EditKey::Insert("z".into())),
+        })
+    };
+    n.event(win, key(true), &mut ctx);
+    assert_eq!(n.notes[0].edit.text(), "milk");
+    n.event(win, key(false), &mut ctx);
+    assert_eq!(n.notes[0].edit.text(), "zmilk");
+}
+
+#[test]
 fn a_new_note_grows_with_the_text_size() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), false);
