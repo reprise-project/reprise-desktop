@@ -1005,7 +1005,7 @@ fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> io::Result<P
     at_free_name(dir, &super::parts::own(), false, |p| {
         let part = Part::making(p.to_path_buf());
         if let Err(e) = make(&part) {
-            part.give_up();
+            part.unmade(&e);
             return Err(e);
         }
         part.made();
@@ -1050,7 +1050,6 @@ pub(crate) fn land_part(
         crate::trash::rename_free(&part, to)
     });
     if let Err(e) = landed {
-        let _ = super::remove_built(&part, part.id());
         part.give_up();
         return Err(e);
     }
@@ -2075,16 +2074,17 @@ pub(super) fn replace_file(
         (None, true) => Ok(()),
     };
     if let Err(e) = landed.and_then(|()| go_on(stop)) {
-        let _ = std::fs::remove_file(&part);
+        part.give_up();
         return Err(e.into());
     }
-    // A swap back can bring another writer's file to `part`: only our own copy is removed.
-    let own = id_at(&part);
-    let (swap, _) = swap_in(&part, dest, expect, false, stop).inspect_err(|_| {
-        if own.is_some() && id_at(&part) == own {
-            let _ = std::fs::remove_file(&part);
+    let swap = match swap_in(&part, dest, expect, false, stop) {
+        Ok((swap, _)) => swap,
+        Err(e) => {
+            // A swap back can bring another writer's file to `part`: only our own copy goes.
+            part.give_up();
+            return Err(e);
         }
-    })?;
+    };
     let Some(held) = held else {
         return Ok((swap, LeftOut::default()));
     };

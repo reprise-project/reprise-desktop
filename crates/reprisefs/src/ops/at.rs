@@ -201,6 +201,13 @@ pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> 
     Ok(CString::new(buf)?)
 }
 
+/// The entry open as `fd`, held by an `O_PATH` descriptor, which keeps its inode and asks the drive
+/// nothing.
+pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
+    let path = c_path(Path::new(&format!("/proc/self/fd/{}", fd.as_raw_fd())))?;
+    open_at(cwd(), &path, libc::O_PATH)
+}
+
 pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     // SAFETY: a zeroed `stat` is a valid out-buffer and `fd` is open.
     unsafe {

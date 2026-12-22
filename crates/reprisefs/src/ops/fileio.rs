@@ -1281,6 +1281,13 @@ pub(crate) fn on_a_drive(file: &std::fs::File) -> bool {
     crate::places::drive_mount_id(mounts_with_id(id).as_deref(), id)
 }
 
+/// Whether the open `file` is in gvfs's FUSE folder, asking its drive nothing.
+pub(super) fn on_gvfs(file: &std::fs::File) -> bool {
+    let id = mount_id(file);
+    let mounts = mounts_with_id(id);
+    (mounts.zip(id)).is_some_and(|(mounts, id)| crate::places::gvfs_root(&mounts, id).is_some())
+}
+
 /// Where the gvfs FUSE mount holding folder `dir` is mounted ([`crate::places::gvfs_root`]), by
 /// `dir`'s mount id and the mount table [`MOUNTS`] holds.
 pub(crate) fn gvfs_root(dir: &Path) -> Option<PathBuf> {

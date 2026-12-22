@@ -1783,3 +1783,19 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
     .expect("an error box");
     assert!(text.starts_with("Cannot copy a.txt: "), "{text}");
 }
+
+#[test]
+fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
+    let ended = put_ending_with(vec![
+        PutEvent::Unfinished {
+            paths: vec!["/mnt/nas/.reprise-1-2.part".into()],
+        },
+        PutEvent::Finished,
+    ]);
+    let (title, text) = ended.expect("a box");
+    assert_eq!(title, "Unfinished Copy Left Behind");
+    assert!(
+        text.starts_with("/mnt/nas/.reprise-1-2.part is an unfinished copy"),
+        "{text}"
+    );
+}

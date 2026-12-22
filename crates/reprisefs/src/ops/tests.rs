@@ -5797,3 +5797,211 @@ fn same_file_follows_symbolic_and_hard_links_under_other_names() {
     );
     assert!(!same_file(&elsewhere.join("gone"), &own), "a missing file");
 }
+
+/// Copies a folder `Project` of `a.txt`, `big.bin` (3 MiB) and `c.txt` into a drive that is lost once
+/// a third of `big.bin` is written. `answer` answers each question, given how many came before and
+/// the unfinished file. Returns the drive's folder and what the copy left out.
+fn cut_copy(
+    answer: impl Fn(usize, &Path) -> crate::progress::Decision + 'static,
+) -> (tempfile::TempDir, io::Result<LeftOut>) {
+    use crate::progress::{Meter, asking_entries, metered};
+    let t = tempfile::tempdir().unwrap();
+    let (src, drive) = (t.path().join("Project"), t.path().join("drive"));
+    fs::create_dir(&src).unwrap();
+    fs::create_dir(&drive).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    fs::write(src.join("big.bin"), vec![7; 3 << 20]).unwrap();
+    fs::write(src.join("c.txt"), "c").unwrap();
+    let mut cut = false;
+    super::copy::BEFORE_READ.set(Some(Box::new(move |p: &Path| {
+        if p.ends_with("big.bin") && !std::mem::replace(&mut cut, true) {
+            LOST.set(true);
+        }
+    })));
+    let (asked, on) = (std::cell::Cell::new(0), drive.clone());
+    let ask: crate::progress::EntryAsk = Box::new(move |_, _| {
+        let part = fs::read_dir(&on).unwrap().next().unwrap().unwrap().path();
+        let nth = asked.replace(asked.get() + 1);
+        (answer(nth, &part.join("big.bin")), Why::Skipped)
+    });
+    let copied = asking_entries(Some(ask), || {
+        metered(&std::sync::Arc::<Meter>::default(), || {
+            copy_dir_until(
+                &src,
+                Top::Follow,
+                &drive.join("Project"),
+                &AtomicBool::new(false),
+            )
+        })
+    });
+    super::copy::BEFORE_READ.take();
+    LOST.set(false);
+    (t, copied)
+}
+
+fn left_named(left: &LeftOut) -> Vec<(&str, &Why)> {
+    (left.named.iter())
+        .map(|l| (l.path.to_str().unwrap(), &l.why))
+        .collect()
+}
+
+#[test]
+fn a_skip_once_the_drive_is_back_removes_the_unfinished_file() {
+    use crate::progress::Decision;
+    let (t, copied) = cut_copy(|_, big| {
+        assert!(big.exists(), "the drive kept it");
+        LOST.set(false);
+        Decision::Skip
+    });
+    assert_eq!(left_named(&copied.unwrap()), [("big.bin", &Why::Skipped)]);
+    let landed = texts(&t.path().join("drive/Project"));
+    assert_eq!(
+        landed,
+        [("a.txt".into(), "a".into()), ("c.txt".into(), "c".into())].into()
+    );
+}
+
+#[test]
+fn a_retry_writes_the_unfinished_file_again_once_the_drive_is_back() {
+    use crate::progress::Decision;
+    let (t, copied) = cut_copy(|nth, _| {
+        LOST.set(nth == 0);
+        Decision::Retry
+    });
+    assert!(copied.unwrap().is_empty());
+    let big = t.path().join("drive/Project/big.bin");
+    assert_eq!(fs::read(big).unwrap(), vec![7; 3 << 20]);
+}
+
+#[test]
+fn a_drive_back_after_the_skip_loses_the_unfinished_file_before_the_folder_lands() {
+    use crate::progress::Decision;
+    let (t, copied) = cut_copy(|_, _| {
+        super::copy::BEFORE_ENTRY.set(Some(Box::new(|p: &Path| {
+            if p.ends_with("c.txt") {
+                LOST.set(false);
+            }
+        })));
+        Decision::Skip
+    });
+    super::copy::BEFORE_ENTRY.take();
+    assert_eq!(left_named(&copied.unwrap()), [("big.bin", &Why::Skipped)]);
+    assert!(!t.path().join("drive/Project/big.bin").exists());
+}
+
+#[test]
+fn an_unfinished_file_that_cannot_be_removed_is_named() {
+    let (_t, copied) = cut_copy(|_, _| crate::progress::Decision::Skip);
+    let copied = copied.unwrap();
+    let [("big.bin", why @ Why::Unfinished(_)), ("c.txt", _)] = left_named(&copied)[..] else {
+        panic!("{copied:?}");
+    };
+    assert_eq!(
+        why.line("Project/big.bin"),
+        "Project/big.bin (an unfinished copy is left there: The drive cannot be read or written)"
+    );
+}
+
+#[test]
+fn skipping_the_rest_of_a_copy_to_a_lost_drive_keeps_few_descriptors_and_no_file_once_it_is_back() {
+    use crate::progress::{Decision, Meter, asking_entries, metered};
+    let t = tempfile::tempdir().unwrap();
+    let (src, drive) = (t.path().join("Project"), t.path().join("drive"));
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir(&drive).unwrap();
+    for n in 0..100 {
+        fs::write(src.join(format!("{n}")), "a").unwrap();
+        fs::write(src.join(format!("sub/{n}")), "b").unwrap();
+    }
+    let open = std::rc::Rc::new(std::cell::Cell::new(0));
+    let (seen, on) = (open.clone(), drive.clone());
+    let asked = std::cell::Cell::new(0);
+    let ask: crate::progress::EntryAsk = Box::new(move |_, _| {
+        seen.set(seen.get().max(super::cut::open_below(&on)));
+        asked.set(asked.get() + 1);
+        LOST.set(asked.get() < 200);
+        (Decision::Skip, Why::Skipped)
+    });
+    let to = drive.join("Project");
+    LOST.set(true);
+    let copied = asking_entries(Some(ask), || {
+        metered(&std::sync::Arc::<Meter>::default(), || {
+            copy_dir_until(&src, Top::Follow, &to, &AtomicBool::new(false))
+        })
+    });
+    assert!(!LOST.replace(false), "200 files failed");
+    copied.unwrap();
+    let most = open.get();
+    assert!(most < 150, "{most} descriptors for 200 files");
+    let landed: Vec<_> = (fs::read_dir(&to).unwrap())
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(landed, ["sub"]);
+    assert_eq!(fs::read_dir(to.join("sub")).unwrap().count(), 0);
+}
+
+#[test]
+fn a_file_that_took_the_unfinished_ones_name_stays() {
+    use crate::progress::Decision;
+    let (t, copied) = cut_copy(|nth, big| {
+        if nth == 0 {
+            LOST.set(false);
+            let aside = big.ancestors().nth(3).unwrap().join("aside");
+            fs::rename(big, aside).unwrap();
+            fs::write(big, "theirs").unwrap();
+            return Decision::Retry;
+        }
+        Decision::Skip
+    });
+    assert!(matches!(
+        left_named(&copied.unwrap())[..],
+        [("big.bin", Why::Unfinished(_))]
+    ));
+    let big = t.path().join("drive/Project/big.bin");
+    assert_eq!(fs::read_to_string(big).unwrap(), "theirs");
+}
+
+#[test]
+fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_removes_it() {
+    use crate::progress::{Meter, metered};
+    let t = tempfile::tempdir().unwrap();
+    let (src, drive) = (t.path().join("big.bin"), t.path().join("drive"));
+    fs::create_dir(&drive).unwrap();
+    fs::write(&src, vec![7; 3 << 20]).unwrap();
+    let sc = |_: &str| None;
+    let put = || {
+        metered(&std::sync::Arc::<Meter>::default(), || {
+            put_in(&src, "big.bin", false, &drive, DropOp::Copy, &[], &sc)
+        })
+    };
+    let names = || -> Vec<PathBuf> {
+        (fs::read_dir(&drive).unwrap())
+            .map(|e| e.unwrap().path())
+            .collect()
+    };
+    collect_left();
+    LOST.set(true);
+    put().unwrap_err();
+    let part = names();
+    assert_eq!(part.len(), 1);
+    LOST.set(false);
+    assert!(settle_left().is_empty());
+    assert!(
+        names().is_empty(),
+        "the drive was back by the end of the put"
+    );
+
+    collect_left();
+    LOST.set(true);
+    put().unwrap_err();
+    assert_eq!(settle_left(), names());
+    LOST.set(false);
+
+    collect_left();
+    LOST.set(true);
+    put().unwrap_err();
+    LOST.set(false);
+    put().unwrap();
+    assert!(settle_left().is_empty());
+    assert_eq!(fs::read(drive.join("big.bin")).unwrap().len(), 3 << 20);
+}
