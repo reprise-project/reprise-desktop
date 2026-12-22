@@ -32,6 +32,10 @@ pub enum Schedule {
         day: u32,
         at: (u32, u32),
     },
+    /// The last day of every month.
+    MonthEnd {
+        at: (u32, u32),
+    },
     /// (year, month, day).
     Once {
         date: (i32, u32, u32),
@@ -52,6 +56,9 @@ pub enum Schedule {
 /// systemd's weekday names, Monday first.
 pub const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/// The date of [`Schedule::MonthEnd`] in an `OnCalendar` spec: `~` counts from the month's end.
+pub const MONTH_END: &str = "*-*~01";
+
 /// The minutes [`Schedule::Minutes`] repeats at.
 pub const EVERY: [u32; 4] = [5, 10, 15, 30];
 
@@ -71,6 +78,7 @@ impl Schedule {
                 format!("{day} *-*-* {}", time(at))
             }
             Schedule::Monthly { day, at } => format!("*-*-{day:02} {}", time(at)),
+            Schedule::MonthEnd { at } => format!("{MONTH_END} {}", time(at)),
             Schedule::Once {
                 date: (y, mo, d),
                 at,
@@ -111,6 +119,7 @@ impl Schedule {
                 day: WEEKDAYS.iter().position(|d| d == day)?,
                 at: at(t)?,
             },
+            [MONTH_END, t] => Schedule::MonthEnd { at: at(t)? },
             ["*-*-*", t] => Schedule::Daily { at: at(t)? },
             [date, t] if date.starts_with("*-*-") => Schedule::Monthly {
                 day: num(date.strip_prefix("*-*-")?)?,
@@ -131,6 +140,7 @@ impl Schedule {
             Schedule::Daily { at }
             | Schedule::Weekly { at, .. }
             | Schedule::Monthly { at, .. }
+            | Schedule::MonthEnd { at }
             | Schedule::Once { at, .. } => at.0 < 24 && at.1 < 60,
             _ => true,
         };

@@ -127,8 +127,14 @@ fn weekdays() -> Vec<String> {
         .collect()
 }
 
+/// The Day row after 31.
+const LAST_DAY: usize = 31;
+
 fn month_days() -> Vec<String> {
-    (1..=31).map(|d| d.to_string()).collect()
+    (1..=31)
+        .map(|d| d.to_string())
+        .chain([tr!("new-last-day")])
+        .collect()
 }
 
 /// The day after `now`, as a once task's first guess.
@@ -263,6 +269,10 @@ impl NewTaskBox {
                 b.month_day = day.saturating_sub(1) as usize;
                 (Kind::Monthly, Some(at))
             }
+            Schedule::MonthEnd { at } => {
+                b.month_day = LAST_DAY;
+                (Kind::Monthly, Some(at))
+            }
             Schedule::Once {
                 date: (y, mo, d),
                 at,
@@ -303,6 +313,7 @@ impl NewTaskBox {
         Ok(match self.kind() {
             Kind::Daily => Schedule::Daily { at },
             Kind::Weekly => Schedule::Weekly { day, at },
+            Kind::Monthly if day == LAST_DAY => Schedule::MonthEnd { at },
             Kind::Monthly => Schedule::Monthly {
                 day: day as u32 + 1,
                 at,
@@ -381,6 +392,10 @@ impl NewTaskBox {
             Ok(_) if matches!(kind, Kind::AtLogOn | Kind::AtStartup) && self.editing.is_none() => {
                 tr!("new-logon-now")
             }
+            Ok(NewTask {
+                schedule: Schedule::Monthly { day, .. },
+                ..
+            }) if *day > 28 => tr!("new-short-months", day = *day as i64),
             Ok(_) => String::new(),
         };
         let f = &mut self.form;
@@ -510,7 +525,7 @@ mod tests {
                         pick(&mut b, kind);
                         let days = match kind {
                             Kind::Weekly => 7,
-                            Kind::Monthly => 31,
+                            Kind::Monthly => LAST_DAY + 1,
                             _ => 1,
                         };
                         for day in 0..days {
@@ -584,7 +599,14 @@ mod tests {
     #[test]
     fn the_box_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![("new task".to_string(), NewTaskBox::new(|| NOW, true).form)]
+            let mut skips = filled();
+            pick(&mut skips, Kind::Monthly);
+            skips.form.set_combo(DAY, 28);
+            skips.sync();
+            vec![
+                ("new task".to_string(), NewTaskBox::new(|| NOW, true).form),
+                ("short months".to_string(), skips.form),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -613,6 +635,29 @@ mod tests {
         let t = b.task().unwrap();
         assert!(t.program.is_absolute(), "a bare name found on PATH");
         assert_eq!(t.args, ["-c", "true"]);
+    }
+
+    #[test]
+    fn a_monthly_day_past_28_says_which_months_it_skips_and_last_day_runs_in_all() {
+        let mut b = filled();
+        pick(&mut b, Kind::Monthly);
+        let mut hint_of = |row: usize| {
+            b.form.set_combo(DAY, row);
+            b.sync();
+            assert!(enabled(&b, CREATE));
+            label(&b, HINT)
+        };
+        assert_eq!(hint_of(27), "", "every month has day 28");
+        assert_eq!(
+            hint_of(28),
+            "Months with no day 29 are skipped. Last day runs every month."
+        );
+        assert_eq!(hint_of(LAST_DAY), "");
+        assert_eq!(b.schedule(), Ok(Schedule::MonthEnd { at: (9, 0) }));
+        assert_eq!(label(&b, SETTING), "Last day of every month at 9:00");
+        let task = b.task().unwrap();
+        let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
+        assert_eq!(e.schedule(), Ok(task.schedule), "Edit opens on Last day");
     }
 
     #[test]
@@ -735,9 +780,10 @@ mod tests {
             Schedule::Daily { at: (7, 45) },
             Schedule::Weekly { day: 4, at: (9, 5) },
             Schedule::Monthly {
-                day: 31,
+                day: 28,
                 at: (23, 0),
             },
+            Schedule::MonthEnd { at: (23, 0) },
             Schedule::Once {
                 date: (2027, 3, 1),
                 at: (6, 0),

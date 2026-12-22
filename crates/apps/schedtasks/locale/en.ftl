@@ -56,6 +56,7 @@ status-ended = Ended
 schedule-daily = Every day at { $time }
 schedule-days = Every { $days } at { $time }
 schedule-monthly = Day { $day } of every month at { $time }
+schedule-month-end = Last day of every month at { $time }
 # $date is a weekday and date in the locale's long form.
 schedule-once = Once, { $date } at { $time }
 schedule-hourly = Every hour
@@ -134,6 +135,8 @@ new-day = &Day:
 new-date = Da&te:
 new-time = T&ime:
 new-setting = Schedule:
+# The Day list's row after 31, for monthly tasks.
+new-last-day = Last day
 new-create = &Create
 new-cancel = Cancel
 kind-minutes = Every { $n } minutes
@@ -154,6 +157,8 @@ new-special = The program's path cannot hold \ " ' * ? or [.
 new-no-helper = A task run once per startup needs reprise-schedtasks on PATH.
 new-bad-date = Type the date as 2026-12-31.
 new-past = That time has passed.
+# $day is 29, 30 or 31.
+new-short-months = Months with no day { $day } are skipped. Last day runs every month.
 new-logon-now = The task also runs once now, when it is made.
 browse-title = Browse
 browse-open = Open

@@ -149,6 +149,9 @@ fn each_schedule_maps_to_one_timer_setting() {
         .setting(),
         "OnCalendar=*-*-03 23:00:00"
     );
+    let month_end = Schedule::MonthEnd { at };
+    assert_eq!(month_end.setting(), "OnCalendar=*-*~01 09:05:00");
+    assert_eq!(Schedule::parse(&month_end.setting()), Some(month_end));
     assert_eq!(
         Schedule::Once {
             date: (2027, 1, 31),
