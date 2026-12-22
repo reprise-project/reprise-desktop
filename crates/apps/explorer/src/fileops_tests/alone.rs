@@ -247,6 +247,33 @@ fn extract_here_and_to_bring_an_archive_out_beside_it() {
 }
 
 #[test]
+fn rotate_turns_the_pictures_and_ends() {
+    // Up to the first scan, all that a turn reads.
+    let jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2];
+    let t = tempfile::tempdir().expect("a temp dir");
+    let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+    for p in [&a, &b] {
+        std::fs::write(p, jpeg).expect("write");
+    }
+    let mut ctx = test_ctx();
+    let args = [
+        "--rotate".as_ref(),
+        "ccw".as_ref(),
+        a.as_os_str(),
+        b.as_os_str(),
+    ];
+    run_out(&mut started(&args), &mut ctx);
+    for p in [&a, &b] {
+        let bytes = std::fs::read(p).expect("read");
+        assert_eq!(
+            reprisefs::orient::jpeg_exif(&bytes).and_then(reprisefs::orient::exif_facing),
+            Some(reprisefs::orient::Orient::CCW),
+            "{p:?}"
+        );
+    }
+}
+
+#[test]
 fn add_to_zip_puts_copies_of_the_sources_into_the_zip_but_never_the_zip_itself() {
     use super::into_zip::{zip_beside, zip_holds};
     let mut ctx = test_ctx();

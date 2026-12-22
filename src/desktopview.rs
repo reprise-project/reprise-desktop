@@ -282,6 +282,8 @@ pub enum DesktopCommand {
     DiskUsage,
     /// Compress to: the icons aimed at into a new zip beside them.
     Compress,
+    /// Rotate Clockwise (true) or Counterclockwise on the pictures aimed at.
+    Rotate(bool),
     /// The paths of the icons aimed at as text.
     CopyAsPath,
     /// Run or Run in terminal on a script, standing in for Open.

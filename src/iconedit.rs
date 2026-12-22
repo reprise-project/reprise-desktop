@@ -639,7 +639,7 @@ impl State {
         self.desktop.as_ref().map(|v| v.undos.clone())
     }
 
-    /// Whether a desktop Undo runs, on a file action or in Explorer.
+    /// Whether a desktop Undo runs, on a file action or in Explorer, or a desktop Rotate does.
     pub(crate) fn desktop_undoing(&self) -> bool {
         self.desktop.as_ref().is_some_and(|v| v.undoing) || self.undo_job_running()
     }
