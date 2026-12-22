@@ -206,12 +206,12 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
     let folder_mode =
         kind == Kind::SaveFiles || (kind == Kind::Open && opt_bool(o, "directory") == Some(true));
     let default_label = match (kind, folder_mode) {
-        (_, true) => tr!("chooser-select-folder"),
+        (Kind::Open, true) => tr!("chooser-select-folder"),
         (Kind::Open, _) => tr!("chooser-open"),
         _ => tr!("chooser-save"),
     };
     let title = match title.trim() {
-        "" if folder_mode => tr!("chooser-title-select-folder"),
+        "" if kind == Kind::Open && folder_mode => tr!("chooser-title-select-folder"),
         "" if kind == Kind::Open => tr!("chooser-title-open"),
         "" => tr!("chooser-title-save"),
         _ => title,
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(title(Kind::Open, false, ""), "Open");
         assert_eq!(title(Kind::Open, true, " "), "Select Folder");
         assert_eq!(title(Kind::Save, false, ""), "Save As");
-        assert_eq!(title(Kind::SaveFiles, false, ""), "Select Folder");
+        assert_eq!(title(Kind::SaveFiles, false, ""), "Save As");
         assert_eq!(title(Kind::Open, false, "Pick a song"), "Pick a song");
     }
 
