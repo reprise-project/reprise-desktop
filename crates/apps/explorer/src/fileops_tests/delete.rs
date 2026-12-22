@@ -296,6 +296,46 @@ fn a_tree_delete_asks_with_the_confirmation_off_and_a_second_press_deletes_nothi
     }
 }
 
+/// Yes to the delete of a Folders node that is neither the folder shown nor above it leaves the
+/// keyboard in the tree and the view's selection as it was.
+#[test]
+fn deleting_another_folder_in_the_tree_keeps_the_views_selection() {
+    use reprisekit::controls::form;
+    use reprisekit::textedit::keysym;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let shown = home.path().join("shown");
+    let other = shown.join("Reports");
+    std::fs::create_dir_all(&other).expect("mkdir");
+    for name in ["a.txt", "b.txt"] {
+        std::fs::write(shown.join(name), "1").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let here = Place::Folder(shown.clone());
+    let mut ex = crate::tests::test_explorer(here.clone(), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(other.clone()), &mut ctx);
+    ex.tree.selected = ex.tree_path_of(&Place::Folder(other.clone()));
+    ex.sv.selection.set_only(Some(2));
+    ex.focus = crate::Focus::Tree;
+
+    press_in_the_tree(&mut ex, &mut ctx, keysym::DELETE, false, false);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    match ex.dialog() {
+        Some(Dialog::Confirm(c)) => assert_eq!(c.paths, std::slice::from_ref(&other)),
+        _ => panic!("no confirm box"),
+    }
+    ex.dialog_outcome(form::Event::Default, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(!other.exists());
+    assert_eq!(ex.place, here);
+    assert_eq!(ex.focus, crate::Focus::Tree);
+    let picked = ex.sv.selection.single().map(|i| ex.items[i].name.clone());
+    assert_eq!(picked.as_deref(), Some("b.txt"));
+}
+
 /// Home is no plain folder in the tree, so nothing cuts or deletes it, but Properties is its sheet.
 #[test]
 fn properties_on_homes_node_opens_homes_sheet() {
