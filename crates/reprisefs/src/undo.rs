@@ -393,11 +393,13 @@ impl Undoable {
                 let never = std::sync::atomic::AtomicBool::new(false);
                 let meter = crate::progress::current();
                 let stop = meter.as_deref().map_or(&never, |m| &m.cancel);
+                let name = Path::new(to.file_name().unwrap_or_default());
+                let named = |e| crate::ops::in_tree(name, e);
                 if let Some(left) = left
                     && std::fs::symlink_metadata(from).is_ok()
                 {
                     same_item(from, Some(*left))?;
-                    let stayed = crate::ops::merge_back(to, from, stop)?;
+                    let stayed = crate::ops::merge_back(to, from, stop).map_err(named)?;
                     // The folder at `from` now holds more than the move took, so there is
                     // nothing to redo.
                     out.lost = true;
@@ -411,14 +413,15 @@ impl Undoable {
                     .then(|| std::fs::read_link(to))
                     .transpose()?;
                 let stayed = match link {
-                    Some(says) => crate::trash::move_link_until(to, from, says, stop)?,
-                    None => crate::trash::move_whole_until(to, from, stop)?,
-                };
+                    Some(says) => crate::trash::move_link_until(to, from, says, stop),
+                    None => crate::trash::move_whole_until(to, from, stop),
+                }
+                .map_err(named)?;
                 if !stayed.is_empty() {
                     // The move back crossed drives and left part at `to`: nothing to redo.
                     out.lost = true;
-                    let name = to.file_name().unwrap_or_default().to_string_lossy();
-                    out.unmerged.push(stayed.text(&name, true));
+                    out.unmerged
+                        .push(stayed.text(&name.to_string_lossy(), true));
                     return Ok(());
                 }
                 if let Err(e) = crate::hidden::carry(to, from) {
@@ -2366,6 +2369,41 @@ mod tests {
         );
         assert!(!to.exists(), "the moved folder is emptied and goes");
         assert!(out.lost && out.inverses.is_empty(), "nothing to redo");
+    }
+
+    #[test]
+    fn an_undo_of_a_move_that_fails_names_the_item() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (_, to, part) = part_moved(t.path());
+        let whole = Undoable::Move {
+            from: t.path().join("back"),
+            to: to.clone(),
+            listed: false,
+            id: file_id(&to),
+            left: None,
+            link: None,
+        };
+        fs::set_permissions(&to, fs::Permissions::from_mode(0o555)).unwrap();
+        // Running as root: nothing is read-only.
+        let root = crate::ops::can_write(&to);
+        trash::CROSS_MOUNTS.set(true);
+        let undone =
+            [part, whole].map(|u| u.reverse(None, false, Since::Copied, &mut Reversed::default()));
+        trash::CROSS_MOUNTS.set(false);
+        if root {
+            return;
+        }
+        fs::set_permissions(&to, fs::Permissions::from_mode(0o755)).unwrap();
+        for failed in undone {
+            let e = failed.unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+            assert!(
+                e.to_string()
+                    .starts_with("moved: What is in a read-only folder"),
+                "{e}"
+            );
+        }
     }
 
     #[test]

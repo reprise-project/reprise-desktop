@@ -51,27 +51,24 @@ impl Top {
     fn open(self, path: &Path, flags: libc::c_int) -> io::Result<File> {
         let file = File::from(open_source(path, libc::O_RDONLY | flags)?);
         if let Top::Is(id) = self {
-            same_entry(&file, id, path.file_name().unwrap_or_default())?;
+            same_entry(&file, id)?;
         }
         Ok(file)
     }
 }
 
-/// Fails unless the open `file` is entry `id`, which a walk found as `name`.
-pub(crate) fn same_entry(file: &File, id: FileId, name: &OsStr) -> io::Result<()> {
+/// Fails unless the open `file` is entry `id`, as a walk found it.
+pub(crate) fn same_entry(file: &File, id: FileId) -> io::Result<()> {
     let meta = file.metadata()?;
     if (meta.dev(), meta.ino()) == id {
         return Ok(());
     }
-    Err(entry_changed(name))
+    Err(entry_changed())
 }
 
-/// The error for an entry `name` that is no longer what a walk found.
-fn entry_changed(name: &OsStr) -> io::Error {
-    io::Error::other(tr!(
-        "copy-entry-changed",
-        name = name.to_string_lossy().into_owned()
-    ))
+/// The error for an entry that is no longer what a walk found.
+fn entry_changed() -> io::Error {
+    of_entry(io::ErrorKind::Other, tr!("copy-entry-changed"))
 }
 
 /// [`copy_dir_all`] of `src` opened as `top`, checking `stop` before each entry. Once it is set
@@ -474,7 +471,6 @@ fn copy_entry(
     gadget: Option<u32>,
     cut: &mut Option<Cut>,
 ) -> io::Result<Option<Entry>> {
-    let clash = |e: io::Error| twin_name(e, to.path);
     let st = at::stat_at(from.dir.as_fd(), name)?;
     let id = Ident::of_stat(&st);
     let open = |flags| open_entry(from.dir.as_fd(), name, flags, id.file_id());
@@ -483,7 +479,7 @@ fn copy_entry(
             let target = super::links::read_at(from.dir.as_fd(), name)?;
             super::links::make_at(&target, to.dir.as_fd(), name, to.path)
                 .inspect_err(|e| *cut = Cut::unmade(to.dir.as_fd(), name, e))
-                .map_err(clash)?;
+                .map_err(twin_name)?;
             Ok(Some(Entry::Leaf(id)))
         }
         libc::S_IFDIR => {
@@ -499,7 +495,7 @@ fn copy_entry(
             let dst = at::mkdir_at(to.dir.as_fd(), name, 0o700)
                 .and_then(|()| at::open_dir(to.dir.as_fd(), name, false))
                 .inspect_err(|e| *cut = Cut::unmade(to.dir.as_fd(), name, e))
-                .map_err(clash)?;
+                .map_err(twin_name)?;
             let dst = File::from(dst);
             let mut made = Made::new(id);
             let (from, to) = (
@@ -523,7 +519,7 @@ fn copy_entry(
             before_read(from.path);
             let src = open(libc::O_NONBLOCK)?;
             let made = copy_file(src, from.path, to.dir.as_fd(), name, gadget, |_, _| {}, cut);
-            Ok(Some(Entry::Leaf(made.map_err(clash)?)))
+            Ok(Some(Entry::Leaf(made.map_err(twin_name)?)))
         }
         _ => Ok(None),
     }
@@ -537,24 +533,23 @@ pub(crate) fn open_entry(
     flags: libc::c_int,
     id: FileId,
 ) -> io::Result<File> {
-    let entry = OsStr::from_bytes(name.to_bytes());
     let file = File::from(
         at::open_at(dir, name, libc::O_RDONLY | libc::O_NOFOLLOW | flags)
             // A link (ELOOP) or a file where a folder was (ENOTDIR) took the entry's place.
             .map_err(|e| match e.raw_os_error() {
-                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(entry),
+                Some(libc::ELOOP | libc::ENOTDIR) => entry_changed(),
                 _ => e,
             })?,
     );
-    same_entry(&file, id, entry)?;
+    same_entry(&file, id)?;
     Ok(file)
 }
 
 /// `e`, met at `under` inside a folder being copied, named by that path: "sub/locked: Permission
 /// denied". One already named gains `under` in front; the kind stays, the OS error is the `source`.
-/// An error that is its own sentence (a cancel, a twin name, a tree too deep) is about the whole
-/// copy and passes as it is, as does any at an empty `under` (the folder itself). A silent server's
-/// ([`crate::netshare::met`]) was met at an entry, so it is named.
+/// An error that is its own sentence (a cancel, a tree too deep) is about the whole copy and passes
+/// as it is, as does any at an empty `under` (the folder itself). A silent server's
+/// ([`crate::netshare::met`]) and an [`of_entry`] were met at an entry, so they are named.
 pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
     let kind = e.kind();
     let named = match e.get_ref() {
@@ -571,7 +566,7 @@ pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
                 error,
             }
         }
-        Some(_) if crate::netshare::is_silent(&e) => InTree {
+        Some(inner) if inner.is::<OfEntry>() || crate::netshare::is_silent(&e) => InTree {
             under: under.to_path_buf(),
             error: e,
         },
@@ -579,6 +574,24 @@ pub(crate) fn in_tree(under: &Path, e: io::Error) -> io::Error {
     };
     io::Error::new(kind, named)
 }
+
+/// An error about the entry it is met at, in the sentence `text`. It leaves the name to the box and to
+/// [`in_tree`], so that entries failing alike share their reason.
+pub(crate) fn of_entry(kind: io::ErrorKind, text: String) -> io::Error {
+    io::Error::new(kind, OfEntry(text))
+}
+
+/// The payload of [`of_entry`]'s error.
+#[derive(Debug)]
+struct OfEntry(String);
+
+impl std::fmt::Display for OfEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OfEntry {}
 
 /// The payload of [`in_tree`]'s error.
 #[derive(Debug)]
@@ -626,20 +639,16 @@ fn before_read(from: &Path) {
     }
 }
 
-/// An `AlreadyExists` at `to`, inside a folder the copy made: two names the drive reads as one
-/// (`Makefile` and `makefile` on FAT or exFAT). Its own kind, so no caller takes it for a taken
-/// destination name and numbers past it.
-fn twin_name(e: io::Error, to: &Path) -> io::Error {
-    if e.kind() != io::ErrorKind::AlreadyExists {
-        return e;
+/// An `AlreadyExists` inside a folder the copy made: two names the drive reads as one (`Makefile`
+/// and `makefile` on FAT or exFAT). Its own kind, so no caller takes it for a taken destination
+/// name and numbers past it.
+fn twin_name(e: io::Error) -> io::Error {
+    match e.kind() {
+        io::ErrorKind::AlreadyExists => {
+            of_entry(io::ErrorKind::InvalidFilename, tr!("copy-twin-name"))
+        }
+        _ => e,
     }
-    io::Error::new(
-        io::ErrorKind::InvalidFilename,
-        format!(
-            "{} cannot be copied: its folder already holds a name this drive reads as the same.",
-            to.file_name().unwrap_or_default().to_string_lossy()
-        ),
-    )
 }
 
 /// `fs::copy`, except that an existing `to` is an `AlreadyExists` error
