@@ -132,6 +132,43 @@ fn a_view_picked_inside_a_zip_leaves_the_general_view_alone() {
 }
 
 #[test]
+fn thumbnails_are_asked_for_a_zips_pictures_but_not_a_tars_nor_a_huge_ones() {
+    use crate::commands::Command;
+    use reprisekit::controls::shellview::Mode;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.png"), "a").expect("write");
+    std::fs::write(dir.path().join("notes.txt"), "a").expect("write");
+    let huge = std::fs::File::create(dir.path().join("huge.png")).expect("create");
+    huge.set_len(repriseapp::thumbs::HELD_MAX + 1)
+        .expect("a sparse file");
+    for (name, asked) in [("album.zip", true), ("album.tar", false)] {
+        let archive = dir.path().join(name);
+        let made = std::process::Command::new("bsdtar")
+            .arg("-acf")
+            .arg(&archive)
+            .args(["a.png", "huge.png", "notes.txt"])
+            .current_dir(dir.path())
+            .status()
+            .expect("bsdtar");
+        assert!(made.success());
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Archive(archive.clone(), PathBuf::new()), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.items.len() == 3);
+        ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+            "50:application/zip:*.zip\n",
+        ]));
+        for it in ex.items.iter_mut().filter(|it| it.name.ends_with(".png")) {
+            it.mime = Some("image/png".into());
+        }
+        ex.run(Command::Mode(Mode::Thumbnails), &mut ctx);
+        ex.request_thumbs(&ctx);
+        let is_asked = |n: &str| ex.thumbs.asked(&archive.join(n), 1);
+        assert_eq!(is_asked("a.png"), asked, "{name}");
+        assert!(!is_asked("huge.png") && !is_asked("notes.txt"), "{name}");
+    }
+}
+
+#[test]
 fn enter_opens_the_focused_unselected_first_entry_of_a_zip() {
     let (dir, zip) = pack();
     let mut ctx = test_ctx();
