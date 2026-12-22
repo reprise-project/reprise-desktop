@@ -565,6 +565,13 @@ pub(crate) fn last_own(state: &State) -> u32 {
     state.notify.own_last
 }
 
+/// The title and text of the compositor's last own notice.
+#[cfg(test)]
+pub(crate) fn last_own_text(state: &State) -> Option<(String, String)> {
+    let e = state.notify.log.get(last_own(state))?;
+    Some((e.n.summary.clone(), e.n.body.clone()))
+}
+
 /// What one of the compositor's own notices is about. A new notice of a kind replaces the last
 /// one, entry and balloon; a saved screenshot or recording keeps an entry each, and only its
 /// balloon replaces the one before on screen.
