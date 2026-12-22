@@ -1,16 +1,24 @@
-Classic replace with a clash 1 ce846d6e36885143
-Classic replace with a clash 2 a6ad7cee1e4f04a1
+Classic replace with a clash 1 f6e21cfd569ceb33
+Classic replace with a clash 2 6743b0202e8b64c9
 Classic number 1 fc2f50e66ed97987
 Classic number 2 ed9f71803287bc55
-Blue replace with a clash 1 01e0dca765a6bc90
-Blue replace with a clash 2 b152dfd06e5ab15a
+Classic long names 1 50cbe66bf3c4506f
+Classic long names 2 684918114393c03d
+Blue replace with a clash 1 6f5118c6c3e4ca2d
+Blue replace with a clash 2 a1860ef0a20f652b
 Blue number 1 4183de36a260c92f
 Blue number 2 b12a5ef6d628f167
-Glass Light replace with a clash 1 a2acd0570725af65
-Glass Light replace with a clash 2 b4512909d4c28f6f
+Blue long names 1 0f2d012eaa378c30
+Blue long names 2 67f4d4f8ed9e0d59
+Glass Light replace with a clash 1 13b30e48ac0a7c1d
+Glass Light replace with a clash 2 6b5bc9c546e5eaee
 Glass Light number 1 21afeaed9e39027a
 Glass Light number 2 c9b94dfa8bd62014
-Glass Dark replace with a clash 1 3a873787f89ddbe9
-Glass Dark replace with a clash 2 ec2531fe5358289a
+Glass Light long names 1 33e8a1abe06b2fa4
+Glass Light long names 2 6b40dd08c8d1b231
+Glass Dark replace with a clash 1 d6d65bbf698155a0
+Glass Dark replace with a clash 2 85a2b998be2a87b8
 Glass Dark number 1 93739810ce247875
 Glass Dark number 2 3ef85a774c7f444f
+Glass Dark long names 1 bcfde9fe29b8dcc5
+Glass Dark long names 2 805f1883a6fdc91a

@@ -56,7 +56,7 @@ fn forms() -> Vec<form::Form> {
     batchrename::set_preview(&mut replace, &rows, false);
     let mut number = batchrename::form(&Fields {
         number: true,
-        ..fields
+        ..fields.clone()
     });
     let rows: Vec<Row> = names
         .iter()
@@ -71,7 +71,16 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut number, &rows, true);
-    vec![replace, number]
+    let mut long = batchrename::form(&fields);
+    let rows: Vec<Row> = (43..46)
+        .map(|n| Row {
+            old: format!("Letter to the housing office number {n}.txt"),
+            new: "Letter to the housing office number 44.txt".into(),
+            problem: (n != 44).then(|| "name in use".into()),
+        })
+        .collect();
+    batchrename::set_preview(&mut long, &rows, false);
+    vec![replace, number, long]
 }
 
 pub fn render(s: i32) -> Canvas {
