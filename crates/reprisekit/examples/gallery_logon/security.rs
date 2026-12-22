@@ -40,7 +40,8 @@ pub fn render(scale: i32) -> Canvas {
         let theme = theme_with(*i, Default::default(), false, g).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
         let rest = Security::new(*i, Vec::new());
-        let mut lit = Security::new(*i, vec![Item::SwitchUser, Item::Password]);
+        let mut lit = Security::new(*i, vec![Item::Password]);
+        lit.disconnect = true;
         lit.hover(Some(Part::Cancel));
         lit.focus = Part::Power;
         lit.underlined = true;

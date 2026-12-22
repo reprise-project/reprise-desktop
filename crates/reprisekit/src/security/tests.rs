@@ -21,7 +21,7 @@ fn it_opens_on_lock_and_tab_walks_classics_rows_round() {
         assert_eq!(m.key(Key::Tab { back: false }), Event::Redraw);
         seen.push(m.focus);
     }
-    let all: Vec<Part> = (Item::ALL.into_iter().map(Part::Item))
+    let all: Vec<Part> = (page(&[]).items().into_iter().map(Part::Item))
         .chain([Part::Power, Part::Cancel, Part::Item(Item::Lock)])
         .collect();
     assert_eq!(seen, all);
@@ -60,6 +60,26 @@ fn a_greyed_item_takes_no_focus_key_letter_or_press() {
     assert_eq!(m.click(Some(Part::Item(Item::SwitchUser))), Event::None);
     assert_eq!(m.hover(Some(Part::Item(Item::Password))), Event::None);
     assert_eq!(m.focus, Part::Item(Item::TaskManager));
+}
+
+#[test]
+fn disconnect_takes_switch_users_place_and_its_letter() {
+    let mut m = page(&[]);
+    assert_eq!(m.key(Key::Letter('d')), Event::None);
+    m.disconnect = true;
+    m.key(Key::Down);
+    assert_eq!(m.focus, Part::Item(Item::Disconnect), "Down from Lock");
+    assert_eq!(m.key(Key::Enter), Event::Pick(Item::Disconnect));
+    assert_eq!(m.key(Key::Letter('d')), Event::Pick(Item::Disconnect));
+    assert_eq!(m.key(Key::Letter('s')), Event::None);
+    for (look, i, g) in looks() {
+        let mut m = Security::new(i, Vec::new());
+        let at = drawn(&m, &g, 1).1.rect(Part::Item(Item::SwitchUser));
+        m.disconnect = true;
+        let l = drawn(&m, &g, 1).1;
+        assert_eq!(l.rect(Part::Item(Item::Disconnect)), at, "{look}");
+        assert_eq!(l.rect(Part::Item(Item::SwitchUser)), None, "{look}");
+    }
 }
 
 #[test]
@@ -147,7 +167,7 @@ fn drawn(m: &Security, g: &Settings, s: i32) -> (Canvas, SecurityLayout) {
 
 /// The page at rest, with Cancel under the pointer and Task Manager focused, with Switch User
 /// and Change a password greyed, with the focus on Cancel and on the power button, and with the
-/// access keys underlined.
+/// access keys underlined; and with Disconnect in Switch User's place.
 fn states(i: Interface) -> Vec<(&'static str, Security)> {
     let rest = Security::new(i, Vec::new());
     let mut lit = rest.clone();
@@ -163,7 +183,12 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
         underlined: true,
         ..rest.clone()
     };
+    let disconnect = Security {
+        disconnect: true,
+        ..rest.clone()
+    };
     vec![
+        ("disconnect", disconnect),
         ("keys", keys),
         ("rest", rest),
         ("lit", lit),

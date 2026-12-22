@@ -29,21 +29,23 @@ fn tile_of(i: Item) -> (Hue, Mark) {
     match i {
         Item::Lock => (Hue::Amber, Mark::Padlock),
         Item::SwitchUser => (Hue::Green, Mark::Arrows),
+        Item::Disconnect => (Hue::Green, Mark::Unplug),
         Item::LogOff => (Hue::Orange, Mark::Key),
         Item::Password => (Hue::Green, Mark::Key),
         Item::TaskManager => (Hue::Orange, Mark::Burst),
     }
 }
 
-pub fn layout(theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayout {
+pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayout {
     let f = frame(output);
     let u = theme.text;
     let x = f.split + SIDE_GAP;
     let w = TILE_W.min(output.right() - SIDE_GAP - x);
-    let n = Item::ALL.len() as i32;
+    let items = m.items();
+    let n = items.len() as i32;
     let h = n * ROW_H + (n - 1) * TILE_GAP;
     let top = f.middle.y + (f.middle.height - h) / 2;
-    let mut parts: Vec<(Part, Rect)> = (Item::ALL.iter().enumerate())
+    let mut parts: Vec<(Part, Rect)> = (items.iter().enumerate())
         .map(|(i, &it)| {
             let y = top + i as i32 * (ROW_H + TILE_GAP);
             (Part::Item(it), Rect::new(x, y, w, ROW_H))

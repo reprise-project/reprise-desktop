@@ -49,12 +49,11 @@ impl SecurityView {
     }
 }
 
-/// The items this page cannot do: Switch User without a login screen to switch to or where
-/// Disconnect takes its place, Change a password without the accounts program or `passwd`.
+/// The items this page cannot do: Switch User without a login screen to switch to, Change a password without the accounts program or `passwd`.
 fn greyed(state: &State) -> Vec<Item> {
     let find = reprisefs::autostart::find_program;
     let mut greyed = Vec::new();
-    if !crate::loginlink::desk_offers(state) {
+    if !crate::console::disconnect_offered(state) && !crate::loginlink::desk_offers(state) {
         greyed.push(Item::SwitchUser);
     }
     if find(ACCOUNTS).is_none() || find("passwd").is_none() {
@@ -77,6 +76,7 @@ pub fn open(state: &mut State) {
         return;
     };
     let mut model = Security::new(state.config.interface, greyed(state));
+    model.disconnect = crate::console::disconnect_offered(state);
     model.underlined = state.key_input.last_key_input;
     let mut covers = Vec::new();
     for o in crate::logonview::shown_outputs(state) {
@@ -267,6 +267,7 @@ fn pick(state: &mut State, item: Item) {
     match item {
         Item::Lock => crate::lockview::lock_desktop(state),
         Item::SwitchUser => crate::loginlink::switch_user(state, Origin::Desktop),
+        Item::Disconnect => crate::console::disconnect(state),
         Item::LogOff => state.run_action(&Action::LogOff, 0),
         Item::Password => {
             state.run_action(&Action::Spawn(PASSWORD_COMMAND.into()), 0);
