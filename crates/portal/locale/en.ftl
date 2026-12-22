@@ -56,6 +56,10 @@ permit-usb-unnamed = Unnamed USB device
 ## Screen and window picker (ScreenCast, Screenshot)
 picker-share-title = Share your screen
 picker-share-prompt = { $who } wants to see your screen or a window.
+# The box lists only screens.
+picker-share-screen-prompt = { $who } wants to see your screen.
+# The box lists only windows.
+picker-share-window-prompt = { $who } wants to see one of your windows.
 picker-share-note = Choose one to share. It will see everything shown on it.
 picker-share = &Share
 picker-screenshot-title = Screenshot
