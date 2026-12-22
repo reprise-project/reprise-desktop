@@ -416,6 +416,9 @@ pub struct Window {
     pub x11_pid: Option<i32>,
     /// The process `x11_pid` named as the window was tied to its surface.
     pub x11_pidfd: Option<std::os::fd::OwnedFd>,
+    /// The Flatpak or snap app an X11 window's client ran in as the window was tied to its
+    /// surface ([`crate::sandbox::x11_sandbox_app`]).
+    pub x11_sandbox: Option<reprisefs::apps::AppId>,
     /// The shadow an X11 client draws inside its window around the frame it shows
     /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
     pub client_shadow: crate::raster::Insets,
@@ -641,6 +644,20 @@ impl Window {
                 }
             }
         })
+    }
+
+    /// The app id its entry goes by: its own, or its sandbox's when only that has an entry (an
+    /// X11 class often names the engine of a game).
+    pub fn entry_app(&self, index: &[reprisefs::apps::AppEntry]) -> String {
+        use reprisefs::apps::{AppId, entry_for_app_id};
+        let own = self.app_id();
+        let known = |id: &AppId| entry_for_app_id(index, id, |_| true).is_some();
+        match &self.x11_sandbox {
+            Some(app) if !AppId::new(&own).is_some_and(|id| known(&id)) && known(app) => {
+                app.to_string()
+            }
+            _ => own,
+        }
     }
 
     pub fn own_icon(&self, px: i32) -> Option<Arc<Canvas>> {

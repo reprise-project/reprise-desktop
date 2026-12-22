@@ -59,7 +59,7 @@ pub fn window_icon_waiting(
     if let Some(icon) = win.own_icon(px) {
         return (Some(icon), None);
     }
-    crate::taskbarview::app_icon_waiting(icons, index, &win.app_id(), px)
+    crate::taskbarview::app_icon_waiting(icons, index, &win.entry_app(index), px)
 }
 
 /// Theme icon `name` at `px` as [`IconCache::get_unread`] answers it, for a name a client set. A
@@ -409,7 +409,8 @@ impl State {
     fn window_icon_landed(&mut self, keys: &[&str]) {
         let wears = |w: &Window| {
             let named = w.icon_name.as_deref();
-            (keys.iter()).any(|k| named == Some(k) || app_wears(&self.app_index, &w.app_id(), k))
+            let app = w.entry_app(&self.app_index);
+            (keys.iter()).any(|k| named == Some(k) || app_wears(&self.app_index, &app, k))
         };
         let wearing: Vec<WindowId> = self
             .windows
@@ -617,6 +618,51 @@ pub(crate) mod tests {
             waiting(&mut icons, app),
             None,
             "a landed file is not waited on"
+        );
+    }
+
+    #[test]
+    fn a_sandboxed_x11_window_goes_by_its_apps_entry_while_its_class_has_none() {
+        let entry = |id: &str, name: &str, icon: &str| reprisefs::apps::AppEntry {
+            plain_name: None,
+            name: name.into(),
+            exec_line: "x".into(),
+            terminal: false,
+            id: id.parse().unwrap(),
+            icon: Some(icon.into()),
+            startup_wm_class: None,
+            categories: Vec::new(),
+            mime_types: Vec::new(),
+            shown: true,
+            path: None,
+            actions: Vec::new(),
+            dbus_activatable: false,
+            origin: None,
+        };
+        let giraffe = "/srv/icons/giraffe.png";
+        let mut index = vec![entry("giraffe_giraffe.desktop", "Giraffe", giraffe)];
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let id = h.map_titled(&mut c, "love", "", (300, 200)).id;
+        let shown = |h: &mut crate::harness::Harness, index: &[_]| {
+            let win = h.state.win(id).unwrap();
+            let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("none", &[]));
+            (
+                crate::taskbar::task_title(index, win),
+                window_icon_waiting(&mut icons, index, win, 16).1,
+            )
+        };
+        assert_eq!(shown(&mut h, &index), ("love".into(), None));
+        let win = h.state.win_mut(id).unwrap();
+        win.x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        let own = ("Giraffe".to_string(), Some(giraffe.to_string()));
+        assert_eq!(shown(&mut h, &index), own);
+        index.push(entry("love.desktop", "Engine", "/srv/icons/engine.png"));
+        assert_eq!(
+            shown(&mut h, &index),
+            ("Engine".into(), Some("/srv/icons/engine.png".into())),
+            "the class's own entry wins"
         );
     }
 

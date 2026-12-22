@@ -315,6 +315,17 @@ pub fn x11_owner_app(pid: u32, proc: &std::path::Path) -> Option<String> {
     reprisebus::peer::scoped_flatpak_app(pidfd.as_fd(), signed, proc)
 }
 
+/// The app of the Flatpak or snap process `pid` runs in, read under `proc` as [`x11_owner_app`]
+/// reads it: a Flatpak's id, or a snap app's `<snap>_<app>`.
+pub fn x11_sandbox_app(pid: u32, proc: &std::path::Path) -> Option<reprisefs::apps::AppId> {
+    let id = match place_pid(pid, proc) {
+        Placement::Flatpak { .. } => x11_owner_app(pid, proc),
+        Placement::Snap { app_id } => app_id,
+        Placement::Host { .. } | Placement::Unknown => None,
+    };
+    reprisefs::apps::AppId::new(&id?)
+}
+
 /// A fresh `proc` under the harness scratch where this process runs in the user manager's unit
 /// `unit`, in a pid namespace, with `/.flatpak-info` text `info` at its root.
 #[cfg(test)]
@@ -878,6 +889,22 @@ mod tests {
             !x11_claims(Some(i32::MAX), &id("foot.desktop"), proc),
             "gone since it connected"
         );
+    }
+
+    #[test]
+    fn an_x11_client_in_a_sandbox_is_named_after_its_app() {
+        let me = std::process::id();
+        let app = |unit, info| {
+            x11_sandbox_app(me, &test_proc(unit, info)).map(|a| a.as_str().to_string())
+        };
+        let info = "[Application]\nname=org.example.Racer\n";
+        assert_eq!(
+            app("app-flatpak-org.example.Racer-7.scope", Some(info)).as_deref(),
+            Some("org.example.Racer")
+        );
+        let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+        assert_eq!(app(snap, None).as_deref(), Some("giraffe_giraffe"));
+        assert_eq!(app("app-reprise-foot-1.scope", None), None);
     }
 
     #[test]

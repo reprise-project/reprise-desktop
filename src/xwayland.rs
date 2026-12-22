@@ -953,12 +953,15 @@ impl XWaylandShellHandler for State {
         let untyped = x.window_type().is_none();
         let pid = client_pid(&x);
         let pidfd = pid.and_then(|p| crate::hang::process_pidfd(p).ok());
+        let sandbox = pid
+            .and_then(|p| crate::sandbox::x11_sandbox_app(p as u32, std::path::Path::new("/proc")));
         let w = self.add_window(Kind::X11(Box::new(x)), wl);
         if let Some(win) = self.win_mut(w) {
             win.override_redirect = or;
             win.csd = csd;
             win.x11_pid = pid;
             win.x11_pidfd = pidfd;
+            win.x11_sandbox = sandbox;
         }
         self.note_shadow(w);
         self.xwayland.send(helper::Req::Icon(id));
