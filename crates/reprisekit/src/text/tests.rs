@@ -1295,6 +1295,19 @@ fn coverage_unpacks_every_bitmap_depth() {
 }
 
 #[test]
+fn the_family_with_the_most_of_some_characters_is_an_installed_one() {
+    let (family, n) = super::family_with_most(&['a', 'b', '\u{10FFFE}'], "").expect("a font");
+    assert_eq!(n, 2);
+    assert!(super::families().contains(&family), "{family}");
+    assert_eq!(super::family_with_most(&['\u{10FFFE}'], ""), None);
+    let next = super::family_with_most(&['a', 'b'], &family);
+    assert!(
+        next.is_some_and(|(f, _)| f != family),
+        "the family left out"
+    );
+}
+
+#[test]
 fn families_are_sorted_each_once() {
     let all = super::families();
     let mut sorted = all.clone();

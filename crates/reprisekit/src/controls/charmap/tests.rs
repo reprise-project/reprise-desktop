@@ -291,3 +291,37 @@ fn a_short_client_shortens_the_grid_and_keeps_the_bottom_row_inside() {
     fit_height(&mut f, u, 900);
     assert_eq!(f.items.iter().map(|it| it.rect).collect::<Vec<_>>(), full);
 }
+
+#[test]
+fn a_search_tells_what_the_font_lacks() {
+    let ascii: Vec<char> = ('!'..='~').collect();
+    let arrows = others("arrow right", &ascii);
+    assert!(arrows.contains(&'\u{2192}'));
+    assert!(arrows.iter().all(|c| !ascii.contains(c)));
+    assert!(
+        others("latin small letter a", &['a'])
+            .iter()
+            .all(|&c| c != 'a')
+    );
+    assert_eq!(others("€", &ascii), ['€']);
+    assert!(others("no such character", &ascii).is_empty());
+
+    let mut map = CharMap::new(ascii);
+    map.set_query("arrow right");
+    let mut f = form(&["Sans".into()], 0, &map);
+    let label = |f: &Form, id| match &f.item(id).unwrap().control {
+        Control::Label { text, .. } => text.clone(),
+        _ => unreachable!(),
+    };
+    assert_eq!(label(&f, NAME), "No character here matches the search.");
+    say_others(&mut f, &map, Some(&("Symbols".into(), 3)));
+    assert_eq!(
+        label(&f, OTHERS),
+        "Symbols has 3 more characters that match."
+    );
+    say_others(&mut f, &map, None);
+    assert_eq!(label(&f, OTHERS), "No other installed font has one.");
+    map.set_query("");
+    say_others(&mut f, &map, Some(&("Symbols".into(), 3)));
+    assert_eq!(label(&f, OTHERS), "");
+}

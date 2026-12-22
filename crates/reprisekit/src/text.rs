@@ -174,7 +174,7 @@ pub(crate) use fonts::hide_tahoma;
 pub(crate) use fonts::stray_note;
 pub(crate) use fonts::system_fonts;
 pub(crate) use fonts::test_fonts;
-pub use fonts::{families, monospace_families};
+pub use fonts::{families, family_with_most, monospace_families};
 use fonts::{full_hinting, load_faces, load_shell_dlg};
 pub use mnemonic::{access_key, escape_mnemonic, split_mnemonic};
 pub use outline::{EmbedFace, OutlineGlyph, OutlineRun, Segment};

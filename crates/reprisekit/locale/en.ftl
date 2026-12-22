@@ -423,6 +423,14 @@ charmap-to-copy = Characters to c&opy:
 charmap-select = &Select
 charmap-copy = &Copy
 charmap-grid = Characters
+# Where the picked character's name goes, when the search finds nothing in the block shown.
+charmap-none = No character here matches the search.
+# Under the picked character. $count characters answer the search that $font has and the font shown lacks.
+charmap-others = { $count ->
+        [one] { $font } has { $count } more character that matches.
+       *[other] { $font } has { $count } more characters that match.
+    }
+charmap-nowhere = No other installed font has one.
 
 ## A raster editor's sizing handles
 size-handle-right = Resize width

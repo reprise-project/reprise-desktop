@@ -76,9 +76,9 @@ fn a_double_click_appends_and_copy_puts_the_field_on_the_clipboard() {
     );
     w.event(MAIN, press(at, 1100), &mut ctx);
     assert_eq!(w.form.edit_text(charmap::TO_COPY), "#");
-    w.form_event(form::Event::Pressed(charmap::SELECT));
+    w.form_event(form::Event::Pressed(charmap::SELECT), &ctx);
     assert_eq!(w.form.edit_text(charmap::TO_COPY), "##");
-    let reply = w.form_event(form::Event::Pressed(charmap::COPY));
+    let reply = w.form_event(form::Event::Pressed(charmap::COPY), &ctx);
     assert_eq!(reply.copy.as_deref(), Some("##"));
 }
 
@@ -99,13 +99,13 @@ fn tab_leaves_the_grid_for_the_form_and_comes_back() {
 
 #[test]
 fn a_search_narrows_the_grid() {
-    let mut w = window();
+    let (mut w, ctx) = (window(), test_ctx());
     if let Some(form::Control::Edit { edit, .. }) =
         w.form.item_mut(charmap::SEARCH).map(|i| &mut i.control)
     {
         edit.key(EditKey::Insert("digit".into()));
     }
-    w.form_event(form::Event::Changed(charmap::SEARCH));
+    w.form_event(form::Event::Changed(charmap::SEARCH), &ctx);
     assert_eq!(
         w.map.shown,
         ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
@@ -164,4 +164,35 @@ fn a_window_held_shorter_than_asked_scrolls_the_pick_into_view() {
         "row {row} in view from row {} of {rows}",
         w.map.top
     );
+}
+
+#[test]
+fn a_search_names_a_font_that_has_what_the_one_shown_lacks() {
+    let (mut w, mut ctx) = (window(), test_ctx());
+    let others = |w: &CharMapWindow| match &w.form.item(charmap::OTHERS).unwrap().control {
+        form::Control::Label { text, .. } => text.clone(),
+        _ => unreachable!(),
+    };
+    let search = |w: &mut CharMapWindow, query: &str, ctx: &mut Ctx| {
+        if let Some(form::Control::Edit { edit, .. }) =
+            w.form.item_mut(charmap::SEARCH).map(|i| &mut i.control)
+        {
+            edit.key(EditKey::SelectAll);
+            edit.key(EditKey::Insert(query.into()));
+        }
+        w.form_event(form::Event::Changed(charmap::SEARCH), ctx);
+        assert_eq!(others(w), "", "nothing is said until the answer is in");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while w.elsewhere.is_some() {
+            assert!(std::time::Instant::now() < until, "no answer");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            w.event(MAIN, Event::Wake, ctx);
+        }
+        others(w)
+    };
+    let said = search(&mut w, "arrow right", &mut ctx);
+    assert!(w.map.shown.is_empty(), "ASCII has no arrow");
+    assert!(said.contains(" more character"), "{said}");
+    assert!(search(&mut w, "arrow left", &mut ctx).contains(" more character"));
+    assert_eq!(search(&mut w, "", &mut ctx), "");
 }
