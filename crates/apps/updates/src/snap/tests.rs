@@ -408,3 +408,52 @@ fn a_second_install_while_the_prompt_is_still_open_sends_no_second_request() {
         "a refresh asked once the first is over is sent"
     );
 }
+
+#[test]
+fn an_uninstall_asks_snapd_to_remove_the_one_snap_and_follows_the_change() {
+    let snapd = FakeSnapd::start("remove", Duration::ZERO);
+    let done = remove_on(
+        &snapd.socket,
+        Duration::from_secs(10),
+        "gnome-characters",
+        &mut |_, _| {},
+    );
+    assert_eq!(done, Ok(()));
+    let served: Vec<String> = snapd.served.try_iter().collect();
+    assert_eq!(
+        served,
+        [
+            "POST /v2/snaps/gnome-characters HTTP/1.0",
+            "GET /v2/changes/118 HTTP/1.0"
+        ]
+    );
+}
+
+#[test]
+fn an_installed_snap_tells_its_version_size_and_publisher() {
+    let body = br#"{"type":"sync","result":{"name":"calc","version":"46.0","installed-size":4096,
+        "publisher":{"username":"canonical","display-name":"Canonical"}}}"#;
+    let info = Info {
+        version: "46.0".into(),
+        size: Some(4096),
+        publisher: "Canonical".into(),
+    };
+    assert_eq!(parse_info(body), Ok(info));
+}
+
+#[test]
+fn a_removal_whose_prompt_goes_unanswered_says_a_late_answer_still_removes() {
+    let snapd = FakeSnapd::start("remove-late", Duration::from_millis(600));
+    let mut lines = Vec::new();
+    let done = remove_on(
+        &snapd.socket,
+        Duration::from_millis(150),
+        "calc",
+        &mut |_, line| lines.extend(line),
+    );
+    let Err(Error::Failed(why)) = done else {
+        panic!("{done:?}");
+    };
+    assert!(why.contains("still removes the snap"), "{why}");
+    assert_eq!(lines, [tr!("snap-remove-asking")]);
+}

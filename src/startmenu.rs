@@ -444,14 +444,14 @@ pub(crate) fn no_packagekit_tip() -> String {
 
 impl Uninstall {
     /// What the menu of a program `remover` removes offers: a Flatpak app (only with
-    /// `flatpak`), a system package (greyed without `packagekit`) or a launcher an app installed
+    /// `flatpak`), a snap, a system package (greyed without `packagekit`) or a launcher an app installed
     /// is uninstalled; the user's own entry is not.
     pub fn of(remover: reprisefs::software::Remover, packagekit: bool, flatpak: bool) -> Uninstall {
         use reprisefs::software::Remover;
         match remover {
             Remover::Flatpak(_) if flatpak => Uninstall::Offered,
             Remover::Flatpak(_) => Uninstall::Absent,
-            Remover::Launcher => Uninstall::Offered,
+            Remover::Launcher | Remover::Snap => Uninstall::Offered,
             Remover::Package if packagekit => Uninstall::Offered,
             Remover::Package => Uninstall::Greyed,
             Remover::None => Uninstall::Absent,
@@ -868,6 +868,11 @@ mod tests {
         assert_eq!(
             Uninstall::of(Remover::Launcher, false, false),
             Uninstall::Offered
+        );
+        assert_eq!(
+            Uninstall::of(Remover::Snap, false, false),
+            Uninstall::Offered,
+            "snapd wrote the entry, so it is there to remove it"
         );
         assert_eq!(
             Uninstall::of(Remover::Package, true, false),

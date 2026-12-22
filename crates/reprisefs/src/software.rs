@@ -24,6 +24,8 @@ impl Installation {
 pub enum Remover {
     /// A Flatpak app exported by this installation.
     Flatpak(Installation),
+    /// A desktop file snapd wrote for a snap ([`snap_name`]).
+    Snap,
     /// A desktop file in a system data directory, which an installed package may own.
     Package,
     /// A launcher an app installed through the DynamicLauncher portal ([`remove_launcher`]).
@@ -31,6 +33,9 @@ pub enum Remover {
     /// The user's own entry, or one from another Flatpak installation.
     None,
 }
+
+/// Where snapd writes the desktop files of the snaps' programs.
+const SNAP_APPS: &str = "/var/lib/snapd/desktop/applications";
 
 /// Where xdg-desktop-portal keeps the launchers and icons apps install, under the user's data
 /// directory. Each launcher is linked into the user's `applications` folder.
@@ -79,6 +84,9 @@ fn remover_in(
         if file.starts_with(h) {
             return Remover::None;
         }
+    }
+    if file.starts_with(SNAP_APPS) {
+        return Remover::Snap;
     }
     Remover::Package
 }
@@ -137,6 +145,23 @@ fn remove_launcher_in(file: &Path, data_home: &Path) -> std::io::Result<()> {
         Some(i) if i.starts_with(data_home.join(PORTAL_ICONS)) => gone(std::fs::remove_file(i)),
         _ => Ok(()),
     }
+}
+
+/// The instance name of the snap whose desktop file is `file` with contents `text`: the
+/// `X-SnapInstanceName` key snapd adds, else the file name up to its `_`. None when that is no
+/// snap name.
+pub fn snap_name(text: &str, file: &Path) -> Option<String> {
+    let kv = crate::apps::desktop_entry_kv(text);
+    let name = match kv.get("X-SnapInstanceName").map(|v| v.trim()) {
+        Some(n) if !n.is_empty() => n.to_string(),
+        // snapd writes the `_` of an instance name as `+` here.
+        _ => (file.file_stem()?.to_str()?.split_once('_')?.0).replacen('+', "_", 1),
+    };
+    let (snap, key) = name.split_once('_').unwrap_or((&name, "0"));
+    let plain = |s: &str| {
+        !s.is_empty() && (s.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    (snap.split('-').all(plain) && plain(key)).then_some(name)
 }
 
 /// The id of the Flatpak app that exports desktop file `file` with contents `text`: the
@@ -316,6 +341,10 @@ mod tests {
         let r = |p: &str| remover_in(Path::new(p), None, &installs(), home);
         assert_eq!(r("/usr/share/applications/foot.desktop"), Remover::Package);
         assert_eq!(
+            r("/var/lib/snapd/desktop/applications/calc_calc.desktop"),
+            Remover::Snap
+        );
+        assert_eq!(
             r("/usr/local/share/applications/x.desktop"),
             Remover::Package
         );
@@ -483,6 +512,29 @@ mod tests {
             flatpak_repo(&format!("{repo}Url=https://b.example/\n")),
             None
         );
+    }
+
+    #[test]
+    fn a_snap_is_named_by_its_key_else_by_its_file() {
+        let name = |key: &str, file: &str| {
+            let text = format!("[Desktop Entry]\nName=Calc\n{key}");
+            snap_name(&text, &Path::new(SNAP_APPS).join(file))
+        };
+        let key = "X-SnapInstanceName=gnome-characters\n";
+        assert_eq!(
+            name(key, "org.gnome.Characters.desktop").as_deref(),
+            Some("gnome-characters")
+        );
+        assert_eq!(name("", "calc_calc.desktop").as_deref(), Some("calc"));
+        assert_eq!(
+            name("", "calc+two_calc.desktop").as_deref(),
+            Some("calc_two")
+        );
+        assert_eq!(name("", "org.gnome.Characters.desktop"), None);
+        for bad in ["../changes", "Calc", "calc?x=1", "-calc", "calc_", "a_b_c"] {
+            let key = format!("X-SnapInstanceName={bad}\n");
+            assert_eq!(name(&key, "calc_calc.desktop"), None, "{bad}");
+        }
     }
 
     #[test]
