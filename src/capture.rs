@@ -9,16 +9,17 @@
 //! buffer waits on, undrawn, and a drawn frame only the pointer asked for ([`Drew::Pointer`])
 //! reaches only captures that draw the pointer.
 //!
-//! An output stream (an ext session, or a wlr client's copies of one view) keeps a damage tracker
-//! and, for each buffer the client cycles, what changed since that buffer last held a frame of it.
-//! An ext frame reports what changed since the session's previous frame and draws, into its
-//! buffer, that buffer's own damage plus what the client says it damaged (`damage_buffer`). A wlr
-//! frame is drawn whole, as its client may touch the buffer between copies and has no request to
-//! say so, and reports its buffer's own damage, so two consumers sharing a manager never take each
-//! other's. A buffer not seen, a new size, scale, transform or clear colour, a frame that never
-//! reached the client and a frame of another stream, a window or the pointer into the buffer make
-//! it whole; so does a wlr copy into a buffer whose earlier copy is still in flight, as that one may
-//! yet fail. Window and cursor frames draw and report all.
+//! A stream (an ext session of an output or a window, or a wlr client's copies of one view) keeps a
+//! damage tracker and, for each buffer the client cycles, what changed since that buffer last held
+//! a frame of it. An ext frame reports what changed since the session's previous frame and draws,
+//! into its buffer, that buffer's own damage plus what the client says it damaged
+//! (`damage_buffer`). A wlr frame is drawn whole, as its client may touch the buffer between copies
+//! and has no request to say so, and reports its buffer's own damage, so two consumers sharing a
+//! manager never take each other's. A buffer not seen, a new size, scale, transform or clear
+//! colour, a frame that never reached the client and a frame of another stream, a framed window or
+//! the pointer into the buffer make it whole; so does a wlr copy into a buffer whose earlier copy
+//! is still in flight, as that one may yet fail. A locked window's frames, blank, and those of a
+//! framed window or the pointer draw and report all.
 //! A pointer cursor session on an output copies the pointer's image and
 //! follows it over the output. A session is ongoing (a screencast, not a
 //! screenshot) from its second frame.
@@ -215,8 +216,8 @@ impl Captures {
         self.wlr_streams.retain(|(v, _)| v.output != *output);
     }
 
-    /// `buffer` now holds a frame of the output stream `holder`, or of a capture of no output
-    /// stream: the other streams forget it.
+    /// `buffer` now holds a frame of the stream `holder`, or of a capture of no stream: the other
+    /// streams forget it.
     fn held(&self, buffer: &WlBuffer, holder: Option<&RefCell<SessionDamage>>) {
         let ext =
             (self.sessions.iter()).filter_map(|s| s.user_data().get::<RefCell<SessionDamage>>());
@@ -512,7 +513,7 @@ impl<'a> Target<'a> {
     }
 }
 
-/// A frame of an output stream: the stream's damage, the client's buffer and how it asked.
+/// A frame of a stream: the stream's damage, the client's buffer and how it asked.
 struct Stream<'a> {
     damage: &'a RefCell<SessionDamage>,
     buffer: &'a WlBuffer,
@@ -609,15 +610,28 @@ fn render_scene_into(
     );
     let scale = output.current_scale().fractional_scale();
     let at = (size, scale, transform);
+    draw_stream(renderer, readbacks, at, (&elements, clear), target, stream)
+}
+
+/// Draws `elements` over `clear` into `target`, as much of them as `stream` needs, reporting what
+/// changed. None when the frame waits, as [`render_into`] says.
+fn draw_stream(
+    renderer: &mut GlesRenderer,
+    readbacks: &mut Readbacks,
+    at: View,
+    (elements, clear): (&[OutputElement], Color32F),
+    target: Target<'_>,
+    stream: Stream<'_>,
+) -> Result<Option<Drawn>, String> {
     let mut damage = stream.damage.borrow_mut();
-    let changed = damage.changed(at, clear, &elements);
+    let changed = damage.changed(at, clear, elements);
     let (drawn, reported) = match stream.ask {
         Ask::Ext { asked, effects } => {
             let mut region = damage.take(at, stream.buffer, &asked);
             if region.is_empty() {
                 return Ok(None);
             }
-            grow_over_effects(&mut region, &elements, scale);
+            grow_over_effects(&mut region, elements, at.1);
             let mut effects = effects.borrow_mut();
             let ids: HashSet<&Id> = elements.iter().map(Element::id).collect();
             effects.retain(|id, _| ids.contains(id));
@@ -625,7 +639,7 @@ fn render_scene_into(
                 renderer,
                 readbacks,
                 at,
-                &elements,
+                elements,
                 clear,
                 target,
                 (&region, &mut effects),
@@ -637,7 +651,7 @@ fn render_scene_into(
                 return Ok(None);
             };
             (
-                draw(renderer, readbacks, at, &elements, clear, target),
+                draw(renderer, readbacks, at, elements, clear, target),
                 since,
             )
         }
@@ -1068,8 +1082,14 @@ fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Phy
 }
 
 /// Render `w`'s client surface tree, frame and popups left out, its geometry's top-left at 0,0,
-/// into `target`; blank under its side's lock, as the screen shows the lock and not the window.
-fn render_window(state: &mut State, w: WindowId, target: Target<'_>) -> Result<Drawn, String> {
+/// into `target`, as much of it as `stream` needs, or None as [`render_into`]; blank under its
+/// side's lock, as the screen shows the lock and not the window.
+fn render_window(
+    state: &mut State,
+    w: WindowId,
+    target: Target<'_>,
+    stream: Stream<'_>,
+) -> Result<Option<Drawn>, String> {
     let size = window_size(state, w, false).ok_or("the window is not mapped")?;
     let scale = window_scale(state, w);
     let locked = state.window_locked(w);
@@ -1084,6 +1104,8 @@ fn render_window(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     let (renderer, readbacks) = capture_renderer(&mut state.backend, &mut state.captures)?;
     crate::gpufence::ready(renderer)?;
     let elements: Vec<OutputElement> = if locked {
+        // Blanked whole, whatever the damage says.
+        stream.damage.borrow_mut().forget();
         Vec::new()
     } else {
         reprisescene::surface_elements(
@@ -1099,14 +1121,8 @@ fn render_window(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
         .collect()
     };
     let at = (size, scale, Transform::Normal);
-    draw(
-        renderer,
-        readbacks,
-        at,
-        &elements,
-        Color32F::TRANSPARENT,
-        target,
-    )
+    let drawing = (&elements[..], Color32F::TRANSPARENT);
+    draw_stream(renderer, readbacks, at, drawing, target, stream)
 }
 
 /// Render `w`'s scene tree over its [`frame_shown`], as the screen draws it alone with the glass
@@ -1193,11 +1209,34 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
         }
         return frame.fail(CaptureFailureReason::BufferConstraints);
     }
-    let drawn = match framed {
-        true => render_framed(state, w, Target::of(&buffer)),
-        false => render_window(state, w, Target::of(&buffer)),
+    // A framed source is for single frames, each drawn whole.
+    let (drawn, holder) = match framed {
+        true => (render_framed(state, w, Target::of(&buffer)).map(Some), None),
+        false => {
+            let damage = session_damage(session);
+            let stream = Stream {
+                damage,
+                buffer: &buffer,
+                ask: Ask::Ext {
+                    asked: frame.damage(),
+                    effects: Rc::default(),
+                },
+            };
+            let drawn = render_window(state, w, Target::of(&buffer), stream);
+            (drawn, Some(damage))
+        }
     };
-    state.captures.held(&buffer, None);
+    let drawn = match drawn {
+        Ok(Some(d)) => Ok(d),
+        Ok(None) => {
+            fresh(session).clear();
+            let session = session.clone();
+            state.captures.waiting.push(Waiting::Ext { session, frame });
+            return state.wake_window_soon(w);
+        }
+        Err(e) => Err(e),
+    };
+    state.captures.held(&buffer, holder);
     let frame_ref = FrameRef::clone(&frame);
     if drawn.is_ok() {
         fresh(session).clear();
@@ -1217,7 +1256,7 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
         move |state, ready| {
             state.captures.drawing.retain(|(f, _)| *f != frame_ref);
             if !ready {
-                fresh(&session).mark();
+                unseen(&session);
             }
         },
     );
@@ -1744,7 +1783,7 @@ const STREAM_BUFFERS: usize = 8;
 /// The most rectangles a buffer's damage keeps; past it, their bounding box.
 const BUFFER_RECTS: usize = 16;
 
-/// An output stream's damage, kept from one frame to the next.
+/// The damage of an output's or a window's stream, kept from one frame to the next.
 struct SessionDamage<B = WlBuffer> {
     tracked: Option<(View, Color32F, OutputDamageTracker)>,
     /// The buffers seen, least recently filled first, each with what changed since, in output
@@ -1878,14 +1917,15 @@ impl<B: Kept> SessionDamage<B> {
         self.in_flight.retain(|b| b != buffer);
     }
 
-    /// The frame last tracked never reached the client: the next is all damaged, in every buffer.
+    /// The next frame is all damaged, in every buffer: the last never reached the client, or the
+    /// window is locked and blanked whole.
     fn forget(&mut self) {
         self.tracked = None;
         self.buffers.clear();
     }
 }
 
-/// `buffer` now holds a frame of `holder`, or of no output stream: every other of `streams` forgets
+/// `buffer` now holds a frame of `holder`, or of no stream: every other of `streams` forgets
 /// it.
 fn held_by<'a, B: Kept + 'a>(
     streams: impl IntoIterator<Item = &'a RefCell<SessionDamage<B>>>,
@@ -3668,6 +3708,134 @@ mod tests {
             (2 * on_1.w, 2 * on_1.h),
             "{on_1:?} at scale 1 doubles at scale 2"
         );
+    }
+
+    /// Frames of one window into one buffer the client leaves as it was, but for pixels it
+    /// overwrites itself to see which ones a frame draws.
+    struct WindowStream {
+        h: Harness,
+        app: crate::harness::TestClient,
+        window: crate::harness::Toplevel,
+        client: crate::harness::CaptureClient,
+        session: crate::harness::ExtSession,
+        buffer: wayland_client::protocol::wl_buffer::WlBuffer,
+        memory: std::fs::File,
+        width: i32,
+    }
+
+    const MARK: u32 = 0xdead_beef;
+
+    impl WindowStream {
+        /// A 200x100 window in 0x204060, its first frame landed.
+        fn new() -> Option<WindowStream> {
+            let mut h = drawing()?;
+            h.output("TEST-1", 1024, 768);
+            let mut app = h.connect();
+            let window = h.map_toplevel(&mut app, "test.app", 200, 100);
+            h.draw_self(&mut app, window, 0xff20_4060);
+            let size = super::window_size(&h.state, window.id, false).expect("mapped");
+            let mut client = h.connect_capture((size.w, size.h));
+            let session = client.window_session(&mut h);
+            let (buffer, memory) = client.filled_buffer(MARK);
+            let mut s = WindowStream {
+                h,
+                app,
+                window,
+                client,
+                session,
+                buffer,
+                memory,
+                width: size.w,
+            };
+            assert_eq!(s.frame(), Some(vec![(0, 0, size.w, size.h)]));
+            assert!(s.pixels().iter().all(|&p| p == 0x0020_4060));
+            Some(s)
+        }
+
+        /// Asks for the next frame; the damage it reports, or None when it waits.
+        fn frame(&mut self) -> Option<Vec<(i32, i32, i32, i32)>> {
+            self.client
+                .ext_frame_clean_into(&mut self.h, &mut self.session, &self.buffer);
+            self.landed()
+        }
+
+        fn landed(&mut self) -> Option<Vec<(i32, i32, i32, i32)>> {
+            land(&mut self.h);
+            self.client.roundtrip(&mut self.h);
+            self.client.ext_ready(&self.session).map(<[_]>::to_vec)
+        }
+
+        fn mark(&self, (x, y): (i32, i32)) {
+            use std::os::unix::fs::FileExt;
+            let at = (y * self.width + x) as u64 * 4;
+            (self.memory.write_all_at(&MARK.to_ne_bytes(), at)).expect("marked");
+        }
+
+        fn pixels(&self) -> Vec<u32> {
+            let marked = |p: u32| if p == MARK { p } else { p & 0x00ff_ffff };
+            let px = crate::harness::CaptureClient::pixels(&self.memory);
+            px.into_iter().map(marked).collect()
+        }
+
+        fn at(&self, (x, y): (i32, i32)) -> u32 {
+            self.pixels()[(y * self.width + x) as usize]
+        }
+    }
+
+    #[test]
+    fn a_window_frame_draws_and_reports_only_what_its_client_changed() {
+        let Some(mut s) = WindowStream::new() else {
+            return;
+        };
+        s.mark((100, 50));
+        s.h.draw_part(&mut s.app, s.window, 0xff80_1010, (10, 20, 30, 8));
+        assert_eq!(s.frame(), Some(vec![(10, 20, 30, 8)]));
+        assert_eq!(s.at((10, 20)), 0x0080_1010, "the change");
+        assert_eq!(s.at((39, 27)), 0x0080_1010, "to its last pixel");
+        assert_eq!(s.at((40, 27)), 0x0020_4060, "and no further");
+        assert_eq!(s.at((100, 50)), MARK, "the rest is not written again");
+    }
+
+    #[test]
+    fn a_window_frame_due_with_nothing_changed_waits_for_a_change() {
+        let Some(mut s) = WindowStream::new() else {
+            return;
+        };
+        let session = s.h.state.captures.sessions[0].as_ref();
+        super::fresh(&session).mark();
+        assert_eq!(s.frame(), None);
+        assert_eq!(s.h.state.captures.waiting.len(), 1);
+        assert_eq!(
+            s.h.state.captures.waking,
+            [s.window.id],
+            "its client is asked to draw"
+        );
+        s.h.draw_part(&mut s.app, s.window, 0xff80_1010, (10, 20, 30, 8));
+        assert_eq!(s.landed(), Some(vec![(10, 20, 30, 8)]));
+    }
+
+    #[test]
+    fn a_locked_windows_frame_is_blank_whole_and_the_next_unlocked_one_whole_again() {
+        let Some(mut s) = WindowStream::new() else {
+            return;
+        };
+        crate::lockview::lock(&mut s.h.state);
+        s.mark((100, 50));
+        for argb in [0xff80_1010, 0xff10_8010] {
+            s.h.draw_part(&mut s.app, s.window, argb, (10, 20, 30, 8));
+            assert!(s.frame().is_some());
+            assert!(
+                s.pixels().iter().all(|&p| p == 0),
+                "blank to the last pixel"
+            );
+            s.mark((100, 50));
+        }
+        crate::lockview::unlock(&mut s.h.state);
+        s.h.draw_part(&mut s.app, s.window, 0xff80_1010, (0, 0, 4, 4));
+        assert!(s.frame().is_some());
+        assert_eq!(s.at((0, 0)), 0x0080_1010);
+        assert_eq!(s.at((100, 50)), 0x0020_4060);
+        assert!(!s.pixels().contains(&0), "nothing stays blank");
     }
 
     #[test]

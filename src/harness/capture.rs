@@ -28,7 +28,7 @@ use wayland_protocols::ext::{
     },
     image_copy_capture::v1::client::{
         ext_image_copy_capture_cursor_session_v1::ExtImageCopyCaptureCursorSessionV1,
-        ext_image_copy_capture_frame_v1::ExtImageCopyCaptureFrameV1,
+        ext_image_copy_capture_frame_v1::{self, ExtImageCopyCaptureFrameV1},
         ext_image_copy_capture_manager_v1::{ExtImageCopyCaptureManagerV1, Options},
         ext_image_copy_capture_session_v1::{self, ExtImageCopyCaptureSessionV1},
     },
@@ -66,6 +66,8 @@ pub mod framed_client {
 
 /// A wlr `damage` rectangle: x, y, width, height.
 type Damage = (u32, u32, u32, u32);
+/// An ext frame's `damage` rectangle: x, y, width, height.
+type ExtDamage = (i32, i32, i32, i32);
 
 #[derive(Default)]
 struct Side {
@@ -80,6 +82,10 @@ struct Side {
     wlr_damage: Vec<(ZwlrScreencopyFrameV1, Damage)>,
     /// The wlr frames that failed.
     wlr_failed: Vec<ZwlrScreencopyFrameV1>,
+    /// The ext frames that came ready, each with the damage it reported.
+    ext_ready: Vec<(ExtImageCopyCaptureFrameV1, Vec<ExtDamage>)>,
+    /// The damage of ext frames not ready yet.
+    ext_damage: Vec<(ExtImageCopyCaptureFrameV1, ExtDamage)>,
     /// The ext sessions the compositor stopped.
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
 }
@@ -316,6 +322,13 @@ impl CaptureClient {
             .map(|(_, d)| d.as_slice())
     }
 
+    /// The damage the last frame of `s` reported once it came ready; None while it is not.
+    pub fn ext_ready(&self, s: &ExtSession) -> Option<&[ExtDamage]> {
+        (self.side.ext_ready.iter())
+            .find(|(f, _)| Some(f) == s.frame.as_ref())
+            .map(|(_, d)| d.as_slice())
+    }
+
     /// Whether `frame` failed.
     pub fn wlr_failed(&self, frame: &ZwlrScreencopyFrameV1) -> bool {
         self.side.wlr_failed.contains(frame)
@@ -501,7 +514,6 @@ wc::delegate_noop!(Side: ignore ZwlrScreencopyManagerV1);
 wc::delegate_noop!(Side: ignore ExtOutputImageCaptureSourceManagerV1);
 wc::delegate_noop!(Side: ignore ExtImageCaptureSourceV1);
 wc::delegate_noop!(Side: ignore ExtImageCopyCaptureManagerV1);
-wc::delegate_noop!(Side: ignore ExtImageCopyCaptureFrameV1);
 wc::delegate_noop!(Side: ignore ExtForeignToplevelHandleV1);
 wc::delegate_noop!(Side: ignore ExtForeignToplevelImageCaptureSourceManagerV1);
 wc::delegate_noop!(Side: ignore RepriseFramedSourceManagerV1);
@@ -531,6 +543,35 @@ impl wc::Dispatch<ZwlrScreencopyFrameV1, ()> for Side {
                 st.wlr_ready.push((frame.clone(), damage));
             }
             zwlr_screencopy_frame_v1::Event::Failed => st.wlr_failed.push(frame.clone()),
+            _ => {}
+        }
+    }
+}
+
+impl wc::Dispatch<ExtImageCopyCaptureFrameV1, ()> for Side {
+    fn event(
+        st: &mut Self,
+        frame: &ExtImageCopyCaptureFrameV1,
+        ev: ext_image_copy_capture_frame_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &wc::QueueHandle<Self>,
+    ) {
+        match ev {
+            ext_image_copy_capture_frame_v1::Event::Damage {
+                x,
+                y,
+                width,
+                height,
+            } => st.ext_damage.push((frame.clone(), (x, y, width, height))),
+            ext_image_copy_capture_frame_v1::Event::Ready => {
+                let (ours, rest) = std::mem::take(&mut st.ext_damage)
+                    .into_iter()
+                    .partition(|(f, _)| f == frame);
+                st.ext_damage = rest;
+                let damage = ours.into_iter().map(|(_, d)| d).collect();
+                st.ext_ready.push((frame.clone(), damage));
+            }
             _ => {}
         }
     }
