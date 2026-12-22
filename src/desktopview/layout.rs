@@ -55,6 +55,7 @@ pub(super) struct CellKey<'a> {
     /// The serial of the folder picture worn in place of `icon`.
     pub(super) picture: Option<u64>,
     pub(super) shortcut: bool,
+    pub(super) broken: bool,
     pub(super) cell: Rect,
     pub(super) target: Target,
     pub(super) mark: Mark,
@@ -87,6 +88,7 @@ struct Redraw {
     icon: String,
     picture: Option<std::sync::Arc<reprisekit::raster::Canvas>>,
     shortcut: bool,
+    broken: bool,
     cut: bool,
     mark: desktop::CellMark,
     editing: Option<(TextEdit, Caret)>,
@@ -382,6 +384,7 @@ impl State {
                 icon: Cow::Borrowed(&e.icon),
                 picture: picture.as_ref().map(|(serial, _)| *serial),
                 shortcut: e.shortcut,
+                broken: e.broken,
                 cell: *cell,
                 target,
                 mark,
@@ -404,6 +407,7 @@ impl State {
                 icon: e.icon.clone(),
                 picture: picture.map(|(_, c)| c),
                 shortcut: e.shortcut,
+                broken: e.broken,
                 cut: is_cut,
                 mark: desktop::CellMark {
                     mark,
@@ -441,6 +445,11 @@ impl State {
                     }
                     got.flatten()
                 };
+                if r.broken
+                    && let Some(ic) = icon.as_mut()
+                {
+                    reprisekit::art::brokenmark::put_on_at(std::sync::Arc::make_mut(ic), scale);
+                }
                 if r.cut
                     && let Some(ic) = icon.as_mut()
                 {

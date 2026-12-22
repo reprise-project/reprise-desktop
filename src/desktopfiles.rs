@@ -182,6 +182,7 @@ mod tests {
             target: Target::Open(path.clone()),
             path,
             shortcut: false,
+            broken: false,
             kind: desktop::Kind::File,
             is_dir: false,
             allow_launching: false,

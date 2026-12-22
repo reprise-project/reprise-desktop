@@ -187,6 +187,8 @@ pub struct DesktopEntry {
     pub target: Target,
     pub path: PathBuf,
     pub shortcut: bool,
+    /// A symlink to nothing, as the scan followed it: its icon wears the mark of a broken link.
+    pub broken: bool,
     pub kind: Kind,
     /// Opens as a folder, a symlink to one included, as the scan found it: menus and drops ask
     /// this instead of the file system.
@@ -373,6 +375,7 @@ pub fn place(name: &str) -> Option<DesktopEntry> {
         target,
         path,
         shortcut: false,
+        broken: false,
         kind: Kind::Place(place),
         zip: None,
         facts: Default::default(),
@@ -428,6 +431,7 @@ pub fn recycle_bin(files: PathBuf, empty: bool) -> DesktopEntry {
         target: Target::Uri("trash:///".into()),
         path: files,
         shortcut: false,
+        broken: false,
         kind: Kind::RecycleBin,
         is_dir: false,
         allow_launching: false,
@@ -664,6 +668,8 @@ fn scan_with(
 struct Followed {
     /// A file system is mounted here; nothing inside it is read, as it may never answer.
     mount_root: bool,
+    /// Nothing is at the end of the link.
+    gone: bool,
     meta: Option<std::fs::Metadata>,
     /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]).
     folder_icon: Option<String>,
@@ -681,8 +687,14 @@ impl Followed {
                 ..Followed::default()
             };
         }
-        let Some(meta) = std::fs::metadata(path).ok() else {
-            return Followed::default();
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(e) => {
+                return Followed {
+                    gone: reprisefs::listing::is_gone(&e),
+                    ..Followed::default()
+                };
+            }
         };
         if meta.is_dir() {
             let (folder_icon, picture) = reprisefs::meta::folder_look(path);
@@ -727,6 +739,7 @@ fn entry_with(
         .into_owned();
     let Followed {
         mount_root,
+        gone,
         meta,
         folder_icon,
         picture,
@@ -736,17 +749,21 @@ fn entry_with(
     } = followed;
     let is_dir = mount_root || meta.as_ref().is_some_and(|m| m.is_dir());
     let mime = (!is_dir).then(|| globs.mime_of_name(&file_name)).flatten();
+    let broken = symlink && gone;
     let (size, mtime) =
         reprisefs::listing::own_size_modified(&path, symlink, meta.as_ref()).unwrap_or((0, None));
     let facts = Facts {
         size,
-        type_text: reprisefs::listing::type_text(
-            globs,
-            &path,
-            (is_dir, symlink),
-            shortcut.as_ref(),
-            mime.as_deref(),
-        ),
+        type_text: match broken {
+            true => reprisefs::listing::broken_shortcut_text(),
+            false => reprisefs::listing::type_text(
+                globs,
+                &path,
+                (is_dir, symlink),
+                shortcut.as_ref(),
+                mime.as_deref(),
+            ),
+        },
         mtime,
     };
     if is_dir {
@@ -758,6 +775,7 @@ fn entry_with(
             target: Target::Open(path.clone()),
             path,
             shortcut: symlink,
+            broken: false,
             kind: Kind::File,
             is_dir: true,
             allow_launching: false,
@@ -775,6 +793,7 @@ fn entry_with(
             target: shortcut_target(sc),
             path,
             shortcut: true,
+            broken: false,
             kind: Kind::File,
             is_dir: false,
             allow_launching: false,
@@ -811,6 +830,7 @@ fn entry_with(
         target,
         path,
         shortcut: symlink,
+        broken,
         kind: Kind::File,
         is_dir: false,
         zip,
@@ -941,6 +961,7 @@ mod tests {
             target: Target::Open(path.clone()),
             path,
             shortcut: false,
+            broken: false,
             kind: Kind::Place(Place::Documents),
             is_dir: false,
             allow_launching: false,
@@ -985,6 +1006,7 @@ mod tests {
             target: Target::Open(path.clone()),
             path,
             shortcut: false,
+            broken: false,
             kind: Kind::File,
             is_dir: false,
             allow_launching: false,
@@ -1354,6 +1376,28 @@ mod tests {
             "a symlink to a folder sorts among the files"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_link_to_nothing_is_broken() {
+        let dir = fixture("broken");
+        let _clean = Cleanup(dir.clone());
+        std::fs::write(dir.join("file"), "").unwrap();
+        for (link, to) in [("live", "file"), ("dangling", "gone"), ("loop", "loop")] {
+            std::os::unix::fs::symlink(to, dir.join(link)).unwrap();
+        }
+        let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
+        let mut broken: Vec<&str> = (list.iter().filter(|e| e.broken))
+            .map(|e| e.name.as_str())
+            .collect();
+        broken.sort();
+        assert_eq!(broken, ["dangling", "loop"]);
+        let says = |n: &str| {
+            let e = list.iter().find(|e| e.name == n).unwrap();
+            e.facts.type_text.clone()
+        };
+        assert_eq!(says("dangling"), "Broken Shortcut");
+        assert_eq!(says("live"), "Shortcut");
     }
 
     #[test]
