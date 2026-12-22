@@ -460,6 +460,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_entry_turned_off_in_gnome_reads_off_and_checking_it_sticks() {
+        let root = tmp("gnome-off");
+        let (etc, home) = (vec![root.join("etc")], root.join("home"));
+        let dir = user_dir(&home);
+        let here = vec!["reprise".to_string()];
+        let off = "[Desktop Entry]\nName=Sync\nExec=sync\nX-GNOME-Autostart-enabled=false\n";
+        put(&dir, "mine.desktop", off);
+        put(&etc[0].join("autostart"), "system.desktop", off);
+        let rows = || autostart::scan(&etc, &home);
+        assert_eq!(rows().len(), 2);
+        for e in rows() {
+            assert!(!e.runs_on(&here), "{}", e.id);
+            set_enabled(&dir, &e, true, &here, &etc).expect("check");
+        }
+        assert!(rows().iter().all(|e| e.runs_on(&here)), "after a rescan");
+    }
+
     /// A file name with a line break would write a second key into the launcher; Add refuses it before touching the directory.
     #[test]
     fn add_refuses_a_name_with_a_line_break() {
