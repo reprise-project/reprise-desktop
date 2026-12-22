@@ -67,6 +67,53 @@ fn the_caches_go_but_the_thumbnails_and_whatever_a_link_points_at_stay() {
 }
 
 #[test]
+fn the_caches_keep_the_files_nothing_makes_again() {
+    let t = tempfile::tempdir().unwrap();
+    let cache = t.path().join("cache");
+    let kept = [
+        "reprise/zip-undo/0123/will.txt",
+        "reprise/archives/a1B2c3/report.odt",
+        "obexd/photo.jpg",
+    ];
+    let made_again = ["reprise/fonts/index", "reprise/wallpapers/w.png"];
+    for f in kept.iter().chain(&made_again) {
+        let f = cache.join(f);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(f, vec![1u8; 64 * 1024]).unwrap();
+    }
+    let p = places(&cache);
+    let size = p.count(Part::Caches).size;
+    assert!(
+        (128 * 1024..192 * 1024).contains(&size),
+        "only the font index and the drawn wallpaper count: {size}"
+    );
+    p.empty(Part::Caches).unwrap();
+    for f in kept {
+        assert!(cache.join(f).exists(), "{f} stays");
+    }
+    for f in made_again {
+        assert!(!cache.join(f).exists(), "{f} goes");
+    }
+    assert_eq!(p.count(Part::Caches).size, 0);
+}
+
+#[test]
+fn a_link_above_a_kept_folder_is_left_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let out = t.path().join("elsewhere");
+    fs::create_dir_all(out.join("zip-undo")).unwrap();
+    fs::write(out.join("zip-undo/a"), b"keep").unwrap();
+    fs::write(out.join("other"), b"keep").unwrap();
+    let cache = t.path().join("cache");
+    fs::create_dir(&cache).unwrap();
+    symlink(&out, cache.join("reprise")).unwrap();
+    let p = places(&cache);
+    p.empty(Part::Caches).unwrap();
+    assert!(cache.join("reprise/zip-undo/a").exists());
+    assert!(out.join("other").exists());
+}
+
+#[test]
 fn the_thumbnails_go_and_their_folder_stays() {
     let t = tempfile::tempdir().unwrap();
     let out = outside(t.path());

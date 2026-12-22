@@ -96,6 +96,17 @@ impl Runtime {
 /// The thumbnail cache's folder in the cache folder ([`crate::thumbnails::Thumbnails::default_dir`]).
 const THUMBNAILS: &CStr = c"thumbnails";
 
+/// What Program caches leaves in the cache folder, neither counted nor removed: the thumbnails, a
+/// part of their own, and the files nothing makes again. Those are the copies Undo puts back into
+/// zips ([`crate::undo::SharedUndo::kept_dir`]), files opened or copied out of archives
+/// ([`crate::archive::scratch`]), and files received over Bluetooth and not saved yet.
+const CACHES_KEEP: [&str; 4] = [
+    "thumbnails",
+    "obexd",
+    "reprise/zip-undo",
+    "reprise/archives",
+];
+
 /// Flatpak's installations, by the option that picks each.
 const INSTALLATIONS: [(&str, bool); 2] = [("--user", false), ("--system", true)];
 
@@ -212,11 +223,11 @@ impl Places {
             },
             Part::Thumbnails => {
                 let (fd, path) = self.thumbnails()?;
-                empty_folder(fd.as_fd(), &path, None)
+                empty_folder(fd.as_fd(), &path, &[])
             }
             Part::Caches => {
                 let (fd, path) = self.cache()?;
-                empty_folder(fd.as_fd(), &path, Some(THUMBNAILS))
+                empty_folder(fd.as_fd(), &path, &CACHES_KEEP.map(Path::new))
             }
             Part::Coredumps => Err(io::ErrorKind::PermissionDenied.into()),
             Part::Flatpak => match &self.flatpak {
@@ -281,9 +292,12 @@ impl Places {
         };
         match opened {
             Ok((_, path)) => {
-                let skip = (!thumbnails).then(|| OsStr::from_bytes(THUMBNAILS.to_bytes()));
+                let keep = match thumbnails {
+                    true => &[][..],
+                    false => &CACHES_KEEP.map(Path::new),
+                };
                 Found {
-                    size: contents_size(&path, skip, stop),
+                    size: contents_size(&path, keep, stop),
                     folder: Some(path),
                     ..Found::nothing(true)
                 }
@@ -322,10 +336,11 @@ fn own_folder(uid: u32, at: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// The bytes on disk under folder `root`, `root`'s own entry and its entry `skip` left out, a
-/// file with several links counted once. Links are not followed and drives mounted inside are
-/// not counted. Stops with what it has once `stop` is set.
-fn contents_size(root: &Path, skip: Option<&OsStr>, stop: &AtomicBool) -> u64 {
+/// The bytes on disk under folder `root`, `root`'s own entry and what [`empty_folder`] leaves for
+/// `keep` left out, a file with several links counted once. Links are not followed and drives
+/// mounted inside are not counted. Stops with what it has once `stop` is set.
+fn contents_size(root: &Path, keep: &[&Path], stop: &AtomicBool) -> u64 {
+    let keep: Vec<PathBuf> = keep.iter().map(|k| root.join(k)).collect();
     let Ok(top) = std::fs::symlink_metadata(root) else {
         return 0;
     };
@@ -340,35 +355,53 @@ fn contents_size(root: &Path, skip: Option<&OsStr>, stop: &AtomicBool) -> u64 {
             continue;
         };
         for e in rd.flatten() {
-            if dir == root && Some(e.file_name().as_os_str()) == skip {
+            let path = e.path();
+            if keep.contains(&path) {
                 continue;
             }
+            let holds_kept = keep.iter().any(|k| k.starts_with(&path));
             let Ok(m) = e.metadata() else {
                 continue;
             };
             if m.dev() != top.dev() || (m.nlink() > 1 && !m.is_dir() && !linked.insert(m.ino())) {
                 continue;
             }
-            total = total.saturating_add(m.blocks() * 512);
+            if !holds_kept {
+                total = total.saturating_add(m.blocks() * 512);
+            }
             if m.is_dir() {
-                stack.push(e.path());
+                stack.push(path);
             }
         }
     }
     total
 }
 
-/// Removes every entry of the folder open as `dir` (at `path`) but `keep`, through
-/// [`erase_all_at`]: links go as links, mounted drives are refused, and a failure at any depth
-/// does not stop the rest. Each entry that keeps something is logged once; the error is the
-/// first failure.
-fn empty_folder(dir: BorrowedFd, path: &Path, keep: Option<&CStr>) -> io::Result<()> {
+/// Removes every entry of the folder open as `dir` (at `path`) but the paths `keep` in it and
+/// the folders above them, through [`erase_all_at`]: links go as links, mounted drives are
+/// refused, and a failure at any depth does not stop the rest. A link or a mounted drive where a
+/// folder above a kept path would be is left alone. Each entry that keeps something is logged
+/// once; the error is the first failure.
+fn empty_folder(dir: BorrowedFd, path: &Path, keep: &[&Path]) -> io::Result<()> {
     let mut first = None;
     for (name, _) in entries_at(dir)? {
-        if Some(name.as_c_str()) == keep {
+        let entry = OsStr::from_bytes(name.to_bytes());
+        let at = path.join(entry);
+        let below: Vec<&Path> = (keep.iter())
+            .filter_map(|k| k.strip_prefix(entry).ok())
+            .collect();
+        if below.iter().any(|k| k.as_os_str().is_empty()) {
             continue;
         }
-        let at = path.join(OsStr::from_bytes(name.to_bytes()));
+        if !below.is_empty() {
+            if crate::ops::refuse_mount_point(&at).is_ok()
+                && let Ok(fd) = open_dir(dir, &name, false)
+                && let Err(e) = empty_folder(fd.as_fd(), &at, &below)
+            {
+                first.get_or_insert(e);
+            }
+            continue;
+        }
         let mut failed = Failures::default();
         if let Err(e) = erase_all_at(dir, &name, &at, &mut failed)
             && e.kind() != io::ErrorKind::NotFound
