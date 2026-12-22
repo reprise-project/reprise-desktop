@@ -301,12 +301,32 @@ fn bar_labels(app: &SchedTasks) -> Vec<&str> {
         .collect()
 }
 
+/// The bar's commands that are live.
+fn bar_live(app: &SchedTasks) -> Vec<&str> {
+    (app.cmdbar.bar.left.iter())
+        .filter(|i| i.enabled)
+        .map(|i| i.label.as_str())
+        .collect()
+}
+
 #[test]
-fn under_glass_the_command_bar_offers_the_picked_tasks_commands() {
+fn the_command_bar_keeps_every_command_in_place_and_greys_those_the_pick_has_no_use_for() {
     let (mut w, _ctx) = in_glass(vec![backup(), made()]);
     assert!(w.app.form.item(RUN).is_none(), "no push buttons");
-    assert_eq!(bar_labels(&w.app), ["New Task..."], "nothing picked");
+    let all = [
+        "New Task...",
+        "Run Now",
+        "Stop",
+        "Disable",
+        "Properties",
+        "View Output",
+        "Edit...",
+        "Delete",
+    ];
+    assert_eq!(bar_labels(&w.app), all);
+    assert_eq!(bar_live(&w.app), ["New Task..."], "nothing picked");
     w.pick("backup.timer");
+    assert_eq!(bar_labels(&w.app), all);
     let theirs = [
         "New Task...",
         "Run Now",
@@ -314,7 +334,7 @@ fn under_glass_the_command_bar_offers_the_picked_tasks_commands() {
         "Properties",
         "View Output",
     ];
-    assert_eq!(bar_labels(&w.app), theirs);
+    assert_eq!(bar_live(&w.app), theirs);
     w.pick("reprise-task-back-up.timer");
     let ours = [
         "New Task...",
@@ -325,17 +345,40 @@ fn under_glass_the_command_bar_offers_the_picked_tasks_commands() {
         "Edit...",
         "Delete",
     ];
-    assert_eq!(bar_labels(&w.app), ours, "a task New Task made");
+    assert_eq!(bar_live(&w.app), ours, "a task New Task made");
+}
+
+#[test]
+fn a_double_click_on_run_now_does_not_stop_the_task_it_started() {
+    let (mut w, mut ctx) = in_glass(vec![made()]);
+    w.pick("reprise-task-back-up.timer");
+    let (x, y) = centre(w.app.bar_layout(&ctx).items[1].main);
+    let mut click = |w: &mut Window| {
+        let press = PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            time: 0,
+            mods: Default::default(),
+        };
+        let release = PointerInput::Release {
+            x,
+            y,
+            button: BTN_LEFT,
+            mods: Default::default(),
+        };
+        w.app.event(MAIN, Event::Pointer(press), &mut ctx);
+        w.app.event(MAIN, Event::Pointer(release), &mut ctx);
+    };
+    click(&mut w);
     let running = Task {
-        service_state: "active".into(),
+        service_state: "activating".into(),
         ..made()
     };
-    w.tell(Update::Tasks(Ok(vec![backup(), running])));
-    assert_eq!(
-        bar_labels(&w.app)[1],
-        "Stop",
-        "a running task stops, not runs"
-    );
+    w.tell(Update::Tasks(Ok(vec![running])));
+    click(&mut w);
+    assert_eq!(w.sent(), [Cmd::Run("reprise-task-back-up.service".into())]);
+    assert!(bar_live(&w.app).contains(&"Stop"));
 }
 
 #[test]

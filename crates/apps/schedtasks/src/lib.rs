@@ -356,18 +356,17 @@ impl SchedTasks {
             true => tr!("enable"),
             false => tr!("disable"),
         };
-        // A command the pick has no use for is left off the bar; New Task greys without a bus.
-        let live = |act: Act| match (act, &picked) {
-            (Act::New, _) => Some(self.bus.is_some()),
-            (_, None) => None,
-            (Act::Run, Some(t)) => t.can_run().then_some(true),
-            (Act::Stop, Some(t)) => t.running().then_some(true),
-            (Act::Toggle, Some(t)) => t.can_toggle().then_some(true),
-            (Act::Edit | Act::Delete, Some(t)) => t.ours.then_some(true),
-            (Act::Properties | Act::Output, Some(_)) => Some(true),
+        // Every command keeps its place, so a double click never lands on the next one.
+        let live = |act: Act| match act {
+            Act::New => self.bus.is_some(),
+            Act::Run => picked.as_ref().is_some_and(Task::can_run),
+            Act::Stop => picked.as_ref().is_some_and(Task::running),
+            Act::Toggle => picked.as_ref().is_some_and(Task::can_toggle),
+            Act::Edit | Act::Delete => picked.as_ref().is_some_and(|t| t.ours),
+            Act::Properties | Act::Output => picked.is_some(),
         };
         let commands = (BAR.iter().enumerate())
-            .filter_map(|(i, &act)| {
+            .map(|(i, &act)| {
                 let label = match act {
                     Act::New => tr!("new-task"),
                     Act::Run => tr!("run"),
@@ -378,7 +377,7 @@ impl SchedTasks {
                     Act::Edit => tr!("edit"),
                     Act::Delete => tr!("delete"),
                 };
-                live(act).map(|on| (label, i as u32, on))
+                (label, i as u32, live(act))
             })
             .collect();
         self.cmdbar.set(commands);
