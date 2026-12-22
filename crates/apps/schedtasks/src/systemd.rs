@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use repriseapp::Poster;
 use reprisebus::mutex::lock;
 use reprisebus::{Props, Signal, prop};
+use reprisekit::tr;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -420,6 +421,7 @@ async fn create(
 ) -> zbus::Result<String> {
     let folders = folders.ok_or_else(no_folder)?;
     let dir = &folders.own;
+    check_name(conn, &task.name, "").await?;
     let timer = units::write(folders, task, taken, units::notifier().as_deref())
         .map_err(|e| failed(&e.to_string()))?;
     let units = [timer.as_str()];
@@ -443,6 +445,17 @@ async fn create(
             told(&e),
             dir.display()
         ))),
+    }
+}
+
+/// Refuses `name` when a task other than timer `own`'s has it now: another window or a hand-made
+/// unit may have taken it since the list the box checks was read.
+async fn check_name(conn: &Connection, name: &str, own: &str) -> zbus::Result<()> {
+    let (tasks, _) = read(conn, clocks(), None).await?;
+    let mut others = tasks.iter().filter(|t| t.timer != own);
+    match others.any(|t| units::same_name(t.name(), name)) {
+        true => Err(failed(&tr!("new-name-taken"))),
+        false => Ok(()),
     }
 }
 
@@ -476,6 +489,9 @@ async fn edit(
     check_ours(conn, dir, timer).await?;
     if units::read(dir, timer).as_ref() != Some(was) {
         return Err(failed("its files changed since Edit opened them"));
+    }
+    if !units::same_name(&was.name, &task.name) {
+        check_name(conn, &task.name, timer).await?;
     }
     units::rewrite(dir, timer, task, units::notifier().as_deref())
         .map_err(|e| failed(&e.to_string()))?;

@@ -586,6 +586,62 @@ fn new_task_writes_reloads_and_enables_its_timer() {
     });
 }
 
+#[test]
+fn a_name_another_task_has_by_now_is_refused_before_anything_is_written() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let timer = units::write(&own(&dir), &new_task(), &[], None).unwrap();
+    let files = left(&dir);
+    let made = Spec {
+        load: "loaded",
+        runs: Some("reprise-task-back-up.service"),
+        fragment: dir.join(&timer).to_string_lossy().into_owned(),
+        ..Spec::default()
+    };
+    let service = Spec {
+        load: "loaded",
+        description: "Back up",
+        ..Spec::default()
+    };
+    let other = Spec {
+        load: "loaded",
+        runs: Some("clean.service"),
+        ..Spec::default()
+    };
+    let cleans = Spec {
+        load: "loaded",
+        description: "Clean",
+        ..Spec::default()
+    };
+    let units = vec![
+        ("reprise-task-back-up.timer", made),
+        ("reprise-task-back-up.service", service),
+        ("clean.timer", other),
+        ("clean.service", cleans),
+    ];
+    let named = |name: &str| NewTask {
+        name: name.into(),
+        ..new_task()
+    };
+    zbus::block_on(async move {
+        let (_fake, conn, calls) = manager_with(&bus, units).await;
+        let taken = Err("Another task already has this name.".to_string());
+        let made = create(&conn, Some(&own(&dir)), &named("back  up."), &[]).await;
+        assert_eq!(made.map_err(|e| told(&e)), taken);
+        let was = new_task();
+        let edited = edit(&conn, Some(&dir), &timer, &was, &named("clean")).await;
+        assert_eq!(edited.map(|()| String::new()).map_err(|e| told(&e)), taken);
+        assert_eq!(left(&dir), files);
+        assert_eq!(*lock(&calls), [""; 0]);
+        edit(&conn, Some(&dir), &timer, &was, &named("Back Up"))
+            .await
+            .expect("its own name in another case");
+    });
+}
+
 /// Every name in `dir` and its `timers.target.wants`.
 fn left(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = walk(dir)
