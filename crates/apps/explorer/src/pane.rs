@@ -68,12 +68,19 @@ pub enum Plays {
 }
 
 impl Plays {
-    /// The kind a folder [`in_roots`] of Music or Videos plays; None for any other place.
+    /// The kind a folder [`in_roots`] of Music or Videos plays: with one of those inside the
+    /// other the inner one's, Music's when they are one folder. None for any other place.
     pub fn of(roots: &Roots, place: &Place) -> Option<Plays> {
-        match place {
-            Place::Folder(dir) if in_roots(&roots.music, dir) => Some(Plays::Songs),
-            Place::Folder(dir) if in_roots(&roots.videos, dir) => Some(Plays::Videos),
-            _ => None,
+        let Place::Folder(dir) = place else {
+            return None;
+        };
+        let (music, videos) = (
+            root_depth(&roots.music, dir),
+            root_depth(&roots.videos, dir),
+        );
+        match music.max(videos)? {
+            deepest if music == Some(deepest) => Some(Plays::Songs),
+            _ => Some(Plays::Videos),
         }
     }
 
@@ -299,7 +306,14 @@ pub fn special_roots(
 
 /// Whether `dir` is one of [`special_roots`] or below one.
 pub fn in_roots(roots: &[PathBuf], dir: &Path) -> bool {
-    roots.iter().any(|r| dir.starts_with(r))
+    root_depth(roots, dir).is_some()
+}
+
+/// How many path components deep the deepest of `roots` that holds `dir` is.
+fn root_depth(roots: &[PathBuf], dir: &Path) -> Option<usize> {
+    (roots.iter().filter(|r| dir.starts_with(r)))
+        .map(|r| r.components().count())
+        .max()
 }
 
 /// Whether `place` is a folder [`in_roots`] of Pictures.
@@ -308,17 +322,17 @@ pub fn is_pictures(roots: &Roots, place: &Place) -> bool {
 }
 
 /// The view a folder of `place`'s kind opens in until one is picked in it: Details for music,
-/// Thumbnails for pictures and videos; None for any other place.
+/// Thumbnails for pictures and videos, by the deepest of those folders that holds it; None for any
+/// other place.
 pub fn kind_view(roots: &Roots, place: &Place) -> Option<Mode> {
     let Place::Folder(dir) = place else {
         return None;
     };
-    if in_roots(&roots.music, dir) {
-        Some(Mode::Details)
-    } else if in_roots(&roots.pictures, dir) || in_roots(&roots.videos, dir) {
-        Some(Mode::Thumbnails)
-    } else {
-        None
+    let music = root_depth(&roots.music, dir);
+    let thumbs = root_depth(&roots.pictures, dir).max(root_depth(&roots.videos, dir));
+    match music.max(thumbs)? {
+        deepest if music == Some(deepest) => Some(Mode::Details),
+        _ => Some(Mode::Thumbnails),
     }
 }
 
@@ -1073,6 +1087,28 @@ mod tests {
         assert_eq!(view("/home/u/Videos/Films"), Some(Mode::Thumbnails));
         assert_eq!(view("/home/u/Documents"), None);
         assert_eq!(kind_view(&roots, &Place::Computer), None);
+    }
+
+    #[test]
+    fn a_folder_inside_music_and_videos_goes_by_the_deepest_of_them_and_music_on_a_tie() {
+        let at = |music: &str, videos: &str, dir: &str| {
+            let specials = [
+                (PathBuf::from("/home/u"), "user-home"),
+                (PathBuf::from(music), "folder-music"),
+                (PathBuf::from(videos), "folder-videos"),
+            ];
+            let roots = Roots::of(&specials, |_| None);
+            let place = Place::Folder(PathBuf::from(dir));
+            (Plays::of(&roots, &place), kind_view(&roots, &place))
+        };
+        let songs = (Some(Plays::Songs), Some(Mode::Details));
+        let videos = (Some(Plays::Videos), Some(Mode::Thumbnails));
+        let (outer, inner) = ("/home/u/Media", "/home/u/Media/Inner");
+        assert_eq!(at(outer, inner, "/home/u/Media/Inner/Trip"), videos);
+        assert_eq!(at(outer, inner, "/home/u/Media/Album"), songs);
+        assert_eq!(at(inner, outer, "/home/u/Media/Inner/Album"), songs);
+        assert_eq!(at(inner, outer, "/home/u/Media/Trip"), videos);
+        assert_eq!(at(outer, outer, outer), songs);
     }
 
     #[test]

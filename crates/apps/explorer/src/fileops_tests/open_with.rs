@@ -1430,6 +1430,18 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
     assert_eq!(args(&add.spawn[0])[0], "--enqueue");
     assert_eq!(args(&add.spawn[0])[1..], uris);
 
+    player.exec_line = "/bin/sh %u".into();
+    ex.app_index = vec![player.clone()].into();
+    for (picked, offered) in [(&songs[..1], true), (&songs, false)] {
+        let rows = menu_rows(&mut ex, picked, &mut ctx);
+        assert!(rows.contains(&Command::PlaySelection));
+        assert_eq!(
+            rows.contains(&Command::AddToPlaylist),
+            offered,
+            "{picked:?}"
+        );
+    }
+
     player.id = "player.desktop".parse().expect("an id");
     ex.app_index = vec![player].into();
     let rows = menu_rows(&mut ex, &songs, &mut ctx);

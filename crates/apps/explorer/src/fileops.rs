@@ -697,12 +697,13 @@ impl Explorer {
     }
 
     /// The default program of the picked songs' or videos' first type, as the entry that adds files
-    /// to its playlist ([`enqueues`]).
+    /// to its playlist ([`enqueues`]). None for several files when its command takes one a start, as
+    /// the starts would race for the playlist's order.
     pub(crate) fn enqueuer(&mut self, ctx: &Ctx) -> Option<reprisefs::apps::AppEntry> {
-        let (mime, _) = playlist(self.picked_playable(self.picked_plays()?))?;
+        let (mime, paths) = playlist(self.picked_playable(self.picked_plays()?))?;
         self.app_index.ready();
         let at = self.defaults(ctx).default_app(&mime, &self.app_index)?;
-        enqueues(&self.app_index[at])
+        enqueues(&self.app_index[at]).filter(|e| paths.len() == 1 || e.takes_file_list())
     }
 
     /// Add to Playlist: the picked songs or videos in the order the view shows them, added to
@@ -3347,7 +3348,7 @@ pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
     reprisefs::props::editor(&it.path, it.mime.as_deref())
 }
 
-/// A listed file of a sound type, a playlist left out.
+/// A listed file `plays` takes, a playlist left out.
 fn is_playable(it: &reprisefs::listing::Item, plays: Plays) -> bool {
     !it.is_dir && (it.mime.as_deref()).is_some_and(|m| plays.takes(m))
 }

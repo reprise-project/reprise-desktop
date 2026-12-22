@@ -354,7 +354,7 @@ pub struct Explorer {
     pub(crate) spaces: space::Spaces,
     pub(crate) statvfs: space::Statvfs,
     pub(crate) folder_free: space::FolderFree,
-    /// What Play all plays in a Music folder that holds only subfolders
+    /// What Play all plays in a Music or Videos folder that holds only subfolders
     /// ([`Explorer::read_playable_below`]).
     pub(crate) playable_below: fileops::PlayableBelow,
     /// A drive scan still being read, with the `/proc/mounts` it was started for.
@@ -2366,8 +2366,8 @@ impl Explorer {
     }
 
     /// [`Explorer::refresh`] the user asked for: F5, View > Refresh, and Enter on the address
-    /// already shown. Its listing also reads the shown songs' tags and walks the songs below a
-    /// Music folder again.
+    /// already shown. Its listing also reads the shown songs' tags and walks what plays
+    /// below a Music or Videos folder again.
     pub(crate) fn refresh_asked(&mut self, ctx: &mut Ctx) -> Reply {
         self.media.stale(&self.items);
         self.relist(true, ctx)
