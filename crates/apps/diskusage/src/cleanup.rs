@@ -10,6 +10,7 @@ use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
 use reprisekit::controls::listbox::{self, ListBox};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
@@ -454,8 +455,8 @@ impl Cleanup {
 
     /// The confirm box's text: what goes, part by part, a folder part with its folder, Program
     /// caches with each cache and Flatpak's runtimes by ref.
-    pub fn confirm_text(&self) -> String {
-        let mut lines = vec![tr!("cleanup-confirm"), String::new()];
+    pub fn confirm_text(&self) -> Message {
+        let mut lines = Vec::new();
         for (p, f) in self.picked() {
             let size = short_size(f.size);
             lines.push(match &f.folder {
@@ -484,7 +485,7 @@ impl Cleanup {
                 )
             }));
         }
-        lines.join("\n")
+        Message::from(tr!("cleanup-confirm")).then(Message::list(&lines, 0))
     }
 }
 

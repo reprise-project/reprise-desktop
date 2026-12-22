@@ -45,6 +45,23 @@ pub fn dialog_max_w() -> i32 {
     })
 }
 
+thread_local! {
+    static BOX_ROOM: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// The tallest client height every fixed child window up leaves inside its own work area, for
+/// `msgbox::Fields::max_h`. 0 before the compositor told one its bounds, which it does before
+/// the window shows.
+pub fn dialog_max_h() -> i32 {
+    BOX_ROOM.get().unwrap_or(0)
+}
+
+/// Sets what [`dialog_max_h`] says, None for no limit; true when that changed. The host sets it
+/// from the bounds its windows hear, a program's tests for a screen.
+pub fn set_dialog_max_h(room: Option<i32>) -> bool {
+    BOX_ROOM.replace(room) != room
+}
+
 /// `theme` at `text_size` for an [`Extended::text_sized`] program, else as it is.
 pub(crate) fn sized(theme: Theme, app: &dyn App, text_size: u32) -> Theme {
     if app.text_sized() {

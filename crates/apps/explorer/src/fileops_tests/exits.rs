@@ -76,7 +76,7 @@ fn raise(i: usize) -> Option<Raised> {
     let (mut meter, mut kept) = (None, None);
     let subject = reprisekit::controls::filesheet::Subject::Folder;
     match i {
-        0 => drop(ex.message_box("Explorer", "x".into(), &mut ctx)),
+        0 => drop(ex.message_box("Explorer", "x", &mut ctx)),
         1 => {
             let m = Arc::new(Meter::default());
             m.decide(reprisefs::progress::Decision::Pending);

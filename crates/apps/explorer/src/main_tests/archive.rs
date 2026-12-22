@@ -301,6 +301,36 @@ fn extract_all_picks_a_folder_and_shows_the_archives_folder_made_in_it() {
 }
 
 #[test]
+fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
+    let (dir, zip) = pack();
+    let to = dir.path().join("to");
+    std::fs::create_dir(&to).expect("mkdir");
+    let bad = ["bad1.zip", "bad2.zip", "bad3.zip"].map(|n| dir.path().join(n));
+    for p in &bad {
+        std::fs::write(p, "not a zip").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let all = bad.into_iter().chain([zip]).collect();
+    ex.extract_into(all, to.clone(), &ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.holds_a_job());
+    let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
+    ex.dialog_outcome(
+        reprisekit::controls::form::Event::Pressed(skip_all),
+        &mut ctx,
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
+    assert!(to.join("pack/docs/a.txt").is_file());
+    let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("one box names the archives passed over");
+    };
+    assert!(
+        text.contains("bad2.zip") && text.contains("bad3.zip"),
+        "{text}"
+    );
+}
+
+#[test]
 fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_else() {
     let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let (dir, zip) = pack();

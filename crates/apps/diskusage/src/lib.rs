@@ -33,7 +33,7 @@ use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::listview::{self, Column, Rows};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::msgbox::Fields;
+use reprisekit::controls::msgbox::{Fields, Message};
 use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::pointer::Click;
@@ -665,18 +665,18 @@ impl DiskUsage {
                 ))
             })
             .collect();
-        let mut lines = vec![tr!("cleanup-freed", size = short_size(freed))];
+        let mut said = Message::from(tr!("cleanup-freed", size = short_size(freed)));
         let (icon, sound) = match failed.is_empty() {
             true => (self.info_icon.clone(), None),
             false => {
-                lines.extend([String::new(), tr!("cleanup-failed"), String::new()]);
-                lines.extend(failed);
+                said = (said.then(tr!("cleanup-failed"))).then(Message::list(&failed, 0));
                 let warning = repriseapp::sound::Event::Warning;
                 (self.warning_icon.clone(), Some(warning))
             }
         };
         let fields = Fields {
-            text: lines.join("\n"),
+            text: said.text,
+            lists: said.lists,
             icon,
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
@@ -697,8 +697,10 @@ impl DiskUsage {
             return Reply::none();
         }
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
+        let Message { text, lists } = c.confirm_text();
         let fields = Fields {
-            text: c.confirm_text(),
+            text,
+            lists,
             shield: [c.shielded(), false, false],
             icon: self.warning_icon.clone(),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),

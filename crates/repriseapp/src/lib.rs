@@ -160,8 +160,9 @@ pub use hangup::{compositor_pid, rescue_wait};
 pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 pub use input::caps_lock;
 pub use look::{
-    caption_fit, dark_theme, dialog_max_w, light_theme, session_dark, set_session_dark,
-    start_forms, start_px, start_text, start_text_size, start_theme,
+    caption_fit, dark_theme, dialog_max_h, dialog_max_w, light_theme, session_dark,
+    set_dialog_max_h, set_session_dark, start_forms, start_px, start_text, start_text_size,
+    start_theme,
 };
 #[doc(hidden)]
 pub use pastewait::{Held, PASTE_HOLD, PasteId, PasteWait};
@@ -277,6 +278,8 @@ struct Slot {
     motion: motion::SlotMotion,
     mapped: bool,
     modal: bool,
+    /// A child of one size ([`Child::fixed`]), such as a message box.
+    fixed: bool,
     /// The child's xdg-dialog object, made the first time it is modal.
     dialog: Option<xdg_dialog_v1::XdgDialogV1>,
     caption: Caption,

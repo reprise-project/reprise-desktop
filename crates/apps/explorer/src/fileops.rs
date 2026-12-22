@@ -22,6 +22,7 @@ use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
 use reprisefs::undo::{Hold, Undoable};
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::openwith::{Check, OpenWith, Program};
 use reprisekit::controls::replacebox;
 use reprisekit::raster::Canvas;
@@ -84,9 +85,8 @@ pub(crate) struct Put {
     select_landed: bool,
     /// The last failure; `Failed` and `Finished` can arrive in different polls.
     failed: Option<(String, String)>,
-    /// The box naming what the items that landed left out ([`DropOp::left_out`]), told at the end:
-    /// its title and each item's text.
-    left_out: Option<(String, Vec<String>)>,
+    /// What the items that landed left out and the failures Skip All passed over.
+    left_out: reprisefs::ops::Told,
     pub(crate) progress: crate::copydlg::Progress,
 }
 
@@ -1348,7 +1348,7 @@ impl Explorer {
             landed_folder: false,
             select_landed: pending.select_landed,
             failed: None,
-            left_out: None,
+            left_out: Default::default(),
             progress,
         });
     }
@@ -1394,9 +1394,10 @@ impl Explorer {
                     continue;
                 };
                 let dest = u.dir.join(&landed);
-                let (title, mut text) = op.landed_late(&landed.to_string_lossy());
+                let (title, text) = op.landed_late(&landed.to_string_lossy());
+                let mut text = Message::from(text);
                 if !left.is_empty() {
-                    text = format!("{text}\n\n{}", op.left_out(name, &left).1);
+                    text = text.then(op.left_out(name, &left).1);
                 }
                 told.push((title, text));
                 if *folder {
@@ -1466,8 +1467,7 @@ impl Explorer {
                         put.cut_moved.push(src.clone());
                     }
                     if !left.is_empty() {
-                        let (title, text) = op.left_out(name, &left);
-                        put.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                        put.left_out.left_out(*op, name, &left);
                     }
                     put.replaced |= replaced;
                     if replaced || overtaken {
@@ -1492,9 +1492,14 @@ impl Explorer {
                     let (_, op, name, _) = &put.ops[index];
                     let failure = op.failure(name, &error);
                     let failure = (failure.0.to_string(), failure.1);
-                    match put.progress.meter.cancelled() {
-                        true => put.failed = Some(failure),
-                        false => ask = Some(failure),
+                    let meter = &put.progress.meter;
+                    if meter.cancelled() {
+                        put.failed = Some(failure);
+                    } else if meter.skips_all() {
+                        put.left_out.failed(failure.0, failure.1);
+                        meter.decide(reprisefs::progress::Decision::Skip);
+                    } else {
+                        ask = Some(failure);
                     }
                 }
                 PutEvent::Unflushed { error } => {
@@ -1529,7 +1534,8 @@ impl Explorer {
             ops: put.ops.clone(),
         });
         let failed = put.failed.take();
-        put.progress.ended(put.landed.len(), failed.as_ref());
+        put.progress
+            .ended(put.landed.len(), failed.as_ref().map(|(t, x)| (&**t, &**x)));
         self.publish_task_progress();
         let batch = std::mem::take(&mut put.batch);
         match put.replaced {
@@ -1552,11 +1558,9 @@ impl Explorer {
         {
             self.select_once_listed(self.place.clone(), landed, ctx);
         }
-        let left_out = (put.left_out.take())
-            .map(|(title, texts)| (title, reprisefs::ops::LeftOut::join_texts(&texts)));
-        match (failed, left_out) {
+        match (failed, put.left_out.into_box()) {
             (Some((title, text)), Some((_, left))) => {
-                reply = self.message_box(&title, format!("{text}\n\n{left}"), ctx);
+                reply = self.message_box(&title, Message::from(text).then(left), ctx);
             }
             (Some((title, text)), None) => reply = self.message_box(&title, text, ctx),
             (None, Some((title, text))) => reply = self.warning_over(None, &title, text, ctx),
@@ -1833,8 +1837,8 @@ impl Explorer {
         let said = (c.title.to_string(), c.text.clone());
         let button = match d {
             Decision::Skip => 0,
-            Decision::Retry => 1,
-            Decision::Pending | Decision::Abort => 2,
+            Decision::Retry => 2,
+            Decision::Pending | Decision::Abort => 3,
         };
         let id = reprisekit::controls::dlgtemplate::BUTTON_IDS[button];
         self.dialog_outcome(reprisekit::controls::form::Event::Pressed(id), ctx);
@@ -1844,9 +1848,15 @@ impl Explorer {
 
     #[cfg(test)]
     pub(crate) fn finish_puts(&mut self, ctx: &mut Ctx) -> Reply {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let mut reply = Reply::none();
         while (self.busy() && !self.holds_a_job()) || self.tip_walk_out() || !self.reads.is_empty()
         {
+            assert!(
+                std::time::Instant::now() < until,
+                "the jobs run out; a job waits for an answer behind the box up: {}",
+                self.job_waits_behind()
+            );
             std::thread::sleep(std::time::Duration::from_millis(2));
             if let Some(r) = self.take_reads(ctx) {
                 reply = reply.and(r);

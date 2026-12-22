@@ -99,7 +99,7 @@ impl Progress {
     /// The job is over, having dealt with `done` items: a job whose dialog was up but not focused
     /// leaves a balloon with what was done or why it stopped. A cancelled job, or one that did
     /// nothing after its failure box, says nothing.
-    pub fn ended(&self, done: usize, failed: Option<&(String, String)>) {
+    pub fn ended(&self, done: usize, failed: Option<(&str, &str)>) {
         let Some((summary, body)) = self.end_note(done, failed) else {
             return;
         };
@@ -113,13 +113,13 @@ impl Progress {
     }
 
     /// The balloon [`Progress::ended`] leaves, if any.
-    fn end_note(&self, done: usize, failed: Option<&(String, String)>) -> Option<(String, String)> {
+    fn end_note(&self, done: usize, failed: Option<(&str, &str)>) -> Option<(String, String)> {
         let shown = self.shown.as_ref().filter(|s| !s.focused)?;
         if self.meter.cancelled() {
             return None;
         }
         match failed {
-            Some((title, text)) => Some((title.to_string(), text.clone())),
+            Some((title, text)) => Some((title.to_string(), text.to_string())),
             None => shown.cp.ended_note(done),
         }
     }
@@ -438,7 +438,10 @@ mod tests {
         p.shown = Some(Shown { cp, focused: false });
         assert_eq!(p.end_note(0, None), None, "nothing was copied");
         let failed = ("Can't copy".to_string(), "Sub".to_string());
-        assert_eq!(p.end_note(0, Some(&failed)), Some(failed.clone()));
+        assert_eq!(
+            p.end_note(0, Some((&failed.0, &failed.1))),
+            Some(failed.clone())
+        );
         let (summary, _) = p.end_note(2, None).expect("a balloon");
         assert_eq!(summary, "Copied 2 items");
     }

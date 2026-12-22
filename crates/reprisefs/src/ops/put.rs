@@ -79,7 +79,7 @@ impl From<io::Error> for PutError {
 
 impl PutError {
     /// [`in_tree`] of an io error; the other kinds name no entry.
-    fn in_tree(self, under: &Path) -> Self {
+    pub(crate) fn in_tree(self, under: &Path) -> Self {
         match self {
             PutError::Io(e) => PutError::Io(in_tree(under, e)),
             other => other,
@@ -1685,9 +1685,9 @@ fn merge_held(
                 left.absorb(&name, out);
                 kept |= stays;
             }
-            Entry::Skipped => {
+            Entry::Skipped(why) => {
                 run.elsewhere.insert(under, None);
-                left.add(name, Why::Skipped);
+                left.add(name, why);
                 kept = true;
             }
             Entry::Stopped(e) => return stopped_part(run, stop, left, rest(i), e),
@@ -1827,7 +1827,7 @@ impl Merging {
 enum Entry {
     /// What merging it left out, and whether it stays in the source folder.
     Merged(LeftOut, bool),
-    Skipped,
+    Skipped(Why),
     /// The merge stops at it with this error.
     Stopped(PutError),
     /// The host answered Cancel about it, which failed with this text.
@@ -1862,9 +1862,9 @@ fn merge_entry(
         let why = reprisekit::ioerr::why(&e);
         match crate::progress::entry_failed(from, e) {
             Err(e) => return Entry::Stopped(PutError::Io(in_tree(name, e))),
-            Ok(Decision::Retry) => {}
-            Ok(Decision::Skip) => return Entry::Skipped,
-            Ok(Decision::Abort | Decision::Pending) => {
+            Ok((Decision::Retry, _)) => {}
+            Ok((Decision::Skip, why)) => return Entry::Skipped(why),
+            Ok((Decision::Abort | Decision::Pending, _)) => {
                 run.declined = true;
                 return Entry::Declined(why);
             }

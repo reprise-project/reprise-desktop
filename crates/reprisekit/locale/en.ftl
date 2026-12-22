@@ -37,6 +37,14 @@ yes = &Yes
 yes-to-all = Yes to &All
 no = &No
 
+## A message box's list
+# The last line of a list that leaves items out.
+msgbox-more =
+    { $count ->
+        [one] and 1 more item
+       *[other] and { $count } more items
+    }
+
 ## Airplane mode when a hardware switch holds the radios off
 airplane-mode = &Airplane Mode
 airplane-killed = Turned off by a hardware switch

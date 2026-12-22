@@ -297,6 +297,7 @@ impl Host {
             motion: Default::default(),
             mapped: false,
             modal: false,
+            fixed: false,
             dialog: None,
             caption,
             access: access::SlotAccess::new(id, self.a11y_bus.then_some(&self.a11y)),
@@ -418,6 +419,22 @@ impl Host {
         Some(self.child_size(&c))
     }
 
+    /// Window `id` heard `bounds`: the fixed children lay out again when the least height their
+    /// bounds leave changed ([`crate::dialog_max_h`]), so a box is cut before it first shows.
+    fn fit_boxes(&mut self, id: WinId, bounds: Option<(i32, i32)>) {
+        let least = (self.slots.iter())
+            .filter(|s| s.fixed)
+            .filter_map(|s| match s.id == id {
+                true => bounds.or(s.bounds),
+                false => s.bounds,
+            })
+            .map(|b| b.1)
+            .min();
+        if least.is_some() && crate::look::set_dialog_max_h(least) {
+            self.sync_children();
+        }
+    }
+
     /// Child `c`'s client size: what a property sheet in it asked for, else its [`Child::size`].
     fn child_size(&self, c: &Child) -> (i32, i32) {
         let sheet = self
@@ -522,6 +539,10 @@ impl Host {
         self.drop_menus(|w| w == MAIN || !drop.contains(&w));
         self.slots.retain(|s| s.id == MAIN || !drop.contains(&s.id));
         (self.ctx.tool_frames).retain(|(w, _)| !drop.contains(w));
+        if !self.slots.iter().any(|s| s.fixed) {
+            // The next box may open on another screen. While one stays up its size holds.
+            crate::look::set_dialog_max_h(None);
+        }
         let app_id = self.app.app_id();
         for i in make {
             let c = &want[i];
@@ -589,6 +610,7 @@ impl Host {
                 caption,
             );
             slot.modal = c.modal;
+            slot.fixed = c.fixed;
             slot.dialog = dialog;
             slot.parent = parent_id;
             slot.reopen = reopen;
@@ -619,6 +641,7 @@ impl Host {
                     );
                 }
                 s.modal = c.modal;
+                s.fixed = c.fixed;
                 if s.wanted != sane_size(c.size) {
                     s.wanted = sane_size(c.size);
                     s.sheet = None;
@@ -947,7 +970,10 @@ impl WindowHandler for Host {
             .suggested_bounds
             .filter(|&(w, h)| w > 0 && h > 0)
             .map(|(w, h)| sane_size((w as i32, h as i32)));
-        let s = self.slot_mut(id).expect("slot");
+        self.fit_boxes(id, bounds);
+        let Some(s) = self.slot_mut(id) else {
+            return;
+        };
         let moved_bounds = bounds.is_some() && bounds != s.bounds;
         let stated = configure
             .state

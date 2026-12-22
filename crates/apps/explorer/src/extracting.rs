@@ -1,7 +1,7 @@
 //! Extract Here, Extract to and Extract All... on an archive's menu, Compress to on any items,
 //! Copy, Copy To Folder... or Extract in a compressed folder, and writes into a zip: an
-//! [`ArchiveJob`] with its progress dialog. An archive that fails asks Skip, Retry or Cancel; a
-//! zip or a copy that fails shows an error box.
+//! [`ArchiveJob`] with its progress dialog. An archive that fails asks Skip, Skip All, Retry or
+//! Cancel; a zip or a copy that fails shows an error box.
 //! A copy comes out into a private scratch folder, then goes onto the clipboard or through the
 //! put a paste makes, so it lands as any copied file does.
 
@@ -16,6 +16,7 @@ use reprisefs::listing::Item;
 use reprisefs::ops::DropOp;
 use reprisefs::zipwrite::Rekey;
 use reprisekit::controls::copyprogress::{Kind, Lock};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,6 +47,8 @@ pub(crate) struct Extracting {
     /// for good once it ends having deleted nothing ([`ArchiveEvent::Unkept`]).
     deleting: Option<(PathBuf, Vec<PathBuf>)>,
     unkept: Option<reprisefs::zipwrite::NoUndo>,
+    /// Why each archive Skip All passed over failed, told at the end.
+    skipped: reprisefs::ops::Told,
     /// A Rename in a zip: the compressed folder it renamed in and the entry's new path, selected
     /// once the job lands and that folder is listed again.
     select: Option<(Place, PathBuf)>,
@@ -498,12 +501,13 @@ impl Explorer {
             title,
             deleting,
             unkept: None,
+            skipped: Default::default(),
             select,
         });
     }
 
-    /// Takes the job's events: a failed archive asks Skip, Retry or Cancel while its job waits,
-    /// and a failed zip or an ended job's failure shows an error box; the end lists the folder
+    /// Takes the job's events: a failed archive asks Skip, Skip All, Retry or Cancel while its job
+    /// waits, and a failed zip or an ended job's failure shows an error box; the end lists the folder
     /// again with the new folders or zip selected and starts the next batch.
     pub(crate) fn poll_extract(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let ex = self.extracting.as_mut()?;
@@ -528,6 +532,10 @@ impl Explorer {
                         ForUndo::Rewrote(zip, r) => rewrote.push((zip, r)),
                         ForUndo::Nothing => {}
                     }
+                }
+                ArchiveEvent::Failed { text, .. } if ex.job.meter().skips_all() => {
+                    ex.skipped.failed(extract::failure_title(), text);
+                    (ex.job.meter()).decide(reprisefs::progress::Decision::Skip);
                 }
                 ArchiveEvent::Failed { text, .. } => ask = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
@@ -571,14 +579,22 @@ impl Explorer {
                 ctx,
             ));
         }
-        let failed = ask.map(|text| match (zipping, copying) {
+        let mut told = ask.map(Message::from);
+        if finished && let Some((_, skipped)) = std::mem::take(&mut ex.skipped).into_box() {
+            told = Some(match told {
+                Some(last) => last.then(skipped),
+                None => skipped,
+            });
+        }
+        let failed = told.map(|text| match (zipping, copying) {
             (true, _) => match &ex.title {
                 Some(title) => (title.clone(), text),
                 None => (compress::failure_title(), text),
             },
             (_, true) => {
                 let name = ex.progress.from.clone();
-                let text = tr!("archive-copy-out-failed", name = name, why = text);
+                let text =
+                    text.within(|why| tr!("archive-copy-out-failed", name = name, why = why));
                 (tr!("archive-copy-failed-title"), text)
             }
             _ => (extract::failure_title(), text),
@@ -593,8 +609,10 @@ impl Explorer {
             self.record_undos(ctx, move |u| u.push_all(undos));
         }
         if let Some(then) = ex.then {
-            ex.progress
-                .ended(ex.job.meter().snapshot().items as usize, failed.as_ref());
+            ex.progress.ended(
+                ex.job.meter().snapshot().items as usize,
+                failed.as_ref().map(|(t, x)| (&**t, &**x)),
+            );
             self.publish_task_progress();
             if let Some(next) = self.extract_queue.pop_front() {
                 self.start_archive_job(next, ctx);
@@ -623,7 +641,8 @@ impl Explorer {
             true => ex.job.meter().snapshot().items as usize,
             false => ex.landed.len(),
         };
-        ex.progress.ended(done, failed.as_ref());
+        ex.progress
+            .ended(done, failed.as_ref().map(|(t, x)| (&**t, &**x)));
         self.publish_task_progress();
         let shown = self.place.path();
         let landed: Vec<PathBuf> = ex

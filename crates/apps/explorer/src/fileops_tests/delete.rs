@@ -1045,6 +1045,34 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     );
 }
 
+#[test]
+fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("a temp dir");
+    let shut = home.path().join("shut");
+    let _writable = Mode0700(shut.clone());
+    std::fs::create_dir(&shut).expect("mkdir");
+    let paths = ["one", "two", "three"].map(|n| shut.join(n));
+    let free = home.path().join("free");
+    for p in paths.iter().chain([&free]) {
+        std::fs::write(p, "x").expect("write");
+    }
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let all: Vec<_> = paths.iter().cloned().chain([free.clone()]).collect();
+    ex.delete_now(&all, &[true; 4], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.holds_a_job(), "the first failure asks");
+    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(paths.iter().all(|p| p.exists()) && !free.exists());
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("one box names what stays");
+    };
+    assert!(text.contains("two") && text.contains("three"), "{text}");
+}
+
 /// Select All on the Desktop takes in its rows for the shell places; Copy and Delete act on the
 /// files alone.
 #[test]

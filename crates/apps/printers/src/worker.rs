@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use repriseapp::print::cups as print;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 
 use crate::avahi;
@@ -131,7 +132,7 @@ pub enum Msg {
     /// files that went. It covers the folder and takes the keyboard from the drag's source.
     DropRefused {
         title: String,
-        body: String,
+        body: Message,
     },
     /// Which changes ask for an administrator's password, none for an administrator
     /// ([`cups::prompts`]).
@@ -773,13 +774,13 @@ impl State {
             return;
         };
         let title = print::failed_title(first, refused.len());
-        let mut lines: Vec<String> = (refused.iter())
+        let lines: Vec<String> = (refused.iter())
             .map(|(p, why)| print::refusal_text(why, p))
             .collect();
-        if !sent.is_empty() {
-            lines.push(print::sent_text(&sent, printer));
-        }
-        let body = lines.join("\n");
+        let body = Message::list(&lines, 0).within(|lines| match sent.is_empty() {
+            true => lines.to_string(),
+            false => format!("{lines}\n{}", print::sent_text(&sent, printer)),
+        });
         self.poster.post(Msg::DropRefused { title, body });
     }
 }

@@ -32,7 +32,7 @@ pub use fileio::{
 pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
 };
-pub use left::{Left, LeftOut, Stayed, Why};
+pub use left::{Left, LeftOut, Stayed, Told, Why};
 pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::Part;
@@ -378,7 +378,11 @@ impl DropOp {
 
     /// The box naming what this op left out of `name` when it landed ([`LeftOut`]), as its title
     /// and text.
-    pub fn left_out(self, name: &str, left: &LeftOut) -> (String, String) {
+    pub fn left_out(
+        self,
+        name: &str,
+        left: &LeftOut,
+    ) -> (String, reprisekit::controls::msgbox::Message) {
         match self == DropOp::Move {
             true => (tr!("left-out-move-title"), left.text(name, true)),
             false => (tr!("left-out-copy-title"), left.text(name, false)),

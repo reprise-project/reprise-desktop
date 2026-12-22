@@ -5672,7 +5672,7 @@ fn a_merge_names_a_failed_entry_of_a_folder_it_copies_whole_by_its_own_path() {
         let asked = asked.clone();
         move |from, _| {
             asked.borrow_mut().push(from.to_path_buf());
-            crate::progress::Decision::Skip
+            (crate::progress::Decision::Skip, Why::Skipped)
         }
     });
 

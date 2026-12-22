@@ -1435,7 +1435,7 @@ fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
     let text = match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => {
             assert_eq!(title, "Rename");
-            text.clone()
+            text.to_string()
         }
         _ => panic!("a box is up"),
     };

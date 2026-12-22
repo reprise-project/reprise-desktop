@@ -3,6 +3,7 @@
 //! ([`super::DropOp::left_out`]).
 
 use crate::undo::FileId;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -74,8 +75,6 @@ pub struct LeftOut {
 impl LeftOut {
     /// The most entries one keeps by name: a tree of thousands of sockets names a few.
     pub const NAMED: usize = 64;
-    /// The most items one box names what they left out of ([`LeftOut::join_texts`]).
-    pub const ITEMS: usize = 5;
 
     /// A move that left its whole source, for `why`.
     pub(crate) fn whole(why: Why) -> LeftOut {
@@ -107,45 +106,75 @@ impl LeftOut {
     }
 
     /// The box naming what was left out of putting `name` ([`Why`] for each line).
-    pub(crate) fn text(&self, name: &str, moving: bool) -> String {
+    pub(crate) fn text(&self, name: &str, moving: bool) -> Message {
         if let [Left { path, why }] = &self.named[..]
             && path.as_os_str().is_empty()
             && self.stayed == Stayed::Whole
         {
             match why {
-                Why::Changed => return tr!("left-out-kept-changed", name = name),
+                Why::Changed => return tr!("left-out-kept-changed", name = name).into(),
                 Why::Stuck(why) => {
-                    return tr!("left-out-kept-stuck", name = name, why = why.as_str());
+                    return tr!("left-out-kept-stuck", name = name, why = why.as_str()).into();
                 }
-                Why::LinkedBack => return tr!("left-out-kept-linked", name = name),
+                Why::LinkedBack => return tr!("left-out-kept-linked", name = name).into(),
                 Why::Skipped | Why::Special | Why::Stopped | Why::Failed(_) => {}
             }
         }
-        let mut lines: Vec<String> = (self.named.iter())
+        let lines: Vec<String> = (self.named.iter())
             .map(|l| {
                 let path = joined(Path::new(name), &l.path);
                 l.why.line(&path.to_string_lossy())
             })
             .collect();
-        if self.more > 0 {
-            lines.push(tr!("left-out-more", count = self.more));
+        Message::list(&lines, self.more).within(|items| match moving {
+            true => tr!("left-out-move", name = name, items = items),
+            false => tr!("left-out-copy", name = name, items = items),
+        })
+    }
+}
+
+/// The box at a job's end: the items it failed at and what the ones that landed left out, a line
+/// each. It names the first [`LeftOut::NAMED`] of them and counts the rest.
+#[derive(Debug, Default)]
+pub struct Told {
+    title: Option<String>,
+    lines: Vec<String>,
+    more: usize,
+    /// The box of the one item told of so far, when that one landed ([`super::DropOp::left_out`]).
+    alone: Option<Message>,
+}
+
+impl Told {
+    /// Takes in an item the job failed at, by its error box's `title` and `line`.
+    pub fn failed(&mut self, title: String, line: String) {
+        self.title.get_or_insert(title);
+        self.alone = None;
+        self.push(line);
+    }
+
+    /// Takes in what `op` left out of the item `name` that landed.
+    pub fn left_out(&mut self, op: super::DropOp, name: &str, left: &LeftOut) {
+        let (title, text) = op.left_out(name, left);
+        self.alone = self.title.is_none().then_some(text);
+        self.title.get_or_insert(title);
+        for l in &left.named {
+            let path = joined(Path::new(name), &l.path);
+            self.push(l.why.line(&path.to_string_lossy()));
         }
-        let items = lines.join("\n");
-        match moving {
-            true => tr!("left-out-move", name = name, items = items.as_str()),
-            false => tr!("left-out-copy", name = name, items = items.as_str()),
+        self.more += left.more;
+    }
+
+    fn push(&mut self, line: String) {
+        match self.lines.len() < LeftOut::NAMED {
+            true => self.lines.push(line),
+            false => self.more += 1,
         }
     }
 
-    /// One box's text from the [`LeftOut::text`] of each item put: the first [`LeftOut::ITEMS`],
-    /// then how many more items left something out.
-    pub fn join_texts(texts: &[String]) -> String {
-        let mut shown = texts[..texts.len().min(Self::ITEMS)].to_vec();
-        let more = texts.len().saturating_sub(Self::ITEMS);
-        if more > 0 {
-            shown.push(tr!("left-out-more", count = more));
-        }
-        shown.join("\n\n")
+    /// The box's title, the first it was given, and text; None with nothing to tell.
+    pub fn into_box(self) -> Option<(String, Message)> {
+        let text = (self.alone).unwrap_or_else(|| Message::list(&self.lines, self.more));
+        Some((self.title?, text))
     }
 }
 
@@ -159,6 +188,7 @@ fn joined(dir: &Path, path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use super::super::DropOp;
     use super::*;
 
     #[test]
@@ -181,16 +211,42 @@ mod tests {
     }
 
     #[test]
-    fn a_box_names_the_first_items_and_counts_the_rest() {
-        let texts: Vec<String> = (0..LeftOut::ITEMS + 2)
-            .map(|n| format!("item {n}"))
-            .collect();
-        let text = LeftOut::join_texts(&texts);
-        assert!(text.starts_with("item 0\n\nitem 1"), "{text}");
-        assert!(text.contains("item 4"), "{text}");
-        assert!(!text.contains("item 5"), "{text}");
-        assert!(text.ends_with("\n\nand 2 more items"), "{text}");
-        assert_eq!(LeftOut::join_texts(&texts[..2]), "item 0\n\nitem 1");
+    fn a_box_gives_each_failed_item_a_line_and_counts_the_rest() {
+        let mut told = Told::default();
+        for n in 0..LeftOut::NAMED + 2 {
+            told.failed("Error".into(), format!("item {n}"));
+        }
+        let mut left = LeftOut::default();
+        left.add("a".into(), Why::Skipped);
+        told.left_out(DropOp::Copy, "proj", &left);
+        let (title, text) = told.into_box().unwrap();
+        assert_eq!(title, "Error");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), LeftOut::NAMED + 1);
+        assert_eq!((lines[0], lines[63]), ("item 0", "item 63"));
+        assert_eq!(lines[64], "and 3 more items");
+        assert!(Told::default().into_box().is_none());
+    }
+
+    #[test]
+    fn a_folder_that_landed_has_its_own_box_alone_and_lines_among_others() {
+        let mut left = LeftOut::default();
+        for n in 0..LeftOut::NAMED + 1 {
+            left.add(format!("f{n}").into(), Why::Failed("no".into()));
+        }
+        let mut told = Told::default();
+        told.left_out(DropOp::Copy, "proj", &left);
+        assert_eq!(told.into_box(), Some(DropOp::Copy.left_out("proj", &left)));
+
+        let mut told = Told::default();
+        told.failed("Error".into(), "first".into());
+        told.left_out(DropOp::Copy, "proj", &left);
+        told.failed("Error".into(), "last".into());
+        let (_, text) = told.into_box().unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), LeftOut::NAMED + 1);
+        assert_eq!(lines[..2], ["first", "proj/f0: no"]);
+        assert_eq!(lines[63..], ["proj/f62: no", "and 3 more items"]);
     }
 
     #[test]

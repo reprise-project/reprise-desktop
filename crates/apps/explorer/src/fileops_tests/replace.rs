@@ -97,7 +97,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => assert_eq!(
-            (title.as_str(), text.as_str()),
+            (title.as_str(), &**text),
             (
                 "Error Copying File or Folder",
                 "The location is not responding."
@@ -372,7 +372,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
         assert!(std::time::Instant::now() < deadline, "the files land");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    ex.message_box("Explorer", "x".into(), &mut ctx);
+    ex.message_box("Explorer", "x", &mut ctx);
     ex.raise_waiting(Reply::none(), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
     assert!(
@@ -808,11 +808,7 @@ fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
 fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    ex.message_box(
-        "Error Copying File or Folder",
-        "Cannot copy x".into(),
-        &mut ctx,
-    );
+    ex.message_box("Error Copying File or Folder", "Cannot copy x", &mut ctx);
     assert!(asked(&ex).is_some(), "the prompt stays up");
 
     let other = tempfile::tempdir().expect("a temp dir");

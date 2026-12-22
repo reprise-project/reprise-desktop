@@ -3,7 +3,7 @@
 
 use super::*;
 use reprisefs::netshare::mount::{self, Step};
-use reprisekit::controls::msgbox;
+use reprisekit::controls::{form, msgbox};
 use reprisekit::textedit::keysym;
 
 fn tab(back: bool) -> repriseapp::Event {
@@ -159,8 +159,8 @@ fn a_message_box_keeps_its_one_button_through_tab_and_space_closes_it() {
     let mut ctx = test_ctx();
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.message_box("Explorer", "first".into(), &mut ctx);
-    ex.message_box("Explorer", "second".into(), &mut ctx);
+    ex.message_box("Explorer", "first", &mut ctx);
+    ex.message_box("Explorer", "second", &mut ctx);
     key(&mut ex, tab(false), &mut ctx);
     assert_eq!(focused(&ex), Some(msgbox::OK));
     key(&mut ex, space(), &mut ctx);
@@ -208,7 +208,7 @@ fn the_replace_prompt_keeps_the_focus_and_the_next_clash_opens_on_yes() {
     }
 }
 
-/// A job's Skip/Retry/Cancel box opens on Skip; the arrows move the focus and it stays there.
+/// A job's Skip/Skip All/Retry/Cancel box opens on Skip; the arrows move the focus and it stays there.
 #[test]
 fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     use reprisekit::controls::dlgtemplate::BUTTON_IDS;
@@ -219,9 +219,14 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
     let job = reprisefs::progress::Asked::new(meter);
     ex.ask_failed(job, "Error Copying File or Folder", "x".into(), &mut ctx);
     assert_eq!(focused(&ex), Some(BUTTON_IDS[0]), "opens on Skip");
-    key(&mut ex, right(), &mut ctx);
-    key(&mut ex, right(), &mut ctx);
-    assert_eq!(focused(&ex), Some(BUTTON_IDS[2]), "Right twice: Cancel");
+    for _ in 0..3 {
+        key(&mut ex, right(), &mut ctx);
+    }
+    assert_eq!(
+        focused(&ex),
+        Some(BUTTON_IDS[3]),
+        "Right three times: Cancel"
+    );
     key(&mut ex, space(), &mut ctx);
     assert!(!ex.holds_a_job(), "Cancel answers the box");
 }
@@ -232,8 +237,8 @@ fn a_failed_items_box_keeps_the_focus_its_arrows_move() {
 fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
-    ex.message_box("First", "first".into(), &mut ctx);
-    ex.message_box("Second", "second".into(), &mut ctx);
+    ex.message_box("First", "first", &mut ctx);
+    ex.message_box("Second", "second", &mut ctx);
     let f = ex.box_form(ctx.size).expect("the first box's form");
     let r = f.item(msgbox::OK).expect("OK").rect;
     let ok = (r.x + r.width / 2, r.y + r.height / 2);
@@ -257,4 +262,31 @@ fn a_button_held_in_a_box_that_closes_does_not_answer_the_next() {
         Some("Second"),
         "the release answers nothing"
     );
+}
+
+#[test]
+fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() {
+    const ROOM: i32 = 500;
+    let mut ctx = test_ctx();
+    let t = tempfile::tempdir().unwrap();
+    let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
+    let mut told = reprisefs::ops::Told::default();
+    for n in 0..100 {
+        told.failed("Error Copying File".into(), format!("Cannot copy #{n}"));
+    }
+    let (title, text) = told.into_box().expect("a box");
+    ex.warning_over(None, &title, text, &mut ctx);
+    let height = |ex: &Explorer| ex.children().last().expect("the box").size.1;
+    assert!(height(&ex) > ROOM, "64 lines and a count");
+    repriseapp::set_dialog_max_h(Some(ROOM));
+    assert!(height(&ex) <= ROOM, "{}", height(&ex));
+    let f = ex.box_form(ctx.size).expect("the box");
+    let ok = f.rect(msgbox::OK).expect("OK");
+    assert!(ok.bottom() <= height(&ex), "{ok:?}");
+    let form::Control::Lines(lines) = &f.item("text").unwrap().control else {
+        panic!("lines");
+    };
+    let last = lines.last().unwrap();
+    assert_eq!(last, &format!("and {} more items", 101 - lines.len()));
+    repriseapp::set_dialog_max_h(None);
 }

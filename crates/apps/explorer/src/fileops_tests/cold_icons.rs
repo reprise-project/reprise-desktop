@@ -54,7 +54,7 @@ fn a_boxs_cold_icon_lands_and_a_broken_name_gives_way() {
     ctx.icons = svg_theme(art.path(), &drawn, &["dialog-error"]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
 
-    ex.message_box("Explorer", "Cannot.".into(), &mut ctx);
+    ex.message_box("Explorer", "Cannot.", &mut ctx);
     assert_eq!(mid(&ex.error_icon()), Some(0), "the error box's stand-in");
     land_until(&mut ex, &mut ctx, |ex| mid(&ex.error_icon()) == Some(DRAWN));
     assert_eq!(mid(&ex.error_icon()), Some(DRAWN));

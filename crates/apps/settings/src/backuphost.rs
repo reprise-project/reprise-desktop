@@ -8,7 +8,7 @@ use crate::{SettingsApp, pages};
 use repriseapp::asks::Answer;
 use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply, WinId};
-use reprisekit::controls::msgbox;
+use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -23,39 +23,48 @@ pub(crate) enum Then {
 }
 
 /// The text Import asks with: the file, what it replaces and where the current files go.
-pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> String {
+pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Message {
     let name = file.file_name().map_or_else(
         || file.display().to_string(),
         |n| n.to_string_lossy().into(),
     );
     let (replaces, removes) = (bundle.replaces(), bundle.removes());
     let lines = |head: &str, list: &[&backup::Entry]| {
-        (list.iter()).fold(format!("{head}\n"), |t, e| {
-            t + &format!("    {}\n", (e.what)())
-        })
+        let rows: Vec<String> = (list.iter())
+            .map(|e| format!("    {}", (e.what)()))
+            .collect();
+        match rows.is_empty() {
+            true => format!("{head}\n").into(),
+            false => Message::list(&rows, 0).within(|rows| format!("{head}\n{rows}\n")),
+        }
     };
-    let mut parts = Vec::new();
+    let mut parts = Message::default();
     if !replaces.is_empty() || removes.is_empty() {
-        parts.push(lines(&tr!("backuphost-it-replaces"), &replaces));
+        parts = parts.and(lines(&tr!("backuphost-it-replaces"), &replaces));
     }
     if !removes.is_empty() {
-        parts.push(lines(&tr!("backuphost-it-removes"), &removes));
+        parts = parts.and(lines(&tr!("backuphost-it-removes"), &removes));
     }
-    tr!(
-        "backuphost-import-question",
-        name = name,
-        lists = parts.concat(),
-        kept = roots.before_import().display().to_string()
-    )
+    let kept = roots.before_import().display().to_string();
+    parts.within(|lists| {
+        tr!(
+            "backuphost-import-question",
+            name = name,
+            lists = lists,
+            kept = kept
+        )
+    })
 }
 
 impl SettingsApp {
-    /// Asks `text` with OK and Cancel, once the questions before it are answered.
-    pub(crate) fn ask(&mut self, text: String, then: Then) {
+    /// Asks `said` with OK and Cancel, once the questions before it are answered.
+    pub(crate) fn ask(&mut self, said: Message, then: Then) {
+        let Message { text, lists } = said;
         let msg = MsgBox::new(
             tr!("backuphost-reprise-settings"),
             msgbox::Fields {
                 text,
+                lists,
                 icon: self.display.icon.clone(),
                 buttons: vec![tr!("backuphost-ok"), tr!("backuphost-cancel")],
                 default: 0,
@@ -103,7 +112,7 @@ impl SettingsApp {
                     "backuphost-replace-question",
                     path = path.display().to_string()
                 );
-                self.ask(text, Then::Export(path));
+                self.ask(text.into(), Then::Export(path));
             }
             Pick::Export => self.export(&path),
             Pick::Import => match backup::read(&path) {

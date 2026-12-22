@@ -11,6 +11,9 @@ use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
+mod message;
+pub use message::{List, Message, cut};
+
 /// The first button's id. A one-button box is an OK box.
 pub const OK: &str = "btn0";
 
@@ -50,6 +53,8 @@ pub const WRAP_W: i32 = 360;
 pub struct Fields {
     /// May embed `\n`; each line is its own `LINE_H` row.
     pub text: String,
+    /// The lists in `text` ([`Message::lists`]).
+    pub lists: Vec<List>,
     /// 32x32, drawn at the left. `None` closes the column.
     pub icon: Option<Canvas>,
     /// Left to right.
@@ -70,6 +75,10 @@ pub struct Fields {
     /// The widest client width as drawn that the screen leaves, 0 for no limit. The text wraps
     /// at [`WRAP_W`] at the text size, or here where that is narrower.
     pub max_w: i32,
+    /// The tallest client height as drawn that the work area leaves, 0 for no limit. A box that
+    /// would be taller leaves out items of its `lists` and counts them; a text still too tall
+    /// after that loses rows before its last one.
+    pub max_h: i32,
     /// The buttons, by index, that wear the administrator shield before their label: those
     /// whose action asks for an administrator.
     pub shield: [bool; 3],
@@ -86,21 +95,48 @@ fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
 }
 
 /// The rows the text takes: each `\n` line, wrapped at its spaces where [`wrap_w`] leaves its
-/// ink too little room.
+/// ink too little room, and no more of them than [`Fields::max_h`] leaves room for.
 fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let (tx, step) = text_x(f);
-    let room = wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X);
+    let room = (wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X)).max(1);
     let text = text.lang_of(&f.text);
-    let mut out = Vec::new();
-    for line in f.text.split('\n') {
-        if text.ink_reach(line, false, px) > room {
-            let wrapped = crate::text::wrap(text, line, room.max(1), px);
-            out.extend(wrapped.into_iter().map(String::from));
-        } else {
-            out.push(line.to_string());
+    let wrapped = |body: &str| {
+        let mut out = Vec::new();
+        for line in body.split('\n') {
+            if text.ink_reach(line, false, px) > room {
+                let wrapped = crate::text::wrap(text, line, room, px);
+                out.extend(wrapped.into_iter().map(String::from));
+            } else {
+                out.push(line.to_string());
+            }
         }
+        out
+    };
+    let most = most_rows(f, u);
+    // Counting line breaks first spares measuring every name of a long list.
+    let fit = |t: &str| t.split('\n').count() <= most && wrapped(t).len() <= most;
+    let mut rows = match cut(&f.text, &f.lists, fit) {
+        Some(fewer) => wrapped(&fewer),
+        None => wrapped(&f.text),
+    };
+    if rows.len() > most {
+        // The last row stays: it counts what a list leaves out, or asks the question.
+        let last = rows.pop().filter(|_| most > 1);
+        rows.truncate(most - usize::from(last.is_some()));
+        if let Some(end) = rows.last_mut() {
+            *end = text.ellipsize(&format!("{end}..."), room, false, px).into();
+        }
+        rows.extend(last);
     }
-    out
+    rows
+}
+
+/// The most rows of text a box no taller than [`Fields::max_h`] holds, at least one.
+fn most_rows(f: &Fields, u: TextUnits) -> usize {
+    match f.max_h {
+        0 => usize::MAX,
+        h => ((u.within(h) - CLIENT_H) / LINE_H + 1).max(1) as usize,
+    }
 }
 
 /// The height `n` rows of text take: one row a line, never less than `min_text_h`.
@@ -624,6 +660,103 @@ mod tests {
             let ok = form.item(OK).unwrap().rect;
             assert_eq!(ok.x, (w - ok.width) / 2, "{pct}%: OK centres in the box");
         }
+    }
+
+    /// The client height a dialog of `theme` has left on a screen, over a taskbar.
+    fn room(theme: &Theme, (w, h): (i32, i32)) -> (i32, i32) {
+        use crate::frame::{Chrome, FrameGeometry};
+        let h = h - theme.text.len(40);
+        FrameGeometry::client_size_for_total(&theme.metrics, w, h, false, Chrome::DIALOG)
+    }
+
+    #[test]
+    fn a_long_list_is_cut_to_the_screen_and_counts_what_it_leaves_out() {
+        for (look, base) in crate::interfaces::every_look() {
+            for pct in [100, 200] {
+                let theme = base.with_text_size(pct);
+                let (u, px) = (theme.text, theme.fonts.size_px);
+                let text = TextRenderer::load(&theme.fonts);
+                for screen in [(1366, 768), (1024, 600)] {
+                    let (max_w, max_h) = room(&theme, screen);
+                    for (long, n) in [1, 8, 64, 500].map(|n| [(false, n), (true, n)]).concat() {
+                        let at = format!("{look} {pct}% on {screen:?}, {n} items, long {long}");
+                        let names: Vec<String> = (0..n)
+                            .map(|i| match long {
+                                true => format!("#{i:03}{}", "x".repeat(251)),
+                                false => format!("#{i:03}"),
+                            })
+                            .collect();
+                        let said = Message::list(&names, 0)
+                            .within(|items| format!("These items were not copied:\n\n{items}"));
+                        let whole = Fields {
+                            text: said.text,
+                            lists: said.lists,
+                            max_w,
+                            ..notfound()
+                        };
+                        let f = Fields {
+                            max_h,
+                            ..whole.clone()
+                        };
+                        let (w, h) = u.size(client(&f, &text, px, u));
+                        assert!(w <= max_w && h <= max_h, "{at}: {w}x{h} in {max_w}x{max_h}");
+                        let built = form(&f, &text, px, u);
+                        let all = (n < 500).then(|| lines(&whole, &text, px, u));
+                        let fits = (all.as_ref())
+                            .is_some_and(|all| u.len(CLIENT_H + extra_h(&f, all.len())) <= max_h);
+                        assert_eq!(
+                            Some(lines(&f, &text, px, u)) == all,
+                            fits,
+                            "{at}: a box that fits stays as it was"
+                        );
+
+                        let mut tree = crate::access::Tree::window("box", (w, h));
+                        built.drawn_with(&theme.paint());
+                        built.access(&mut tree, crate::access::ROOT, &text, px);
+                        let said = (tree.nodes())
+                            .filter_map(|(_, n)| tree.name_of(n))
+                            .find(|t| t.starts_with("These items"))
+                            .unwrap_or_else(|| panic!("{at}: the text has a node"));
+                        let shown = said.matches('#').count();
+                        assert!(shown > 0, "{at}: an item stays");
+                        assert_eq!(
+                            said.matches('x').count(),
+                            shown * if long { 251 } else { 0 },
+                            "{at}: every name shown is whole"
+                        );
+                        let count = match n - shown {
+                            0 => None,
+                            1 => Some("and 1 more item".to_string()),
+                            out => Some(format!("and {out} more items")),
+                        };
+                        assert_eq!(count.is_none(), fits, "{at}");
+                        if let Some(count) = count {
+                            assert!(said.ends_with(&count), "{at}: {said}");
+                        }
+
+                        let icon = built.rect("icon").expect("the icon");
+                        let ok = built.rect(OK).expect("the OK button");
+                        assert!(icon.y >= 0 && icon.bottom() <= h, "{at}: the icon");
+                        assert!(ok.y >= 0 && ok.bottom() <= h, "{at}: OK at {ok:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_too_tall_with_no_list_loses_rows_before_its_last() {
+        let (text, px) = rend();
+        let f = Fields {
+            text: format!("It failed:{}\nGo on?", "\nwhy".repeat(40)),
+            max_h: CLIENT_H + 4 * LINE_H,
+            ..notfound()
+        };
+        assert_eq!(
+            lines(&f, &text, px, TextUnits::ONE),
+            ["It failed:", "why", "why", "why...", "Go on?"]
+        );
+        assert_eq!(client(&f, &text, px, TextUnits::ONE).1, f.max_h);
     }
 
     fn needles() -> String {

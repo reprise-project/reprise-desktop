@@ -7,6 +7,7 @@
 //! back on top of the history. A new action drops the Redo list, as does an Undo that leaves
 //! nothing to redo (an item erased, a folder removed, a zip rewritten).
 
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::io;
@@ -928,7 +929,7 @@ pub struct Reversed {
     pub rewrote: Vec<(PathBuf, Rewrote)>,
     pub inverses: Vec<Undoable>,
     pub lost: bool,
-    pub unmerged: Vec<String>,
+    pub unmerged: Vec<Message>,
     /// A line per entry an Undo of a Restore's merge left where it found it.
     pub kept: Vec<String>,
 }
@@ -945,24 +946,21 @@ impl Reversed {
     }
 
     /// The warning box, title and text, naming what the steps left where they found it, if any.
-    pub fn unmerged_box(&self) -> Option<(String, String)> {
+    pub fn unmerged_box(&self) -> Option<(String, Message)> {
         let named = crate::ops::LeftOut::NAMED;
         let kept = (!self.kept.is_empty()).then(|| {
-            let mut lines = self.kept.iter().take(named).cloned().collect::<Vec<_>>();
-            if self.kept.len() > named {
-                lines.push(tr!("left-out-more", count = self.kept.len() - named));
-            }
-            tr!("undo-restore-part", items = lines.join("\n"))
+            let (shown, rest) = self.kept.split_at(self.kept.len().min(named));
+            Message::list(shown, rest.len()).within(|items| tr!("undo-restore-part", items = items))
         });
-        let texts: Vec<String> = self.unmerged.iter().cloned().chain(kept).collect();
-        (!texts.is_empty()).then(|| (tr!("undo-move-part-title"), texts.join("\n\n")))
+        let text = (self.unmerged.iter().cloned().chain(kept)).reduce(Message::then)?;
+        Some((tr!("undo-move-part-title"), text))
     }
 }
 
 /// The text naming what the Undo of a move from `into` to `from` left in `from` ([`Unmerged`]).
-fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> String {
+fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Message {
     let name = Path::new(from.file_name().unwrap_or_default());
-    let mut lines: Vec<String> = (stayed.named.iter())
+    let lines: Vec<String> = (stayed.named.iter())
         .map(|(p, why)| {
             let path = match p.as_os_str().is_empty() {
                 true => name.to_path_buf(),
@@ -975,29 +973,26 @@ fn unmerged_text(into: &Path, from: &Path, stayed: &crate::ops::Unmerged) -> Str
             }
         })
         .collect();
-    if stayed.more > 0 {
-        lines.push(tr!("left-out-more", count = stayed.more));
-    }
     let (folder, kept) = (
         into.to_string_lossy(),
         from.parent().unwrap_or(Path::new("/")),
     );
-    let (kept, items) = (kept.to_string_lossy(), lines.join("\n"));
-    match &stayed.stopped {
+    let kept = kept.to_string_lossy();
+    Message::list(&lines, stayed.more).within(|items| match &stayed.stopped {
         None => tr!(
             "undo-move-part",
             folder = folder.as_ref(),
             kept = kept.as_ref(),
-            items = items.as_str()
+            items = items
         ),
         Some(why) => tr!(
             "undo-move-stopped",
             folder = folder.as_ref(),
             why = why.as_str(),
             kept = kept.as_ref(),
-            items = items.as_str()
+            items = items
         ),
-    }
+    })
 }
 
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there

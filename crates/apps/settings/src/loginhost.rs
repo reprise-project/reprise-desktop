@@ -4,6 +4,7 @@
 use crate::registry::{self, Page};
 use crate::{SettingsApp, pages, take};
 use repriseapp::heads::Head;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use repriselogin::front::FINGERPRINT;
 use repriselogin::machine::{
@@ -105,7 +106,7 @@ enum Ended {
     Changed(Read),
 }
 
-type Read = Result<MachineConfig, String>;
+type Read = Result<MachineConfig, Message>;
 
 /// A save under way and the settings it sent.
 pub(crate) struct Saving {
@@ -277,7 +278,7 @@ fn read(path: &Path) -> Read {
 }
 
 /// [`read`], with the file's tag for the save that follows.
-fn read_tagged(path: &Path) -> Result<(MachineConfig, String), String> {
+fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
     let at = path.display();
     let utf8 = |b: Vec<u8>| match String::from_utf8(b) {
         Ok(t) => Ok(Some(t)),
@@ -292,7 +293,8 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), String> {
                 "loginhost-unreadable",
                 at = at.to_string(),
                 why = e.to_string()
-            ));
+            )
+            .into());
         }
     };
     let tag = file_tag(text.as_deref().map(str::as_bytes));
@@ -301,11 +303,13 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), String> {
         return Ok((config, tag));
     }
     log::warn!("{at}: {}", warnings.join("; "));
-    Err(tr!(
-        "loginhost-unusable",
-        at = at.to_string(),
-        warnings = warnings.join("\n")
-    ))
+    Err(Message::list(&warnings, 0).within(|warnings| {
+        tr!(
+            "loginhost-unusable",
+            at = at.to_string(),
+            warnings = warnings
+        )
+    }))
 }
 
 /// The picture at `path`, read as the user so the helper never opens a path of theirs, and
@@ -399,7 +403,7 @@ impl SettingsApp {
             return self.poll_fingerprint();
         }
         let loaded = read(&self.login_files.config).unwrap_or_else(|why| {
-            self.fail(&why);
+            self.fail_with(why);
             MachineConfig::default()
         });
         self.login = Some(Login {
@@ -615,7 +619,7 @@ impl SettingsApp {
         };
         let (_, warnings) = MachineConfig::parse(&l.want.to_toml());
         if !warnings.is_empty() {
-            self.fail(&format!("{}\n\n{}", not_saved(), warnings.join("\n")));
+            self.fail_with(Message::from(not_saved()).then(Message::list(&warnings, 0)));
             return false;
         }
         let (cfg, loaded, run, path) = (
@@ -699,10 +703,10 @@ impl SettingsApp {
                 self.login_reread(Ok(now.unwrap_or_else(|_| s.sent.clone())), unedited);
                 (true, None)
             }
-            Ended::Failed(why) => (false, Some(why)),
+            Ended::Failed(why) => (false, Some(why.into())),
             Ended::Dismissed => (false, None),
             Ended::Changed(now) => {
-                let why = now.as_ref().err().cloned().unwrap_or(changed());
+                let why = now.as_ref().err().cloned().unwrap_or(changed().into());
                 self.login_reread(now, true);
                 (false, Some(why))
             }
@@ -710,7 +714,7 @@ impl SettingsApp {
         if let Some(why) = why
             && !(s.quit && s.discard)
         {
-            self.fail(&why);
+            self.fail_with(why);
         }
         if saved && !s.discard && (s.again || s.quit) {
             self.apply_login();

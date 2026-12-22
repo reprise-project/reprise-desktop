@@ -236,7 +236,10 @@ impl SettingsApp {
                     Reply::redraw()
                 }
                 pages::REMOTE_REGENERATE => {
-                    self.ask(tr!("events-new-certificate-question"), Then::NewCertificate);
+                    self.ask(
+                        tr!("events-new-certificate-question").into(),
+                        Then::NewCertificate,
+                    );
                     Reply::redraw_all()
                 }
                 id if let Some(target) = fonthost::Target::of_button(id) => {

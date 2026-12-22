@@ -1,6 +1,7 @@
 //! How far a put or a removal has got: totals from a walk of its sources, bytes and items done,
 //! pause and cancel. The job's thread writes a [`Meter`]; the host reads a [`Snapshot`].
 
+use crate::ops::Why;
 use reprisekit::tr;
 use std::cell::RefCell;
 use std::ffi::OsStr;
@@ -35,6 +36,51 @@ pub enum Decision {
     Abort,
 }
 
+/// What stopped an item, for Skip All, which passes over a failure only of a cause it was picked at
+/// or one of the item's own ([`Meter::skips_all`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Cause {
+    /// The item itself; the next one may land.
+    Item = 1,
+    Full = 2,
+    ReadOnly = 4,
+    /// A drive or server that is gone or no longer answers.
+    Gone = 8,
+}
+
+impl Cause {
+    pub(crate) fn of(e: &std::io::Error) -> Cause {
+        fn errno(e: &std::io::Error) -> Option<i32> {
+            e.raw_os_error().or_else(|| {
+                let inner = e.get_ref()?;
+                (inner
+                    .downcast_ref()
+                    .or_else(|| inner.source()?.downcast_ref()))
+                .and_then(errno)
+            })
+        }
+        match errno(e) {
+            Some(libc::ENOSPC | libc::EDQUOT) => Cause::Full,
+            Some(libc::EROFS) => Cause::ReadOnly,
+            Some(
+                libc::EIO
+                | libc::ENODEV
+                | libc::ENXIO
+                | libc::ENOMEDIUM
+                | libc::ENOTCONN
+                | libc::ESTALE
+                | libc::ETIMEDOUT
+                | libc::ESHUTDOWN
+                | libc::EHOSTDOWN
+                | libc::EHOSTUNREACH
+                | libc::ENETUNREACH,
+            ) => Cause::Gone,
+            _ => Cause::Item,
+        }
+    }
+}
+
 /// The host's hold on the question a failed item asks: [`Asked::answer`] decides it, and dropping
 /// it unanswered decides [`Decision::Abort`], so a box lost on the way ends its job.
 #[derive(Debug)]
@@ -49,6 +95,15 @@ impl Asked {
         if let Some(m) = self.0.take() {
             m.decide(d);
         }
+    }
+
+    /// Skip this item and every later one that fails in this job ([`Meter::skips_all`]).
+    pub fn skip_all(self) {
+        if let Some(m) = &self.0 {
+            let causes = m.failing.load(Ordering::Relaxed) | Cause::Item as u8;
+            m.skip_all.fetch_or(causes, Ordering::Relaxed);
+        }
+        self.answer(Decision::Skip);
     }
 
     /// Whether it is the question of the job `meter` measures.
@@ -118,6 +173,10 @@ pub struct Meter {
     clear: Mutex<Vec<PathBuf>>,
     /// A failed item waits for a [`Decision`] instead of ending the job.
     asks: AtomicBool,
+    /// The [`Cause`]s the host picked Skip All for, as bits ([`Asked::skip_all`]).
+    skip_all: AtomicU8,
+    /// The [`Cause`] of the failure the job holds on.
+    failing: AtomicU8,
     /// The [`Decision`] on the failed item, 0 when none is asked for.
     decision: AtomicU8,
     /// Set by the job's thread as it goes to sleep in a wait ([`Meter::park`]), cleared by the
@@ -245,6 +304,18 @@ impl Meter {
         self.asks.load(Ordering::Relaxed)
     }
 
+    /// Whether an earlier Skip All covers the failure the job holds on: the host answers Skip
+    /// without asking its user, and names the item at the end. A full or read-only drive and one
+    /// that is gone ask again until Skip All is picked at that failure too.
+    pub fn skips_all(&self) -> bool {
+        self.skip_all.load(Ordering::Relaxed) & self.failing.load(Ordering::Relaxed) != 0
+    }
+
+    /// Whether Skip All covers a failure of `cause`.
+    pub(crate) fn skips(&self, cause: Cause) -> bool {
+        self.skip_all.load(Ordering::Relaxed) & cause as u8 != 0
+    }
+
     /// Answer the failed item the job holds on.
     pub fn decide(&self, d: Decision) {
         self.wake(|| self.decision.store(d as u8, Ordering::Relaxed));
@@ -255,8 +326,10 @@ impl Meter {
         self.decision.load(Ordering::Relaxed) == Decision::Pending as u8
     }
 
-    /// Mark the item that just failed as waiting for a [`Decision`], before the host hears of it.
-    pub(crate) fn ask(&self) {
+    /// Mark the item that just failed of `cause` as waiting for a [`Decision`], before the host
+    /// hears of it.
+    pub(crate) fn ask(&self, cause: Cause) {
+        self.failing.store(cause as u8, Ordering::Relaxed);
         if self.asks.load(Ordering::Relaxed) {
             self.decide(Decision::Pending);
         }
@@ -699,8 +772,8 @@ pub(crate) fn current() -> Option<Arc<Meter>> {
 }
 
 /// Asks the host about an entry of a folder copy that failed: the entry's source path and the
-/// error. Returns the host's [`Decision`].
-pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> Decision>;
+/// error. Returns the host's [`Decision`] and, for a Skip, how the put names the entry.
+pub(crate) type EntryAsk = Box<dyn Fn(&Path, std::io::Error) -> (Decision, Why)>;
 
 thread_local! {
     static ASK_ENTRY: RefCell<Option<EntryAsk>> = const { RefCell::new(None) };
@@ -731,7 +804,7 @@ pub(crate) fn shown_as<T>(access: &Path, shown: &Path, f: impl FnOnce() -> T) ->
 
 /// The host's answer about `from`, an entry of a folder copy that failed with `e`; `Err(e)` when
 /// this thread asks no one, and the copy fails whole.
-pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<Decision> {
+pub(crate) fn entry_failed(from: &Path, e: std::io::Error) -> std::io::Result<(Decision, Why)> {
     let shown = SHOWN.with_borrow(|s| {
         let (access, shown) = s.as_ref()?;
         Some(shown.join(from.strip_prefix(access).ok()?))
@@ -857,6 +930,41 @@ mod tests {
     use std::sync::mpsc::RecvTimeoutError;
 
     #[test]
+    fn skip_all_covers_a_full_drive_only_once_picked_at_one() {
+        let asked = |m: &Arc<Meter>, errno| {
+            m.ask(Cause::of(&std::io::Error::from_raw_os_error(errno)));
+            m.skips_all()
+        };
+        let m = Arc::new(Meter::default());
+        m.ask_on_failure();
+        assert!(!asked(&m, libc::ENOENT));
+        Asked::new(m.clone()).skip_all();
+        assert!(asked(&m, libc::EACCES) && asked(&m, libc::ENOENT));
+        for errno in [
+            libc::ENOSPC,
+            libc::EDQUOT,
+            libc::EROFS,
+            libc::EIO,
+            libc::ENODEV,
+        ] {
+            assert!(!asked(&m, errno), "{errno}");
+        }
+        asked(&m, libc::ENOSPC);
+        Asked::new(m.clone()).skip_all();
+        assert!(asked(&m, libc::EDQUOT) && asked(&m, libc::ENOENT));
+        assert!(!asked(&m, libc::EROFS));
+    }
+
+    #[test]
+    fn a_cause_is_read_through_the_name_of_an_entry() {
+        let full = || std::io::Error::from_raw_os_error(libc::ENOSPC);
+        let named = crate::ops::in_tree(Path::new("sub/a"), full());
+        assert_eq!(Cause::of(&named), Cause::Full);
+        assert_eq!(Cause::of(&std::io::Error::other(full())), Cause::Full);
+        assert_eq!(Cause::of(&std::io::Error::other("x")), Cause::Item);
+    }
+
+    #[test]
     fn a_walk_counts_files_and_links_and_their_bytes() {
         let t = tempfile::tempdir().unwrap();
         let d = t.path().join("d");
@@ -916,10 +1024,10 @@ mod tests {
     fn an_asked_question_dropped_unanswered_aborts_and_an_answer_stands() {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         drop(Asked::new(m.clone()));
         assert_eq!(m.decision(), Decision::Abort);
-        m.ask();
+        m.ask(Cause::Item);
         Asked::new(m.clone()).answer(Decision::Skip);
         assert_eq!(m.decision(), Decision::Skip);
     }
@@ -929,7 +1037,7 @@ mod tests {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
         assert!(!m.snapshot().asking);
-        m.ask();
+        m.ask(Cause::Item);
         assert!(m.snapshot().asking, "the failed item waits");
         Asked::new(m.clone()).answer(Decision::Skip);
         assert!(!m.snapshot().asking, "the answer lets the job go on");
@@ -1011,7 +1119,7 @@ mod tests {
         assert!(!m.parked());
 
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         let (task, done) = held(&m, Meter::decision);
         let n = switches_while_held(&task);
         assert!(
@@ -1044,7 +1152,7 @@ mod tests {
         m.set_phase(Phase::Copying);
         assert_eq!(m.snapshot().resumed, Some(began), "still the same run");
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         let (_, done) = held(&m, Meter::decision);
         parks(&m);
         m.decide(Decision::Skip);
@@ -1061,7 +1169,7 @@ mod tests {
     fn a_job_reads_unparked_from_the_store_that_wakes_it_until_it_parks_again() {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         let (_, done) = held(&m, Meter::decision);
         parks(&m);
         m.set_paused(true);
@@ -1095,7 +1203,7 @@ mod tests {
     fn wait_ended_by(end: impl FnOnce(&Arc<Meter>)) -> Result<Decision, RecvTimeoutError> {
         let m = Arc::new(Meter::default());
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         let (_, done) = held(&m, Meter::decision);
         std::thread::sleep(Duration::from_millis(100));
         end(&m);
@@ -1245,7 +1353,7 @@ mod tests {
         assert_eq!(done.recv_timeout(soon), Ok(true), "Resume lets it go");
 
         m.ask_on_failure();
-        m.ask();
+        m.ask(Cause::Item);
         let (_, done) = held(&m, Meter::decision);
         let n = switches_while_held(&watch_task);
         assert!(
