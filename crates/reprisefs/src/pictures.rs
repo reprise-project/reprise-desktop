@@ -1,6 +1,7 @@
 //! Wallpaper pictures: which files count and the order a slideshow folder
 //! takes them in. The compositor's slideshow and the Settings monitor both
-//! list a folder through [`in_folder`], so they agree on its first picture.
+//! list a folder through [`in_folder`], so they agree on its first picture; the
+//! Photos saver takes its subfolders' pictures too ([`under`]).
 //! The wallpaper slideshow and the Photos saver, full screen and in
 //! Settings' preview, pick the next one with [`next`].
 
@@ -51,16 +52,54 @@ pub fn is_picture(p: &Path) -> bool {
 /// The pictures straight inside `folder`, hidden files left out, in
 /// [`natural_key`] order of their names; none when it cannot be read.
 pub fn in_folder(folder: &Path) -> Vec<PathBuf> {
+    read(folder, |_| {})
+}
+
+/// [`in_folder`], handing `folders` each folder inside too, in no order, hidden ones and links left
+/// out.
+fn read(folder: &Path, mut folders: impl FnMut(PathBuf)) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut out: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
-        .map(|e| e.path())
-        .filter(|p| is_picture(p) && p.is_file())
-        .collect();
-    out.sort_by_cached_key(|p| (natural_key(&name(p)), p.clone()));
+    let mut out = Vec::new();
+    for e in entries.flatten() {
+        if e.file_name().as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let path = e.path();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            folders(path);
+        } else if is_picture(&path) && path.is_file() {
+            out.push(path);
+        }
+    }
+    sort(&mut out);
+    out
+}
+
+fn sort(paths: &mut [PathBuf]) {
+    paths.sort_by_cached_key(|p| (natural_key(&name(p)), p.clone()));
+}
+
+/// The most pictures [`under`] lists and the most folders it reads.
+const MOST_UNDER: usize = 10_000;
+
+/// The pictures in `folder` and in every folder under it: `folder`'s own first, then each
+/// level's, as [`in_folder`] orders them. Hidden folders and links to folders are left out. Ends
+/// early, with what it has, once `go_on` says no before a folder.
+pub fn under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    let mut at = 0;
+    while at < folders.len() && out.len() < MOST_UNDER && go_on() {
+        let mut inside = Vec::new();
+        out.extend(read(&folders[at], |f| inside.push(f)));
+        sort(&mut inside);
+        inside.truncate(MOST_UNDER.saturating_sub(folders.len()));
+        folders.extend(inside);
+        at += 1;
+    }
+    out.truncate(MOST_UNDER);
     out
 }
 
@@ -215,6 +254,35 @@ mod tests {
             ["B2.png", "b10.JPG", "c.dib"].map(|f| dir.join(f)),
             "no .gif, folder or hidden file; B2 before b10"
         );
+    }
+
+    #[test]
+    fn the_folders_under_a_folder_give_their_pictures_after_its_own() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        for f in ["2024/sea 10.jpg", "2024/sea 2.jpg", "2024/may/a.png"] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), b"").unwrap();
+        }
+        for f in ["2025", ".thumbs"] {
+            std::fs::create_dir(dir.join(f)).unwrap();
+            std::fs::write(dir.join(f).join("b.png"), b"").unwrap();
+        }
+        std::os::unix::fs::symlink(dir, dir.join("loop")).unwrap();
+        let in_order = [
+            "2024/sea 2.jpg",
+            "2024/sea 10.jpg",
+            "2025/b.png",
+            "2024/may/a.png",
+        ];
+        assert_eq!(under(dir, || true), in_order.map(|f| dir.join(f)));
+        std::fs::write(dir.join("z.png"), b"").unwrap();
+        assert_eq!(under(dir, || true)[0], dir.join("z.png"));
+        assert!(under(&dir.join("gone"), || true).is_empty());
+        let read = std::cell::Cell::new(0);
+        let twice = || read.replace(read.get() + 1) < 2;
+        let first_two = ["z.png", "2024/sea 2.jpg", "2024/sea 10.jpg"];
+        assert_eq!(under(dir, twice), first_two.map(|f| dir.join(f)));
     }
 
     fn list() -> Vec<PathBuf> {

@@ -85,7 +85,7 @@ The `ink`, `glow`, `sparks` and `neon` styles replace ripples with an interactiv
 
 `[screensaver] name` sets what `[idle] blank_after` starts: `blank` (default), `starfield`, `mystify`, `logo` or `photos`. `[idle] lock_after` locks underneath it. Fullscreen windows defer the screen saver, though lock, display off and suspend timers continue unless an app inhibits idle.
 
-Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` (defaults to Pictures) and `photo_seconds`. `photos` falls back to `blank` while locked.
+Tune savers with `speed` (1 to 10), `stars`, `shapes`, `cycle_colors`, `folder` (defaults to Pictures; its subfolders count too) and `photo_seconds`. `photos` falls back to `blank` while locked.
 
 ## Recording
 
