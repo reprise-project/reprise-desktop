@@ -103,7 +103,8 @@ impl Purpose {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extra {
     Nothing,
-    Remember,
+    /// Remember, ticked from the start when true.
+    Remember(bool),
     /// The seconds a screenshot waits after Take, starting at this many, 0 to
     /// [`repriseconf::config::SHOT_DELAY_MAX`].
     Delay(u8),
@@ -214,7 +215,10 @@ pub fn pick(
         parent,
         app: app.replace('\n', " "),
         preselect,
-        offer_remember: extra == Extra::Remember,
+        remember: match extra {
+            Extra::Remember(ticked) => Some(ticked),
+            _ => None,
+        },
         delay: match extra {
             Extra::Delay(s) => Some(s),
             _ => None,
@@ -300,7 +304,9 @@ struct Input {
     parent: Option<String>,
     app: String,
     preselect: Option<usize>,
-    offer_remember: bool,
+    /// Whether Remember starts ticked, where it is offered.
+    #[serde(default)]
+    remember: Option<bool>,
     /// The Delay box's first value, for a screenshot that offers one.
     #[serde(default)]
     delay: Option<u8>,
@@ -322,7 +328,7 @@ pub fn run_dialog() {
         parent,
         app,
         preselect,
-        offer_remember,
+        remember,
         delay,
         frame,
         rows,
@@ -334,7 +340,7 @@ pub fn run_dialog() {
         purpose,
         &rows,
         preselect,
-        offer_remember,
+        remember,
         delay,
         frame,
         app.trim(),
@@ -403,7 +409,7 @@ fn build_form(
     purpose: Purpose,
     rows: &[Row],
     preselect: Option<usize>,
-    offer_remember: bool,
+    remember: Option<bool>,
     delay: Option<u8>,
     frame: Option<bool>,
     app: &str,
@@ -433,13 +439,13 @@ fn build_form(
         ),
         Item::new("tree", TREE, Control::Tree(tree)),
     ]);
-    if offer_remember {
+    if let Some(checked) = remember {
         items.push(Item::new(
             "remember",
             REMEMBER,
             Control::Check {
                 label: tr!("remember-choice"),
-                checked: false,
+                checked,
                 enabled: true,
                 mixed: None,
             },
@@ -470,7 +476,7 @@ fn build_form(
             },
         ));
     }
-    let row = if offer_remember || delay.is_some() || frame.is_some() {
+    let row = if remember.is_some() || delay.is_some() || frame.is_some() {
         0
     } else {
         ROW
@@ -752,7 +758,7 @@ mod tests {
             parent: Some("h".into()),
             app: "Chromium".into(),
             preselect: Some(1),
-            offer_remember: false,
+            remember: None,
             delay: Some(4),
             frame: Some(true),
             rows: vec![Row {
@@ -838,7 +844,7 @@ mod tests {
                     purpose,
                     &rows(),
                     Some(1),
-                    remember,
+                    remember.then_some(false),
                     delay,
                     delay.map(|_| false),
                     "Chromium",
@@ -878,7 +884,7 @@ mod tests {
                         purpose,
                         &rows(),
                         Some(2),
-                        remember,
+                        remember.then_some(false),
                         delay,
                         frame,
                         "",
@@ -996,7 +1002,7 @@ mod tests {
                     Purpose::Screenshot,
                     &rows(),
                     Some(1),
-                    false,
+                    None,
                     Some(3),
                     Some(true),
                     "Chromium",
@@ -1065,7 +1071,7 @@ mod tests {
                     ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
                     let frame = delay.map(|_| false);
                     let form =
-                        build_form(purpose, &rows(), Some(1), false, delay, frame, "", |_| None);
+                        build_form(purpose, &rows(), Some(1), None, delay, frame, "", |_| None);
                     let mut p = prompt(purpose, rows(), form, None, None, Arc::default());
                     ctx.size = ctx.forms().text.size(p.size);
                     repriseapp::App::event(
@@ -1120,7 +1126,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             Some(1),
-            true,
+            Some(false),
             None,
             None,
             "Chromium",
@@ -1146,7 +1152,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             Some(1),
-            true,
+            Some(false),
             None,
             None,
             "Chromium",
@@ -1156,7 +1162,7 @@ mod tests {
             Purpose::Screenshot,
             &rows(),
             Some(1),
-            false,
+            None,
             Some(3),
             Some(false),
             "Chromium",
@@ -1202,16 +1208,9 @@ mod tests {
     #[test]
     fn the_share_prompt_names_only_the_kinds_listed() {
         let prompt = |rows: &[Row]| {
-            let f = build_form(
-                Purpose::Share,
-                rows,
-                None,
-                false,
-                None,
-                None,
-                "Meet",
-                |_| None,
-            );
+            let f = build_form(Purpose::Share, rows, None, None, None, None, "Meet", |_| {
+                None
+            });
             match f.item("prompt").map(|i| &i.control) {
                 Some(Control::Lines(lines)) => lines.concat(),
                 other => panic!("the prompt is lines, not {other:?}"),
@@ -1227,16 +1226,23 @@ mod tests {
     #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, false, None, None, "", |_| {
+            build_form(Purpose::Share, &rows(), None, None, None, None, "", |_| {
                 None
             })
             .checked("remember"),
             None
         );
         assert_eq!(
-            build_form(Purpose::Share, &rows(), None, true, None, None, "", |_| {
-                None
-            })
+            build_form(
+                Purpose::Share,
+                &rows(),
+                None,
+                Some(false),
+                None,
+                None,
+                "",
+                |_| { None }
+            )
             .checked("remember"),
             Some(false)
         );
@@ -1280,7 +1286,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             Some(1),
-            true,
+            Some(false),
             None,
             None,
             "",
@@ -1292,7 +1298,7 @@ mod tests {
             Purpose::Screenshot,
             &rows(),
             Some(1),
-            false,
+            None,
             Some(3),
             None,
             "",
@@ -1338,7 +1344,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             Some(1),
-            true,
+            Some(false),
             None,
             None,
             "",
@@ -1350,7 +1356,7 @@ mod tests {
             Purpose::Screenshot,
             &rows(),
             Some(1),
-            false,
+            None,
             Some(0),
             Some(true),
             "",
@@ -1395,7 +1401,7 @@ mod tests {
             Purpose::Screenshot,
             &rows(),
             Some(1),
-            false,
+            None,
             Some(0),
             Some(true),
             "",
@@ -1420,7 +1426,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             None,
-            false,
+            None,
             None,
             None,
             "Chromium",
@@ -1443,7 +1449,7 @@ mod tests {
             Purpose::Share,
             &rows(),
             Some(1),
-            false,
+            None,
             None,
             None,
             "Chromium",
@@ -1515,7 +1521,7 @@ mod tests {
             purpose,
             rows,
             Some(pick),
-            remember,
+            remember.then_some(false),
             delay,
             None,
             app,

@@ -226,7 +226,8 @@
         in the sharing indicator's menu, which offers it while the app's
         capture sessions live and a few seconds longer. The portal ends
         every share it still lets the app go on with. Sent on every
-        reprise_input_v1 of version 17 or later.
+        reprise_input_v1 of version 17 or later; a Stop picked while there
+        is none is sent on the next one as it is bound.
       </description>
       <arg name="app_id" type="string"/>
     </event>

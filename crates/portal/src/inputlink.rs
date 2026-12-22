@@ -17,6 +17,7 @@ use crate::inputproto::{
     reprise_shortcuts_v1::{self, RepriseShortcutsV1},
     reprise_x11_export_v1::{self, RepriseX11ExportV1},
 };
+use crate::stops::{self, Stops};
 use reprisekit::raster::Rect;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -27,7 +28,11 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_output, wl_registry, wl_seat::WlSeat};
+use wayland_client::protocol::{
+    wl_callback::{self, WlCallback},
+    wl_display, wl_output, wl_registry,
+    wl_seat::WlSeat,
+};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
 };
@@ -159,6 +164,8 @@ enum Cmd {
     Offer(u32, Vec<String>),
     Receive(u32, String, OwnedFd),
     DestroyClipboard(u32),
+    /// Answered once every event the compositor sent before it was read.
+    Sync(async_channel::Sender<()>),
 }
 
 struct Shared {
@@ -200,6 +207,7 @@ pub struct Link {
     /// The compositor tells of a Stop in the sharing menu (v17).
     tells_stops: bool,
     app_stops: async_channel::Receiver<String>,
+    stops: Stops,
 }
 
 /// One NotifyPointer call as a `reprise_keys_v1` request; distances are logical pixels.
@@ -442,7 +450,8 @@ impl Link {
         Link::start_on(conn, true)
     }
 
-    /// With `exit_when_lost`, a lost connection ends the process so its unit restarts it with a fresh link.
+    /// With `exit_when_lost`, a lost connection ends the process so its unit restarts it with a fresh link,
+    /// and the Stops outlive it.
     fn start_on(conn: Connection, exit_when_lost: bool) -> Result<Link, String> {
         let (globals, mut queue) =
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
@@ -484,7 +493,12 @@ impl Link {
         }
         let (changed_tx, changed_rx) = async_channel::bounded(1);
         let (stops_tx, stops_rx) = async_channel::unbounded();
+        let stops = match exit_when_lost {
+            true => Stops::kept(),
+            false => Stops::default(),
+        };
         let mut state = State {
+            display: conn.display(),
             input,
             xdg,
             outputs: Vec::new(),
@@ -500,6 +514,7 @@ impl Link {
             sandboxed_pending: BTreeSet::new(),
             sandboxed_changed: changed_tx,
             app_stopped: stops_tx,
+            stops: stops.clone(),
             shared: shared.clone(),
             registry: globals.registry().clone(),
         };
@@ -537,6 +552,7 @@ impl Link {
             sandboxed_changes: changed_rx,
             tells_stops,
             app_stops: stops_rx,
+            stops,
         };
         let dead = link.dead.clone();
         std::thread::Builder::new()
@@ -581,6 +597,27 @@ impl Link {
     /// The app ids the user stopped sharing with in the compositor's menu, for one listener.
     pub fn app_stops(&self) -> async_channel::Receiver<String> {
         self.app_stops.clone()
+    }
+
+    /// The same Stops, as the remembered permissions follow them.
+    pub fn stops(&self) -> &Stops {
+        &self.stops
+    }
+
+    /// Wait until every Stop the person made before now is in [`Link::stops`]; false when the
+    /// connection was lost first. An app can see its share end before the portal hears why.
+    pub async fn stops_heard(&self) -> bool {
+        if !self.tells_stops {
+            return true;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.send(Cmd::Sync(tx));
+        rx.recv().await.is_ok()
+    }
+
+    /// Whether `app`'s start from a remembered permission of `kind` asks.
+    pub async fn asks_again(&self, kind: stops::Kind, app: &str) -> bool {
+        !self.stops_heard().await || self.stops.asks(kind, app)
     }
 
     /// The screens the compositor made for the remote client while this portal holds lock mode;
@@ -768,6 +805,7 @@ fn wake_pair() -> std::io::Result<(UnixStream, UnixStream)> {
 }
 
 struct State {
+    display: wl_display::WlDisplay,
     input: RepriseInputV1,
     xdg: ZxdgOutputManagerV1,
     outputs: Vec<(wl_output::WlOutput, ZxdgOutputV1, Zone, bool)>,
@@ -785,6 +823,7 @@ struct State {
     sandboxed_pending: BTreeSet<String>,
     sandboxed_changed: async_channel::Sender<()>,
     app_stopped: async_channel::Sender<String>,
+    stops: Stops,
     shared: Arc<Mutex<Shared>>,
     registry: wl_registry::WlRegistry,
 }
@@ -831,6 +870,9 @@ impl State {
 
     fn handle(&mut self, qh: &QueueHandle<State>, cmd: Cmd) {
         match cmd {
+            Cmd::Sync(heard) => {
+                self.display.sync(qh, heard);
+            }
             Cmd::ConnectSender(fd, id, devices, owner) => {
                 let v = self.input.version();
                 let c = match owner {
@@ -1263,8 +1305,25 @@ impl Dispatch<RepriseInputV1, ()> for State {
                 state.shared.lock().unwrap().grants.grant(pid, now);
             }
             reprise_input_v1::Event::AppStopped { app_id } => {
+                // Here and not at the channel's end, so [`Link::stops_heard`] finds it.
+                state.stops.stop(&app_id);
                 let _ = state.app_stopped.try_send(app_id);
             }
+        }
+    }
+}
+
+impl Dispatch<WlCallback, async_channel::Sender<()>> for State {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        heard: &async_channel::Sender<()>,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            let _ = heard.try_send(());
         }
     }
 }
@@ -1720,6 +1779,21 @@ pub(crate) mod tests {
             }
         }
         bound
+    }
+
+    /// Go on answering the client's syncs until it hangs up.
+    pub(crate) fn answer_syncs(sock: &mut UnixStream) {
+        while let Ok((object, opcode, body)) = request(sock) {
+            answer_sync(sock, object, opcode, &body);
+        }
+    }
+
+    /// Answer a request that is a `wl_display.sync`.
+    pub(crate) fn answer_sync(sock: &mut UnixStream, object: u32, opcode: u32, body: &[u8]) {
+        if (object, opcode) == (1, 0) {
+            let callback = u32::from_ne_bytes(body[..4].try_into().unwrap());
+            send(sock, callback, 0, &0u32.to_ne_bytes());
+        }
     }
 
     /// A link that is no process's lifeline, on the client end of a fake compositor's socket.

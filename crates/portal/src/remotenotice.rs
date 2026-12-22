@@ -77,11 +77,7 @@ impl Notices {
                 (b.file.clone(), lines)
             };
             let Some(file) = file else { return };
-            let written = (file.parent().map_or(Ok(()), std::fs::create_dir_all))
-                .and_then(|()| reprisefs::ops::write_atomic(&file, text.as_bytes()));
-            if let Err(e) = written {
-                log::warn!("RemoteDesktop: {}: {e}", file.display());
-            }
+            crate::stops::write_state(&file, &text);
         })
     }
 
@@ -94,6 +90,12 @@ impl Notices {
         if self.0.lock().unwrap().forgotten.remove(app_id) {
             self.save().detach();
         }
+    }
+
+    /// As a click on Stop and forget leaves `app_id`.
+    #[cfg(test)]
+    pub(crate) fn forget_app(&self, app_id: &str) {
+        self.0.lock().unwrap().forgotten.insert(app_id.to_string());
     }
 
     /// Tell the user that `app_id`'s session `key` started from a remembered grant, in the

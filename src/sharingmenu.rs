@@ -573,6 +573,22 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_with_no_portal_connected_is_told_to_the_next_one_once() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        for id in ["obs", "firefox", "obs"] {
+            one_frame_cast(&mut h, id);
+            pick(&mut h.state, app(id));
+        }
+        let mut portal = h.connect_portal_capture(SIZE);
+        portal.hear_app_stops(&mut h);
+        assert_eq!(portal.app_stops(), ["firefox", "obs"]);
+        let mut next = h.connect_portal_capture(SIZE);
+        next.hear_app_stops(&mut h);
+        assert!(next.app_stops().is_empty());
+    }
+
+    #[test]
     fn an_apps_cast_is_shared_from_its_start_and_lights_the_dot_with_a_single_frame() {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);

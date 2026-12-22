@@ -3,6 +3,7 @@
 
 use crate::inputlink::{Link, LockScreenHandle, Owner, Pointer, live};
 use crate::inputproto::reprise_input_v1::Device;
+use crate::stops::Kind;
 use crate::wayland::Target;
 use crate::{
     CastState, RESPONSE_CANCELLED, RESPONSE_OK, RESPONSE_OTHER, SessionData, SessionKind, Sessions,
@@ -56,8 +57,7 @@ pub struct RemoteDesktop {
 pub type Ask = fn(
     crate::permit::Kind,
     &str,
-    bool,
-    bool,
+    crate::permit::Offers,
     Option<String>,
     Arc<AtomicBool>,
 ) -> crate::permit::RemoteAnswer;
@@ -384,7 +384,7 @@ impl RemoteDesktop {
             None => None,
         };
         let trusted = trust.is_some();
-        let (devices, restored, mut requested, asks_clipboard, restored_clipboard) = {
+        let (devices, restored, mut requested, asks_clipboard, restored_clipboard, target) = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&key).and_then(SessionData::remote_mut) else {
                 return (RESPONSE_OTHER, empty());
@@ -394,12 +394,22 @@ impl RemoteDesktop {
             }
             s.trusted = trusted;
             let asks = matches!(s.clipboard, crate::clipboard::Access::Asked);
-            (s.devices, s.restored, s.persist, asks, s.restored_clipboard)
+            let target = match &s.screencast.restore {
+                Some(crate::Restore::Remembered(t)) => Some(t.clone()),
+                _ => None,
+            };
+            (
+                s.devices,
+                s.restored,
+                s.persist,
+                asks,
+                s.restored_clipboard,
+                target,
+            )
         };
         // The server's own session syncs the clipboard itself.
         let offer_clipboard =
             asks_clipboard && !trusted && live(&self.link).is_some_and(Link::has_clipboard);
-        let mut clipboard = offer_clipboard && restored && restored_clipboard;
         if let Some(p) = options
             .get("persist_mode")
             .and_then(|v| u32::try_from(v).ok())
@@ -421,18 +431,54 @@ impl RemoteDesktop {
             )
         };
         let mut owner = None;
+        // The person's Stop leaves the permission remembered, and this start asks for it again.
+        let link = live(&self.link);
+        let mut stops = link.map_or(0, |l| l.stops().count(&app_id));
+        let asked_again = match link {
+            Some(l) if restored && !trusted => l.asks_again(Kind::Control, &app_id).await,
+            _ => false,
+        };
+        let restored = restored && !asked_again;
+        let shared = if restored_clipboard {
+            GRANT_CLIPBOARD
+        } else {
+            0
+        };
+        let whole = grant(devices | shared, target.as_ref());
+        // The frontend dropped the token as this start used it, so a Stop on the way leaves the
+        // permission here.
+        let hold_stopped = |link: Option<&Link>| {
+            if let Some(l) = link.filter(|_| restored && !trusted) {
+                (l.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
+            }
+        };
+        // An earlier start asked and was refused: the frontend has the grant no more.
+        let mut held = false;
+        if let Some(l) = link.filter(|_| !restored && !trusted) {
+            if asked_again {
+                (l.stops()).hold(Kind::Control, &app_id, Some(whole.clone()));
+            } else if self.notices.forgotten(&app_id) {
+                l.stops().hold(Kind::Control, &app_id, None);
+            } else {
+                held = l.stops().held(Kind::Control, &app_id).is_some();
+            }
+        }
+        let mut clipboard = offer_clipboard && restored && restored_clipboard;
         let mut remember = restored;
         if !restored && !trusted {
             let id = app_id.clone();
             let parent = owner.insert(resolve().await).handle.clone();
             let ask = self.ask;
+            let offers = crate::permit::Offers {
+                remember: (requested > 0).then_some(asked_again || held),
+                clipboard: offer_clipboard.then_some(asked_again && restored_clipboard),
+            };
             let session = Some((&self.sessions, key.as_str()));
             let answer = request.ask(session, move |c| {
                 ask(
                     crate::permit::Kind::RemoteControl(crate::permit::Devices::from_mask(devices)),
                     &id,
-                    requested > 0,
-                    offer_clipboard,
+                    offers,
                     parent,
                     c,
                 )
@@ -444,6 +490,7 @@ impl RemoteDesktop {
                 return (RESPONSE_CANCELLED, empty());
             }
             clipboard = offer_clipboard && answer.clipboard;
+            stops = live(&self.link).map_or(0, |l| l.stops().count(&app_id));
             match answer.answer {
                 crate::permit::Answer::Allow { remember: r } => {
                     remember = r;
@@ -511,6 +558,7 @@ impl RemoteDesktop {
                     live(&self.link),
                     &self.screens,
                     None,
+                    Kind::Control,
                 )
                 .await
                 {
@@ -518,11 +566,29 @@ impl RemoteDesktop {
                         streams = st.streams;
                         kept = st.remembered;
                     }
-                    Err(code) => return (code, empty()),
+                    Err(code) => {
+                        hold_stopped(live(&self.link));
+                        return (code, empty());
+                    }
                 }
             }
         }
-        if request.closed() {
+        let stopped = match live(&self.link) {
+            Some(l) if !trusted => {
+                l.stops_heard().await;
+                let allowed = remember && !restored;
+                !request.closed() && !l.stops().begin(Kind::Control, &app_id, stops, allowed)
+            }
+            _ => false,
+        };
+        if (asked_again || held)
+            && !remember
+            && let Some(l) = live(&self.link)
+        {
+            l.stops().hold(Kind::Control, &app_id, None);
+        }
+        if stopped || request.closed() {
+            hold_stopped(live(&self.link));
             let casts = (self.sessions.lock().unwrap().get_mut(&key))
                 .and_then(SessionData::remote_mut)
                 .map(|s| std::mem::take(&mut s.screencast.casts));
@@ -558,7 +624,7 @@ impl RemoteDesktop {
             let show = (self.notices.clone()).show(conn.clone(), sessions, key, app_id.clone());
             zruntime::spawn(show).detach();
         }
-        let kept_clipboard = if restored {
+        let kept_clipboard = if restored || asked_again && !offer_clipboard {
             restored_clipboard
         } else {
             clipboard
@@ -853,8 +919,7 @@ mod tests {
     fn never_asked(
         _: crate::permit::Kind,
         _: &str,
-        _: bool,
-        _: bool,
+        _: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
@@ -864,8 +929,7 @@ mod tests {
     fn allowed(
         _: crate::permit::Kind,
         _: &str,
-        _: bool,
-        _: bool,
+        _: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
@@ -875,8 +939,7 @@ mod tests {
     fn allowed_once(
         _: crate::permit::Kind,
         _: &str,
-        _: bool,
-        _: bool,
+        _: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
@@ -981,6 +1044,8 @@ mod tests {
         noted: Noted,
         closed: Closed,
         table: Table,
+        stops: crate::stops::Stops,
+        notices: crate::remotenotice::Notices,
         /// Each request on a keys object: opcode and body.
         keys_heard: KeysHeard,
         /// The data control requests the fake compositor heard: object, opcode and body.
@@ -1066,12 +1131,14 @@ mod tests {
             frontend.set(client.unique_name().map(|n| n.to_string()));
             let sessions = Sessions::default();
             let notices = crate::remotenotice::Notices::default();
+            let link = link_on(ours);
+            let stops = link.stops().clone();
             let portal = zbus::connection::Builder::address(bus.1.as_str())
                 .serve_at(
                     crate::PATH,
                     RemoteDesktop {
                         sessions: sessions.clone(),
-                        link: Some(link_on(ours)),
+                        link: Some(link),
                         frontend: frontend.clone(),
                         notices: notices.clone(),
                         ask,
@@ -1101,7 +1168,8 @@ mod tests {
                 .await
                 .unwrap();
             let _ = frontend.conn.set(portal.clone());
-            let watch = crate::remotenotice::watch(portal.clone(), sessions.clone(), notices);
+            let watch =
+                crate::remotenotice::watch(portal.clone(), sessions.clone(), notices.clone());
             zruntime::spawn(watch).detach();
             Desk {
                 _bus: bus,
@@ -1112,6 +1180,8 @@ mod tests {
                 noted,
                 closed,
                 table,
+                stops,
+                notices,
                 keys_heard,
                 clipboard_heard,
                 compositor,
@@ -1451,6 +1521,8 @@ mod tests {
         outputs: Vec<crate::wayland::OutputInfo>,
         listings: Mutex<u32>,
         casts: Mutex<Vec<Target>>,
+        /// Where the person stops [`APP`] as a cast starts.
+        stopped: Option<crate::stops::Stops>,
     }
 
     impl crate::Screens for FakeScreens {
@@ -1468,7 +1540,7 @@ mod tests {
             _: crate::picker::Turn<'static>,
             _: &str,
             _: Vec<crate::picker::Entry>,
-            _: bool,
+            _: crate::Offer,
             _: Option<String>,
             _: Arc<AtomicBool>,
         ) -> Option<(Target, bool)> {
@@ -1483,6 +1555,9 @@ mod tests {
             _: String,
         ) -> Result<crate::cast::Cast, String> {
             self.casts.lock().unwrap().push(target.clone());
+            if let Some(s) = &self.stopped {
+                s.stop(APP);
+            }
             Ok(crate::cast::Cast::idle(target, None, 7))
         }
     }
@@ -1508,8 +1583,21 @@ mod tests {
     /// token restores [`SHARED`], on a desk of `outputs`: Start's code, the listings, the targets
     /// cast and the windows exported to the compositor. None without a dbus-daemon.
     fn restored_start(iface: &str, outputs: &[&str]) -> Option<(u32, u32, Vec<Target>, Vec<u32>)> {
+        Some(restored_start_with(iface, outputs, false)?.0)
+    }
+
+    /// As [`restored_start`], stopped as its cast starts when `stopped`; its Stops too.
+    #[allow(clippy::type_complexity)]
+    fn restored_start_with(
+        iface: &str,
+        outputs: &[&str],
+        stopped: bool,
+    ) -> Option<((u32, u32, Vec<Target>, Vec<u32>), crate::stops::Stops)> {
         use crate::inputlink::tests::fake_x11_exports_until;
         let bus = crate::lockmode::tests::bus()?;
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let compositor = fake_x11_exports_until(theirs, LAST_EXPORT);
+        let link = link_on(ours);
         let screens = Arc::new(FakeScreens {
             outputs: (outputs.iter())
                 .map(|name| crate::wayland::OutputInfo {
@@ -1521,10 +1609,8 @@ mod tests {
                 .collect(),
             listings: Mutex::default(),
             casts: Mutex::default(),
+            stopped: stopped.then(|| link.stops().clone()),
         });
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let compositor = fake_x11_exports_until(theirs, LAST_EXPORT);
-        let link = link_on(ours);
         let started = zbus::block_on(async {
             let client = crate::lockmode::tests::connect(&bus).await;
             let frontend = crate::Frontend::default();
@@ -1594,7 +1680,25 @@ mod tests {
         let exported = compositor.join().unwrap();
         let listings = *screens.listings.lock().unwrap();
         let casts = screens.casts.lock().unwrap().clone();
-        Some((started, listings, casts, exported))
+        let stops = link.stops().clone();
+        Some(((started, listings, casts, exported), stops))
+    }
+
+    #[test]
+    fn a_stop_on_the_way_of_a_remembered_start_refuses_it_and_keeps_the_permission() {
+        let screen = Target::Output(SHARED.into());
+        let whole = grant(DEVICE_KEYBOARD | DEVICE_POINTER, Some(&screen));
+        for (iface, kind, kept) in [
+            ("ScreenCast", Kind::Screen, crate::lastpick::encode(&screen)),
+            ("RemoteDesktop", Kind::Control, whole),
+        ] {
+            let Some((went, stops)) = restored_start_with(iface, &[SHARED], true) else {
+                return;
+            };
+            assert_eq!(went.0, RESPONSE_CANCELLED, "{iface}");
+            assert!(stops.asks(kind, APP), "{iface}");
+            assert_eq!(stops.held(kind, APP), Some(kept), "{iface}");
+        }
     }
 
     /// A restored share whose screen is still there casts it with no picker, so its X11 parent is
@@ -1867,8 +1971,7 @@ mod tests {
     fn noted_allowed(
         _: crate::permit::Kind,
         _: &str,
-        _: bool,
-        _: bool,
+        _: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
@@ -1915,14 +2018,136 @@ mod tests {
         });
     }
 
+    const STOPPED: &str = "org.example.Stopped";
+    /// What each permit box for [`STOPPED`] offered.
+    static STOPPED_OFFERS: Mutex<Vec<crate::permit::Offers>> = Mutex::new(Vec::new());
+
+    /// The permit box: dismissed the first time, then allowed with Remember.
+    fn dismissed_then_allowed(
+        _: crate::permit::Kind,
+        _: &str,
+        offers: crate::permit::Offers,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> crate::permit::RemoteAnswer {
+        let mut asked = STOPPED_OFFERS.lock().unwrap();
+        asked.push(offers);
+        answered(match asked.len() {
+            1 => crate::permit::Answer::Dismissed,
+            _ => crate::permit::Answer::Allow { remember: true },
+        })
+    }
+
+    #[test]
+    fn a_stop_makes_the_next_remembered_control_ask_and_an_allow_brings_the_grant_back() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::on(bus, dismissed_then_allowed, &[]).await;
+            let remembered = grant(DEVICE_POINTER | GRANT_CLIPBOARD, None);
+            let start = async |n, token: bool| {
+                let token = token.then_some(remembered.as_str());
+                let (request, path) = desk.select(n, STOPPED, token).await;
+                let none: HashMap<&str, Variant<'_>> = HashMap::new();
+                let body = (&request, &path, STOPPED, "", &none);
+                let (code, mut results): (u32, HashMap<String, OwnedVariant>) =
+                    desk.call("Start", &body).await;
+                let token = results.remove("restore_data");
+                let kept = token.as_ref().and_then(|t| our_grant(t, STOPPED));
+                (code, kept)
+            };
+            let asked = || STOPPED_OFFERS.lock().unwrap().len();
+            let whole = Some((DEVICE_POINTER | GRANT_CLIPBOARD, None));
+            // The frontend dropped the token as the refused start used it, so the third one has none.
+            // Its box says nothing of the clipboard, so neither does its grant.
+            let unshared = Some((DEVICE_KEYBOARD | DEVICE_POINTER, None));
+            assert_eq!(start(1, true).await, (RESPONSE_OK, whole.clone()));
+            assert_eq!(asked(), 0);
+            desk.stops.stop(STOPPED);
+            assert_eq!(start(2, true).await, (RESPONSE_CANCELLED, None));
+            assert_eq!(start(3, false).await, (RESPONSE_OK, unshared));
+            let offers = crate::permit::Offers {
+                remember: Some(true),
+                clipboard: None,
+            };
+            assert_eq!(*STOPPED_OFFERS.lock().unwrap(), [offers; 2]);
+            assert_eq!(start(4, true).await, (RESPONSE_OK, whole));
+            assert_eq!(asked(), 2, "remembered as before");
+        });
+    }
+
+    #[test]
+    fn a_control_allowed_without_remember_leaves_the_apps_other_permissions_asking() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::on(bus, allowed_once, &[]).await;
+            desk.stops.stop(APP);
+            assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK);
+            assert!(desk.stops.asks(Kind::Control, APP));
+            let held = desk.stops.held(Kind::Control, APP);
+            assert_eq!(held, None, "not to be remembered any more");
+        });
+    }
+
+    /// What each box [`dismissed`] offered.
+    static DISMISSED_OFFERS: Mutex<Vec<crate::permit::Offers>> = Mutex::new(Vec::new());
+
+    /// The permit box, dismissed.
+    fn dismissed(
+        _: crate::permit::Kind,
+        _: &str,
+        offers: crate::permit::Offers,
+        _: Option<String>,
+        _: Arc<AtomicBool>,
+    ) -> crate::permit::RemoteAnswer {
+        DISMISSED_OFFERS.lock().unwrap().push(offers);
+        answered(crate::permit::Answer::Dismissed)
+    }
+
+    #[test]
+    fn a_held_grant_ticks_the_clipboard_only_with_its_token_and_goes_as_the_app_is_forgotten() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::on(bus, dismissed, &[]).await;
+            let screen = Target::Output(SHARED.into());
+            let remembered = grant(DEVICE_POINTER | GRANT_CLIPBOARD, Some(&screen));
+            let offered = async |n, token: Option<&str>| {
+                let (request, path) = desk.select(n, APP, token).await;
+                desk.request_clipboard(n).await.unwrap();
+                let none: HashMap<&str, Variant<'_>> = HashMap::new();
+                let body = (&request, &path, APP, "", &none);
+                let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                    desk.call("Start", &body).await;
+                assert_eq!(code, RESPONSE_CANCELLED);
+                let last = DISMISSED_OFFERS.lock().unwrap().pop().unwrap();
+                (last.remember, last.clipboard)
+            };
+            desk.stops.stop(APP);
+            let token = Some(remembered.as_str());
+            assert_eq!(offered(1, token).await, (Some(true), Some(true)));
+            assert_eq!(offered(2, None).await, (Some(true), Some(false)));
+            assert_eq!(
+                desk.stops.held(Kind::Control, APP),
+                Some(remembered.clone())
+            );
+            desk.notices.forget_app(APP);
+            assert_eq!(offered(3, token).await, (Some(false), Some(false)));
+            assert_eq!(desk.stops.held(Kind::Control, APP), None, "its screen too");
+        });
+    }
+
     static FIRST_BOX: crate::tests::Gate = crate::tests::Gate::new();
 
     /// The permit box, answering Allow once the test opens [`FIRST_BOX`].
     fn allowed_when_opened(
         _: crate::permit::Kind,
         _: &str,
-        _: bool,
-        _: bool,
+        _: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
@@ -1980,12 +2205,11 @@ mod tests {
     fn allowed_sharing(
         _: crate::permit::Kind,
         app_id: &str,
-        _: bool,
-        offer_clipboard: bool,
+        offers: crate::permit::Offers,
         _: Option<String>,
         _: Arc<AtomicBool>,
     ) -> crate::permit::RemoteAnswer {
-        (CLIPBOARD_OFFERED.lock().unwrap()).push((app_id.to_string(), offer_clipboard));
+        (CLIPBOARD_OFFERED.lock().unwrap()).push((app_id.to_string(), offers.clipboard.is_some()));
         crate::permit::RemoteAnswer {
             answer: crate::permit::Answer::Allow { remember: false },
             clipboard: [SHARING, SHARING_TOO].contains(&app_id),
