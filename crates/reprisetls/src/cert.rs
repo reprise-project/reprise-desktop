@@ -122,10 +122,16 @@ fn load_or_create_with(
 
 /// Replace the certificate in `dir` with a new one.
 pub fn regenerate(dir: &Path) -> io::Result<Identity> {
+    regenerate_for(dir, hostname())
+}
+
+/// [`regenerate`] for the computer `host`. A DNS name in a certificate is ASCII, so any other
+/// `host` is only its subject name.
+fn regenerate_for(dir: &Path, host: String) -> io::Result<Identity> {
     let key =
         rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).map_err(io::Error::other)?;
-    let host = hostname();
-    let mut params = rcgen::CertificateParams::new(vec![host.clone()]).map_err(io::Error::other)?;
+    let names: Vec<String> = host.is_ascii().then(|| host.clone()).into_iter().collect();
+    let mut params = rcgen::CertificateParams::new(names).map_err(io::Error::other)?;
     // A client shows the subject name when it asks to trust the certificate.
     params.distinguished_name = rcgen::DistinguishedName::new();
     (params.distinguished_name).push(rcgen::DnType::CommonName, host);
@@ -375,15 +381,16 @@ mod tests {
 
     #[test]
     fn a_new_certificate_is_named_after_the_computer() {
-        let dir = tempfile::tempdir().unwrap();
-        regenerate(dir.path()).unwrap();
-        let cert = CertificateDer::from_pem_file(dir.path().join(CERT)).unwrap();
-        // DER of the commonName attribute: its OID, then a UTF8String of the name.
-        let host = hostname();
-        let mut name = vec![0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, host.len() as u8];
-        name.extend(host.as_bytes());
-        let found = cert.windows(name.len()).filter(|w| *w == name).count();
-        assert_eq!(found, 2, "issuer and subject");
+        for host in ["studio", "stúdió"] {
+            let dir = tempfile::tempdir().unwrap();
+            regenerate_for(dir.path(), host.into()).unwrap();
+            let cert = CertificateDer::from_pem_file(dir.path().join(CERT)).unwrap();
+            // DER of the commonName attribute: its OID, then a UTF8String of the name.
+            let mut name = vec![0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, host.len() as u8];
+            name.extend(host.as_bytes());
+            let found = cert.windows(name.len()).filter(|w| *w == name).count();
+            assert_eq!(found, 2, "{host} as issuer and subject");
+        }
     }
 
     #[test]
