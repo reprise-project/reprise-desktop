@@ -267,7 +267,7 @@ impl KeyFilter {
             return (Verdict::Swallow, fx);
         }
         if k.pressed && self.cfg.slow_keys {
-            if !self.pending.iter().any(|p| p.0 == k.code) {
+            if !self.waits(k.code) {
                 self.pending.push((k.code, now));
             }
             return (Verdict::Swallow, fx);
@@ -319,6 +319,11 @@ impl KeyFilter {
             self.shortcut(Aid::SlowKeys, &mut fx);
         }
         fx
+    }
+
+    /// Whether SlowKeys holds a press of `code` back.
+    fn waits(&self, code: u32) -> bool {
+        self.pending.iter().any(|p| p.0 == code)
     }
 
     fn delay(&self) -> u64 {
@@ -620,12 +625,16 @@ impl State {
             pressed: k.pressed,
         };
         let now = self.aids_now();
-        let held = &mut self.key_input.aids.held_from;
-        held.retain(|h| h.0 != code);
-        if k.pressed {
-            held.push((code, self.inputproto.source, self.inputproto.session));
+        let aids = &mut self.key_input.aids;
+        let waited = aids.filter.waits(code);
+        let (verdict, fx) = aids.filter.key(key, now);
+        if aids.filter.waits(code) != waited {
+            aids.held_from.retain(|h| h.0 != code);
+            if !waited {
+                let from = (code, self.inputproto.source, self.inputproto.session);
+                aids.held_from.push(from);
+            }
         }
-        let (verdict, fx) = self.key_input.aids.filter.key(key, now);
         self.key_input.aids.resync |= fx.mods_changed;
         if fx.chord_taken {
             self.key_input.chord.spoil();
@@ -757,9 +766,9 @@ impl State {
     fn aids_effects(&mut self, fx: Effects) {
         for code in fx.accept {
             // The aids' timer runs as Other; a press it lets through counts as where it came
-            // from, else as the computer's keyboard's, the only one the aids see in lock mode.
+            // from, else as an unknown app's.
             let held = self.key_input.aids.held_from.iter().find(|h| h.0 == code);
-            let (source, session) = held.map_or((self.inputproto.source, None), |h| (h.1, h.2));
+            let (source, session) = held.map_or((InputSource::App, None), |h| (h.1, h.2));
             let source = match source {
                 InputSource::Other => InputSource::Physical,
                 s => s,
