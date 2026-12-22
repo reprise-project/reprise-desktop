@@ -3461,9 +3461,9 @@ impl Explorer {
         if let Some(shortcut) = it.shortcut.as_deref() {
             let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
             let by_type = self.opening(true, open);
-            let open = move || match Self::shortcut_opens(&shortcut, &terminal) {
+            let open = move || match shortcut.opens(&terminal) {
                 Some(doc) => Opened::Target(doc.file.clone(), Box::new(by_type(doc, how))),
-                None => Opened::Open(Self::open_for(&shortcut, &terminal)),
+                None => Opened::Open(shortcut.opening(&terminal)),
             };
             return self.open_off_loop(it.path, open, ctx);
         }
@@ -3726,8 +3726,31 @@ impl Explorer {
     }
 
     /// What opening a file comes to, for a listing thread: [`Explorer::open_file`]'s reading of it,
-    /// and with `exec` a folder a document shortcut names opens in Explorer.
+    /// and with `exec` a launcher the person allowed launches and a folder a document shortcut
+    /// names opens in Explorer.
     fn opening(
+        &mut self,
+        exec: bool,
+        open: ScriptOpen,
+    ) -> impl FnOnce(reprisefs::apps::Document, Confirm) -> Opened + Send + 'static {
+        let by_type = self.by_type(exec, open);
+        let terminal = repriseconf::current().terminal.clone();
+        move |doc: reprisefs::apps::Document, how: Confirm| {
+            use reprisefs::apps::{Reached, reached};
+            if !exec {
+                return by_type(doc, how);
+            }
+            match reached(doc.clone(), &terminal) {
+                Reached::Shortcut(open) => Opened::Open(open),
+                Reached::File(to) if to.file != doc.file => {
+                    Opened::Target(to.file.clone(), Box::new(by_type(to, how)))
+                }
+                Reached::File(to) => by_type(to, how),
+            }
+        }
+    }
+
+    fn by_type(
         &mut self,
         exec: bool,
         open: ScriptOpen,

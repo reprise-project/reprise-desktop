@@ -404,6 +404,32 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
     }
 }
 
+/// A shortcut to a launcher the person allowed launches it, as its own icon does.
+#[test]
+fn a_shortcut_to_an_allowed_launcher_launches_it() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let real = std::fs::canonicalize(dir.path()).expect("canonical");
+    let tool = real.join("Tool.desktop");
+    let text = |exec: &str| format!("[Desktop Entry]\nType=Application\nName=T\nExec={exec}\n");
+    if reprisefs::apps::write_launcher(&tool, &text("/bin/sh --go")).is_err() {
+        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
+        return;
+    }
+    let exec = format!("xdg-open {}", tool.display());
+    reprisefs::apps::write_launcher(&real.join("To.desktop"), &text(&exec)).expect("write");
+    let mut ctx = test_ctx();
+    for name in ["Tool.desktop", "To.desktop"] {
+        let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
+        let i = (ex.items.iter())
+            .position(|it| it.path.ends_with(name))
+            .expect("listed");
+        ex.sv.selection.set_only(Some(i));
+        let reply = ex.run(Command::Open, &mut ctx);
+        assert_eq!(reply.spawn, [["/bin/sh", "--go"]], "{name}");
+        assert!(ex.dialog().is_none(), "{name}: no box");
+    }
+}
+
 #[test]
 fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused() {
     let dir = tempfile::tempdir().expect("a temp dir");

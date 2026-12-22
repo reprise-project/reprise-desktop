@@ -263,8 +263,8 @@ impl State {
     }
 
     /// Open `path` in `with`, else its type's default program, asking first as security.md
-    /// "Launchers and scripts" says; a launcher not allowed to launch yet asks with
-    /// [`Dialog::ask_launcher`] unless `with` names a program. The disk checks run off the loop.
+    /// "Launchers and scripts" says; without `with`, a launcher allowed to launch does, and one not
+    /// allowed yet asks with [`Dialog::ask_launcher`]. The disk checks run off the loop.
     pub(crate) fn open_document(
         &mut self,
         path: &Path,
@@ -287,6 +287,19 @@ impl State {
         let open = self.config.script_open;
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
+            let doc = match with
+                .is_none()
+                .then(|| apps::reached(doc.clone(), &terminal))
+            {
+                Some(apps::Reached::File(doc)) => doc,
+                Some(apps::Reached::Shortcut(opening)) => {
+                    return Box::new(move |state: &mut State| match opening {
+                        Ok(opening) => state.spawn_opening_activated(&opening),
+                        Err(refused) => state.exec_refused(&refused),
+                    });
+                }
+                None => doc,
+            };
             let path = doc.file.clone();
             if with.is_none() && path.is_dir() {
                 return Box::new(move |state: &mut State| {
