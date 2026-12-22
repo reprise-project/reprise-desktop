@@ -115,6 +115,8 @@ impl Notes {
             keysym::END | keysym::KP_END if k.mods.ctrl => Some(MultiKey::DocEnd { select }),
             keysym::RETURN | keysym::KP_ENTER => Some(MultiKey::Enter),
             keysym::TAB => Some(MultiKey::Tab),
+            // A note has no menu bar for Alt+letter to reach.
+            _ if k.mods.alt && matches!(k.edit, Some(EditKey::Insert(_))) => None,
             _ => k.edit.clone().map(MultiKey::Edit),
         };
         match key {
