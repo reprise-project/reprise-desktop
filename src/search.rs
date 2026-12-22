@@ -6,6 +6,7 @@
 
 use reprisekit::calc;
 use reprisekit::i18n::Separators;
+use reprisekit::names::fold;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,7 +46,7 @@ pub fn rank_apps(
     files: &HashMap<DesktopId, EntryFile>,
     max: usize,
 ) -> Vec<usize> {
-    let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names));
+    let by_names = rank_programs(query, apps, |i| apps[i].search_names());
     let (by_starts, loose): (Vec<usize>, Vec<usize>) = (by_names.into_iter())
         .partition(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
     with_terms(
@@ -56,6 +57,28 @@ pub fn rank_apps(
         files,
         max,
     )
+}
+
+/// The entries `query` finds by one of their `names`, best first. Of equally good matches
+/// ([`reprisekit::fuzzy::tier`]) an entry named just `query` leads, then Reprise's own, then the
+/// shorter name.
+pub(crate) fn rank_programs<'a, N: Iterator<Item = &'a str>>(
+    query: &str,
+    apps: &[AppEntry],
+    names: impl Fn(usize) -> N,
+) -> Vec<usize> {
+    let mut found = reprisekit::fuzzy::rank_any(query, (0..apps.len()).map(&names));
+    let typed = fold(query.trim());
+    found.sort_by_cached_key(|&i| {
+        let tier = names(i).filter_map(|n| reprisekit::fuzzy::tier(query, n));
+        let named = apps[i].search_names().any(|n| fold(n) == typed);
+        (
+            std::cmp::Reverse(tier.max()),
+            !named,
+            !reprisefs::apps::is_own(&apps[i]),
+        )
+    });
+    found
 }
 
 /// The shown entries of `by_names`, then those `query` word-starts a keyword or the desktop file
@@ -71,7 +94,7 @@ pub(crate) fn with_terms(
 ) -> Vec<usize> {
     let with_id = query.trim().chars().count() >= ID_MIN_QUERY;
     let terms = |i: usize| terms(&apps[i], files.get(&apps[i].id), with_id);
-    let by_terms = reprisekit::fuzzy::rank_any(query, (0..apps.len()).map(terms))
+    let by_terms = rank_programs(query, apps, terms)
         .into_iter()
         .filter(|&i| terms(i).any(|n| word_starts(query, n)));
     let mut seen = vec![false; apps.len()];
@@ -1144,6 +1167,57 @@ mod tests {
         ];
         let none = HashMap::new();
         assert_eq!(rank_apps("calc", &apps, &none, 8), [1, 0, 2]);
+    }
+
+    #[test]
+    fn of_equally_good_matches_reprises_own_programs_lead() {
+        let apps = [
+            installed("qt5ct.desktop", "Qt5 Settings"),
+            installed("qt6ct.desktop", "Qt6 Settings"),
+            installed("reprise-settings.desktop", "Reprise Settings"),
+            installed("org.example.Reset.desktop", "Reset Tings"),
+        ];
+        let none = HashMap::new();
+        assert_eq!(rank_apps("settings", &apps, &none, 8)[..3], [2, 0, 1]);
+        assert_eq!(
+            rank_apps("qt5 settings", &apps, &none, 8)[0],
+            0,
+            "a better match by another program still leads"
+        );
+    }
+
+    #[test]
+    fn a_program_named_just_what_was_typed_leads_reprises_own() {
+        let apps = [
+            installed("reprise-notes.desktop", "Notes Board"),
+            installed("org.gnome.Notes.desktop", "Notes"),
+            installed("org.example.Notebook.desktop", "Note"),
+        ];
+        let none = HashMap::new();
+        assert!(reprisefs::apps::is_own(&apps[0]));
+        assert_eq!(rank_apps("notes", &apps, &none, 8), [1, 0]);
+        assert_eq!(rank_apps("not", &apps, &none, 8), [0, 2, 1]);
+    }
+
+    #[test]
+    fn of_programs_found_by_an_equal_keyword_reprises_own_lead() {
+        let apps = [
+            app("Vim", true),
+            installed("reprise-notepad.desktop", "Notepad"),
+        ];
+        let file = |keyword: &str| EntryFile {
+            path: "/x.desktop".into(),
+            subtitle: None,
+            comment: String::new(),
+            keywords: vec![keyword.to_string()],
+            generic_names: Vec::new(),
+            linked: false,
+        };
+        let files = HashMap::from([
+            (apps[0].id.clone(), file("Text")),
+            (apps[1].id.clone(), file("Text Editor")),
+        ]);
+        assert_eq!(rank_apps("text", &apps, &files, 8), [1, 0]);
     }
 
     #[test]

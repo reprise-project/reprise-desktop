@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::search::{
-    Found, Picked, SearchOwner, calc_icon, calc_row, rank_settings, settings_first, with_terms,
+    Found, Picked, SearchOwner, calc_icon, calc_row, rank_programs, rank_settings, settings_first,
+    with_terms,
 };
 
 use super::lists::{app_icon, unread};
@@ -25,7 +26,7 @@ pub(super) fn panel_matches(
     files: &HashMap<DesktopId, EntryFile>,
     max: usize,
 ) -> Vec<usize> {
-    let by_names = reprisekit::fuzzy::rank_any(query, apps.iter().map(AppEntry::search_names))
+    let by_names = rank_programs(query, apps, |i| apps[i].search_names())
         .into_iter()
         .filter(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
     with_terms(by_names, std::iter::empty(), query, apps, files, max)
