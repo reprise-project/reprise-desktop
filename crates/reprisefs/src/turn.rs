@@ -162,7 +162,11 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
     });
     match changed {
         true => Err(NotTurned::Changed),
-        false => Ok(written.map(|()| Replaced { read: was, left })?),
+        false => Ok(written.map(|()| Replaced {
+            path: path.to_path_buf(),
+            read: was,
+            left,
+        })?),
     }
 }
 
@@ -312,7 +316,7 @@ mod tests {
         let undos = SharedUndo::at(t.path().join("undo"));
         undos.push(rename(&a, &b));
         let turned = turn_all(std::slice::from_ref(&b), true);
-        let ids = turned.replaced[0];
+        let ids = &turned.replaced[0];
         assert_ne!(ids.read, ids.left, "the turn puts a new file at the name");
         assert_eq!(crate::undo::file_id(&b), Some(ids.left));
         undos.push_turned(turned.undos, &turned.replaced);
@@ -376,6 +380,44 @@ mod tests {
         assert_eq!(step(&undos, false), None, "the turn");
         assert!(step(&undos, false).is_some(), "the rename");
         assert!(b.exists() && !a.exists());
+    }
+
+    /// The file system gives the turned picture the inode a file renamed earlier had, gone from the
+    /// name since.
+    #[test]
+    fn a_foreign_file_turned_onto_a_reused_inode_is_refused_by_the_older_rename() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&b, jpeg()).unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        let turned = turn_all(std::slice::from_ref(&b), true);
+        undos.push(Undoable::Rename {
+            from: a.clone(),
+            to: b.clone(),
+            id: Some(turned.replaced[0].left),
+        });
+        undos.push_turned(turned.undos, &turned.replaced);
+        assert_eq!(step(&undos, false), None, "the turn");
+        assert!(step(&undos, false).is_some(), "the rename");
+        assert!(b.exists() && !a.exists());
+    }
+
+    #[test]
+    fn a_rename_made_while_the_rest_of_a_rotate_runs_undoes() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&a, jpeg()).unwrap();
+        let undos = SharedUndo::at(t.path().join("undo"));
+        let turned = turn_all(std::slice::from_ref(&a), true);
+        let renamed = rename(&a, &b);
+        undos.push(renamed);
+        undos.push_turned(turned.undos, &turned.replaced);
+        assert!(
+            step(&undos, false).is_some(),
+            "the turn, its picture renamed"
+        );
+        assert_eq!(step(&undos, false), None, "the rename");
+        assert_eq!(facing(&a), Some(Orient::CW));
     }
 
     #[test]

@@ -640,16 +640,32 @@ impl Undoable {
     }
 
     /// Points each of its moves, renames and new files that names the file `r` read at the one `r`
-    /// left at its path.
-    fn follow_turn(&mut self, r: Replaced) {
+    /// left. `at` is the turned picture's path once this ran, and becomes its path before. One that
+    /// names the id of the file `r` left at that path names a file gone by then, whose id the file
+    /// system gave out again: it takes no item from here on.
+    fn follow_turn(&mut self, r: &Replaced, at: &mut PathBuf) {
         match self {
-            Undoable::Move { id, .. } | Undoable::Rename { id, .. } | Undoable::New(_, id)
-                if *id == Some(r.read) =>
-            {
-                *id = Some(r.left);
+            Undoable::Move { to, id, .. }
+            | Undoable::Rename { to, id, .. }
+            | Undoable::New(to, id) => {
+                if *id == Some(r.left) && to == at {
+                    *id = Some(NO_FILE);
+                } else if *id == Some(r.read) {
+                    *id = Some(r.left);
+                }
             }
-            Undoable::Batch(items) => items.iter_mut().for_each(|i| i.follow_turn(r)),
+            Undoable::Batch(items) => {
+                (items.iter_mut().rev()).for_each(|i| i.follow_turn(r, at));
+            }
             _ => {}
+        }
+        if let Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } = self
+            && let Ok(rest) = at.strip_prefix(to)
+        {
+            *at = match rest.as_os_str().is_empty() {
+                true => from.clone(),
+                false => from.join(rest),
+            };
         }
     }
 
@@ -953,9 +969,10 @@ pub struct Rewrote {
     pub left: ZipFile,
 }
 
-/// A picture's turn in its file: the file it read, and the one it left at its path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A picture's turn in its file: the picture's path, the file it read, and the one it left there.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replaced {
+    pub path: PathBuf,
     pub read: FileId,
     pub left: FileId,
 }
@@ -1384,6 +1401,9 @@ impl Fnv {
     }
 }
 
+/// No file's id: an entry that names it refuses every item, where one that names none checks none.
+const NO_FILE: FileId = (u64::MAX, u64::MAX);
+
 /// `path`'s own [`FileId`], a link's rather than its target's.
 pub fn file_id(path: &Path) -> Option<FileId> {
     let meta = std::fs::symlink_metadata(path).ok()?;
@@ -1536,11 +1556,14 @@ impl UndoStack {
 
     /// Lets each entry that names a file one of `replaced` read take the one it left for the same
     /// item, on both lists. `replaced` is in the order the turns ran and is followed once: a later
-    /// turn may leave its file on the inode an earlier one freed.
+    /// turn may leave its file on the inode an earlier one freed. A turn that wrote in place left
+    /// the file it read.
     fn follow_turns(&mut self, replaced: &[Replaced]) {
-        for r in replaced {
-            (self.entries.iter_mut()).for_each(|(_, e)| e.follow_turn(*r));
-            (self.redo.iter_mut()).for_each(|e| e.item.follow_turn(*r));
+        for r in replaced.iter().filter(|r| r.read != r.left) {
+            let mut at = r.path.clone();
+            (self.entries.iter_mut().rev()).for_each(|(_, e)| e.follow_turn(r, &mut at));
+            let mut at = r.path.clone();
+            (self.redo.iter_mut().rev()).for_each(|e| e.item.follow_turn(r, &mut at));
         }
     }
 
