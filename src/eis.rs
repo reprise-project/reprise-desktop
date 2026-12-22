@@ -76,6 +76,8 @@ pub struct EisClient {
     present: bool,
     /// The app id the portal named for an app's sender, "" when it named none.
     app: String,
+    /// `answer_prompts`: the person let the app's session answer permission prompts.
+    answers_prompts: bool,
     allowed: BitFlags<DeviceCapability>,
     pub capture: Option<CaptureId>,
     context: eis::Context,
@@ -114,6 +116,14 @@ impl EisClient {
     /// The app id the portal named, "" when it named none.
     pub fn app(&self) -> &str {
         &self.app
+    }
+
+    pub fn answers_prompts(&self) -> bool {
+        self.answers_prompts
+    }
+
+    pub fn answer_prompts(&mut self, allow: bool) {
+        self.answers_prompts = allow;
     }
 
     /// Whose input this sender's is: the remote desktop server's when `present`, else an app's.
@@ -155,6 +165,11 @@ impl EisState {
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.clients.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn clients(&self) -> &[EisClient] {
+        &self.clients
     }
 
     pub fn get(&self, id: EisId) -> Option<&EisClient> {
@@ -450,6 +465,7 @@ impl State {
             kind,
             present: present && kind == Kind::Sender,
             app,
+            answers_prompts: false,
             allowed: allowed_caps(devices),
             capture,
             context,

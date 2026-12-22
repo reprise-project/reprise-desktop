@@ -9,6 +9,7 @@
 //! icon at (12, 12), two text lines from x 54 on lines 12 and 38, and accept
 //! and cancel buttons at the bottom right.
 
+use crate::inputlink::Asks;
 use repriseapp::formscroll;
 use repriseapp::keys::form_input;
 use repriseapp::{App, Ctx, Event, Reader, Reply, Waker, WinId};
@@ -26,24 +27,26 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-/// Run our own binary with `args`, write `input` to its stdin and return its
-/// stdout once it exits 0. None when it fails to start or exits non-zero, or
-/// when `cancel` is set (a frontend Close), which kills it. Blocks until the child is gone.
-pub fn run(args: &[&str], input: &str, cancel: &AtomicBool) -> Option<String> {
-    run_cmd(own_exe(), args, input, None, cancel)
+/// Where [`run_toml`] tells of its prompts; the portal sets it as it starts.
+static LINK: OnceLock<crate::inputlink::Link> = OnceLock::new();
+
+/// Tell the compositor behind `link` of the prompts from here on.
+pub fn tell(link: crate::inputlink::Link) {
+    let _ = LINK.set(link);
 }
 
-/// `run`, keeping stdin open: `input` and each document arriving on `updates`
-/// are written with a trailing NUL until the child exits or the sender drops.
+/// [`run_toml`] for a text `input` and a box only the person answers, keeping stdin open: `input`
+/// and each document arriving on `updates` are written with a trailing NUL until the child exits
+/// or the sender drops.
 pub fn run_live(
     args: &[&str],
     input: &str,
     updates: Receiver<String>,
     cancel: &AtomicBool,
 ) -> Option<String> {
-    run_cmd(own_exe(), args, input, Some(updates), cancel)
+    run_cmd(own_exe(), args, input, Some(updates), None, cancel)
 }
 
 /// Our running image through /proc/self/exe, which still execs after an
@@ -54,19 +57,22 @@ fn own_exe() -> Command {
     cmd
 }
 
-/// `run` for any command. Stdout is read on a thread so a large answer never
-/// stalls the child; with `updates`, stdin stays open as in `run_live`.
+/// [`run_toml`] for any command. Stdout is read on a thread so a large answer never
+/// stalls the child; with `updates`, stdin stays open as in `run_live`. The compositor is told
+/// what the child `asks` while it runs.
 fn run_cmd(
     mut cmd: Command,
     args: &[&str],
     input: &str,
     updates: Option<Receiver<String>>,
+    asks: Option<Asks>,
     cancel: &AtomicBool,
 ) -> Option<String> {
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = spawn_tied(cmd)
         .map_err(|e| log::warn!("dialog {args:?}: {e}"))
         .ok()?;
+    let told = (LINK.get().zip(asks)).and_then(|(l, asks)| l.describe_prompt(child.id(), asks));
     let mut stdin = child.stdin.take();
     if let Some(s) = stdin.as_mut() {
         let _ = s.write_all(input.as_bytes());
@@ -113,6 +119,7 @@ fn run_cmd(
             Err(_) => return None,
         }
     };
+    drop(told);
     let out = reader.join().ok()?.ok()?;
     status.success().then_some(out)
 }
@@ -217,15 +224,20 @@ impl Parent {
     }
 }
 
+/// Run our own binary with `args`, write `input` to its stdin as TOML and return its stdout once
+/// it exits 0. None when it fails to start or exits non-zero, or when `cancel` is set (a frontend
+/// Close), which kills it. `asks` is what the prompt asks, None for one only the person answers.
+/// Blocks until the child is gone.
 pub fn run_toml<T: serde::Serialize>(
     args: &[&str],
     input: &T,
+    asks: Option<Asks>,
     cancel: &AtomicBool,
 ) -> Option<String> {
     let text = toml::to_string(input)
         .map_err(|e| log::warn!("dialog {args:?} input: {e}"))
         .ok()?;
-    run(args, &text, cancel)
+    run_cmd(own_exe(), args, &text, None, asks, cancel)
 }
 
 pub fn read_input<T: serde::de::DeserializeOwned>() -> Option<T> {
@@ -751,7 +763,7 @@ mod tests {
         std::thread::spawn(move || {
             let mut cmd = Command::new("sh");
             cmd.args(["-c", "head -c 300000 /dev/zero | tr '\\0' a"]);
-            let out = run_cmd(cmd, &[], "", None, &AtomicBool::new(false));
+            let out = run_cmd(cmd, &[], "", None, None, &AtomicBool::new(false));
             let _ = tx.send(out.map(|s| s.len()));
         });
         let got = rx.recv_timeout(std::time::Duration::from_secs(10));
@@ -789,6 +801,7 @@ mod tests {
             &[],
             "first",
             Some(rx),
+            None,
             &AtomicBool::new(false),
         )
         .unwrap();

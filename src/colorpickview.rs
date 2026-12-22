@@ -16,6 +16,7 @@ use smithay::reexports::wayland_server::Resource;
 use std::time::Instant;
 
 use crate::compositor::State;
+use crate::inputproto::PickData;
 use crate::inputproto::proto::reprise_color_pick_v1::RepriseColorPickV1;
 use crate::output::upload_scaled;
 use crate::raster::{Canvas, Rect};
@@ -54,6 +55,14 @@ impl ColorPickView {
     fn armed(&self, now: Instant) -> bool {
         self.opened
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+    }
+
+    /// The app id of the app that asked for it, where the portal gave one.
+    pub(crate) fn asker_app(&self) -> Option<&str> {
+        match &self.asker {
+            Asker::Portal(r) => PickData::asker_of(r),
+            Asker::Bind => None,
+        }
     }
 
     /// Whether a portal opened it for an app.
@@ -440,6 +449,34 @@ mod tests {
             h.state.panels.colorpick.is_none(),
             "an app's right click cancels"
         );
+    }
+
+    #[test]
+    fn a_session_let_to_answer_prompts_picks_a_colour_for_another_app() {
+        use crate::consent::answering::Portal;
+        use wayland_client::Proxy;
+        const DESK: &str = "org.example.Desk";
+        for (asker, may) in [("org.example.Chat", true), (DESK, false), ("", false)] {
+            let mut h = crate::harness::Harness::new();
+            h.output("o", 800, 600);
+            let mut portal = Portal::new(&mut h);
+            let keys = portal.session(&mut h, DESK, true);
+            let pick = portal.input.pick_color(&portal.c.qh(), ());
+            pick.asker(asker.into());
+            h.roundtrip(&mut portal.c);
+            // The harness takes no stills, so the picker opens over one made here.
+            let object = (portal.c.server)
+                .object_from_protocol_id(&h.state.dh, pick.id().protocol_id())
+                .expect("the portal's object");
+            let r = h.state.layout_box(None);
+            let still = flat((r.width, r.height), 0xff11_2233);
+            (h.state).show_color_pick(vec![(r, still)], Asker::Portal(object));
+            let v = h.state.panels.colorpick.as_mut().expect("open");
+            v.opened = Some(Instant::now() - CONSENT_ARM);
+            portal.click(&mut h, &keys, (50, 50));
+            assert_eq!(h.state.panels.colorpick.is_none(), may, "{asker:?}");
+            assert_eq!(crate::promptnotice::is_up(&h.state), !may, "{asker:?}");
+        }
     }
 
     #[test]

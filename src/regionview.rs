@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use crate::compositor::State;
 use crate::input::Hit;
+use crate::inputproto::PickData;
 use crate::inputproto::proto::reprise_area_pick_v1::RepriseAreaPickV1;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
@@ -51,6 +52,17 @@ impl RegionView {
     pub(crate) fn armed(&self, now: Instant) -> bool {
         self.opened
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
+    }
+
+    /// The app id of the app that asked for it, where the portal gave one.
+    pub(crate) fn asker_app(&self) -> Option<&str> {
+        PickData::asker_of(self.asker.as_ref()?)
+    }
+
+    /// The overlay as it is [`CONSENT_ARM`] after it opened.
+    #[cfg(test)]
+    pub(crate) fn arm(&mut self) {
+        self.opened = Some(Instant::now() - CONSENT_ARM);
     }
 
     /// Whether a program asked for it, through the portal or over the bus.

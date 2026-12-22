@@ -25,6 +25,10 @@ permit-remote-note-pointer = It will be able to click as if you did.
 permit-remote-note-both = It will be able to type and click as if you did.
 # A check box under the note, off until ticked.
 permit-share-clipboard = Share the &clipboard
+# A check box under "Share the clipboard", off until ticked, with the line under it that says what
+# it risks. "It" is the program that asks for remote control.
+permit-answer-prompts = Let it also answer &permission prompts
+permit-answer-prompts-note = It can then allow other programs to share your screen, for example.
 permit-screenshot-title = Screenshot
 permit-screenshot-prompt = { $who } wants to take a picture of your screen.
 permit-screenshot-note = It will get a copy of everything the screen shows.
@@ -99,6 +103,7 @@ access-cancel = _Cancel
 remote-notice-unknown = An application is controlling this computer
 remote-notice-named = { $name } is controlling this computer
 remote-notice-body = You allowed this before and ticked Remember this choice.
+remote-notice-body-prompts = You allowed this before and ticked Remember this choice. It can also answer permission prompts.
 remote-notice-forget = Stop and forget
 
 ## Email

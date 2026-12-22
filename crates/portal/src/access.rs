@@ -59,6 +59,7 @@ impl Access {
     ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedVariant>)> {
         let asker = self.frontend.check(&hdr).await?;
         let mut input = Input::from_call(None, title, subtitle, body, &options);
+        let id = app_id.clone();
         let owner = (&self.link, parent_window.as_str());
         let out = crate::with_owned_request(
             server,
@@ -68,7 +69,7 @@ impl Access {
             owner,
             move |parent, cancel| {
                 input.parent = parent;
-                ask(&input, cancel)
+                ask(&input, Some(&id), cancel)
             },
         )
         .await?;
@@ -331,9 +332,11 @@ impl Input {
     }
 }
 
-/// Show the prompt and wait for it; a cancel kills it. Blocks.
-pub(crate) fn ask(input: &Input, cancel: Arc<AtomicBool>) -> Output {
-    dialog::run_toml(&["--access"], input, &cancel)
+/// Show the prompt for the app `asker`, None for a box only the person answers, and wait for it;
+/// a cancel kills it. Blocks.
+pub(crate) fn ask(input: &Input, asker: Option<&str>, cancel: Arc<AtomicBool>) -> Output {
+    let asks = asker.map(|a| crate::inputlink::Asks::Permission(a.into()));
+    dialog::run_toml(&["--access"], input, asks, &cancel)
         .and_then(|out| {
             toml::from_str(&out)
                 .map_err(|e| log::warn!("access answer: {e}"))

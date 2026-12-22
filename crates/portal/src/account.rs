@@ -47,7 +47,7 @@ impl Account {
                 let (id, shown, owner) = (app_id.clone(), me.clone(), parent.handle.clone());
                 let asked = request.ask(None, move |cancel| {
                     let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
-                    access::ask(&input(&who, owner, &reason, &shown), cancel)
+                    access::ask(&input(&who, owner, &reason, &shown), Some(&id), cancel)
                 });
                 asked.await
             }

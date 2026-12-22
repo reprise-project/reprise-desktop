@@ -2932,6 +2932,8 @@ pub mod input_client {
 }
 
 wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_v1::RepriseInputV1);
+wc::delegate_noop!(ClientSide: ignore input_client::reprise_prompt_v1::ReprisePromptV1);
+wc::delegate_noop!(ClientSide: ignore input_client::reprise_color_pick_v1::RepriseColorPickV1);
 
 pub mod on_top_client {
     pub mod __interfaces {

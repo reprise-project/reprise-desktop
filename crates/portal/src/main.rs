@@ -984,6 +984,8 @@ pub(crate) struct Offer {
     /// The remembered target of a share the person stopped: picked, with Remember ticked, as the
     /// dialog opens.
     kept: Option<Target>,
+    /// The picture is one a remote control start shares.
+    kind: stops::Kind,
 }
 
 /// Where Start lists what a share can pick from, asks for it and casts it: [`LiveScreens`] in the
@@ -1037,10 +1039,15 @@ impl Screens for LiveScreens {
             true => picker::Extra::Remember(kept.is_some()),
             false => picker::Extra::Nothing,
         };
+        let asks = match offer.kind {
+            stops::Kind::Screen => inputlink::Asks::Permission(app_id.into()),
+            stops::Kind::Control => inputlink::Asks::Control(app_id.into()),
+        };
         let picked = picker::pick(
             turn,
             picker::Purpose::Share,
             &crate::remotedesktop::display_name(app_id),
+            asks,
             entries,
             preselect,
             extra,
@@ -1143,6 +1150,7 @@ pub(crate) async fn pick_and_cast(
     let picking = screens.clone();
     let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
     let offer = Offer {
+        kind,
         remember: persist_mode > 0,
         kept,
     };
@@ -2156,6 +2164,9 @@ fn main() {
             None
         }
     };
+    if let Some(l) = &link {
+        dialog::tell(l.clone());
+    }
     let background_link = link.clone();
     let stops_link = link.clone();
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
@@ -2198,6 +2209,7 @@ fn main() {
         inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
         zruntime::spawn(remotenotice::watch(conn.clone(), sessions.clone(), notices)).detach();
+        zruntime::spawn(remotenotice::watch_grants(conn.clone(), sessions.clone())).detach();
         zruntime::spawn(inhibit::run_idle(conn.clone(), idle)).detach();
         let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();

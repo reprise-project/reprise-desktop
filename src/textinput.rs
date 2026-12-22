@@ -960,7 +960,10 @@ impl KeyboardGrab<State> for SplitGrab {
                     data.ime.vk.app_keys.clear();
                     data.ime.vk.app_im = im;
                 }
-                let session = data.inputproto.session;
+                // An echo of the key's last press may still come: two sessions' key is neither's.
+                let last = data.ime.vk.app_keys.get(&keycode);
+                let session = (data.inputproto.session)
+                    .filter(|s| last.is_none_or(|k| k.session == Some(*s)));
                 let key = AppKey {
                     session,
                     held: true,
