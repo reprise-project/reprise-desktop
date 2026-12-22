@@ -1110,7 +1110,7 @@ impl State {
         ti.with_active_text_input(|_, _| active = true);
         if !active
             || self.seat.input_method().keyboard_grabbed()
-            || self.keys_go_to_a_locked_pointer()
+            || self.keys_go_to_a_constrained_pointer()
         {
             self.end_client_compose();
             return false;
@@ -2534,24 +2534,30 @@ mod compose_tests {
     }
 
     #[test]
-    fn a_window_that_locks_the_pointer_hears_every_key() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.compose = Some(crate::compose::table_of("<a> <b> : \"é\" eacute\n"));
-        let mut c = h.connect();
-        c.text_input();
-        let t = h.map_toplevel(&mut c, "test.game", 300, 200);
-        enable(&mut h, &mut c);
-        let (x, y) = h.state.win(t.id).unwrap().surface_origin();
-        h.pointer_to(f64::from(x + 50), f64::from(y + 50));
-        h.lock_pointer(&mut c, t, false, (50.0, 50.0));
-        h.state.refresh_constraint();
-        assert!(h.state.keys_go_to_a_locked_pointer());
-        c.side.keys.clear();
-        tap(&mut h, &mut c, &[KEY_A, KEY_B]);
-        let taps = [KEY_A, KEY_B].map(|k| [(k, true), (k, false)]).concat();
-        assert_eq!(c.side.keys, taps);
-        assert_eq!(c.side.text_commits, [""; 0]);
+    fn a_window_that_locks_or_confines_the_pointer_hears_every_key() {
+        for locks in [true, false] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            h.state.compose = Some(crate::compose::table_of("<a> <b> : \"é\" eacute\n"));
+            let mut c = h.connect();
+            c.text_input();
+            let t = h.map_toplevel(&mut c, "test.game", 300, 200);
+            enable(&mut h, &mut c);
+            let (x, y) = h.state.win(t.id).unwrap().surface_origin();
+            h.pointer_to(f64::from(x + 50), f64::from(y + 50));
+            if locks {
+                h.lock_pointer(&mut c, t, false, (50.0, 50.0));
+            } else {
+                h.confine_pointer(&mut c, t);
+            }
+            h.state.refresh_constraint();
+            assert!(h.state.keys_go_to_a_constrained_pointer(), "locks: {locks}");
+            c.side.keys.clear();
+            tap(&mut h, &mut c, &[KEY_A, KEY_B]);
+            let taps = [KEY_A, KEY_B].map(|k| [(k, true), (k, false)]).concat();
+            assert_eq!(c.side.keys, taps, "locks: {locks}");
+            assert_eq!(c.side.text_commits, [""; 0], "locks: {locks}");
+        }
     }
 
     #[test]
