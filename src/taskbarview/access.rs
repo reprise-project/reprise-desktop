@@ -34,7 +34,8 @@ impl State {
             }
             [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
             many => {
-                let name = crate::taskbar::group_name(&self.app_index, &many[0].app_id());
+                let app = crate::taskbar::group_app(&self.app_index, many.iter().copied());
+                let name = crate::taskbar::group_name(&self.app_index, &app);
                 let active = many.iter().any(|w| live(w));
                 Some((crate::taskbar::group_title(&name, many.len()).0, active))
             }
