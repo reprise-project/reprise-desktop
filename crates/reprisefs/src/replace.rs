@@ -475,49 +475,83 @@ pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
 const SAME_MAX: u64 = 256 << 20;
 const SAME_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// One of the two files [`same_contents`] compares, handed from one read of it to the next.
+pub struct Part {
+    file: std::fs::File,
+    seen: Seen,
+    /// What the last read gave, empty at the file's end.
+    bytes: Vec<u8>,
+}
+
+/// One read of one file, for [`same_contents`]'s `run` to make.
+pub type PartRead = Box<dyn FnOnce() -> std::io::Result<Part> + Send>;
+
 /// Whether the files at `a` and `b` hold the same bytes, by reading both. False also when that was
 /// not found out: over [`SAME_MAX`] or [`SAME_WITHIN`], `stop` set, a link or anything else that is
-/// no regular file, or a file that changed meanwhile.
-pub fn same_contents(a: &Path, b: &Path, stop: &std::sync::atomic::AtomicBool) -> bool {
-    same_within(a, b, stop, SAME_MAX, SAME_WITHIN).unwrap_or(false)
+/// no regular file, or a file that changed meanwhile. `run` makes each read, given its file.
+pub fn same_contents(
+    a: &Path,
+    b: &Path,
+    stop: &std::sync::atomic::AtomicBool,
+    run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
+) -> bool {
+    same_within(a, b, stop, (SAME_MAX, SAME_WITHIN), run).unwrap_or(false)
 }
 
 fn same_within(
     a: &Path,
     b: &Path,
     stop: &std::sync::atomic::AtomicBool,
-    most: u64,
-    within: std::time::Duration,
+    (most, within): (u64, std::time::Duration),
+    run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
 ) -> std::io::Result<bool> {
-    use std::io::Read;
-    const STEP: u64 = 256 << 10;
     let end = std::time::Instant::now() + within;
-    let seen = [a, b].map(Seen::of);
-    let [Some(x), Some(y)] = seen else {
-        return Ok(false);
+    let open = |p: &Path| {
+        let at = p.to_path_buf();
+        run(p, Box::new(move || Part::open(&at)))
     };
-    if x.len != y.len || x.len > most {
+    let next = |p: &Path, part: Part| {
+        let at = p.to_path_buf();
+        run(p, Box::new(move || part.next(&at)))
+    };
+    let (mut x, mut y) = (open(a)?, open(b)?);
+    if x.seen.len != y.seen.len || x.seen.len > most {
         return Ok(false);
     }
-    let [mut fa, mut fb] = [
-        crate::ops::open_regular_nofollow(a)?,
-        crate::ops::open_regular_nofollow(b)?,
-    ];
-    let (mut from_a, mut from_b) = (Vec::new(), Vec::new());
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) || std::time::Instant::now() >= end {
             return Ok(false);
         }
-        from_a.clear();
-        from_b.clear();
-        (&mut fa).take(STEP).read_to_end(&mut from_a)?;
-        (&mut fb).take(STEP).read_to_end(&mut from_b)?;
-        if from_a != from_b {
+        (x, y) = (next(a, x)?, next(b, y)?);
+        if x.bytes != y.bytes {
             return Ok(false);
         }
-        if from_a.is_empty() {
-            return Ok([a, b].map(Seen::of) == seen);
+        if x.bytes.is_empty() {
+            return Ok(true);
         }
+    }
+}
+
+impl Part {
+    fn open(path: &Path) -> std::io::Result<Part> {
+        let seen = Seen::of(path).ok_or(std::io::ErrorKind::NotFound)?;
+        Ok(Part {
+            file: crate::ops::open_regular_nofollow(path)?,
+            seen,
+            bytes: Vec::new(),
+        })
+    }
+
+    /// The next bytes; at the end, an error when `path` changed since [`Part::open`].
+    fn next(mut self, path: &Path) -> std::io::Result<Part> {
+        use std::io::Read;
+        const STEP: u64 = 1 << 20;
+        self.bytes.clear();
+        (&mut self.file).take(STEP).read_to_end(&mut self.bytes)?;
+        if self.bytes.is_empty() && Seen::of(path) != Some(self.seen) {
+            return Err(std::io::Error::other("changed while it was read"));
+        }
+        Ok(self)
     }
 }
 
@@ -999,7 +1033,7 @@ mod tests {
             std::fs::write(&p, body).unwrap();
             p
         };
-        let long = vec![7; 600 << 10];
+        let long = vec![7; 2500 << 10];
         let mut last = long.clone();
         *last.last_mut().unwrap() = 8;
         let (a, b) = (file("a", &long), file("b", &long));
@@ -1007,8 +1041,9 @@ mod tests {
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&a, &link).unwrap();
         let go = AtomicBool::new(false);
-        assert!(same_contents(&a, &b, &go));
-        assert!(same_contents(&file("e", b""), &file("f", b""), &go));
+        let run = |_: &Path, read: PartRead| read();
+        assert!(same_contents(&a, &b, &go, run));
+        assert!(same_contents(&file("e", b""), &file("f", b""), &go, run));
         for (p, why) in [
             (&other, "the last byte differs"),
             (&short, "a shorter file"),
@@ -1016,15 +1051,26 @@ mod tests {
             (&t.path().join("gone"), "no file"),
             (&t.path().to_path_buf(), "a folder"),
         ] {
-            assert!(!same_contents(&a, p, &go), "{why}");
-            assert!(!same_contents(p, &a, &go), "{why}");
+            assert!(!same_contents(&a, p, &go, run), "{why}");
+            assert!(!same_contents(p, &a, &go, run), "{why}");
         }
-        let within = |most, time| same_within(&a, &b, &go, most, time).unwrap();
+        let within = |most, time| same_within(&a, &b, &go, (most, time), run).unwrap();
         let (len, time) = (long.len() as u64, Duration::from_secs(60));
         assert!(within(len, time));
         assert!(!within(len - 1, time), "over the size read");
         assert!(!within(len, Duration::ZERO), "out of time");
-        assert!(!same_contents(&a, &b, &AtomicBool::new(true)), "stopped");
+        assert!(
+            !same_contents(&a, &b, &AtomicBool::new(true), run),
+            "stopped"
+        );
+
+        // Each read is made for the file it reads.
+        let hung = |p: &Path, read: PartRead| match p == b {
+            true => Err(std::io::ErrorKind::TimedOut.into()),
+            false => read().inspect(|part| assert_eq!(Some(part.seen), Seen::of(&a))),
+        };
+        assert!(!same_contents(&a, &b, &go, hung));
+        assert!(!same_contents(&b, &a, &go, hung));
     }
 
     #[test]

@@ -258,14 +258,17 @@ enum Foot {
     All(bool),
 }
 
+/// How much taller than an icon a picture is.
+const TALL: i32 = PICTURE - ICON;
+
 /// The lines of text with their rows, each file block's row, the foot's
 /// rows, and the buttons' row.
 struct Plan {
     lines: Vec<(Cut<'static>, i32)>,
     /// Each file block's top, existing then incoming.
     sides: Vec<(i32, Side)>,
-    /// The file blocks are [`PICTURE`] tall.
-    tall: bool,
+    /// How much taller than an icon the file blocks are: [`TALL`] with room for the pictures.
+    more: i32,
     foot: Vec<(Foot, i32)>,
     button_y: i32,
     min_w: i32,
@@ -321,23 +324,26 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
 }
 
 /// The rows at 100%, closed up to fit a client `height` tall: one too short for the pictures has
-/// the icons' rows.
+/// the icons, in file blocks that share the height left.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32) -> Plan {
-    let fits = |p: &Plan| p.button_y + BUTTON_H + MARGIN <= height;
-    (f.pictures.then(|| plan_of(f, text, px, u, height, true)))
-        .filter(fits)
-        .unwrap_or_else(|| plan_of(f, text, px, u, height, false))
+    let left = |p: &Plan| height - (p.button_y + BUTTON_H + MARGIN);
+    let of = |more| plan_of(f, text, px, u, height, more);
+    if !f.pictures {
+        return of(0);
+    }
+    let tall = of(TALL);
+    if left(&tall) >= 0 {
+        return tall;
+    }
+    let icons = of(0);
+    match left(&icons) / 2 {
+        more @ 1.. => of(more.min(TALL - 1)),
+        _ => icons,
+    }
 }
 
-/// [`plan`] with file blocks as tall as a picture, or an icon.
-fn plan_of(
-    f: &Fields,
-    text: &TextRenderer,
-    px: u32,
-    u: TextUnits,
-    height: i32,
-    tall: bool,
-) -> Plan {
+/// [`plan`] with each file block `more` px taller than an icon, a picture's height at [`TALL`].
+fn plan_of(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, height: i32, more: i32) -> Plan {
     let what = match f.subject {
         Subject::File { .. } => "file",
         Subject::Folder => "folder",
@@ -347,7 +353,6 @@ fn plan_of(
     let mut lines = vec![(first_line(f, what, text, px, u), TEXT_Y)];
     match &f.subject {
         Subject::File { existing, incoming } => {
-            let more = if tall { PICTURE - ICON } else { 0 };
             let button_y = FILE_BUTTON_Y + 2 * more;
             let (below, below_gives) = foot_rows(foot.len(), button_y, FILE_BUTTON_GIVE);
             let mut rows = vec![
@@ -374,7 +379,7 @@ fn plan_of(
                     (rows[1], Side::clone(existing)),
                     (rows[3], Side::clone(incoming)),
                 ],
-                tall,
+                more,
                 button_y: rows[rows.len() - 1],
                 foot: foot.into_iter().zip(rows.split_off(4)).collect(),
                 min_w: FILE_MIN_W,
@@ -397,7 +402,7 @@ fn plan_of(
             Plan {
                 lines,
                 sides: Vec::new(),
-                tall: false,
+                more: 0,
                 button_y: rows[rows.len() - 1],
                 foot: foot.into_iter().zip(rows.split_off(1)).collect(),
                 min_w: FOLDER_MIN_W,
@@ -474,7 +479,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     // while the prompt is up.
     let facts = p.sides.iter().flat_map(|(_, s)| {
         [s.same_line(), s.date_line()]
-            .map(|t| side_text_x(p.tall) + u.design(text.measure(&t, false, px)))
+            .map(|t| side_text_x(p.more == TALL) + u.design(text.measure(&t, false, px)))
     });
     let foot = p.foot.iter().map(|(row, _)| {
         let (x, label) = match row {
@@ -519,6 +524,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
     let (w, h) = room;
     let p = plan(f, text, px, u, h);
     let button_y = p.button_y.min(h - BUTTON_H - MARGIN).max(0);
+    let tall = p.more == TALL;
     let mut items = Vec::new();
     if let Some(icon) = &f.icon {
         items.push(Item::picture(
@@ -532,15 +538,13 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         items.push(Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &shown).lang(line.lang));
     }
     for (i, ((y, side), (icon_id, size_id, date_id))) in p.sides.iter().zip(SIDE_IDS).enumerate() {
-        let (at, dy) = match p.tall {
-            true => (
-                Rect::new(PICTURE_X, *y, PICTURE, PICTURE),
-                (PICTURE - ICON) / 2,
-            ),
-            false => (Rect::new(SIDE_ICON_X, *y, ICON, ICON), 0),
+        let dy = p.more / 2;
+        let at = match tall {
+            true => Rect::new(PICTURE_X, *y, PICTURE, PICTURE),
+            false => Rect::new(SIDE_ICON_X, *y + dy, ICON, ICON),
         };
         let (shown, (cw, ch)) = match &side.picture {
-            Some(c) if p.tall => (Some(c), (c.width as i32, c.height as i32)),
+            Some(c) if tall => (Some(c), (c.width as i32, c.height as i32)),
             _ => (side.icon.as_ref(), (ICON, ICON)),
         };
         if let Some(c) = shown {
@@ -552,7 +556,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
             );
             items.push(Item::picture(icon_id, r, Some(c.clone())));
         }
-        let x = side_text_x(p.tall);
+        let x = side_text_x(tall);
         let (ty, tw) = (y + dy + SIDE_TEXT_DY, w - x - MARGIN);
         let size = match f.same && i == 1 {
             true => side.same_line(),
@@ -1089,6 +1093,18 @@ mod tests {
         let f = fitted(&fields, &text, px, TextUnits::ONE, (420, 210));
         assert_eq!(f.item("existing_icon").unwrap().rect.width, 32);
         assert!(f.item(YES).unwrap().rect.bottom() <= 210);
+        let (_, own) = client(&fields, &text, px, TextUnits::ONE);
+        let tall_from = (210..=own)
+            .find(|&h| {
+                let f = fitted(&fields, &text, px, TextUnits::ONE, (420, h));
+                f.item("existing_icon").unwrap().rect.width == 64
+            })
+            .expect("the pictures fit the prompt's own height");
+        for h in 230..tall_from {
+            let f = fitted(&fields, &text, px, TextUnits::ONE, (420, h));
+            let under = h - f.item(YES).unwrap().rect.bottom();
+            assert!((MARGIN..=MARGIN + 1).contains(&under), "{under} px at {h}");
+        }
         let f = fitted(&fields, &text, px, TextUnits::ONE, (420, 290));
         assert_eq!(f.item("existing_icon").unwrap().rect.width, 64);
         assert!(f.item(YES).unwrap().rect.bottom() <= 290);

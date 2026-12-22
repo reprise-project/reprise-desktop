@@ -825,8 +825,6 @@ mod tests {
         assert_eq!(image_dims(&hit.png), Some((1920, 1080)));
     }
 
-    /// A failure answers until the picture changes, and only for the
-    /// program that filed it.
     #[test]
     fn a_forgotten_picture_has_no_entry_left_and_the_others_keep_theirs() {
         let t = tempfile::tempdir().unwrap();
@@ -858,6 +856,8 @@ mod tests {
         assert_eq!(held(&b), ([true; 4], true, true));
     }
 
+    /// A failure answers until the picture changes, and only for the
+    /// program that filed it.
     #[test]
     fn a_failure_is_remembered_until_the_picture_changes() {
         let (_dir, src, mut cache) = setup(1 << 20);

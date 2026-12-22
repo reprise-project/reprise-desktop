@@ -1,6 +1,7 @@
 //! What Confirm File Replace learns of its two files while it is up, neither of which it waits
 //! for: their pictures, made as the view's thumbnails are, and whether both hold the same bytes
-//! ([`reprisefs::replace::same_contents`]). It all ends with the prompt.
+//! ([`reprisefs::replace::same_contents`]). The prompt closing stops the comparison at its next
+//! read and drops the pictures not started.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -32,9 +33,7 @@ impl Explorer {
     pub(crate) fn look_at(&mut self, sides: &[ReadSide; 2], ctx: &Ctx) -> (Option<Look>, bool) {
         let wanted: Vec<&ReadSide> = sides.iter().filter(|s| self.pictured(s)).collect();
         self.look_generation += 1;
-        if let Some(thumbs) = &mut self.look_thumbs {
-            thumbs.cancel_all(self.look_generation);
-        }
+        self.end_look();
         if !wanted.is_empty() {
             let thumbs = self.look_thumbs.get_or_insert_with(|| {
                 let setting = repriseconf::current().thumbnail_cache;
@@ -69,6 +68,13 @@ impl Explorer {
         (Some(Look { paths, same, stop }), !wanted.is_empty())
     }
 
+    /// Drops the pictures not started, as the prompt they are for closes.
+    pub(crate) fn end_look(&mut self) {
+        if let Some(thumbs) = &mut self.look_thumbs {
+            thumbs.cancel_all(self.look_generation);
+        }
+    }
+
     /// Whether the view would show a thumbnail of the file.
     fn pictured(&self, side: &ReadSide) -> bool {
         let name = side.path.file_name().unwrap_or_default().to_string_lossy();
@@ -86,7 +92,11 @@ impl Explorer {
     /// did.
     pub(crate) fn land_look(&mut self) -> bool {
         let done = (self.look_thumbs.as_mut()).map_or_else(Vec::new, Thumbs::drain);
-        let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
+        let mut asks = self.dialogs.iter_mut().filter_map(|d| match d {
+            Dialog::Replace(r) => Some(r),
+            _ => None,
+        });
+        let Some(r) = asks.next() else {
             return false;
         };
         let (Some(look), replacebox::Subject::File { existing, incoming }) =
@@ -117,11 +127,8 @@ fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job
     let (tx, job) = Job::pair();
     let wake = ctx.wake.clone();
     let read = move || {
-        let on = a.clone();
-        let same = thumbs::named_read(&on, move || {
-            Ok(reprisefs::replace::same_contents(&a, &b, &stop))
-        });
-        if tx.send(same.unwrap_or(false)).is_ok() {
+        let same = reprisefs::replace::same_contents(&a, &b, &stop, thumbs::named_read);
+        if tx.send(same).is_ok() {
             wake.wake();
         }
     };
