@@ -411,18 +411,18 @@ impl Paint {
         if self.encoding.is_some() || self.zip_save.running() {
             return Reply::redraw_all();
         }
-        let img = match &to {
-            Dest::Copy(_, pic) => pic,
-            _ => &self.doc.img,
+        let (img, exif) = match &to {
+            Dest::Copy(_, pic) => (pic, None),
+            _ => (&self.doc.img, self.doc.exif.as_deref()),
         };
         if !matches!(how, Still::Jxl(_)) {
-            let bytes = file::encode(img, &how);
+            let bytes = file::encode_with(img, &how, exif, file::encode);
             return self.encoded(bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let img = img.clone();
-        let encode = self.encoder;
-        match Worker::spawn("paint-encode", waker, move || encode(&img, &how)) {
+        let (img, exif, encode) = (img.clone(), exif.map(<[u8]>::to_vec), self.encoder);
+        let work = move || file::encode_with(&img, &how, exif.as_deref(), encode);
+        match Worker::spawn("paint-encode", waker, work) {
             Ok(job) => {
                 self.encoding = Some(Encoding {
                     job,
@@ -551,7 +551,9 @@ impl Paint {
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        let kept = file::encode(&self.doc.img, &RECOVERY).and_then(|bytes| {
+        let exif = self.doc.exif.as_deref();
+        let coded = file::encode_with(&self.doc.img, &RECOVERY, exif, file::encode);
+        let kept = coded.and_then(|bytes| {
             let pid = std::process::id();
             reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &bytes)
                 .map_err(|e| e.to_string())
@@ -608,8 +610,8 @@ impl Paint {
             Some(0) => {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
                 self.claims.retain(|c| c.path() == file);
-                match file::load(&file) {
-                    Ok(img) => self.show_rescued(img, file),
+                match file::open(&file) {
+                    Ok(doc) => self.show_rescued(doc, file),
                     Err(e) => {
                         self.claims.clear();
                         self.error(tr!(
@@ -637,9 +639,9 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Shows `img` as an unsaved Untitled picture whose recovery file is `file`.
-    fn show_rescued(&mut self, img: Bitmap, file: PathBuf) {
-        self.doc = Doc::new(img);
+    /// Shows `doc` as an unsaved Untitled picture whose recovery file is `file`.
+    fn show_rescued(&mut self, doc: Doc, file: PathBuf) {
+        self.doc = doc;
         self.doc.dirty = true;
         self.path = None;
         self.zip_entry = None;
@@ -711,8 +713,8 @@ impl Paint {
     /// stands; a failure keeps the No only while Open stays up for another pick. The recovery
     /// file itself opens as the unsaved Untitled picture it holds, still backed by that file.
     fn open_picked(&mut self, path: PathBuf) -> Reply {
-        match file::load(&path) {
-            Ok(img) => {
+        match file::open(&path) {
+            Ok(doc) => {
                 let rescued = self.rescued.as_deref() == Some(path.as_path());
                 if self.discarding.take().is_some() && !rescued {
                     self.forget_rescued();
@@ -720,11 +722,11 @@ impl Paint {
                 self.open = None;
                 self.zoom = 1;
                 if rescued {
-                    self.show_rescued(img, path);
+                    self.show_rescued(doc, path);
                     return Reply::redraw_all();
                 }
                 self.recent.record(&path);
-                self.doc = Doc::new(img);
+                self.doc = doc;
                 self.zip_entry = crate::zip_entry(&path);
                 self.path = Some(path);
                 self.hscroll.top = 0;

@@ -2,7 +2,11 @@
 //! and BMP save through `reprisefs::stillfile`.
 
 use crate::bitmap::Bitmap;
+use crate::doc::Doc;
+use crate::files::Encoder;
 use repriseapp::decode::{Budget, Decoders, Unread};
+use reprisefs::exif;
+use reprisefs::orient;
 use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -29,18 +33,31 @@ pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String
     Ok(d.canvas)
 }
 
-/// The picture in the regular file `path`; a FIFO or device is refused, never opened to read.
+/// The picture in the regular file `path`, to edit: a save of it carries the file's Exif, but for
+/// what can hold the picture as it was ([`orient::without_pictures`]).
+pub fn open(path: &Path) -> Result<Doc, String> {
+    let bytes = read(path)?;
+    let mut doc = Doc::new(decode(&bytes)?);
+    doc.exif = exif::tiff_of(&bytes).and_then(orient::without_pictures);
+    Ok(doc)
+}
+
+/// The picture in the regular file `path`, without its Exif.
 pub fn load(path: &Path) -> Result<Bitmap, String> {
+    decode(&read(path)?)
+}
+
+/// The regular file `path`; a FIFO or device is refused, never opened to read.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::ErrorKind;
     let cap = Budget::viewer().file;
-    let bytes = reprisefs::ops::read_regular(path, cap).map_err(|e| match e.kind() {
+    reprisefs::ops::read_regular(path, cap).map_err(|e| match e.kind() {
         ErrorKind::FileTooLarge => tr!("picture-too-large"),
         ErrorKind::NotFound => tr!("read-not-found"),
         ErrorKind::PermissionDenied => tr!("read-denied"),
         ErrorKind::InvalidInput | ErrorKind::IsADirectory => tr!("read-not-a-file"),
         _ => e.to_string(),
-    })?;
-    decode(&bytes)
+    })
 }
 
 /// `img` encoded `how`: PNG and JPEG XL keep its transparency, JPEG and BMP draw it on white.
@@ -52,6 +69,18 @@ pub fn encode(img: &Bitmap, how: &Still) -> Result<Vec<u8>, String> {
         false => stillfile::encode(Pixels::Rgba(img.to_rgba().as_raw()), w, h, how),
     };
     encoded.map_err(|e| e.to_string())
+}
+
+/// `img` encoded `how` by `encode`, carrying `exif` where that type can hold it, set to say the
+/// picture is upright at its size as it is.
+pub fn encode_with(
+    img: &Bitmap,
+    how: &Still,
+    exif: Option<&[u8]>,
+    encode: Encoder,
+) -> Result<Vec<u8>, String> {
+    let size = (img.w as u32, img.h as u32);
+    encode(img, how).map(|bytes| exif::carried(bytes, how, exif, size))
 }
 
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole

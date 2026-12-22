@@ -158,6 +158,8 @@ struct Curve {
 #[derive(Debug)]
 pub struct Doc {
     pub img: Bitmap,
+    /// The Exif TIFF of the file the picture was opened from, without what can hold a picture.
+    pub exif: Option<Vec<u8>>,
     pub hist: History,
     pub primary: u32,
     pub secondary: u32,
@@ -190,6 +192,7 @@ impl Doc {
     pub fn new(img: Bitmap) -> Doc {
         Doc {
             img,
+            exif: None,
             hist: History::default(),
             primary: crate::bitmap::BLACK,
             secondary: crate::bitmap::WHITE,

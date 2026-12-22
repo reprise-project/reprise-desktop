@@ -248,18 +248,19 @@ struct Paint {
 impl Paint {
     fn new(path: Option<PathBuf>) -> Paint {
         let mut failed = None;
-        let (img, path) = match path {
-            None => (Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE), None),
-            Some(p) => match file::load(&p) {
-                Ok(img) => (img, Some(p)),
+        let blank = || Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE));
+        let (doc, path) = match path {
+            None => (blank(), None),
+            Some(p) => match file::open(&p) {
+                Ok(doc) => (doc, Some(p)),
                 Err(e) => {
                     failed = Some((p, e));
-                    (Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE), None)
+                    (blank(), None)
                 }
             },
         };
         let mut paint = Paint {
-            doc: Doc::new(img),
+            doc,
             tool: Tool::Pencil,
             before_pick: Tool::Pencil,
             zip_entry: path.as_deref().and_then(zip_entry),

@@ -13,10 +13,11 @@ use repriseapp::asks::Answer;
 use repriseapp::decode::{Budget, Decoders};
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
-use reprisefs::imagesize::JXL_CONTAINER;
+use reprisefs::exif;
+pub use reprisefs::exif::Fate as ExifFate;
 use reprisefs::orient::{self, Orient};
 pub use reprisefs::pngturn::Over;
-use reprisefs::pngturn::{self, Encoder, Stuck, chunk, encode_rgba, with_chunks};
+use reprisefs::pngturn::{self, Encoder, Stuck, encode_rgba};
 use reprisefs::stillfile::{self, Pixels, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
@@ -83,94 +84,6 @@ impl Rewrite {
             Ok(()) => Rewrite::Exif,
             Err(stuck) => Rewrite::ScreenOnly(Why::Exif(stuck)),
         }
-    }
-}
-
-/// What a copy of a file does with its Exif.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ExifFate {
-    /// The file holds none.
-    #[default]
-    None,
-    /// A JPEG, PNG or JPEG XL copy keeps it.
-    Kept,
-    /// It cannot be read (a compressed JPEG XL box, a wrong CRC, an IFD0 that does not parse), so
-    /// every copy loses it.
-    Lost,
-}
-
-impl ExifFate {
-    pub fn of(file: &[u8]) -> ExifFate {
-        match exif_in(file) {
-            None => ExifFate::None,
-            Some(Ok(tiff)) if orient::upright_exif(tiff, (1, 1)).is_some() => ExifFate::Kept,
-            Some(_) => ExifFate::Lost,
-        }
-    }
-}
-
-/// The Exif TIFF `file` holds: a JPEG's first Exif segment, a PNG's first eXIf chunk or a JPEG
-/// XL's uncompressed Exif box. Err for an eXIf with a wrong CRC, a compressed Exif box or one
-/// whose TIFF offset runs past it.
-fn exif_in(file: &[u8]) -> Option<Result<&[u8], ()>> {
-    if orient::is_jpeg(file) {
-        return orient::jpeg_exif(file).map(Ok);
-    }
-    if pngturn::is_png(file) {
-        return pngturn::png_exif(file);
-    }
-    let mut rest = file.strip_prefix(JXL_CONTAINER)?;
-    while let Some(head) = rest.first_chunk::<8>() {
-        let (at, len) = match u32::from_be_bytes(head[..4].try_into().expect("4 bytes")) {
-            0 => (8, rest.len()),
-            1 => (
-                16,
-                usize::try_from(u64::from_be_bytes(*rest.get(8..16)?.first_chunk()?)).ok()?,
-            ),
-            len => (8, len as usize),
-        };
-        let body = rest.get(at..len)?;
-        if head[4..] == *b"Exif" {
-            let skip = body.first_chunk().map(|b| u32::from_be_bytes(*b) as usize);
-            return Some(skip.and_then(|s| body.get(s.checked_add(4)?..)).ok_or(()));
-        }
-        if head[4..] == *b"brob" && body.starts_with(b"Exif") {
-            return Some(Err(()));
-        }
-        rest = &rest[len..];
-    }
-    None
-}
-
-fn exif_of(file: &[u8]) -> Option<&[u8]> {
-    exif_in(file)?.ok()
-}
-
-/// `bytes`, coded `how`, holding Exif `tiff`: in a JPEG's APP1 segment, a PNG's eXIf chunk after
-/// IHDR, or an Exif box ahead of a JPEG XL codestream put in a container. None for a BMP, which
-/// has no place for it, or a JPEG whose segment would pass 64 KiB.
-fn with_exif(bytes: &[u8], how: &Still, tiff: &[u8]) -> Option<Vec<u8>> {
-    match how {
-        Still::Jpg(_) => orient::with_segment(bytes, &orient::exif_app1(tiff)?),
-        Still::Png(_) => with_chunks(bytes, &[chunk(*b"eXIf", tiff)?]),
-        Still::Jxl(_) if bytes.starts_with(&[0xff, 0x0a]) => {
-            let exif = u32::try_from(12 + tiff.len()).ok()?;
-            let codestream = u32::try_from(8 + bytes.len()).unwrap_or(0);
-            Some(
-                [
-                    JXL_CONTAINER,
-                    b"\0\0\0\x14ftypjxl \0\0\0\0jxl ",
-                    &exif.to_be_bytes(),
-                    b"Exif\0\0\0\0",
-                    tiff,
-                    &codestream.to_be_bytes(),
-                    b"jxlc",
-                    bytes,
-                ]
-                .concat(),
-            )
-        }
-        Still::Jxl(_) | Still::Bmp => None,
     }
 }
 
@@ -332,13 +245,9 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     if let Some(r) = resize {
         img = repriseapp::picture::resize(&img, r.size.0, r.size.1, r.filter);
     }
-    let mut bytes = encode_rgba(&img, how, encode)?;
-    if let Some(tiff) = (file.as_deref().and_then(exif_of))
-        .and_then(|tiff| orient::upright_exif(tiff, img.dimensions()))
-        && let Some(tagged) = with_exif(&bytes, how, &tiff)
-    {
-        bytes = tagged;
-    }
+    let bytes = encode_rgba(&img, how, encode)?;
+    let tiff = file.as_deref().and_then(exif::tiff_of);
+    let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
     Ok(Saved::As)
 }
@@ -802,8 +711,7 @@ impl Viewer {
 mod tests {
     use super::*;
     use image::ImageEncoder as _;
-    use reprisefs::pngturn::{Losses, crc32};
-    use reprisefs::stillfile::PngLevel;
+    use reprisefs::pngturn::{Losses, chunk, crc32, with_chunks};
 
     #[test]
     fn only_a_jpeg_turns_in_its_file() {
@@ -832,40 +740,6 @@ mod tests {
     }
 
     #[test]
-    fn exif_goes_into_a_jpeg_png_or_jpeg_xl_copy_and_reads_back_but_not_into_a_bmp() {
-        use image::ImageDecoder as _;
-        use std::io::Cursor;
-        let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
-        let px = Pixels::Rgb(&[0; 12]);
-        let coded = |how: &Still| with_exif(&encode(px, 2, 2, how).unwrap(), how, tiff).unwrap();
-        let jpeg = coded(&Still::Jpg(90));
-        let png = coded(&Still::Png(PngLevel::Fast));
-        let mut decoder = image::codecs::jpeg::JpegDecoder::new(Cursor::new(&jpeg)).unwrap();
-        assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
-        let mut decoder = image::codecs::png::PngDecoder::new(Cursor::new(&png)).unwrap();
-        assert_eq!(decoder.exif_metadata().unwrap().as_deref(), Some(&tiff[..]));
-        let codestream = [0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
-        let jxl = with_exif(&codestream, &saveas::types(90)[2], tiff).unwrap();
-        assert!(jxl.starts_with(JXL_CONTAINER));
-        assert!(jxl.ends_with(&[&[0, 0, 0, 14][..], b"jxlc", &codestream].concat()));
-        for (file, name) in [(&jpeg, "jpeg"), (&png, "png"), (&jxl, "jxl")] {
-            assert_eq!(exif_of(file), Some(&tiff[..]), "{name}");
-        }
-        let bmp = encode(px, 2, 2, &Still::Bmp).unwrap();
-        assert_eq!(with_exif(&bmp, &Still::Bmp, tiff), None);
-        let wide = [
-            JXL_CONTAINER,
-            b"\0\0\0\x01xml \0\0\0\0\0\0\0\x11<",
-            b"\0\0\0\x10Exif\0\0\0\x02..MM",
-        ]
-        .concat();
-        assert_eq!(exif_of(&wide), Some(&b"MM"[..]), "after a 64-bit box");
-        let mut bad = png.clone();
-        bad[33 + 8] ^= 1;
-        assert_eq!(exif_of(&bad), None, "an eXIf with a wrong CRC");
-    }
-
-    #[test]
     fn a_jpeg_xl_copy_with_its_exif_box_still_decodes() {
         let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
         let how = saveas::types(90)[2];
@@ -873,12 +747,12 @@ mod tests {
         let Ok(coded) = encode(Pixels::Rgb(&[200; 12]), 2, 2, &how) else {
             return;
         };
-        let tagged = with_exif(&coded, &how, tiff).expect("a container");
+        let tagged = exif::with_exif(&coded, &how, tiff).expect("a container");
         let d = (Decoders::default_set())
             .decode(&tagged, (u32::MAX, u32::MAX), Budget::viewer())
             .expect("decodes");
         assert_eq!((d.canvas.width, d.canvas.height), (2, 2));
-        assert_eq!(exif_of(&tagged), Some(&tiff[..]));
+        assert_eq!(exif::tiff_of(&tagged), Some(&tiff[..]));
     }
 
     #[test]
