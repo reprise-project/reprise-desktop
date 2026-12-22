@@ -84,6 +84,7 @@ accounts-caption =
 ## Remote Desktop password dialog
 rdpassword-wrong-password = The password is incorrect.
 rdpassword-too-short = Use { NUMBER($min, useGrouping: "false") } or more characters.
+rdpassword-differ = The two new passwords do not match.
 rdpassword-same-as-login = Use a password other than your login password.
 rdpassword-too-common = That password is too common. Use another.
 rdpassword-not-remote-user = Your account is not allowed to log on remotely.

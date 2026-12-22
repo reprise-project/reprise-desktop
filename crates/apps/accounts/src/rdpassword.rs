@@ -156,6 +156,8 @@ impl RdPasswordDialog {
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Changed(_) => {
+                let hint = self.hint();
+                self.form.set_text(WHY, &hint);
                 self.follow();
                 Outcome::Redraw
             }
@@ -221,6 +223,18 @@ impl RdPasswordDialog {
             Action::Create | Action::Change => {
                 text(NEW).chars().count() >= MIN_REMOTE_PASSWORD && text(NEW) == text(CONFIRM)
             }
+        }
+    }
+
+    /// Why the new password typed so far keeps OK greyed; empty while its fields are.
+    fn hint(&self) -> String {
+        let (new, confirm) = (self.form.edit_text(NEW), self.form.edit_text(CONFIRM));
+        if !new.is_empty() && new.chars().count() < MIN_REMOTE_PASSWORD {
+            refusal_text(AccountRefusal::TooShort)
+        } else if !confirm.is_empty() && new != confirm {
+            tr!("rdpassword-differ")
+        } else {
+            String::new()
         }
     }
 
@@ -301,6 +315,28 @@ mod tests {
             "the login password stays"
         );
         assert!(!ok_lit(&d));
+    }
+
+    #[test]
+    fn a_new_password_that_keeps_ok_greyed_says_why() {
+        const SHORT: &str = "Use 12 or more characters.";
+        const DIFFER: &str = "The two new passwords do not match.";
+        let mut d = RdPasswordDialog::new(Action::Change, 1);
+        type_into(&mut d, LOGIN, "hunter2");
+        assert_eq!(d.why(), "", "nothing typed yet");
+        type_into(&mut d, NEW, "swordfish12");
+        assert_eq!(d.why(), SHORT);
+        type_into(&mut d, CONFIRM, "swordfish12");
+        assert_eq!(d.why(), SHORT, "short twice");
+        type_into(&mut d, NEW, "3");
+        assert_eq!(d.why(), DIFFER);
+        type_into(&mut d, CONFIRM, "3");
+        assert_eq!(d.why(), "");
+        assert!(ok_lit(&d));
+        d.refused(AccountRefusal::WrongPassword);
+        assert_eq!(d.why(), "The password is incorrect.");
+        type_into(&mut d, LOGIN, "h");
+        assert_eq!(d.why(), "", "typing again clears the refusal");
     }
 
     #[test]
