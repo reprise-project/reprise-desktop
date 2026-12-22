@@ -386,7 +386,7 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
     let bar = |h: &mut Harness, target: Target| {
         h.state.redraw_taskbars();
         let d = h.state.bars[0].drawn.as_ref().expect("the bar is drawn");
-        let mut whole = Canvas::new(d.canvas.width, d.canvas.height);
+        let mut whole = Canvas::new(d.layout.width as u32, d.layout.height as u32);
         reprisekit::look::draw_taskbar(
             &mut whole,
             &h.state.config.theme.scaled(target.scale()),
@@ -395,7 +395,8 @@ fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streame
             &d.layout,
             &d.state,
         );
-        (d.target, d.canvas.pixels == whole.pixels)
+        let shown = h.state.bars[0].picture(&h.state.scene);
+        (d.target, shown.expect("its picture").pixels == whole.pixels)
     };
     let rgb = h.state.target_at(Some(&one));
     let grey = Target::plain(1);

@@ -1336,7 +1336,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
             );
             assert_eq!(d.state.start_pressed, open);
             let theme = h.state.config.theme.scaled(d.target.scale());
-            let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
             let s = &h.state;
             reprisekit::look::draw_taskbar(
                 &mut want,
@@ -1347,7 +1347,7 @@ fn opening_and_closing_start_redraws_only_starts_part_of_the_bar() {
                 &d.state,
             );
             assert!(
-                d.canvas.pixels == want.pixels,
+                b.picture(&h.state.scene).expect("its picture").pixels == want.pixels,
                 "{interface} open {open}: the bar as a full draw gives it"
             );
         }

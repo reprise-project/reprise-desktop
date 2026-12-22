@@ -364,7 +364,7 @@ impl State {
         bar.shown = shown;
         bar.layout = layout;
         bar.task_row_source = row_source;
-        let row_moves = taskslide::row_changed(bar, row_before, now, scale, slide);
+        let row_moves = taskslide::row_changed(bar, &self.scene, row_before, now, scale, slide);
         let start_icon = start_icon(&self.config, icons, scale);
         bar.tray_drag = crate::tray::drag::drawn(self, bar);
         bar.tray_drop_hides = crate::tray::drag::hides(self, bar);
@@ -523,14 +523,19 @@ impl State {
             true
         } else {
             bar.start_mix = None;
-            let size = (whole.width as u32, whole.height as u32);
-            let (canvas, orb, damage) = match bar.drawn.take() {
-                Some(d) if d.target == target && (d.canvas.width, d.canvas.height) == size => {
+            let size = (layout.width, layout.height);
+            // A part is drawn on a canvas clear elsewhere: only the part is copied to the buffer.
+            let mut canvas = None;
+            let mut paint = |state: &TaskbarState, r: Rect| {
+                let c = canvas.insert(Canvas::new(whole.width as u32, whole.height as u32));
+                redraw(c, state, r);
+            };
+            let (orb, damage) = match bar.drawn.take() {
+                Some(d) if d.target == target && (d.layout.width, d.layout.height) == size => {
                     let change = d.state.damage(&state, &d.layout, &layout);
                     let damage = reprisekit::look::taskbar_damage(&theme, text, &layout, change);
-                    let mut canvas = d.canvas;
                     if let Some(r) = damage {
-                        redraw(&mut canvas, &state, r);
+                        paint(&state, r);
                     }
                     #[cfg(test)]
                     bar.drawn_parts.push(damage);
@@ -539,22 +544,20 @@ impl State {
                     } else {
                         d.orb
                     };
-                    (canvas, orb.map(|c| (c, change.start)), damage)
+                    (orb.map(|c| (c, change.start)), damage)
                 }
                 _ => {
-                    let mut canvas = Canvas::new(size.0, size.1);
-                    redraw(&mut canvas, &state, whole);
-                    (canvas, draw_orb(&state).map(|c| (c, true)), Some(whole))
+                    paint(&state, whole);
+                    (draw_orb(&state).map(|c| (c, true)), Some(whole))
                 }
             };
             let orb_up = orb.as_ref().map(|(c, fresh)| (c, *fresh));
-            let up = self.upload_bar(bar, &canvas, damage, orb_up, held, scale);
+            let up = self.upload_bar(bar, canvas.as_ref().zip(damage), orb_up, held, scale);
             bar.orb_up = up.orb_up;
             bar.drawn = Some(DrawnBar {
                 state,
                 layout,
                 target,
-                canvas,
                 orb: orb.map(|(c, _)| c),
             });
             up.painted
@@ -644,8 +647,7 @@ impl State {
         bar.orb_up = self
             .upload_bar(
                 bar,
-                &canvas,
-                Some(whole),
+                Some((&canvas, whole)),
                 orb.as_ref().map(|c| (c, true)),
                 held,
                 target.scale(),
@@ -661,7 +663,6 @@ impl State {
                 state,
                 layout: m.layout,
                 target,
-                canvas,
                 orb,
             });
         }
@@ -680,14 +681,12 @@ impl State {
         .unwrap_or(false)
     }
 
-    /// Show `canvas` and `orb` on `bar`'s buffers. `canvas` differs from the picture shown last
-    /// only inside `damage`, and none when None; an orb not fresh is the picture shown last. Either
-    /// unchanged uploads nothing.
+    /// Show `orb` and the given part of a canvas the bar's size on `bar`'s buffers: the rest of the
+    /// bar, all of it when None, stays as shown, and so does an orb that is not fresh.
     fn upload_bar(
         &mut self,
         bar: &mut Bar,
-        canvas: &Canvas,
-        damage: Option<Rect>,
+        part: Option<(&Canvas, Rect)>,
         orb: Option<(&Canvas, bool)>,
         held: bool,
         scale: i32,
@@ -696,10 +695,10 @@ impl State {
         let rows = self.shown_rows(bar);
         let scene = &mut self.scene;
         // `lay_bar` sizes the buffer to the rows it shows.
-        let (w, h) = (canvas.width as i32, canvas.height as i32);
         // Pixels changed only in rows a hidden bar keeps off its output ask no frame: the slide
         // that brings them on asks for its own.
-        let mut painted = damage.is_some_and(|r| {
+        let mut painted = part.is_some_and(|(canvas, r)| {
+            let (w, h) = (canvas.width as i32, canvas.height as i32);
             let within =
                 smithay::utils::Rectangle::new((r.x, r.y).into(), (r.width, r.height).into());
             let changed = scene.buffer_set_canvas_within(bar.buffer, &canvas.pixels, w, h, within);

@@ -836,6 +836,24 @@ fn blue_start_pill_grown_pins() {
 }
 
 #[test]
+fn a_bar_keeps_one_background_whatever_its_trays_width() {
+    let theme = theme_for(Interface::Glass);
+    let s = theme.look.style().unwrap();
+    let (bar, l) = draw_glass(s, 40, &state_with_tasks(&[]));
+    forget_backgrounds();
+    for grown in 0..3 {
+        let mut l = l.clone();
+        l.notification.x -= grown * 20;
+        l.notification.width += grown * 20;
+        background(&bar, s, &l, false, 1);
+        assert_eq!(KEPT.with_borrow(Vec::len), 1, "{grown} icons more");
+    }
+    let taller = Canvas::new(bar.width, bar.height + 10);
+    background(&taller, s, &l, false, 1);
+    assert_eq!(KEPT.with_borrow(Vec::len), 2, "another bar's stays");
+}
+
+#[test]
 fn a_forgotten_background_is_painted_again() {
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
