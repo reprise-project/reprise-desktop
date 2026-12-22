@@ -280,13 +280,23 @@ pub fn draw_panel_title(
     let band = at(layout.field);
     let glass = at(Rect::new(0, 0, layout.rect.width, layout.rect.height)).inset(2 * s);
     let baseline = layout.grid.unwrap_or(GRID).title_baseline * s - area.y;
+    let ink = title_ink(style);
     draw_title(
-        canvas, style, text, size_px, band, baseline, glass, title, s,
+        canvas, style, ink, text, size_px, band, baseline, glass, title, s,
     );
 }
 
-/// `title` centred on `band` with its baseline at `baseline`, in the caption's
-/// ink over its glow: coverage rendered into a scratch mask over the band's
+/// The ink of a title on the panel or a tile: the caption's, or under High Contrast, whose panels
+/// are the face colour, the text colour that goes with it.
+pub(super) fn title_ink(style: &Style) -> Color {
+    match style.high_contrast {
+        true => style.colors.button_text,
+        false => style.caption_text.color,
+    }
+}
+
+/// `title` centred on `band` with its baseline at `baseline`, in `ink` over the
+/// caption's glow: coverage rendered into a scratch mask over the band's
 /// rows, reaching past the text as far as the glow does, the glow's alpha
 /// worked out from it and laid down from the band's third row, clipped to
 /// `glass`, then the ink through the same mask.
@@ -294,6 +304,7 @@ pub fn draw_panel_title(
 pub(super) fn draw_title(
     canvas: &mut Canvas,
     style: &Style,
+    ink: Color,
     text: &TextRenderer,
     size: u32,
     band: Rect,
@@ -334,7 +345,7 @@ pub(super) fn draw_title(
         .pinned(title.lang)
         .has_colour(&title.text, spec.bold, size);
     let coverage = mask(text.inked());
-    let ink = colour.then(|| mask(text.without_colour()));
+    let plain = colour.then(|| mask(text.without_colour()));
     let (mx, my) = (x - reach, band.y);
     if let Some(glow) = glow {
         let alpha = (glow.alpha)(&GlowMask {
@@ -347,9 +358,9 @@ pub(super) fn draw_title(
         });
         canvas.blit_mask(mx, my, mw, mh, &alpha, glow.color, true, glass);
     }
-    let ink = ink.as_ref().unwrap_or(&coverage);
+    let letters = plain.as_ref().unwrap_or(&coverage);
     let level = text.contrast();
-    crate::text::contrast::ink_mask(canvas, mx, my, mw, mh, ink, spec.color, level, glass);
+    crate::text::contrast::ink_mask(canvas, mx, my, mw, mh, letters, ink, level, glass);
     if colour {
         let clip = Rect::new(mx, my, mw as i32, mh as i32).intersect(&glass);
         let colour = text.colour_only();
@@ -360,7 +371,7 @@ pub(super) fn draw_title(
             clip,
             &title.text,
             spec.bold,
-            spec.color,
+            ink,
             size,
         );
     }
@@ -469,7 +480,18 @@ mod tests {
             let band = Rect::new(0, 0, 200, 40);
             let mut c = Canvas::new(200, 40);
             c.fill_rect(band, Color::rgb(0x80, 0x80, 0x80));
-            draw_title(&mut c, &style, &text, 16, band, 26, band, "Notepad", 1);
+            draw_title(
+                &mut c,
+                &style,
+                title_ink(&style),
+                &text,
+                16,
+                band,
+                26,
+                band,
+                "Notepad",
+                1,
+            );
             c.pixels
         });
     }
