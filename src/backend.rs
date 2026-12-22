@@ -38,7 +38,8 @@ use std::{
 use smithay::{
     backend::{
         allocator::{
-            Format as DrmFormat, Fourcc,
+            Buffer, Format as DrmFormat, Fourcc, Modifier,
+            dmabuf::Dmabuf,
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
@@ -121,6 +122,8 @@ pub struct Backend {
     /// `render_node`'s device file, or the GPU's primary node when it has none.
     pub render_path: std::path::PathBuf,
     devices: DeviceSet<Device>,
+    /// `count_gpus`, counted again when udev adds or removes one.
+    gpus: usize,
     render_formats: Vec<DrmFormat>,
     replies: Sender<(Head, commit::Reply<Out>)>,
     device_replies: Sender<(DrmNode, commit::Reply<()>)>,
@@ -593,6 +596,11 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         Generic::new(udev, Interest::READ, Mode::Level),
         move |_, udev, state| {
             for event in udev.iter() {
+                if let EventType::Add | EventType::Remove = event.event_type()
+                    && let Some(b) = state.backend.as_mut()
+                {
+                    b.gpus = count_gpus();
+                }
                 match event.event_type() {
                     EventType::Change if asks_scan(event.property_value("HOTPLUG")) => {
                         let Some(b) = state.backend.as_mut() else {
@@ -652,6 +660,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 probe: None,
             },
         ),
+        gpus: count_gpus(),
         render_formats,
         replies,
         device_replies,
@@ -923,9 +932,31 @@ impl Drop for Backend {
     }
 }
 
+/// The GPU a client's buffer is for: the one it `named`, else `gpu`, which `imported` it, as planes
+/// take only buffers of that GPU. X11 programs and linux-dmabuf before version 6 name none. With
+/// more than one GPU a linear buffer may come from another and fail on a plane after a good test
+/// commit, so it stays without.
+fn name_gpu<N>(named: Option<N>, gpu: N, imported: bool, linear: bool, gpus: usize) -> Option<N> {
+    let ours = imported && (gpus <= 1 || !linear);
+    named.or(ours.then_some(gpu))
+}
+
+/// The GPUs of the machine that can draw, on any seat, with screens or without.
+fn count_gpus() -> usize {
+    std::fs::read_dir("/sys/class/drm").map_or(0, |dir| {
+        dir.flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+            .count()
+    })
+}
+
 impl Backend {
-    pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
-        self.renderer.import_dmabuf(dmabuf, None).is_ok()
+    pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        let imported = self.renderer.import_dmabuf(dmabuf, None).is_ok();
+        let linear = dmabuf.format().modifier == Modifier::Linear;
+        let gpu = name_gpu(dmabuf.node(), self.render_node, imported, linear, self.gpus);
+        dmabuf.set_node(gpu);
+        imported
     }
 
     pub fn change_vt(&mut self, vt: i32) {
