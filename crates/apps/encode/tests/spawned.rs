@@ -47,10 +47,17 @@ fn picture(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn encode(w: u32, h: u32, jxl: Jxl) -> Vec<u8> {
-    encode_px(w, h, Channels::Rgb, &picture(w, h), jxl)
+    encode_px(w, h, Channels::Rgb, &[], &picture(w, h), jxl)
 }
 
-fn encode_px(w: u32, h: u32, channels: Channels, px: &[u8], jxl: Jxl) -> Vec<u8> {
+fn encode_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl: Jxl) -> Vec<u8> {
+    match reply_px(w, h, channels, profile, px, jxl) {
+        Reply::File(file) => file,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn reply_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl: Jxl) -> Reply {
     let mut child = helper().spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let request = Request {
@@ -58,8 +65,10 @@ fn encode_px(w: u32, h: u32, channels: Channels, px: &[u8], jxl: Jxl) -> Vec<u8>
         h,
         channels,
         format: Format::Jxl(jxl),
+        profile: profile.len() as u32,
     };
     stdin.write_all(&request.to_bytes()).unwrap();
+    stdin.write_all(profile).unwrap();
     stdin.write_all(px).unwrap();
     drop(stdin);
     let mut reply = Vec::new();
@@ -71,10 +80,7 @@ fn encode_px(w: u32, h: u32, channels: Channels, px: &[u8], jxl: Jxl) -> Vec<u8>
         .unwrap();
     let status = child.wait().unwrap();
     assert!(status.success(), "{status}");
-    match Reply::parse(reply) {
-        Ok(Reply::File(file)) => file,
-        other => panic!("{other:?}"),
-    }
+    Reply::parse(reply).unwrap()
 }
 
 fn decode(file: &[u8]) -> (u32, u32, Vec<u8>) {
@@ -121,8 +127,36 @@ fn spawned_a_lossless_rgba_encode_through_the_confined_helper_keeps_its_alpha() 
         quality: 90,
         effort: 3,
     };
-    let file = encode_px(w, h, Channels::Rgba, &px, jxl);
+    let file = encode_px(w, h, Channels::Rgba, &[], &px, jxl);
     assert_eq!(decode_px(&file, 4), (w, h, px));
+}
+
+#[test]
+fn spawned_a_profile_goes_through_the_confined_helper() {
+    let (w, h) = (120, 80);
+    let px = picture(w, h);
+    let jxl = |lossless| Jxl {
+        lossless,
+        quality: 90,
+        effort: 3,
+    };
+    let profile_of = |file: &[u8]| {
+        let dec = jpegxl_rs::decoder_builder().icc_profile(true).build();
+        let (meta, _) = dec.unwrap().decode_with::<u8>(file).unwrap();
+        meta.icc_profile.unwrap()
+    };
+    // libjxl's own profile for a picture that states none.
+    let icc = profile_of(&encode(w, h, jxl(true)));
+    let tagged = |lossless| encode_px(w, h, Channels::Rgb, &icc, &px, jxl(lossless));
+    let file = tagged(true);
+    assert_eq!(decode(&file), (w, h, px.clone()));
+    assert_eq!(profile_of(&file), icc);
+    assert_eq!(decode(&tagged(false)).0, w);
+    let cut = &icc[..icc.len() / 2];
+    let Reply::Untagged(file) = reply_px(w, h, Channels::Rgb, cut, &px, jxl(true)) else {
+        panic!("a file without the profile libjxl refused")
+    };
+    assert_eq!(decode(&file), (w, h, px));
 }
 
 #[test]

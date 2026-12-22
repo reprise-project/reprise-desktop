@@ -48,11 +48,14 @@ pub enum Refused {
     Broken,
 }
 
-/// Unpremultiplied 8-bit sRGB RGBA, rows top to bottom, with the file's orientation applied.
+/// Unpremultiplied 8-bit RGBA, rows top to bottom, with the file's orientation applied: sRGB, or in
+/// `profile`.
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
     pub px: Vec<u8>,
+    /// The file's ICC profile, when its pixels are still in it.
+    pub profile: Option<Vec<u8>>,
 }
 
 /// Answers the request on `input` on `output`. A file longer than `limits.file` is refused unread.
@@ -91,7 +94,11 @@ pub fn serve(input: &mut impl Read, output: &mut impl Write, limits: Limits) -> 
             match decoded {
                 Ok(p) => {
                     return reprise_decode_protocol::write_picture(
-                        output, p.width, p.height, &p.px,
+                        output,
+                        p.width,
+                        p.height,
+                        &p.px,
+                        p.profile.as_deref(),
                     );
                 }
                 Err(Refused::Size | Refused::Memory) => Reply::TooLarge,

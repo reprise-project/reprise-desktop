@@ -4,6 +4,7 @@
 use crate::bitmap::{Bitmap, TRANSPARENT, over};
 use crate::history::History;
 use crate::shapes::{self, BoxShape, Brush, Pts, Spray, Tip};
+use reprisefs::icc::Embedded;
 use reprisekit::raster::Rect;
 
 pub type P = (i32, i32);
@@ -170,6 +171,9 @@ pub struct Doc {
     pub img: Bitmap,
     /// The Exif TIFF of the file the picture was opened from, without what can hold a picture.
     pub exif: Option<Vec<u8>>,
+    /// The color profile of the file the picture was opened from, which what is drawn or pasted
+    /// takes on.
+    pub profile: Embedded,
     pub hist: History,
     pub primary: u32,
     pub secondary: u32,
@@ -203,6 +207,7 @@ impl Doc {
         Doc {
             img,
             exif: None,
+            profile: Embedded::None,
             hist: History::default(),
             primary: crate::bitmap::BLACK,
             secondary: crate::bitmap::WHITE,

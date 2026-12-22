@@ -5,7 +5,8 @@
 use super::*;
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
-use reprisefs::stillfile::{PngLevel, Still};
+use reprisefs::icc::Embedded;
+use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
 
@@ -14,14 +15,14 @@ pub(crate) const RECOVERY: Still = Still::Png(PngLevel::Fast);
 
 /// A JPEG XL encode on its worker, and where its bytes go once it ends.
 pub(crate) struct Encoding {
-    job: Worker<Vec<u8>>,
+    job: Worker<Coded>,
     to: Dest,
     /// The main window's close box was pressed meanwhile: it is acted on once the encode ends.
     pub(crate) close: bool,
 }
 
 /// What a worker encodes a picture with.
-pub(crate) type Encoder = fn(&Bitmap, &Still) -> Result<Vec<u8>, String>;
+pub(crate) type Encoder = fn(&Bitmap, &Still, Option<&[u8]>) -> Result<Coded, String>;
 
 /// Where an encoded picture goes.
 enum Dest {
@@ -383,7 +384,7 @@ impl Paint {
             Ended::Done => {
                 self.doc.dirty = false;
                 self.forget_rescued();
-                then.map_or_else(Reply::redraw_all, |then| self.run(then))
+                self.saved(then)
             }
             Ended::Failed(text) => {
                 log::warn!("update a zip: {text}");
@@ -411,17 +412,20 @@ impl Paint {
         if self.encoding.is_some() || self.zip_save.running() {
             return Reply::redraw_all();
         }
-        let (img, exif) = match &to {
-            Dest::Copy(_, pic) => (pic, None),
-            _ => (&self.doc.img, self.doc.exif.as_deref()),
+        let (img, exif, profile) = match &to {
+            Dest::Copy(_, pic) => (pic, None, Embedded::None),
+            _ => {
+                let doc = &self.doc;
+                (&doc.img, doc.exif.as_deref(), doc.profile.clone())
+            }
         };
         if !matches!(how, Still::Jxl(_)) {
-            let bytes = file::encode_with(img, &how, exif, file::encode);
+            let bytes = file::encode_with(img, &how, exif, &profile, file::encode);
             return self.encoded(bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         let (img, exif, encode) = (img.clone(), exif.map(<[u8]>::to_vec), self.encoder);
-        let work = move || file::encode_with(&img, &how, exif.as_deref(), encode);
+        let work = move || file::encode_with(&img, &how, exif.as_deref(), &profile, encode);
         match Worker::spawn("paint-encode", waker, work) {
             Ok(job) => {
                 self.encoding = Some(Encoding {
@@ -436,7 +440,8 @@ impl Paint {
     }
 
     /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
-    /// pressed meanwhile is acted on, after the zip job when the bytes started one.
+    /// pressed meanwhile is acted on, after the zip job when the bytes started one, unless the save
+    /// raises [`Paint::saved`]'s box.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
         let bytes = self.encoding.as_ref()?.job.ended()?;
         let Encoding { to, close, .. } = self.encoding.take()?;
@@ -444,14 +449,17 @@ impl Paint {
             Dest::Zip(_) if close => Dest::Zip(Some(Then::Quit)),
             to => to,
         };
+        let refused = bytes.as_ref().is_ok_and(|coded| coded.profile_refused);
         let landed = self.encoded(bytes, to);
-        Some(match close && !self.zip_save.running() {
+        Some(match close && !refused && !self.zip_save.running() {
             true => landed.and(self.confirm(Then::Quit)),
             false => landed,
         })
     }
 
-    fn encoded(&mut self, bytes: Result<Vec<u8>, String>, to: Dest) -> Reply {
+    fn encoded(&mut self, coded: Result<Coded, String>, to: Dest) -> Reply {
+        self.profile_refused = coded.as_ref().is_ok_and(|coded| coded.profile_refused);
+        let bytes = coded.map(|coded| coded.bytes);
         let (path, after) = match to {
             Dest::File(path, after) => (path, Some(after)),
             Dest::Copy(path, _) => (path, None),
@@ -493,7 +501,21 @@ impl Paint {
                 self.after_save.take()
             }
         };
-        then.map_or_else(Reply::redraw_all, |then| self.run(then))
+        self.saved(then)
+    }
+
+    /// The picture landed in its file or zip: `then` runs. When the encoder refused its color
+    /// profile a box says so first, and Paint does not quit under it.
+    fn saved(&mut self, then: Option<Then>) -> Reply {
+        let refused = std::mem::take(&mut self.profile_refused);
+        if refused {
+            self.error(tr!("saved-without-profile"));
+        }
+        match then {
+            Some(Then::Quit) if refused => Reply::redraw_all(),
+            Some(then) => self.run(then),
+            None => Reply::redraw_all(),
+        }
     }
 
     /// Closes Save As once its file is written, keeping its JPEG quality for the next save.
@@ -551,11 +573,11 @@ impl Paint {
             .and_then(Path::file_stem)
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
-        let exif = self.doc.exif.as_deref();
-        let coded = file::encode_with(&self.doc.img, &RECOVERY, exif, file::encode);
-        let kept = coded.and_then(|bytes| {
+        let (exif, profile) = (self.doc.exif.as_deref(), &self.doc.profile);
+        let coded = file::encode_with(&self.doc.img, &RECOVERY, exif, profile, file::encode);
+        let kept = coded.and_then(|coded| {
             let pid = std::process::id();
-            reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &bytes)
+            reprisefs::recovery::write(&dir, pid, &stem, RECOVERY.extension(), &coded.bytes)
                 .map_err(|e| e.to_string())
         });
         match kept {

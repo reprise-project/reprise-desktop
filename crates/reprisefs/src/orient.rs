@@ -771,6 +771,16 @@ pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
     tiff
 }
 
+/// Whether a segment of `jpeg` ahead of its first scan holds a part of an ICC profile.
+pub(crate) fn states_profile(jpeg: &[u8]) -> bool {
+    let mut stated = false;
+    walk_segments(jpeg, |s| {
+        stated |= s.marker == 0xe2 && jpeg[s.body].starts_with(b"ICC_PROFILE\0");
+        stated
+    });
+    stated
+}
+
 /// IFD0 tags that state the coded picture's size.
 const IFD0_SIZE: [u16; 2] = [0x100, 0x101];
 /// Exif IFD tags that state the coded picture's size.

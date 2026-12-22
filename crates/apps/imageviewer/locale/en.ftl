@@ -73,17 +73,19 @@ title-save-as = Save As
 save-button = &Save
 replace = { $path } already exists.
     Do you want to replace it?
-# Save As onto the picture it was opened on, saying what is lost.
+# Save As onto the picture it was opened on, saying what is lost: $why by coding it again, $lost of
+# what the file says about the picture.
 replace-shown =
-    { $why ->
-        [animated] { $name } is the picture shown. Saving over it keeps only the frame shown.
-        [animated-exif] { $name } is the picture shown. Saving over it keeps only the frame shown and drops its Exif.
-        [jpeg] { $name } is the picture shown. Saving it again as a JPEG lowers its quality.
-        [jpeg-exif] { $name } is the picture shown. Saving it again as a JPEG lowers its quality and drops its Exif.
-        [white] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white.
-        [white-exif] { $name } is the picture shown. Saving over it as a BMP draws its transparency on white and drops its Exif.
-        [other-exif] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile, its Exif and details such as text.
-       *[other] { $name } is the picture shown. Saving over it keeps 8 bits a channel and drops its color profile and details such as text.
+    { $name } is the picture shown. { $why ->
+        [animated] Saving over it keeps only the frame shown.
+        [jpeg] Saving it again as a JPEG lowers its quality.
+        [white] Saving over it as a BMP draws its transparency on white.
+       *[other] Saving over it keeps 8 bits a channel and drops details such as text.
+    }{ $lost ->
+        [profile] { " " }Its color profile is dropped.
+        [exif] { " " }Its Exif is dropped.
+        [both] { " " }Its color profile and its Exif are dropped.
+       *[none] { "" }
     }
     Do you want to replace it?
 
@@ -166,6 +168,8 @@ turn-not-whole = Coding it again would change its pixels.
 turn-unreadable = The file could not be read again.
 delete-failed = Cannot delete { $name }: { $error }
 save-failed = Cannot save { $name }: { $error }
+# After Save As wrote a JPEG XL whose encoder refused the picture's color profile.
+saved-without-profile = { $name } was saved without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
 # Another program changed the file after it opened, so a rotate or flip wrote nothing.
 file-changed = { $name } changed after it was opened, so it was not turned. It now shows as it is.
 # Save As's error when the picture's file changed after it opened and no longer decodes.

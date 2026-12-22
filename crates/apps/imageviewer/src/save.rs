@@ -15,10 +15,11 @@ use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
 use reprisefs::exif;
 pub use reprisefs::exif::Fate as ExifFate;
+use reprisefs::icc::Embedded;
 use reprisefs::orient::{self, Orient};
 pub use reprisefs::pngturn::Over;
 use reprisefs::pngturn::{self, Encoder, Stuck, encode_rgba};
-use reprisefs::stillfile::{self, Pixels, Still};
+use reprisefs::stillfile::{self, Coded, Pixels, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox::{self, Message};
@@ -28,8 +29,14 @@ use std::sync::Arc;
 pub(crate) const SAVE_AS: WinId = WinId::named("saveas");
 pub(crate) const QUESTION: WinId = WinId::named("question");
 
-pub(crate) fn encode(px: Pixels<'_>, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, String> {
-    stillfile::encode(px, w, h, how).map_err(|e| e.to_string())
+pub(crate) fn encode(
+    px: Pixels<'_>,
+    w: u32,
+    h: u32,
+    how: &Still,
+    profile: Option<&[u8]>,
+) -> Result<Coded, String> {
+    stillfile::encode_in(px, w, h, how, profile).map_err(|e| e.to_string())
 }
 
 /// Tells the bytes a picture was decoded from apart from the file's bytes later.
@@ -95,6 +102,9 @@ pub(crate) struct Shown {
     fingerprint: u64,
     animated: bool,
     exif: ExifFate,
+    /// The color profile `frame` is in.
+    profile: Embedded,
+    profile_lost: bool,
     /// The view's turns.
     by: Orient,
     /// The size and filter Save As writes it at, after Image > Resize.
@@ -170,7 +180,8 @@ pub(crate) struct Saving {
 }
 
 pub(crate) enum Saved {
-    As,
+    /// Save As's copy, without the picture's color profile when the encoder refused it.
+    As { profile_refused: bool },
     /// The picture's file turned: the picture as it now shows, and the file's size and
     /// fingerprint.
     Turned {
@@ -229,9 +240,9 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
 /// Writes `from`'s picture, turned as shown and resized as asked, to `to` encoded `how`. When the
 /// file changed after it opened, its picture as it is now is written, or nothing when it is to be
 /// cropped: the frame was put on another picture. A crop also writes nothing when the file cannot
-/// be read, as it may go over it and its Exif would be gone. The file's Exif goes along, set to
-/// upright, where `how` can hold it; a cropped picture's without what can hold a picture of what
-/// was cut off.
+/// be read, as it may go over it and its Exif would be gone. The color profile the pixels are in
+/// goes along, and the file's Exif, set to upright, where `how` can hold them; a cropped picture's
+/// Exif without what can hold a picture of what was cut off.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
@@ -253,18 +264,20 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         }
         Some(bytes) if fingerprint(bytes) != from.fingerprint => Some(
             Decoders::viewer_set()
-                .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
+                .decode_to_save(bytes, Budget::viewer())
                 .map_err(|_| {
                     tr!(
                         "changed-unreadable",
                         name = reprisefs::bincap::label(&from.path)
                     )
-                })?
-                .canvas,
+                })?,
         ),
         _ => None,
     };
-    let picture = fresh.as_ref().unwrap_or(&from.frame);
+    let (picture, profile) = match &fresh {
+        Some(d) => (&d.canvas, &d.profile),
+        None => (&*from.frame, &from.profile),
+    };
     let resize = match from.resize {
         Some(r) => Some(r.rescaled(from.faced_size(), faced_size(picture, from.by))?),
         None => None,
@@ -277,16 +290,18 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         let (x, y) = (r.x as u32, r.y as u32);
         img = image::imageops::crop_imm(&img, x, y, r.width as u32, r.height as u32).to_image();
     }
-    let bytes = encode_rgba(&img, how, encode)?;
+    let coded = encode_rgba(&img, how, profile.rgb(), encode)?;
     let tiff = file.as_deref().and_then(exif::tiff_of);
     let cut = from.crop.and(tiff).and_then(orient::without_pictures);
     let tiff = match from.crop {
         Some(_) => cut.as_deref(),
         None => tiff,
     };
-    let bytes = exif::carried(bytes, how, tiff, img.dimensions());
+    let bytes = exif::carried(coded.bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
-    Ok(Saved::As)
+    Ok(Saved::As {
+        profile_refused: coded.profile_refused,
+    })
 }
 
 /// Writes `from`'s JPEG facing `by` more, unless the file changed after it opened.
@@ -337,6 +352,8 @@ impl Viewer {
             fingerprint: p.fingerprint,
             animated: p.animated_file,
             exif: p.exif,
+            profile: p.profile.clone(),
+            profile_lost: p.profile_lost,
             by: Orient::turns(self.view.turns),
             resize: None,
             crop: None,
@@ -401,21 +418,30 @@ impl Viewer {
         let text = match path == s.from.path {
             true => {
                 let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
+                let bmp = how == Still::Bmp;
                 let exif_lost = match s.from.exif {
                     ExifFate::None => false,
-                    ExifFate::Kept => how == Still::Bmp,
+                    ExifFate::Kept => bmp,
                     ExifFate::Lost => true,
                 };
+                let profile_lost = s.from.profile_lost || (bmp && s.from.profile.rgb().is_some());
                 let why = match how {
-                    _ if s.from.animated => ["animated", "animated-exif"],
-                    Still::Jpg(_) => ["jpeg", "jpeg-exif"],
-                    Still::Bmp if alpha => ["white", "white-exif"],
-                    _ => ["other", "other-exif"],
-                }[usize::from(exif_lost)];
+                    _ if s.from.animated => "animated",
+                    Still::Jpg(_) => "jpeg",
+                    Still::Bmp if alpha => "white",
+                    _ => "other",
+                };
+                let lost = match (profile_lost, exif_lost) {
+                    (true, true) => "both",
+                    (true, false) => "profile",
+                    (false, true) => "exif",
+                    (false, false) => "none",
+                };
                 tr!(
                     "replace-shown",
                     name = reprisefs::bincap::label(&path),
-                    why = why
+                    why = why,
+                    lost = lost
                 )
             }
             false => tr!("replace", path = path.display().to_string()),
@@ -512,7 +538,8 @@ impl Viewer {
     /// pictures, unless Save As was opened on leaving a turn, which then goes where it was
     /// headed; a turned file's picture shows turned, and a changed one as it is now. A close
     /// box pressed meanwhile quits, unless the write failed with a turn on screen only: then Save
-    /// As stays and quits once a later save lands.
+    /// As stays and quits once a later save lands. A copy that lost the color profile says so in a
+    /// box, which keeps the viewer from quitting, on the copy.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -521,10 +548,22 @@ impl Viewer {
             then,
             ..
         } = self.saving.take()?;
+        let untagged = matches!(
+            done,
+            Ok(Saved::As {
+                profile_refused: true
+            })
+        )
+        .then(|| {
+            tr!(
+                "saved-without-profile",
+                name = reprisefs::bincap::label(&path)
+            )
+        });
         match done {
-            Ok(Saved::As) => match self.saveas.take().and_then(|s| s.then) {
-                Some(Leave::Quit) => close = true,
-                Some(to) => {
+            Ok(Saved::As { .. }) => match self.saveas.take().and_then(|s| s.then) {
+                Some(Leave::Quit) if untagged.is_none() => close = true,
+                Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
                     let before = self.folder.current().map(Path::to_path_buf);
                     let stepping = matches!(to, Leave::Step(_));
                     if self.walk.is_none() {
@@ -539,7 +578,7 @@ impl Viewer {
                         self.show(path);
                     }
                 }
-                None => {
+                Some(Leave::Quit) | None => {
                     self.slide_due = None;
                     self.show_saved(path);
                 }
@@ -578,6 +617,10 @@ impl Viewer {
                 }
                 self.save_failed(&path, e);
             }
+        }
+        if let Some(text) = untagged {
+            close = false;
+            self.fail(&text);
         }
         Some(Reply {
             quit: close,
@@ -769,9 +812,13 @@ mod tests {
             Rewrite::ScreenOnly(Why::Exif(orient::Stuck::Unreadable)),
             "IFD0 past the segment"
         );
-        let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0]).unwrap();
+        let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0], None)
+            .unwrap()
+            .bytes;
         assert_eq!(Rewrite::of(&png), Rewrite::ScreenOnly(Why::Type));
-        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp).unwrap();
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None)
+            .unwrap()
+            .bytes;
         assert_eq!(Rewrite::of(&bmp), Rewrite::ScreenOnly(Why::Type));
     }
 
@@ -780,10 +827,10 @@ mod tests {
         let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
         let how = saveas::types(90)[2];
         // Only where reprise-encode is installed: a build tree's test binary has none beside it.
-        let Ok(coded) = encode(Pixels::Rgb(&[200; 12]), 2, 2, &how) else {
+        let Ok(coded) = encode(Pixels::Rgb(&[200; 12]), 2, 2, &how, None) else {
             return;
         };
-        let tagged = exif::with_exif(&coded, &how, tiff).expect("a container");
+        let tagged = exif::with_exif(&coded.bytes, &how, tiff).expect("a container");
         let d = (Decoders::default_set())
             .decode(&tagged, (u32::MAX, u32::MAX), Budget::viewer())
             .expect("decodes");
@@ -793,9 +840,13 @@ mod tests {
 
     #[test]
     fn only_a_png_of_pixel_chunks_alone_is_written_over_whole() {
-        let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0]).unwrap();
+        let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0], None)
+            .unwrap()
+            .bytes;
         assert_eq!(Over::of(&png), Over::Whole);
-        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp).unwrap();
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None)
+            .unwrap()
+            .bytes;
         assert_eq!(Over::of(&bmp), Over::Never, "not a PNG");
         assert_eq!(Over::of(&png[..png.len() - 6]), Over::Never, "cut short");
         let after_ihdr = |kind: &[u8; 4]| {

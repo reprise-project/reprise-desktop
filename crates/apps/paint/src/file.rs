@@ -6,8 +6,9 @@ use crate::doc::Doc;
 use crate::files::Encoder;
 use repriseapp::decode::{Budget, Decoders, Unread};
 use reprisefs::exif;
+use reprisefs::icc::Embedded;
 use reprisefs::orient;
-use reprisefs::stillfile::{self, Pixels, Still};
+use reprisefs::stillfile::{self, Coded, Pixels, Still};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::path::Path;
@@ -24,25 +25,33 @@ pub fn decode_with(decoders: &Decoders, bytes: &[u8]) -> Result<Bitmap, String> 
 
 /// [`decode_with`]'s picture as the canvas it was decoded to.
 pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String> {
-    let d = decoders
+    decoders
         .decode(bytes, (u32::MAX, u32::MAX), Budget::viewer())
-        .map_err(|e| match e {
-            Unread::TooLarge => tr!("picture-too-large"),
-            Unread::Unreadable | Unread::NoDecoder => tr!("unreadable"),
-        })?;
-    Ok(d.canvas)
+        .map(|d| d.canvas)
+        .map_err(unread)
 }
 
-/// The picture in the regular file `path`, to edit: a save of it carries the file's Exif, but for
-/// what can hold the picture as it was ([`orient::without_pictures`]).
+fn unread(why: Unread) -> String {
+    match why {
+        Unread::TooLarge => tr!("picture-too-large"),
+        Unread::Unreadable | Unread::NoDecoder => tr!("unreadable"),
+    }
+}
+
+/// The picture in the regular file `path`, to edit: a save of it carries the file's color profile,
+/// and its Exif but for what can hold the picture as it was ([`orient::without_pictures`]).
 pub fn open(path: &Path) -> Result<Doc, String> {
     let bytes = read(path)?;
-    let mut doc = Doc::new(decode(&bytes)?);
+    let d = Decoders::default_set()
+        .decode_to_save(&bytes, Budget::viewer())
+        .map_err(unread)?;
+    let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
+    doc.profile = d.profile;
     doc.exif = exif::tiff_of(&bytes).and_then(orient::without_pictures);
     Ok(doc)
 }
 
-/// The picture in the regular file `path`, without its Exif.
+/// The picture in the regular file `path`, without its Exif and color profile.
 pub fn load(path: &Path) -> Result<Bitmap, String> {
     decode(&read(path)?)
 }
@@ -60,27 +69,31 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     })
 }
 
-/// `img` encoded `how`: PNG and JPEG XL keep its transparency, JPEG and BMP draw it on white.
-/// Blocking: a JPEG XL takes seconds.
-pub fn encode(img: &Bitmap, how: &Still) -> Result<Vec<u8>, String> {
+/// `img` in the color `profile` encoded `how`: PNG and JPEG XL keep its transparency, JPEG and BMP
+/// draw it on white. Blocking: a JPEG XL takes seconds.
+pub fn encode(img: &Bitmap, how: &Still, profile: Option<&[u8]>) -> Result<Coded, String> {
     let (w, h) = (img.w as u32, img.h as u32);
     let encoded = match img.opaque() {
-        true => stillfile::encode(Pixels::Rgb(&img.to_rgb()), w, h, how),
-        false => stillfile::encode(Pixels::Rgba(img.to_rgba().as_raw()), w, h, how),
+        true => stillfile::encode_in(Pixels::Rgb(&img.to_rgb()), w, h, how, profile),
+        false => stillfile::encode_in(Pixels::Rgba(img.to_rgba().as_raw()), w, h, how, profile),
     };
     encoded.map_err(|e| e.to_string())
 }
 
-/// `img` encoded `how` by `encode`, carrying `exif` where that type can hold it, set to say the
-/// picture is upright at its size as it is.
+/// `img` encoded `how` by `encode`, carrying the color `profile` and `exif` where that type can
+/// hold them, the Exif set to say the picture is upright at its size as it is.
 pub fn encode_with(
     img: &Bitmap,
     how: &Still,
     exif: Option<&[u8]>,
+    profile: &Embedded,
     encode: Encoder,
-) -> Result<Vec<u8>, String> {
+) -> Result<Coded, String> {
     let size = (img.w as u32, img.h as u32);
-    encode(img, how).map(|bytes| exif::carried(bytes, how, exif, size))
+    encode(img, how, profile.rgb()).map(|coded| Coded {
+        bytes: exif::carried(coded.bytes, how, exif, size),
+        ..coded
+    })
 }
 
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole
@@ -92,7 +105,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// [`encode`], then [`write`].
 #[cfg(test)]
 pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
-    write(path, &encode(img, how)?)
+    write(path, &encode(img, how, None)?.bytes)
 }
 
 #[cfg(test)]
@@ -151,8 +164,8 @@ mod tests {
         for i in 0..noisy.px.len() {
             noisy.px[i] ^= (i as u32).wrapping_mul(2_654_435_761) & 0x003F_3F3F;
         }
-        let low = encode(&noisy, &Still::Jpg(10)).unwrap();
-        let high = encode(&noisy, &Still::Jpg(100)).unwrap();
+        let low = encode(&noisy, &Still::Jpg(10), None).unwrap().bytes;
+        let high = encode(&noisy, &Still::Jpg(100), None).unwrap().bytes;
         assert!(low.len() < high.len());
         let back = decode(&high).unwrap();
         assert_eq!((back.w, back.h), (32, 32));

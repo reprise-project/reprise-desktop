@@ -6,6 +6,8 @@
 
 use std::path::Path;
 
+use reprisefs::icc::Embedded;
+use reprisefs::pngturn;
 use reprisekit::icon::premultiply;
 use reprisekit::icontheme::png_to_canvas_resampled;
 use reprisekit::raster::Canvas;
@@ -29,6 +31,9 @@ pub struct Decoded {
     pub canvas: Canvas,
     pub width: u32,
     pub height: u32,
+    /// The color profile `canvas` is in, for a copy to carry: what reprise-decode says of a picture
+    /// it did not turn to sRGB. The other formats' is read by [`Decoders::decode_to_save`] alone.
+    pub profile: Embedded,
 }
 
 /// Why a picture gave nothing.
@@ -95,6 +100,19 @@ impl Decoders {
             }
         }
         Err(why)
+    }
+
+    /// [`Decoders::decode`] at full size with the color profile the pixels are in, for a program
+    /// that saves the picture again.
+    pub fn decode_to_save(&self, bytes: &[u8], budget: Budget) -> Result<Decoded, Unread> {
+        let d = self.decode(bytes, (u32::MAX, u32::MAX), budget)?;
+        Ok(match ImageCrateDecoder.probe(bytes) {
+            true => Decoded {
+                profile: profile(bytes),
+                ..d
+            },
+            false => d,
+        })
     }
 
     /// The picture in `path` under [`Budget::THUMBNAIL`].
@@ -201,6 +219,19 @@ impl ImageDecoder for ImageCrateDecoder {
     }
 }
 
+/// The color profile a picture of [`ImageCrateDecoder`]'s states, read from its header.
+pub fn profile(bytes: &[u8]) -> Embedded {
+    use image::ImageDecoder as _;
+    if pngturn::is_png(bytes) {
+        return pngturn::profile(bytes);
+    }
+    let icc = open_capped(bytes, u64::MAX).map(|mut d| d.icc_profile().ok().flatten());
+    match icc.ok().flatten() {
+        None if reprisefs::icc::stated(bytes) => Embedded::Unfit,
+        icc => Embedded::of(icc),
+    }
+}
+
 /// `decoder`'s whole picture, turned upright by `orientation`, then fitted to `max`.
 fn decode_whole(
     decoder: impl image::ImageDecoder,
@@ -225,6 +256,7 @@ fn decode_whole(
         canvas,
         width,
         height,
+        profile: Embedded::None,
     })
 }
 
@@ -247,6 +279,7 @@ fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Opt
         canvas,
         width,
         height,
+        profile: Embedded::None,
     })
 }
 
@@ -309,14 +342,14 @@ const SHORT_DELAY_MS: u32 = 100;
 /// the first frame alone from [`Decoders::decode`].
 pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
     use image::AnimationDecoder as _;
-    use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
+    use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
     let cur = std::io::Cursor::new(bytes);
     let frames = match image::guess_format(bytes).ok()? {
         image::ImageFormat::Gif => {
             animation_capped(GifDecoder::new(cur).ok()?, budget.pixels)?.into_frames()
         }
         image::ImageFormat::Png => {
-            let d = PngDecoder::new(cur).ok()?;
+            let d = pngturn::decoder(bytes).ok()?;
             if !d.is_apng().ok()? {
                 return None;
             }
@@ -448,11 +481,19 @@ fn animation_capped<D: image::ImageDecoder>(mut d: D, pixels: u64) -> Option<D> 
 /// format is unknown or the decoded pixels would pass `pixels` bytes.
 fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
     use image::ImageDecoder as _;
-    let decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .ok()
-        .and_then(|r| r.into_decoder().ok())
-        .ok_or(Unread::Unreadable)?;
+        .map_err(|_| Unread::Unreadable)?;
+    let mut limits = image::Limits::default();
+    // The other decoders count their pixels in it beside their own buffers; a PNG's counts only
+    // its chunks, inflated, and a row.
+    let most = match reader.format() {
+        Some(image::ImageFormat::Png) => pixels,
+        _ => pixels.saturating_mul(2),
+    };
+    limits.max_alloc = limits.max_alloc.map(|m| m.min(most));
+    reader.limits(limits);
+    let decoder = reader.into_decoder().map_err(|_| Unread::Unreadable)?;
     if decoder.total_bytes() > pixels {
         return Err(Unread::TooLarge);
     }
@@ -473,6 +514,63 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_its_decoder_gives_up_on_is_unfit_and_only_a_save_reads_one() {
+        let mut icc: Vec<u8> = (0..70_000).map(|i| (i % 253) as u8).collect();
+        icc[..4].copy_from_slice(&70_000u32.to_be_bytes());
+        icc[16..20].copy_from_slice(b"RGB ");
+        icc[36..40].copy_from_slice(b"acsp");
+        fn put(mut enc: impl image::ImageEncoder, side: u32, icc: Option<&Vec<u8>>) {
+            if let Some(icc) = icc {
+                enc.set_icc_profile(icc.clone()).unwrap();
+            }
+            let px = vec![9; (side * side * 3) as usize];
+            let ty = image::ExtendedColorType::Rgb8;
+            enc.write_image(&px, side, side, ty).unwrap();
+        }
+        let jpeg = |icc| {
+            let mut out = Vec::new();
+            put(image::codecs::jpeg::JpegEncoder::new(&mut out), 4, icc);
+            out
+        };
+        let tiff = |side, icc| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            put(image::codecs::tiff::TiffEncoder::new(&mut out), side, icc);
+            out.into_inner()
+        };
+        let whole = jpeg(Some(&icc));
+        let part = |n: u8| {
+            (whole.windows(13))
+                .position(|w| w[..12] == *b"ICC_PROFILE\0" && w[12] == n)
+                .expect("two parts")
+        };
+        let with = |at: usize, byte: u8| {
+            let mut b = whole.clone();
+            b[at] = byte;
+            b
+        };
+        let kept = Embedded::of(Some(icc.clone()));
+        assert!(kept.rgb().is_some());
+        for (name, file, want) in [
+            ("JPEG", whole.clone(), kept.clone()),
+            ("JPEG without one", jpeg(None), Embedded::None),
+            ("a missing part", with(part(2), b'x'), Embedded::Unfit),
+            ("a repeated part", with(part(2) + 12, 1), Embedded::Unfit),
+            ("a part 0", with(part(1) + 12, 0), Embedded::Unfit),
+            // The TIFF decoder takes a profile of up to a 32nd of its pixels' bytes.
+            ("TIFF", tiff(900, Some(&icc)), kept),
+            ("TIFF without one", tiff(4, None), Embedded::None),
+            ("larger than its TIFF", tiff(4, Some(&icc)), Embedded::Unfit),
+        ] {
+            assert_eq!(profile(&file), want, "{name}");
+            let d = Decoders::built_in();
+            let saved = d.decode_to_save(&file, Budget::THUMBNAIL).unwrap();
+            assert_eq!(saved.profile, want, "{name}");
+            let seen = d.decode(&file, (96, 96), Budget::THUMBNAIL).unwrap();
+            assert_eq!(seen.profile, Embedded::None, "{name}");
+        }
+    }
 
     /// An RGBA header one row past MAX_DECODED_BYTES is refused after the
     /// header is read, before any pixel is allocated; one at the limit opens.

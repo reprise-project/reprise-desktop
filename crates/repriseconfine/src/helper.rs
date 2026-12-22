@@ -120,6 +120,9 @@ impl ReplyCap {
     }
 }
 
+/// The longest color profile a decoder passes on with a picture and an encoder takes for one.
+pub const PROFILE_MAX: usize = 4 << 20;
+
 /// How a [`run`] helper ended.
 #[derive(Debug)]
 pub struct Ran {

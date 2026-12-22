@@ -190,8 +190,9 @@ fn turned_png(bytes: &[u8], by: Orient, most: u64) -> Result<Vec<u8>, NotTurned>
     {
         return Err(NotTurned::TooLarge);
     }
-    let encode: pngturn::Encoder =
-        |px, w, h, how| crate::stillfile::encode(px, w, h, how).map_err(|e| e.to_string());
+    let encode: pngturn::Encoder = |px, w, h, how, profile| {
+        crate::stillfile::encode_in(px, w, h, how, profile).map_err(|e| e.to_string())
+    };
     // Coding a large picture takes longer than a file may stand still.
     progress::flushing(|| pngturn::turned_png(bytes, by, encode)).map_err(NotTurned::Png)
 }
@@ -791,6 +792,28 @@ mod tests {
             said,
             "1 picture was not rotated:\n\ntext.png: Rotating would lose details this PNG holds"
         );
+    }
+
+    #[test]
+    fn a_png_turns_with_its_rgb_profile_and_stays_when_its_profile_is_grey() {
+        use crate::stillfile::{Pixels, PngLevel, Still, encode_in};
+        use image::ImageDecoder as _;
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("a.png");
+        let write = |icc: &[u8]| {
+            let how = Still::Png(PngLevel::Fast);
+            let png = encode_in(Pixels::Rgb(&[9; 18]), 3, 2, &how, Some(icc)).unwrap();
+            std::fs::write(&path, png.bytes).unwrap();
+        };
+        let rgb = crate::icc::test_profile(b"RGB ", 700);
+        write(&rgb);
+        assert!(turn_all(std::slice::from_ref(&path), true).left.is_empty());
+        let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        let mut turned = image::codecs::png::PngDecoder::new(file).unwrap();
+        assert_eq!(turned.dimensions(), (2, 3));
+        assert_eq!(turned.icc_profile().unwrap(), Some(rgb));
+        write(&crate::icc::test_profile(b"GRAY", 700));
+        assert_eq!(turn_all(std::slice::from_ref(&path), true).left.len(), 1);
     }
 
     #[test]

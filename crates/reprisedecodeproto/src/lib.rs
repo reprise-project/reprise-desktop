@@ -8,7 +8,7 @@
 use std::io::{self, Write};
 use std::time::Duration;
 
-use repriseconfine::helper::{ReplyCap, TEXT_MAX, printable};
+use repriseconfine::helper::{PROFILE_MAX, ReplyCap, TEXT_MAX, printable};
 
 pub mod client;
 pub mod serve;
@@ -134,8 +134,7 @@ impl Limits {
     pub fn reply_cap(self) -> ReplyCap {
         let max = usize::try_from(self.pixels)
             .unwrap_or(usize::MAX)
-            .saturating_add(PICTURE_HEAD)
-            .max(1 + TEXT_MAX);
+            .saturating_add(PICTURE_HEAD + PROFILE_MAX);
         ReplyCap {
             max,
             head: PICTURE_HEAD,
@@ -154,52 +153,84 @@ pub const REPLY_UNREADABLE: u8 = 2;
 pub const REPLY_FAILED: u8 = 3;
 /// The library that decodes the format is not installed.
 pub const REPLY_NO_DECODER: u8 = 4;
+/// As [`REPLY_PICTURE`], and after the RGBA the ICC profile it is in, for a picture not turned to
+/// sRGB: as the file states it, cut to [`PROFILE_MAX`] bytes.
+pub const REPLY_PROFILED: u8 = 5;
 
 /// The bytes of a picture reply ahead of its RGBA.
 pub const PICTURE_HEAD: usize = 9;
 
-/// The length of the picture reply starting with `head`, None for another reply.
+/// The most bytes of the picture reply starting with `head`, None for another reply.
 fn picture_len(head: &[u8]) -> Option<usize> {
-    let (&[REPLY_PICTURE], size) = head.split_at_checked(1)? else {
-        return None;
+    let profile = match *head.first()? {
+        REPLY_PICTURE => 0,
+        REPLY_PROFILED => PROFILE_MAX,
+        _ => return None,
     };
-    let (w, h) = (word(size, 0)?, word(size, 4)?);
+    let (w, h) = (word(head, 1)?, word(head, 5)?);
     let rgba = u64::from(w) * u64::from(h) * 4;
-    usize::try_from(rgba).ok()?.checked_add(PICTURE_HEAD)
+    usize::try_from(rgba)
+        .ok()?
+        .checked_add(PICTURE_HEAD + profile)
 }
 
 fn word(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// Unpremultiplied 8-bit sRGB RGBA, rows top to bottom, upright.
+/// Unpremultiplied 8-bit RGBA, rows top to bottom, upright: sRGB, or in [`Picture::profile`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
+    /// The ICC profile the pixels are in, as the file states it and not checked. One of
+    /// [`PROFILE_MAX`] bytes may be cut.
+    pub profile: Option<Vec<u8>>,
     /// The reply as read: [`PICTURE_HEAD`] bytes, then [`Picture::rgba`].
     reply: Vec<u8>,
 }
 
-/// Writes the picture reply of `rgba`, `width` x `height` pixels.
-pub fn write_picture(out: &mut impl Write, width: u32, height: u32, rgba: &[u8]) -> io::Result<()> {
-    out.write_all(&[REPLY_PICTURE])?;
+/// Writes the picture reply of `rgba`, `width` x `height` pixels in the ICC `profile`, or sRGB.
+pub fn write_picture(
+    out: &mut impl Write,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    profile: Option<&[u8]>,
+) -> io::Result<()> {
+    out.write_all(&[match profile {
+        Some(_) => REPLY_PROFILED,
+        None => REPLY_PICTURE,
+    }])?;
     out.write_all(&width.to_le_bytes())?;
     out.write_all(&height.to_le_bytes())?;
     out.write_all(rgba)?;
+    if let Some(p) = profile {
+        out.write_all(&p[..p.len().min(PROFILE_MAX)])?;
+    }
     out.flush()
 }
 
 impl Picture {
-    /// The picture reply `reply`, None when it is empty, or its size and RGBA do not match or
-    /// pass `pixels`.
-    fn of_reply(reply: Vec<u8>, pixels: u64) -> Option<Picture> {
+    /// The picture reply `reply`, None when it is empty, its size and RGBA do not match or pass
+    /// `pixels`, or its profile passes [`PROFILE_MAX`].
+    fn of_reply(mut reply: Vec<u8>, pixels: u64) -> Option<Picture> {
         let (width, height) = (word(&reply, 1)?, word(&reply, 5)?);
         let len = (u64::from(width) * u64::from(height)).saturating_mul(4);
-        let fits = len > 0 && len <= pixels && len == (reply.len() - PICTURE_HEAD) as u64;
-        fits.then_some(Picture {
+        if len == 0 || len > pixels {
+            return None;
+        }
+        let end = usize::try_from(len).ok()?.checked_add(PICTURE_HEAD)?;
+        let rest = reply.len().checked_sub(end)?;
+        let profile = match reply[0] {
+            REPLY_PROFILED if rest <= PROFILE_MAX => Some(reply.split_off(end)),
+            REPLY_PICTURE if rest == 0 => None,
+            _ => return None,
+        };
+        Some(Picture {
             width,
             height,
+            profile,
             reply,
         })
     }
@@ -228,7 +259,10 @@ pub enum Reply {
 impl Reply {
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         match self {
-            Reply::Picture(p) => out.write_all(&p.reply)?,
+            Reply::Picture(p) => {
+                out.write_all(&p.reply)?;
+                out.write_all(p.profile.as_deref().unwrap_or_default())?;
+            }
             Reply::TooLarge => out.write_all(&[REPLY_TOO_LARGE])?,
             Reply::NoDecoder => out.write_all(&[REPLY_NO_DECODER])?,
             Reply::Unreadable(why) => {
@@ -251,7 +285,7 @@ impl Reply {
         };
         let text = |b: &[u8]| printable(&b[..b.len().min(TEXT_MAX)]);
         match tag {
-            REPLY_PICTURE => Picture::of_reply(bytes, limits.pixels)
+            REPLY_PICTURE | REPLY_PROFILED => Picture::of_reply(bytes, limits.pixels)
                 .map(Reply::Picture)
                 .ok_or(BadReply::Size),
             REPLY_TOO_LARGE => Ok(Reply::TooLarge),
@@ -280,7 +314,7 @@ mod tests {
     impl Picture {
         fn new(width: u32, height: u32, rgba: &[u8]) -> Option<Picture> {
             let mut reply = Vec::new();
-            write_picture(&mut reply, width, height, rgba).unwrap();
+            write_picture(&mut reply, width, height, rgba, None).unwrap();
             Picture::of_reply(reply, u64::MAX)
         }
     }
@@ -364,20 +398,41 @@ mod tests {
             .write_to(&mut bytes)
             .unwrap();
         assert_eq!(Reply::parse(bytes, tight), Err(BadReply::Size));
-        assert_eq!(LIMITS.reply_cap().max, PICTURE_HEAD + (1 << 20));
-        assert_eq!(
-            tight.reply_cap().max,
-            1 + TEXT_MAX,
-            "room for a reply's text"
-        );
+        let most = PICTURE_HEAD + (1 << 20) + PROFILE_MAX;
+        assert_eq!(LIMITS.reply_cap().max, most);
         let len_of = LIMITS.reply_cap().len_of;
         let mut head = vec![REPLY_PICTURE];
         head.extend(3u32.to_le_bytes());
         head.extend(2u32.to_le_bytes());
         assert_eq!(len_of(&head), Some(PICTURE_HEAD + 24));
         assert_eq!(len_of(&head[..5]), None, "a cut head");
+        head[0] = REPLY_PROFILED;
+        assert_eq!(len_of(&head), Some(PICTURE_HEAD + 24 + PROFILE_MAX));
         head[0] = REPLY_UNREADABLE;
         assert_eq!(len_of(&head), None, "text");
+    }
+
+    #[test]
+    fn a_picture_in_a_profile_brings_it_after_its_pixels_cut_to_the_most() {
+        let rgba = [1, 2, 3, 4, 5, 6, 7, 8];
+        let read = |icc: &[u8]| {
+            let mut bytes = Vec::new();
+            write_picture(&mut bytes, 2, 1, &rgba, Some(icc)).unwrap();
+            let Ok(Reply::Picture(p)) = Reply::parse(bytes.clone(), LIMITS) else {
+                panic!("a picture")
+            };
+            assert_eq!(p.rgba(), rgba);
+            let profile = p.profile.clone().unwrap();
+            let mut again = Vec::new();
+            Reply::Picture(p).write_to(&mut again).unwrap();
+            assert!(again == bytes, "written as read");
+            (profile, bytes)
+        };
+        assert_eq!(read(b"icc").0, b"icc");
+        let (cut, mut bytes) = read(&vec![7; PROFILE_MAX + 1]);
+        assert_eq!(cut.len(), PROFILE_MAX);
+        bytes.push(7);
+        assert_eq!(Reply::parse(bytes, LIMITS), Err(BadReply::Size));
     }
 
     #[test]

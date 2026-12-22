@@ -209,8 +209,39 @@ impl std::fmt::Display for Failed {
     }
 }
 
-/// `px`, `w` x `h`, encoded `how`. Blocking: a JPEG XL at high effort takes seconds.
+/// `px`, `w` x `h` in sRGB, encoded `how`. Blocking: a JPEG XL at high effort takes seconds.
 pub fn encode(px: Pixels, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed> {
+    encode_in(px, w, h, how, None).map(|coded| coded.bytes)
+}
+
+/// A picture encoded in a color profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Coded {
+    pub bytes: Vec<u8>,
+    /// libjxl could not read the profile, so the file is without it.
+    pub profile_refused: bool,
+}
+
+impl From<Vec<u8>> for Coded {
+    fn from(bytes: Vec<u8>) -> Coded {
+        Coded {
+            bytes,
+            profile_refused: false,
+        }
+    }
+}
+
+/// [`encode`] of pixels in the RGB ICC `profile` ([`crate::icc::Embedded`]), which the file holds:
+/// a JPEG in numbered APP2 segments, a PNG in an iCCP chunk, a JPEG XL in its codestream, a lossy
+/// one by name when libjxl knows the color space. A BMP is written without it, and so is a JPEG XL
+/// when libjxl cannot read it ([`Coded::profile_refused`]).
+pub fn encode_in(
+    px: Pixels,
+    w: u32,
+    h: u32,
+    how: &Still,
+    profile: Option<&[u8]>,
+) -> Result<Coded, Failed> {
     use image::ExtendedColorType::{Rgb8, Rgba8};
     let mut out = Vec::new();
     match *how {
@@ -224,34 +255,48 @@ pub fn encode(px: Pixels, w: u32, h: u32, how: &Still) -> Result<Vec<u8>, Failed
                 Pixels::Rgb(_) => Rgb8,
                 Pixels::Rgba(_) => Rgba8,
             };
-            PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive).write_image(
-                px.bytes(),
-                w,
-                h,
-                ty,
-            )
+            let mut enc = PngEncoder::new_with_quality(&mut out, level, FilterType::Adaptive);
+            tag(&mut enc, profile)?;
+            enc.write_image(px.bytes(), w, h, ty)
         }
         Still::Jpg(quality) => {
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
-                .write_image(&px.opaque(), w, h, Rgb8)
+            let quality = quality.clamp(1, 100);
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+            tag(&mut enc, profile)?;
+            enc.write_image(&px.opaque(), w, h, Rgb8)
         }
         Still::Bmp => {
             image::codecs::bmp::BmpEncoder::new(&mut out).write_image(&px.opaque(), w, h, Rgb8)
         }
-        Still::Jxl(jxl) => return jxl_encode(px, w, h, jxl, jxl_budget()),
+        Still::Jxl(jxl) => return jxl_encode(px, w, h, jxl, profile, jxl_budget()),
     }
     .map_err(|e| Failed::Codec(e.to_string()))?;
-    Ok(out)
+    Ok(out.into())
+}
+
+fn tag(enc: &mut impl ImageEncoder, profile: Option<&[u8]>) -> Result<(), Failed> {
+    profile
+        .map_or(Ok(()), |p| enc.set_icc_profile(p.to_vec()))
+        .map_err(|e| Failed::Codec(e.to_string()))
 }
 
 /// A JPEG XL encodes in reprise-encode, so a crash, the OOM killer or a broken libjxl takes that
 /// process and the session goes on.
-fn jxl_encode(px: Pixels, w: u32, h: u32, jxl: Jxl, budget: usize) -> Result<Vec<u8>, Failed> {
+fn jxl_encode(
+    px: Pixels,
+    w: u32,
+    h: u32,
+    jxl: Jxl,
+    profile: Option<&[u8]>,
+    budget: usize,
+) -> Result<Coded, Failed> {
+    let profile = profile.unwrap_or_default();
     let request = Request {
         w,
         h,
         channels: px.channels(),
         format: Format::Jxl(jxl),
+        profile: u32::try_from(profile.len()).unwrap_or(u32::MAX),
     };
     let limits = Limits {
         budget: budget as u64,
@@ -262,7 +307,7 @@ fn jxl_encode(px: Pixels, w: u32, h: u32, jxl: Jxl, budget: usize) -> Result<Vec
         .and_then(|path| {
             let mut c = helper::command(&path);
             c.args(limits.to_args());
-            in_child(c, request, px.bytes(), limits)
+            in_child(c, request, profile, px.bytes(), limits)
         });
     if let Err(e) = &encoded {
         log::warn!("still: no JPEG XL: {e}");
@@ -280,28 +325,36 @@ fn reply_cap(pixels_len: usize) -> usize {
     pixels_len.saturating_mul(2).saturating_add(64 << 10)
 }
 
-/// Run `c` as reprise-encode: `request` and its pixels `px` to its stdin, the reply from its
-/// stdout. One still running past the deadline, or replying past [`reply_cap`], is killed. A
-/// failure logs the end of its stderr.
+/// Run `c` as reprise-encode: `request`, its color `profile` and its pixels `px` to its stdin, the
+/// reply from its stdout. One still running past the deadline, or replying past [`reply_cap`], is
+/// killed. A failure logs the end of its stderr.
 fn in_child(
     c: std::process::Command,
     request: Request,
+    profile: &[u8],
     px: &[u8],
     limits: Limits,
-) -> Result<Vec<u8>, Failed> {
+) -> Result<Coded, Failed> {
     use std::io::Read;
     use std::os::unix::process::ExitStatusExt;
     let program = c.get_program().to_string_lossy().into_owned();
-    let cap = reply_cap(px.len());
+    let cap = reply_cap(px.len().saturating_add(profile.len()));
     let head = request.to_bytes();
-    let input = head.as_slice().chain(px);
+    let input = head.as_slice().chain(profile).chain(px);
     let ran = helper::run(c, input, helper::ReplyCap::growing(cap), limits.deadline)
         .map_err(|e| Failed::Codec(format!("cannot start {program}: {e}")))?;
     let ok = ran.status.as_ref().is_ok_and(|s| s.success());
     let failed = match Reply::parse(ran.reply) {
         _ if ran.late => Failed::Late(limits.deadline),
         _ if ran.past_cap => Failed::Codec(format!("reprise-encode replied past {cap} bytes")),
-        Ok(Reply::File(file)) if ok => return Ok(file),
+        Ok(Reply::File(file)) if ok => return Ok(file.into()),
+        Ok(Reply::Untagged(bytes)) if ok => {
+            log::warn!("still: libjxl refused the color profile, so the file is without it");
+            return Ok(Coded {
+                bytes,
+                profile_refused: true,
+            });
+        }
         Ok(Reply::Memory) => Failed::Memory(limits.budget as usize),
         Ok(Reply::Codec(why)) => Failed::Codec(why),
         Ok(Reply::Unavailable(why)) => Failed::Unavailable(why),
@@ -562,6 +615,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_color_profile_reads_back_byte_for_byte_from_a_jpeg_and_a_png_and_a_bmp_has_none() {
+        use image::ImageDecoder as _;
+        use std::io::Cursor;
+        let icc = crate::icc::test_profile(b"RGB ", 150_000);
+        let px = Pixels::Rgb(&[9; 12]);
+        let coded = |how| encode_in(px, 2, 2, &how, Some(&icc)).unwrap().bytes;
+        let jpeg = coded(Still::Jpg(90));
+        let read = image::codecs::jpeg::JpegDecoder::new(Cursor::new(&jpeg))
+            .and_then(|mut d| d.icc_profile());
+        assert!(read.unwrap().as_ref() == Some(&icc), "JPEG");
+        let parts = |n: u8| {
+            let head = [&b"ICC_PROFILE\0"[..], &[n, 3]].concat();
+            jpeg.windows(head.len()).filter(|w| **w == head).count()
+        };
+        assert_eq!([1, 2, 3].map(parts), [1; 3], "three numbered segments");
+        let png = coded(Still::Png(PngLevel::Fast));
+        let read = image::codecs::png::PngDecoder::new(Cursor::new(&png))
+            .and_then(|mut d| d.icc_profile());
+        assert!(read.unwrap().as_ref() == Some(&icc), "PNG");
+        let plain = encode(px, 2, 2, &Still::Bmp).unwrap();
+        assert_eq!(coded(Still::Bmp), plain);
+    }
+
     /// 16x16 RGBA: opaque red on the left, clear blue on the right, half-clear green below.
     fn rgba() -> Vec<u8> {
         (0..16 * 16)
@@ -636,6 +713,7 @@ mod tests {
             quality: 90,
             effort: 7,
         }),
+        profile: 0,
     };
 
     fn limits(deadline: Duration) -> Limits {
@@ -645,11 +723,11 @@ mod tests {
         }
     }
 
-    fn child(script: &str) -> Result<Vec<u8>, Failed> {
+    fn child(script: &str) -> Result<Coded, Failed> {
         let mut c = std::process::Command::new("sh");
         // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
         c.args(["-c", &format!("prlimit --core=1 --pid $$; {script}")]);
-        in_child(c, REQUEST, &[0; 6], limits(Duration::from_secs(30)))
+        in_child(c, REQUEST, &[], &[0; 6], limits(Duration::from_secs(30)))
     }
 
     #[test]
@@ -689,12 +767,27 @@ mod tests {
         let Err(Failed::Codec(why)) = in_child(
             std::process::Command::new("/nonexistent/reprise-encode"),
             REQUEST,
+            &[],
             &[0; 6],
             limits(Duration::from_secs(30)),
         ) else {
             panic!("no helper is an error")
         };
         assert!(why.contains("/nonexistent/reprise-encode"), "{why}");
+    }
+
+    #[test]
+    fn a_file_the_encoder_left_the_profile_out_of_says_so() {
+        let coded = |profile_refused| {
+            Ok(Coded {
+                bytes: b"jxl".to_vec(),
+                profile_refused,
+            })
+        };
+        assert_eq!(child("cat >/dev/null; printf '\\000jxl'"), coded(false));
+        assert_eq!(child("cat >/dev/null; printf '\\004jxl'"), coded(true));
+        let failed = child("cat >/dev/null; printf '\\002no room'");
+        assert_eq!(failed, Err(Failed::Codec("no room".into())));
     }
 
     #[test]
@@ -714,7 +807,7 @@ mod tests {
         let deadline = Duration::from_millis(500);
         let start = std::time::Instant::now();
         assert_eq!(
-            in_child(c, REQUEST, &[0; 6], limits(deadline)),
+            in_child(c, REQUEST, &[], &[0; 6], limits(deadline)),
             Err(Failed::Late(deadline))
         );
         assert!(start.elapsed() < Duration::from_secs(10));
@@ -731,7 +824,7 @@ mod tests {
             c.args(["-c", script]);
             let start = std::time::Instant::now();
             assert_eq!(
-                in_child(c, REQUEST, &[0; 6], limits(deadline)),
+                in_child(c, REQUEST, &[], &[0; 6], limits(deadline)),
                 Err(Failed::Late(deadline)),
                 "{script}"
             );
@@ -760,7 +853,7 @@ mod tests {
         let Ok(file) = reply_of(cap - 1) else {
             panic!("a file filling the cap")
         };
-        assert_eq!(file.len(), cap - 1);
+        assert_eq!(file.bytes.len(), cap - 1);
     }
 
     #[test]

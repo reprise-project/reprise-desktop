@@ -11,26 +11,30 @@ use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use codec::JxlCodec;
-use repriseconfine::helper::{TEXT_MAX, printable};
+use repriseconfine::helper::{PROFILE_MAX, TEXT_MAX, printable};
 
 /// A request's first byte: the protocol's version, which the compositor and its reprise-encode
 /// agree on when both come from one build.
-pub const PROTOCOL: u8 = 2;
+pub const PROTOCOL: u8 = 3;
 
 /// A request's format byte: JPEG XL with [`Jxl`] settings.
 pub const FORMAT_JXL: u8 = 1;
 
-/// The bytes ahead of the pixels: [`PROTOCOL`], the format, the width and height
-/// (little-endian), the channel count and four bytes of the format's settings.
-pub const REQUEST_LEN: usize = 15;
+/// The bytes ahead of the color profile: [`PROTOCOL`], the format, the width and height
+/// (little-endian), the channel count, four bytes of the format's settings and the profile's
+/// length (little-endian).
+pub const REQUEST_LEN: usize = 19;
 
-/// What to encode; 8-bit pixels of `channels`, row by row, follow it on stdin.
+/// What to encode; the color profile, then 8-bit pixels of `channels`, row by row, follow it on
+/// stdin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub w: u32,
     pub h: u32,
     pub channels: Channels,
     pub format: Format,
+    /// The bytes of the ICC profile the pixels are in, at most [`PROFILE_MAX`]; 0 for sRGB.
+    pub profile: u32,
 }
 
 /// A pixel's 8-bit channels, in order.
@@ -87,6 +91,7 @@ impl Request {
                 b[13] = j.effort;
             }
         }
+        b[15..].copy_from_slice(&self.profile.to_le_bytes());
         b
     }
 
@@ -103,11 +108,16 @@ impl Request {
             }),
             other => return Err(Unknown::Format(other)),
         };
+        let profile = word(15);
+        if profile as usize > PROFILE_MAX {
+            return Err(Unknown::Profile(profile));
+        }
         Ok(Request {
             w: word(2),
             h: word(6),
             channels: Channels::of_count(b[10]).ok_or(Unknown::Channels(b[10]))?,
             format,
+            profile,
         })
     }
 
@@ -127,6 +137,8 @@ pub enum Unknown {
     Format(u8),
     /// A channel count no [`Channels`] has.
     Channels(u8),
+    /// A profile of this many bytes, past [`PROFILE_MAX`].
+    Profile(u32),
 }
 
 /// The first byte of a reply: the file follows.
@@ -137,10 +149,14 @@ pub const REPLY_MEMORY: u8 = 1;
 pub const REPLY_CODEC: u8 = 2;
 /// The format's codec library did not load; why follows.
 pub const REPLY_UNAVAILABLE: u8 = 3;
+/// As [`REPLY_FILE`], without the request's color profile, which the codec refused.
+pub const REPLY_UNTAGGED: u8 = 4;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
     File(Vec<u8>),
+    /// The file without the request's color profile, which the codec refused.
+    Untagged(Vec<u8>),
     Memory,
     Codec(String),
     Unavailable(String),
@@ -150,6 +166,7 @@ impl Reply {
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         let (tag, rest) = match self {
             Reply::File(file) => (REPLY_FILE, file.as_slice()),
+            Reply::Untagged(file) => (REPLY_UNTAGGED, file.as_slice()),
             Reply::Memory => (REPLY_MEMORY, &[][..]),
             Reply::Codec(why) => (REPLY_CODEC, why.as_bytes()),
             Reply::Unavailable(why) => (REPLY_UNAVAILABLE, why.as_bytes()),
@@ -167,9 +184,12 @@ impl Reply {
         };
         let text = |b: &[u8]| printable(&b[..b.len().min(TEXT_MAX)]);
         match tag {
-            REPLY_FILE => {
+            REPLY_FILE | REPLY_UNTAGGED => {
                 bytes.remove(0);
-                Ok(Reply::File(bytes))
+                Ok(match tag {
+                    REPLY_FILE => Reply::File(bytes),
+                    _ => Reply::Untagged(bytes),
+                })
             }
             REPLY_MEMORY => Ok(Reply::Memory),
             REPLY_CODEC => Ok(Reply::Codec(text(&bytes[1..]))),
@@ -240,12 +260,17 @@ pub fn serve(
             Reply::Codec(format!("no format {format} in this reprise-encode"))
         }
         Err(Unknown::Channels(n)) => Reply::Codec(format!("no pixels of {n} channels")),
+        Err(Unknown::Profile(n)) => Reply::Codec(format!("a color profile of {n} bytes")),
         Ok(r) => match r.pixels_len() {
-            Some(len) if len as u64 <= budget => {
+            Some(len) if (len as u64).saturating_add(r.profile.into()) <= budget => {
+                let mut profile = vec![0; r.profile as usize];
+                input.read_exact(&mut profile)?;
                 let mut px = vec![0; len];
                 input.read_exact(&mut px)?;
                 match (r.format, jxl) {
-                    (Format::Jxl(_), Ok(codec)) => codec.encode(r, &px, budget, threads as u32),
+                    (Format::Jxl(_), Ok(codec)) => {
+                        codec.encode(r, &profile, &px, budget, threads as u32)
+                    }
                     (Format::Jxl(_), Err(why)) => Reply::Unavailable(why.clone()),
                 }
             }
@@ -270,6 +295,7 @@ mod tests {
                 quality: 90,
                 effort: 7,
             }),
+            profile: 3144,
         };
         let b = r.to_bytes();
         assert_eq!(
@@ -291,6 +317,12 @@ mod tests {
         let mut avif = b;
         avif[1] = 2;
         assert_eq!(Request::from_bytes(&avif), Err(Unknown::Format(2)));
+        let mut long = b;
+        long[15..].copy_from_slice(&(PROFILE_MAX as u32 + 1).to_le_bytes());
+        assert_eq!(
+            Request::from_bytes(&long),
+            Err(Unknown::Profile(PROFILE_MAX as u32 + 1))
+        );
         let mut newer = b;
         newer[0] = PROTOCOL + 1;
         assert_eq!(
@@ -304,6 +336,7 @@ mod tests {
         for reply in [
             Reply::File(vec![0xff, 0x0a, 0]),
             Reply::File(Vec::new()),
+            Reply::Untagged(vec![0xff, 0x0a, 0]),
             Reply::Memory,
             Reply::Codec("bad".into()),
             Reply::Unavailable("libjxl.so.0.13: cannot open shared object file".into()),
@@ -366,7 +399,7 @@ mod serve_tests {
 
     fn jxl() -> Result<JxlCodec, String> {
         // SAFETY: the codec crate's own entry.
-        Ok(unsafe { JxlCodec::from_fn(reprise_encode_jxl::reprise_encode_jxl_v2) })
+        Ok(unsafe { JxlCodec::from_fn(reprise_encode_jxl::reprise_encode_jxl_v3) })
     }
 
     const LOSSLESS: Request = Request {
@@ -378,6 +411,7 @@ mod serve_tests {
             quality: 90,
             effort: 3,
         }),
+        profile: 0,
     };
 
     #[test]
@@ -393,6 +427,46 @@ mod serve_tests {
             Reply::Memory,
             "pixels past the budget are not read"
         );
+    }
+
+    #[test]
+    fn the_codec_gets_the_profile_ahead_of_the_pixels_and_both_count_against_the_budget() {
+        unsafe extern "C" fn echo(
+            px: *const u8,
+            channels: u32,
+            w: u32,
+            h: u32,
+            _: bool,
+            _: u8,
+            _: u8,
+            profile: *const u8,
+            profile_len: usize,
+            _: u64,
+            _: u32,
+            sink: codec::Sink,
+            ctx: *mut std::ffi::c_void,
+        ) -> u8 {
+            // SAFETY: the codec's contract: `px` holds w * h * channels bytes, `profile`
+            // `profile_len`, and `sink` takes `ctx`.
+            unsafe {
+                let px = std::slice::from_raw_parts(px, (channels * w * h) as usize);
+                let profile = std::slice::from_raw_parts(profile, profile_len);
+                let both = [profile, b"|", px].concat();
+                sink(ctx, both.as_ptr(), both.len());
+            }
+            REPLY_FILE
+        }
+        // SAFETY: `echo` has the codec's signature and contract.
+        let codec = Ok(unsafe { JxlCodec::from_fn(echo) });
+        let request = Request {
+            w: 1,
+            h: 1,
+            profile: 4,
+            ..LOSSLESS
+        };
+        let got = ask(request, b"iccvRGB", &codec, 7);
+        assert_eq!(got, Reply::File(b"iccv|RGB".to_vec()));
+        assert_eq!(ask(request, b"iccvRGB", &codec, 6), Reply::Memory);
     }
 
     #[test]

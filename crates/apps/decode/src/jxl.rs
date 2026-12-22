@@ -10,6 +10,7 @@
 //! group is drawn, so the file goes in [`CHUNK`]s and is never held whole. That leaves the room
 //! for 16-bit samples of a PQ, HLG or linear picture, which band at 8 bits once turned to sRGB.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use jxl::api::{
@@ -111,6 +112,8 @@ struct Out {
     channels: usize,
     px: Vec<u8>,
     to_srgb: Option<ToSrgb>,
+    /// The ICC profile the samples stay in; None for sRGB.
+    profile: Option<Vec<u8>>,
 }
 
 impl Out {
@@ -145,6 +148,16 @@ impl Out {
             Some(JxlColorProfile::Simple(enc)) if xyb => ToSrgb::from(enc, intensity)?,
             _ => None,
         };
+        // A picture not in XYB comes in the profile the file states.
+        let profile = match dec.output_color_profile() {
+            Some(JxlColorProfile::Simple(enc))
+                if !xyb && ToSrgb::from(enc, intensity)?.is_none() =>
+            {
+                None
+            }
+            Some(p) if !xyb => p.try_as_icc().map(Cow::into_owned),
+            _ => None,
+        };
         // 16-bit samples are turned to RGBA in place. A picture too small beside jxl-rs's own
         // heap for them to fit keeps 8 bits.
         let channels = if grey { 2 } else { 4 };
@@ -168,6 +181,7 @@ impl Out {
             channels: channels as usize,
             px: Vec::new(),
             to_srgb,
+            profile,
         };
         let len = w * h * out.channels * out.sample_bytes();
         Ok(Out {
@@ -190,6 +204,7 @@ impl Out {
             channels: c,
             mut px,
             to_srgb,
+            profile,
         } = self;
         let stride = c * bytes;
         if stride != 4 || to_srgb.is_some() {
@@ -223,6 +238,7 @@ impl Out {
             width: w as u32,
             height: h as u32,
             px,
+            profile,
         }
     }
 }
@@ -282,6 +298,27 @@ mod tests {
 
     /// The JPEG XL test pictures' time limit, far past what any of them takes.
     const NO_HURRY: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_picture_comes_with_its_profile_only_when_its_pixels_are_still_in_it() {
+        let px: Vec<u8> = (0..16 * 16 * 4).map(|i| (i * 5) as u8).collect();
+        let icc = tabled_srgb_icc();
+        let frames = [(&px[..], 1)];
+        for (name, colour, want) in [
+            ("in a profile", Colour::LosslessIcc(&icc), Some(&icc)),
+            ("in sRGB", Colour::Lossless, None),
+            ("turned to sRGB", Colour::Icc(&icc), None),
+        ] {
+            let bytes = Picture {
+                colour,
+                ..Picture::new(16, 16, &frames)
+            }
+            .encode();
+            let got = first_frame(&bytes, 1 << 20, NO_HURRY).unwrap();
+            assert_eq!(got.profile.as_ref(), want, "{name}");
+            assert_eq!(got.px == px, !matches!(colour, Colour::Icc(_)), "{name}");
+        }
+    }
 
     #[test]
     fn a_lossy_picture_tagged_with_an_icc_profile_decodes_to_srgb() {

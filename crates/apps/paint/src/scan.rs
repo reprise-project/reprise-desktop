@@ -594,7 +594,7 @@ mod tests {
         let side = if req.dpi == Some(75) { 3 } else { 6 };
         let pic = Bitmap::new(side, side * 2 / 3, 0xFFFF_0000);
         let png = reprisefs::stillfile::Still::Png(reprisefs::stillfile::PngLevel::Fast);
-        Ok(file::encode(&pic, &png).unwrap())
+        Ok(file::encode(&pic, &png, None).unwrap().bytes)
     }
 
     fn no_cameras() -> Vec<Camera> {

@@ -79,7 +79,7 @@ fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     let px = crate::logonview::USER_PICTURE as u32;
     decode_picture(&bytes, |b| {
         use image::ImageDecoder;
-        let (w, h) = image::codecs::png::PngDecoder::new(std::io::Cursor::new(b))
+        let (w, h) = reprisefs::pngturn::decoder(b)
             .map_err(|e| format!("bad png header: {e}"))?
             .dimensions();
         match w > px || h > px {

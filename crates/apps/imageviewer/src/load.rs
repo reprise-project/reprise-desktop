@@ -3,8 +3,11 @@
 
 use crate::save::{Over, Rewrite, Why, fingerprint};
 use repriseapp::Poster;
-use repriseapp::decode::{Budget, Decoders, Unread, animated, dpi, frames, read_capped_from};
+use repriseapp::decode::{
+    Budget, Decoders, Unread, animated, dpi, frames, profile, read_capped_from,
+};
 use reprisefs::bincap::Fate;
+use reprisefs::icc::Embedded;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 use std::collections::VecDeque;
@@ -25,6 +28,10 @@ pub struct Picture {
     pub over: Over,
     /// What a copy does with the file's Exif.
     pub exif: crate::save::ExifFate,
+    /// The color profile the frames are in, which a copy carries.
+    pub profile: Embedded,
+    /// The file states a color profile no copy carries.
+    pub profile_lost: bool,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
     /// The file as it was when it was opened to be read.
@@ -195,26 +202,33 @@ fn open(path: &std::path::Path) -> Result<Picture, String> {
 
 pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     let len = bytes.len() as u64;
+    let over = Over::of(bytes);
+    let lost = |profile: &Embedded| {
+        *profile == Embedded::Unfit || matches!(over, Over::Loses(l) if l.profile)
+    };
     if let Some(f) = frames(bytes, budget) {
         let frames: Vec<_> = f
             .into_iter()
             .map(|f| (Arc::new(f.canvas), f.delay_ms))
             .collect();
+        let profile = profile(bytes);
         return Ok(Picture {
             animated_file: frames.len() > 1,
             frames,
             bytes: len,
             dpi: dpi(bytes),
             rewrite: Rewrite::of(bytes),
-            over: Over::of(bytes),
+            over,
             exif: crate::save::ExifFate::of(bytes),
+            profile_lost: lost(&profile),
+            profile,
             fingerprint: fingerprint(bytes),
             stamp: None,
             title: None,
         });
     }
     let d = Decoders::viewer_set()
-        .decode(bytes, (u32::MAX, u32::MAX), budget)
+        .decode_to_save(bytes, budget)
         .map_err(|e| match e {
             Unread::TooLarge => too_large(),
             Unread::Unreadable => cannot_open(),
@@ -222,8 +236,10 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
         })?;
     Ok(Picture {
         rewrite: Rewrite::of(bytes),
-        over: Over::of(bytes),
+        over,
         exif: crate::save::ExifFate::of(bytes),
+        profile_lost: lost(&d.profile),
+        profile: d.profile,
         fingerprint: fingerprint(bytes),
         stamp: None,
         title: None,
