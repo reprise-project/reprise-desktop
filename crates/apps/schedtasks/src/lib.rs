@@ -15,6 +15,7 @@ mod newtask;
 mod notice;
 mod output;
 mod props;
+mod runs;
 mod systemd;
 mod units;
 
@@ -281,14 +282,14 @@ impl SchedTasks {
     /// Shows `tasks`, keeping the timer picked, the open sheet's, and the latest run seen of each.
     fn show(&mut self, mut tasks: Vec<Task>) {
         for t in &mut tasks {
-            if let Some(was) = self.tasks.iter().find(|w| w.timer == t.timer) {
-                t.keep_run(was);
+            let was = self.tasks.iter().find(|w| w.timer == t.timer);
+            if let Some(run) = was.and_then(Task::run) {
+                t.keep_run(&run);
             }
         }
         let picked = self.picked().map(|t| t.timer.clone());
         self.tasks = tasks;
         self.sort_tasks();
-        self.unanswered = None;
         let made = self
             .want_pick
             .as_ref()
@@ -582,7 +583,17 @@ impl SchedTasks {
         };
         for u in updates {
             match u {
-                Update::Tasks(Ok(tasks)) => self.show(tasks),
+                Update::Tasks(Ok(tasks)) => {
+                    self.unanswered = None;
+                    self.show(tasks);
+                }
+                Update::LastRun(timer, run) => {
+                    let mut tasks = self.tasks.clone();
+                    if let Some(t) = tasks.iter_mut().find(|t| t.timer == timer) {
+                        t.keep_run(&run);
+                        self.show(tasks);
+                    }
+                }
                 Update::Tasks(Err(why)) => {
                     self.unanswered = Some(why);
                     self.sync();

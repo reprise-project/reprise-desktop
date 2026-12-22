@@ -582,6 +582,16 @@ pub fn read(dir: &Path, timer: &str) -> Option<NewTask> {
     parse(&service, &timer)
 }
 
+/// When `timer` in `dir` was made, in wall-clock µs, by what is left of it: Enable makes its link
+/// anew and Edit its service's file, so the older of the two.
+pub fn made_at(dir: &Path, timer: &str) -> Option<u64> {
+    let link = dir.join("timers.target.wants").join(timer);
+    let service = dir.join(timer).with_extension("service");
+    let at = |path: PathBuf| std::fs::symlink_metadata(path).ok()?.modified().ok();
+    let made = [link, service].into_iter().filter_map(at).min()?;
+    Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64)
+}
+
 /// Whether `s` is a boot id as systemd's `%b` writes it: 32 hex digits.
 fn is_boot(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())

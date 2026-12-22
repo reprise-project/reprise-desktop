@@ -6,6 +6,7 @@ use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::multiedit::{MultiEdit, Pos};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
+use std::process::{Command, Stdio};
 
 pub const CLIENT: (i32, i32) = (600, 400);
 /// The lines asked of the journal.
@@ -151,12 +152,19 @@ impl Output {
 /// The last [`LINES`] entries the journals the user may read hold for `source`, as
 /// `journalctl --output=json` writes them.
 pub fn journal(source: &Source) -> Result<String, String> {
-    let out = std::process::Command::new("journalctl")
-        .args(source.filter())
-        .arg(format!("--lines={LINES}"))
+    journalctl(|c| {
+        c.args(source.filter())
+            .arg(format!("--lines={LINES}"))
+            .args(reprisefs::journal::JSON_ARGS)
+    })
+}
+
+/// What `journalctl` prints with the arguments `ask` adds, or why it failed.
+pub fn journalctl(ask: impl FnOnce(&mut Command) -> &mut Command) -> Result<String, String> {
+    let mut journalctl = Command::new("journalctl");
+    let out = ask(&mut journalctl)
         .args(["--no-pager", "--quiet"])
-        .args(reprisefs::journal::JSON_ARGS)
-        .stdin(std::process::Stdio::null())
+        .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {

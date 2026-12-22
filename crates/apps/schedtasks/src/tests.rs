@@ -607,6 +607,44 @@ fn the_last_run_seen_stays_once_the_manager_unloads_the_service() {
 }
 
 #[test]
+fn a_run_from_the_journal_fills_its_tasks_row_and_stays() {
+    const S: u64 = 1_000_000;
+    let mut w = window();
+    let other = Task {
+        timer: "other.timer".into(),
+        service: "other.service".into(),
+        ..backup()
+    };
+    let listed = || Update::Tasks(Ok(vec![other.clone(), backup()]));
+    w.tell(listed());
+    w.pick("backup.timer");
+    let run = model::Run {
+        at: 2_000_000_000 * S,
+        result: "exit-code".into(),
+        exit_code: libc::CLD_EXITED,
+        exit_status: 3,
+    };
+    w.tell(Update::LastRun("backup.timer".into(), run.clone()));
+    for _ in 0..2 {
+        let t = w.app.picked().expect("the pick stays");
+        assert_eq!(
+            (t.timer.as_str(), t.run()),
+            ("backup.timer", Some(run.clone()))
+        );
+        assert_eq!(t.status(), "Failed");
+        assert_eq!(w.app.list.view.rows.cells[1][3], model::when(run.at, false));
+        assert_eq!(w.app.tasks[0].last, other.last);
+        w.tell(listed());
+    }
+    w.tell(Update::Tasks(Err("no answer".into())));
+    w.tell(Update::LastRun("other.timer".into(), run));
+    assert!(
+        w.app.unanswered.is_some(),
+        "the manager still does not answer"
+    );
+}
+
+#[test]
 fn stop_stops_a_running_task() {
     let mut w = window();
     let running = Task {

@@ -6,6 +6,16 @@ use reprisekit::tr;
 /// systemd's `USEC_INFINITY`: no time set.
 pub const NEVER: u64 = u64::MAX;
 
+/// One run of a task's service: when it started, in wall-clock µs, and how it ended, as in
+/// [`Task`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Run {
+    pub at: u64,
+    pub result: String,
+    pub exit_code: i32,
+    pub exit_status: i32,
+}
+
 /// One timer unit of the user manager and the unit it starts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Task {
@@ -97,9 +107,9 @@ impl Task {
             tr!("status-disabled")
         } else if self.running() {
             tr!("status-running")
-        } else if self.service_state == "failed" && self.result == "signal" {
+        } else if self.failed() && self.result == "signal" {
             tr!("status-stopped")
-        } else if self.service_state == "failed" {
+        } else if self.failed() {
             tr!("status-failed")
         } else if self.over() {
             tr!("status-ended")
@@ -139,15 +149,37 @@ impl Task {
             .map_or_else(|| tr!("when-never"), |us| when(us, is_12h))
     }
 
-    /// Takes the run `was` (this timer as read before) shows when the manager no longer reports
-    /// one as late: it forgets a service's start and result once it unloads the service.
-    pub fn keep_run(&mut self, was: &Task) {
-        if was.last > self.last {
-            self.last = was.last;
-            self.result.clone_from(&was.result);
-            self.exit_code = was.exit_code;
-            self.exit_status = was.exit_status;
+    /// The last run, None before the first.
+    pub fn run(&self) -> Option<Run> {
+        Some(Run {
+            at: self.last?,
+            result: self.result.clone(),
+            exit_code: self.exit_code,
+            exit_status: self.exit_status,
+        })
+    }
+
+    /// Takes the run `known` when the manager reports none as late: it forgets a service's start
+    /// and result once it unloads the service, and at log off.
+    pub fn keep_run(&mut self, known: &Run) {
+        if Some(known.at) > self.last {
+            self.last = Some(known.at);
+            self.result.clone_from(&known.result);
+            self.exit_code = known.exit_code;
+            self.exit_status = known.exit_status;
         }
+    }
+
+    /// The manager has neither a run of the service in progress nor the end of one.
+    pub fn run_forgotten(&self) -> bool {
+        !self.running() && self.exit_code == 0 && matches!(self.result.as_str(), "" | "success")
+    }
+
+    /// The last run ended with a result that has systemd call the service failed.
+    fn failed(&self) -> bool {
+        self.service_state == "failed"
+            || self.last.is_some()
+                && !matches!(self.result.as_str(), "" | "success" | "exec-condition")
     }
 
     /// How the last run ended.
@@ -162,6 +194,7 @@ impl Task {
             "signal" | "core-dump" => tr!("result-signal"),
             "timeout" => tr!("result-timeout"),
             "exit-code" if self.exit_code == 0 => tr!("result-not-started"),
+            "" => tr!("result-unknown"),
             other => other.to_string(),
         }
     }
@@ -617,7 +650,7 @@ mod tests {
         assert_eq!(
             next_log_on.status(),
             "Ended",
-            "the manager forgets the run at log off"
+            "neither the manager nor the journal knows the run"
         );
         let failed = Task {
             service_state: "failed".into(),
@@ -653,5 +686,10 @@ mod tests {
             ..ran.clone()
         };
         assert_eq!(killed.result_text(), "Ended by a signal");
+        let cut_off = Task {
+            result: String::new(),
+            ..ran.clone()
+        };
+        assert_eq!(cut_off.result_text(), "No result was recorded");
     }
 }

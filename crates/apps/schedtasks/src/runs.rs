@@ -1,0 +1,341 @@
+//! A task's last run from the journal: the user manager forgets every run at log off, its
+//! messages about them stay.
+
+use crate::model::{Run, Task};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::path::Path;
+
+/// The `MESSAGE_ID`s the manager gives a unit's start and end (systemd's `sd-messages.h`). It
+/// writes [`STARTED`] when a oneshot service finished well, when any other service started and
+/// when a condition skipped a start.
+const STARTING: &str = "7d4958e842da4a758f6c1cdc7b36dcc5";
+const STARTED: &str = "39f53479d3a045ac8e11786248231fbf";
+const EXITED: &str = "98e322203f7a4ed290d09fe03c09fe15";
+const FAILED: &str = "d9b373ed55a64feb8242e02dbe79a49c";
+
+/// More entries than one run writes with those ids, and room for the starts skipped after it.
+const LINES: u32 = 100;
+
+const FIELDS: &str = "--output-fields=MESSAGE,MESSAGE_ID,USER_INVOCATION_ID,UNIT_RESULT,\
+                      EXIT_CODE,EXIT_STATUS";
+
+/// The last run of `service` the journal knows, None as well when it cannot be read.
+pub fn journal(service: &str) -> Option<Run> {
+    // SAFETY: getuid has no failure and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    let ids = [STARTING, STARTED, EXITED, FAILED].map(|id| format!("MESSAGE_ID={id}"));
+    let json = crate::output::journalctl(|c| {
+        c.arg(format!("USER_UNIT={service}"))
+            .arg(format!("_UID={uid}"))
+            .args(&ids)
+            .arg(format!("--lines={LINES}"))
+            .args(["--reverse", "--all", "--output=json", FIELDS])
+    })
+    .inspect_err(|e| log::info!("the last run of {service}: {e}"))
+    .ok()?;
+    last(&json)
+}
+
+/// The run the newest entry of `json` (newest first, one JSON object a line) belongs to. Its
+/// result stays empty when the journal has its start and no end. A skipped start is no run: its
+/// entry has the invocation id of the run before it, or an empty one when this manager never ran
+/// the service.
+fn last(json: &str) -> Option<Run> {
+    let text = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).map(String::from);
+    let entries: Vec<Value> = json
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|e| text(e, "USER_INVOCATION_ID").is_some_and(|id| !id.is_empty()))
+        .collect();
+    let id = text(entries.first()?, "USER_INVOCATION_ID")?;
+    let mut run = Run::default();
+    let of_run = |e: &&Value| text(e, "USER_INVOCATION_ID").as_ref() == Some(&id);
+    for e in entries.iter().rev().filter(of_run) {
+        let at = text(e, "__REALTIME_TIMESTAMP")?.parse().ok()?;
+        if run.at == 0 {
+            run.at = at;
+        }
+        match text(e, "MESSAGE_ID")?.as_str() {
+            STARTED if run.result.is_empty() => run.result = "success".into(),
+            FAILED => run.result = text(e, "UNIT_RESULT").unwrap_or_default(),
+            // A "Control process" is an ExecStartPre= or ExecStopPost= command.
+            EXITED if text(e, "MESSAGE")?.contains(": Main process exited") => {
+                run.exit_code = match text(e, "EXIT_CODE")?.as_str() {
+                    "exited" => libc::CLD_EXITED,
+                    "dumped" => libc::CLD_DUMPED,
+                    _ => libc::CLD_KILLED,
+                };
+                run.exit_status = text(e, "EXIT_STATUS")?.parse().ok()?;
+            }
+            _ => {}
+        }
+    }
+    Some(run)
+}
+
+/// Gives `found` the timer and the last run of each of `tasks` whose run the manager forgot, as
+/// `read` ([`journal`]) finds it, once: `asked` holds the timers read. Each has a thread and a
+/// call of its own, as a task that runs often would push a rare one's run past any line limit.
+/// A run from before the task was made in `dir`, New Task's folder, can be a deleted task's of
+/// the same name and stays out.
+pub fn recall(
+    tasks: &[Task],
+    asked: &mut HashSet<String>,
+    dir: Option<&Path>,
+    read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
+    found: impl Fn(String, Run) + Clone + Send + 'static,
+) {
+    for t in tasks.iter().filter(|t| t.run_forgotten()) {
+        if !asked.insert(t.timer.clone()) {
+            continue;
+        }
+        let since = dir
+            .filter(|_| t.ours)
+            .and_then(|d| crate::units::made_at(d, &t.timer));
+        let (timer, service) = (t.timer.clone(), t.service.clone());
+        let (read, found) = (read.clone(), found.clone());
+        crate::systemd::spawn("reprise-schedtasks-runs", move || {
+            if let Some(run) = read(&service).filter(|r| since.is_none_or(|s| r.at >= s)) {
+                found(timer, run);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::mpsc::channel;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    const S: u64 = 1_000_000;
+
+    fn entry(at: u64, run: &str, id: &str, rest: &str) -> String {
+        format!(
+            r#"{{"__REALTIME_TIMESTAMP":"{}","USER_INVOCATION_ID":"{run}","MESSAGE_ID":"{id}"{rest}}}"#,
+            at * S
+        )
+    }
+
+    fn exited(at: u64, run: &str, which: &str, code: &str, status: i32) -> String {
+        let rest = format!(
+            r#","MESSAGE":"backup.service: {which} process exited, code={code}, status={status}","EXIT_CODE":"{code}","EXIT_STATUS":"{status}""#
+        );
+        entry(at, run, EXITED, &rest)
+    }
+
+    fn failed(at: u64, run: &str, result: &str) -> String {
+        entry(at, run, FAILED, &format!(r#","UNIT_RESULT":"{result}""#))
+    }
+
+    /// The run in `entries`, given oldest first.
+    fn read(entries: &[String]) -> Option<Run> {
+        let newest_first: Vec<&str> = entries.iter().rev().map(String::as_str).collect();
+        last(&newest_first.join("\n"))
+    }
+
+    #[test]
+    fn the_journal_gives_the_newest_runs_start_and_result() {
+        let run = |at, result: &str, exit_code, exit_status| {
+            Some(Run {
+                at: at * S,
+                result: result.into(),
+                exit_code,
+                exit_status,
+            })
+        };
+        assert_eq!(read(&[]), None);
+        let mut entries = vec![
+            entry(100, "a", STARTING, ""),
+            exited(105, "a", "Main", "exited", 23),
+            failed(105, "a", "exit-code"),
+        ];
+        assert_eq!(read(&entries), run(100, "exit-code", libc::CLD_EXITED, 23));
+        entries.extend([entry(200, "b", STARTING, ""), entry(260, "b", STARTED, "")]);
+        assert_eq!(read(&entries), run(200, "success", 0, 0));
+        entries.extend([
+            entry(300, "c", STARTING, ""),
+            exited(301, "c", "Main", "killed", 15),
+            exited(302, "c", "Control", "exited", 1),
+            failed(302, "c", "signal"),
+        ]);
+        assert_eq!(read(&entries), run(300, "signal", libc::CLD_KILLED, 15));
+        entries.push(entry(400, "d", STARTING, ""));
+        assert_eq!(read(&entries), run(400, "", 0, 0), "the power went");
+        entries.push(entry(500, "e", STARTED, ""));
+        assert_eq!(
+            read(&entries),
+            run(500, "success", 0, 0),
+            "a simple service"
+        );
+        entries.extend([
+            entry(600, "f", STARTING, ""),
+            exited(601, "f", "Control", "exited", 1),
+            failed(601, "f", "exit-code"),
+        ]);
+        assert_eq!(
+            read(&entries),
+            run(600, "exit-code", 0, 0),
+            "the program never started"
+        );
+    }
+
+    #[test]
+    fn a_skipped_start_leaves_the_run_before_it_and_its_result() {
+        let failed_run = [
+            entry(100, "a", STARTING, ""),
+            exited(105, "a", "Main", "exited", 23),
+            failed(105, "a", "exit-code"),
+        ];
+        let run = Run {
+            at: 100 * S,
+            result: "exit-code".into(),
+            exit_code: libc::CLD_EXITED,
+            exit_status: 23,
+        };
+        let then = |skip: String| read(&[&failed_run[..], &[skip]].concat());
+        assert_eq!(then(entry(200, "a", STARTED, "")), Some(run.clone()));
+        assert_eq!(
+            then(entry(200, "", STARTED, "")),
+            Some(run),
+            "skipped after the next log on"
+        );
+        assert_eq!(read(&[entry(200, "", STARTED, "")]), None, "never ran");
+    }
+
+    /// What [`recall`] finds for `tasks`, by timer.
+    fn recalled(
+        tasks: &[Task],
+        asked: &mut HashSet<String>,
+        dir: Option<&Path>,
+        read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
+    ) -> BTreeMap<String, Run> {
+        let (tx, rx) = channel();
+        recall(tasks, asked, dir, read, move |timer, run| {
+            tx.send((timer, run)).unwrap();
+        });
+        rx.iter().collect()
+    }
+
+    fn at(at: u64) -> Run {
+        Run {
+            at: at * S,
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn a_run_the_manager_forgot_is_read_once() {
+        let task = |service: &str| Task {
+            timer: service.replace(".service", ".timer"),
+            service: service.into(),
+            timer_state: "active".into(),
+            service_state: "inactive".into(),
+            result: "success".into(),
+            ..Task::default()
+        };
+        let ran = Task {
+            last: Some(200 * S),
+            exit_code: libc::CLD_EXITED,
+            ..task("ran.service")
+        };
+        // The trigger of a Persistent= timer outlives the log off, its service's result does not.
+        let persistent = Task {
+            last: Some(99 * S),
+            ..task("persistent.service")
+        };
+        let tasks = [task("backup.service"), task("new.service"), ran, persistent];
+        let read = |service: &str| (service != "new.service").then(|| at(100));
+        let mut asked = HashSet::new();
+        assert_eq!(
+            recalled(&tasks, &mut asked, None, read),
+            ["backup.timer", "persistent.timer"]
+                .map(|t| (t.to_string(), at(100)))
+                .into()
+        );
+        assert_eq!(
+            recalled(&tasks, &mut asked, None, read),
+            BTreeMap::new(),
+            "asked for already"
+        );
+    }
+
+    #[test]
+    fn the_runs_are_read_side_by_side_and_none_is_waited_for() {
+        let journal = Arc::new(Mutex::new(()));
+        let slow = reprisebus::mutex::lock(&journal);
+        let (started, starts) = channel();
+        let read = {
+            let journal = Arc::clone(&journal);
+            move |_: &str| {
+                started.send(()).unwrap();
+                let _answers = reprisebus::mutex::lock(&journal);
+                Some(at(100))
+            }
+        };
+        let (tx, found) = channel();
+        let tasks = ["a.timer", "b.timer"].map(|timer| Task {
+            timer: timer.into(),
+            ..Task::default()
+        });
+        recall(&tasks, &mut HashSet::new(), None, read, move |timer, _| {
+            tx.send(timer).unwrap();
+        });
+        for _ in &tasks {
+            let started = starts.recv_timeout(Duration::from_secs(20));
+            started.expect("both reads start before either ends");
+        }
+        assert!(found.try_recv().is_err());
+        drop(slow);
+        let mut found: Vec<String> = found.iter().collect();
+        found.sort();
+        assert_eq!(found, ["a.timer", "b.timer"]);
+    }
+
+    #[test]
+    fn a_task_leaves_only_the_runs_from_before_it_was_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let wants = dir.path().join("timers.target.wants");
+        std::fs::create_dir(&wants).unwrap();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        // When the service's file was written, whether the timer was enabled just now, and a run.
+        let cases = [
+            ("new", now, true, now - 100),
+            ("new-disabled", now, false, now - 100),
+            ("enabled-again", now - 200, true, now - 100),
+            ("edited", now + 200, true, now + 100),
+        ];
+        let tasks = cases.map(|(stem, written, enabled, _)| {
+            let timer = format!("{stem}.timer");
+            let service = format!("{stem}.service");
+            let file = std::fs::File::create(dir.path().join(&service)).unwrap();
+            let written = UNIX_EPOCH + Duration::from_secs(written);
+            file.set_modified(written).unwrap();
+            if enabled {
+                std::os::unix::fs::symlink(format!("../{timer}"), wants.join(&timer)).unwrap();
+            }
+            Task {
+                timer,
+                service,
+                ours: true,
+                ..Task::default()
+            }
+        });
+        let read = move |service: &str| {
+            let mut cases = cases.iter();
+            let case = cases.find(|c| service.strip_suffix(".service") == Some(c.0));
+            case.map(|c| at(c.3))
+        };
+        let found = recalled(&tasks, &mut HashSet::new(), Some(dir.path()), read);
+        assert_eq!(
+            found.into_keys().collect::<Vec<_>>(),
+            ["edited.timer", "enabled-again.timer"]
+        );
+    }
+}
