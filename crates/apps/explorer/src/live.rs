@@ -760,6 +760,7 @@ impl Explorer {
                     window::infotip_lines(
                         it,
                         self.image_dims.get(&it.path).copied(),
+                        self.titles.get(&it.path).map(String::as_str),
                         reprisefs::locale::is_12h(),
                     )
                 };
@@ -870,32 +871,45 @@ impl Explorer {
         self.tip_walk.as_ref().is_some_and(|w| w.rx.is_some())
     }
 
-    /// Reads an image's size, date taken and camera from its first bytes on a job. Each image is
-    /// asked for once per listing; the answer rewrites a tip already up and the panes.
+    /// Reads a file's Title, and an image's size, date taken and camera from its first bytes, on a
+    /// job. Each file is asked for once per listing; the answer rewrites a tip already up and the
+    /// panes.
     pub(crate) fn read_dims(&mut self, i: usize, ctx: &Ctx) {
-        let Some(it) = self.items.get(i).filter(|it| it.is_image()) else {
+        let Some(it) = self.items.get(i).filter(|it| !it.is_dir) else {
             return;
         };
-        if self.image_dims.contains_key(&it.path) && !self.media.unread_picture(it)
-            || !self.dims_asked.insert(it.path.clone())
-        {
+        if !self.dims_asked.insert(it.path.clone()) {
             return;
         }
+        let picture = it.is_image()
+            && (!self.image_dims.contains_key(&it.path) || self.media.unread_picture(it));
         let it = it.clone();
         self.spawn_read_job(ctx, move || {
-            let read = crate::mediaprobe::read_picture(&it.path);
+            let read = picture.then(|| crate::mediaprobe::read_picture(&it.path));
+            // A link has no Summary page, so its target's title is not its own.
+            let title = match it.is_link {
+                true => Ok(None),
+                false => read_title(&it.path),
+            };
             let path = it.path.clone();
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                 // A listing since forgets what it asked.
                 if !ex.dims_asked.contains(&path) {
                     return Reply::none();
                 }
-                let Some(media) = ex.media.picture_read(&it, read) else {
+                let media = read.and_then(|read| ex.media.picture_read(&it, read));
+                // A mount too slow to answer says nothing about the title.
+                let title = title.unwrap_or_else(|_| ex.titles.get(&path).cloned());
+                if media.is_none() && ex.titles.get(&path) == title.as_ref() {
                     return Reply::none();
-                };
-                if let Some(dims) = media.dimensions {
+                }
+                if let Some(dims) = media.and_then(|m| m.dimensions) {
                     ex.image_dims.insert(path.clone(), dims);
                 }
+                match title {
+                    Some(title) => ex.titles.insert(path.clone(), title),
+                    None => ex.titles.remove(&path),
+                };
                 let hovered = match ex.hover {
                     Some(crate::Hover {
                         on: HoverOn::Entry(i),
@@ -973,6 +987,22 @@ impl Explorer {
 /// row.
 fn tip_reads_folder(it: &Item) -> bool {
     it.is_folder() && it.drive.is_none() && Place::of_row(&it.path).is_none()
+}
+
+/// The Title of the file at `path` as one line, or Err when its mount does not answer in time.
+fn read_title(path: &Path) -> std::io::Result<Option<String>> {
+    /// The most of a title shown, in characters.
+    const MAX: usize = 200;
+    let at = path.to_path_buf();
+    let title = repriseapp::thumbs::named_read(path, move || {
+        reprisefs::meta::get(&at, reprisefs::meta::TITLE)
+    });
+    let title = match title {
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err(e),
+        title => title.ok().flatten().unwrap_or_default(),
+    };
+    let title = reprisefs::names::shown_line(&title, MAX);
+    Ok(Some(title.trim().to_string()).filter(|t| !t.is_empty()))
 }
 
 #[cfg(test)]
@@ -1496,6 +1526,47 @@ pub(crate) mod tests {
             ex.take_reads(ctx);
         }
         ex.reads.is_empty()
+    }
+
+    #[test]
+    fn a_title_typed_on_the_summary_page_shows_in_the_panes_and_the_tip() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        let path = dir.path().join("a.png");
+        let key = reprisefs::meta::TITLE;
+        if reprisefs::meta::set(&path, key, Some("Lake\nat dawn")).is_err() {
+            eprintln!("no user attributes on the temp dir: skipping");
+            return;
+        }
+        let shown = |ex: &Explorer| {
+            let it = &ex.items[index_of(ex, "a.png")];
+            ex.shown_media(it).and_then(|m| m.title)
+        };
+        ex.sv.selection.set_only(Some(index_of(&ex, "a.png")));
+        ex.build_taskpane(&mut ctx);
+        assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
+        let title = shown(&ex).expect("a title");
+        assert!(
+            title.starts_with("Lake") && !title.contains('\n'),
+            "{title:?}"
+        );
+        let details = format!("{:?}", ex.taskpane.sections.last());
+        assert!(details.contains(&format!("Title: {title}")), "{details}");
+        let it = &ex.items[index_of(&ex, "a.png")];
+        let tip = window::infotip_lines(it, None, Some(&title), true);
+        assert_eq!(tip[0], format!("Title: {title}"));
+        let long = window::infotip_lines(it, None, Some(&"word ".repeat(40)), true);
+        assert!(
+            long[0].ends_with("word...") && long[0].len() < 90,
+            "{long:?}"
+        );
+
+        reprisefs::meta::set(&path, key, None).expect("cleared");
+        ex.refresh(&mut ctx);
+        ex.sv.selection.set_only(Some(index_of(&ex, "a.png")));
+        ex.build_taskpane(&mut ctx);
+        assert!(reads_answer(&mut ex, &mut ctx), "the read answers");
+        assert_eq!(shown(&ex), None, "a title taken away goes");
     }
 
     #[test]
