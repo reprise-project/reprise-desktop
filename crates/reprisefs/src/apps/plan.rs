@@ -202,8 +202,8 @@ impl LaunchPlan {
     }
 
     /// The file a document shortcut opens: a command line of the bare `xdg-open` and one absolute
-    /// path, outside a terminal, to a [document](crate::program::is_document). A host opens it as
-    /// the file's own icon does; a target that could run as a program keeps the command line.
+    /// path, outside a terminal, to anything but a folder. A host opens it as the file's own icon
+    /// does, with its question for a program, and never hands it to `xdg-open`, which asks nothing.
     /// Stats the file, so a host asks it off its event loop.
     pub fn opens_file(&self) -> Option<PathBuf> {
         if self.terminal.is_some() || super::first_word(&self.main.exec_line) != "xdg-open" {
@@ -211,7 +211,7 @@ impl LaunchPlan {
         }
         match &self.command_argv()[..] {
             [_, file] if Path::new(file).is_absolute() => {
-                Some(PathBuf::from(file)).filter(|f| crate::program::is_document(f))
+                Some(PathBuf::from(file)).filter(|f| !f.is_dir())
             }
             _ => None,
         }

@@ -349,61 +349,57 @@ fn open_with_a_program_whose_folder_is_gone_says_so() {
     }
 }
 
-/// A target that could run as a program (as `/usr/bin/reboot` could) goes to `xdg-open`, so a
-/// shortcut never runs it unasked.
+/// A program asks as its own icon does, whatever its name, also when it got its execute bit after
+/// the shortcut was made.
 #[test]
-fn a_document_shortcut_opens_a_document_as_its_icon_does_and_a_program_with_xdg_open() {
+fn a_document_shortcut_opens_its_file_as_the_files_icon_does() {
+    use reprisefs::program::Asked;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let real = std::fs::canonicalize(dir.path()).expect("canonical");
-    let setup = real.join("setup.exe");
-    std::fs::write(&setup, "MZ").expect("write");
-    let reboot = real.join("reboot");
-    std::fs::write(&reboot, b"\x7fELF\x02\x01\x01").expect("write");
-    std::fs::set_permissions(&reboot, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let script = crate::tests::program_in(&real, "run.sh");
-    for (name, target) in [("setup", &setup), ("reboot", &reboot), ("script", &script)] {
-        let text = format!(
-            "[Desktop Entry]\nType=Application\nName={name}\nExec=xdg-open {}\n",
-            target.display()
-        );
-        let doc = real.join(format!("{name}.desktop"));
-        reprisefs::apps::write_launcher(&doc, &text).expect("write");
-        if reprisefs::apps::read_trusted(&doc).is_none() {
-            eprintln!("SKIPPED: {} takes no user xattrs", real.display());
-            return;
-        }
-    }
+    std::fs::write(real.join("setup.exe"), "MZ").expect("write");
+    std::fs::write(real.join("tool"), b"\x7fELF\x02\x01\x01").expect("write");
+    crate::tests::program_in(&real, "Holiday.jpg");
+    std::os::unix::fs::symlink(real.join("Holiday.jpg"), real.join("link")).expect("link");
     let mut ctx = test_ctx();
-    let mut open = |name: &str| {
+    for name in ["setup.exe", "tool", "Holiday.jpg", "link"] {
         let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
-        let file = format!("{name}.desktop");
-        let i = (ex.items.iter().position(|it| it.name == file)).expect("listed");
+        let i = (ex.items.iter().position(|it| it.name == name)).expect("listed");
         ex.sv.selection.set_only(Some(i));
-        let reply = ex.run(Command::Open, &mut ctx);
-        (reply, ex)
-    };
-
-    let (reply, ex) = open("setup");
-    assert!(
-        reply.spawn.is_empty() && reply.handoffs == 0,
-        "nothing runs yet"
-    );
-    match ex.dialog() {
-        Some(Dialog::Confirm(c)) => assert!(c.text.contains("setup.exe"), "{}", c.text),
-        other => panic!("no box asks: {:?}", other.is_some()),
+        ex.run(Command::CreateShortcut, &mut ctx);
+        ex.finish_puts(&mut ctx);
     }
-    for (name, target) in [("reboot", &reboot), ("script", &script)] {
-        let (reply, ex) = open(name);
-        assert!(ex.dialog().is_none(), "{name}: nothing asks");
-        match &reply.spawn[..] {
-            [argv] => assert!(
-                argv.len() == 2
-                    && Path::new(&argv[0]).ends_with("xdg-open")
-                    && argv[1] == target.as_os_str(),
-                "{name}: {argv:?}"
-            ),
-            other => panic!("{name}: {other:?}"),
+    let shortcut = |name: &str| format!("Shortcut to {name}.desktop");
+    if reprisefs::apps::read_trusted(&real.join(shortcut("tool"))).is_none() {
+        eprintln!("SKIPPED: {} takes no user xattrs", real.display());
+        return;
+    }
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(real.join("tool"), runs).expect("chmod");
+
+    for (name, asked) in [
+        ("setup.exe", Asked::Typed),
+        ("tool", Asked::Binary),
+        ("Holiday.jpg", Asked::Script),
+        ("link", Asked::Script),
+    ] {
+        for file in [shortcut(name), name.to_string()] {
+            let mut ex = crate::tests::test_explorer(Place::Folder(real.clone()), &mut ctx);
+            ex.app_index = crate::tests::opener_index();
+            let i = (ex.items.iter().position(|it| it.name == file)).expect("listed");
+            ex.sv.selection.set_only(Some(i));
+            let reply = ex.run(Command::Open, &mut ctx);
+            assert!(
+                reply.spawn.is_empty() && reply.handoffs == 0,
+                "{file}: nothing runs yet"
+            );
+            match ex.dialog() {
+                Some(Dialog::Confirm(c)) => {
+                    assert_eq!(c.script.as_ref().map(|s| s.1), Some(asked), "{file}");
+                    assert_eq!(c.paths, [real.join(name)], "{file}");
+                }
+                other => panic!("{file}: no box asks: {:?}", other.is_some()),
+            }
         }
     }
 }

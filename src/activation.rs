@@ -1567,7 +1567,7 @@ impl State {
     }
 
     /// Open the file a document shortcut names as the file's desktop icon does, or run `otherwise`,
-    /// the shortcut's own command line, when the file is no document ([`State::open_document_or`]).
+    /// the shortcut's own command line, when it names a folder ([`State::open_document_or`]).
     fn open_shortcut_file(&mut self, file: &std::path::Path, otherwise: crate::fsjobs::OnLoop) {
         let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
         self.open_document_or(file, None, how, false, Some(otherwise))

@@ -4609,10 +4609,10 @@ fn last_box(h: &crate::harness::Harness) -> String {
     v.dialog.text.clone()
 }
 
-/// A target that could run as a program (as `/usr/bin/reboot` could) goes to `xdg-open` even with
-/// `confirm_scripts` off, so a shortcut never runs it unasked.
+/// A program asks as its own icon does, whatever its name, and nothing but a folder reaches
+/// `xdg-open`, which would start a program's handler unasked.
 #[test]
-fn a_document_shortcut_opens_a_document_as_its_icon_does_and_anything_else_with_xdg_open() {
+fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_xdg_open() {
     use std::os::unix::fs::PermissionsExt;
     crate::harness::stand_in_xdg_open();
     crate::spawn::record();
@@ -4655,50 +4655,46 @@ fn a_document_shortcut_opens_a_document_as_its_icon_does_and_anything_else_with_
     assert_eq!(file.as_deref(), Some(notes.as_path()));
     std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o755)).unwrap();
     h.state.launch_plan(plan, file);
-    let recorded = crate::spawn::recorded();
-    assert!(
-        h.state.dialogs.views.is_empty()
-            && recorded.len() == 1
-            && recorded[0].ends_with("/xdg-open"),
-        "a target made a program since the plan's check goes to xdg-open: {recorded:?}"
-    );
+    assert_eq!(h.state.dialogs.views.len(), 1, "with the bit it asks too");
+    h.state.close_dialog_at(0);
 
-    let reboot = dir.join("reboot");
-    std::fs::write(&reboot, b"\x7fELF\x02\x01\x01").unwrap();
-    let script = dir.join("run.sh");
-    std::fs::write(&script, "#!/bin/sh\n").unwrap();
-    for program in [&reboot, &script] {
+    h.state.config.confirm_scripts = true;
+    let tool = dir.join("tool");
+    std::fs::write(&tool, b"\x7fELF\x02\x01\x01").unwrap();
+    // As every file on a FAT or exFAT drive is.
+    let picture = dir.join("Holiday.jpg");
+    std::fs::write(&picture, "#!/bin/sh\n").unwrap();
+    for program in [&tool, &picture] {
         std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let folder = dir.join("Backup.zip");
     std::fs::create_dir_all(&folder).unwrap();
-    let text = dir.join("notes.txt");
-    std::fs::write(&text, "n").unwrap();
-    let link = dir.join("link.txt");
+    let link = dir.join("link");
     let _ = std::fs::remove_file(&link);
-    std::os::unix::fs::symlink(&text, &link).unwrap();
-    for (n, (target, what)) in [
-        (&reboot, "a binary"),
-        (&script, "a script"),
-        (&folder, "a folder named like an archive"),
-        (&link, "a symlink to a document"),
-        (&dir.join("gone.txt"), "a file that is gone"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    std::os::unix::fs::symlink(&tool, &link).unwrap();
+    let mut open = |n: usize, target: &Path| {
         let exec = format!("xdg-open {}", target.display());
         let shortcut = quick_launcher(&quick, &format!("Doc{n}"), &exec, "").unwrap();
         crate::spawn::record();
         h.state.run_action(&shortcut.action, 0);
-        let recorded = crate::spawn::recorded();
-        assert!(
-            h.state.dialogs.views.is_empty()
-                && recorded.len() == 1
-                && recorded[0].ends_with("/xdg-open"),
-            "{what} goes to xdg-open: {recorded:?}"
-        );
+        let boxes = h.state.dialogs.views.len();
+        let asks = (boxes == 1).then(|| asked(&h)[0].clone());
+        (0..boxes).for_each(|_| h.state.close_dialog_at(0));
+        (asks, crate::spawn::recorded())
+    };
+    for (n, target) in [&tool, &picture, &link].into_iter().enumerate() {
+        let (asks, recorded) = open(n, target);
+        match asks {
+            Some(crate::dialog::Outcome::Script { path, .. }) => assert_eq!(&path, target),
+            other => panic!("{}: {other:?}", target.display()),
+        }
+        assert!(recorded.is_empty(), "nothing ran: {recorded:?}");
     }
+    let (asks, recorded) = open(3, &folder);
+    assert!(
+        asks.is_none() && recorded.len() == 1 && recorded[0].ends_with("/xdg-open"),
+        "{recorded:?}"
+    );
 }
 
 /// A trusted launcher whose plan breaks a rule raises the error box naming it and the reason.
