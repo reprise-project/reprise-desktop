@@ -133,8 +133,8 @@ pub fn clash(
     }
 }
 
-/// [`clash`] for `src` put into `dir`, looking at the disk. A copied link counts
-/// as what it points at; a moved link is a link. In a phone's or camera's folder the name counts
+/// [`clash`] for `src` put into `dir`, looking at the disk. A link is a link, not what
+/// it points at. In a phone's or camera's folder the name counts
 /// as taken only by the folder's listing ([`crate::trash::name_taken`]).
 pub fn clash_at(src: &Path, dir: &Path, op: DropOp, is_app: bool) -> Option<Found> {
     clash_among(src, dir, op, is_app, &crate::trash::Names::of(dir))
@@ -149,11 +149,6 @@ fn clash_among(
     names: &crate::trash::Names,
 ) -> Option<Found> {
     let name = src.file_name()?;
-    let src_meta = if op == DropOp::Move {
-        std::fs::symlink_metadata(src)
-    } else {
-        std::fs::metadata(src)
-    };
     let dest = dir.join(name);
     if !names.taken(&dest).unwrap_or(true) {
         return None;
@@ -162,7 +157,7 @@ fn clash_among(
         op,
         is_app,
         crate::ops::same_folder(src, dir),
-        src_meta.ok()?.is_dir(),
+        std::fs::symlink_metadata(src).ok()?.is_dir(),
         std::fs::symlink_metadata(&dest).ok().map(|m| m.is_dir()),
     )?;
     let inside = match clash {
@@ -603,22 +598,17 @@ mod tests {
         assert_eq!(got, [Some(Clash::File), None, Some(Clash::Folder), None]);
     }
 
-    /// A link to a folder as the source asks as a folder, as a copy
-    /// follows it; a copy beside itself through a link never asks.
     #[test]
-    fn clash_at_follows_a_linked_source_and_resolves_the_folder() {
+    fn clash_at_takes_a_linked_source_as_a_link_and_resolves_the_folder() {
         let t = tempfile::tempdir().unwrap();
         let (a, b) = (t.path().join("a"), t.path().join("b"));
         std::fs::create_dir_all(a.join("real")).unwrap();
         std::fs::create_dir_all(b.join("Reports")).unwrap();
         std::os::unix::fs::symlink(a.join("real"), a.join("Reports")).unwrap();
-        let at = clash_at(&a.join("Reports"), &b, DropOp::Copy, false).map(|f| f.clash);
-        assert_eq!(at, Some(Clash::Folder));
-        let moved = clash_at(&a.join("Reports"), &b, DropOp::Move, false);
-        assert_eq!(
-            moved, None,
-            "a moved link is a link: it numbers, so it never asks"
-        );
+        for op in [DropOp::Copy, DropOp::Move] {
+            let at = clash_at(&a.join("Reports"), &b, op, false);
+            assert_eq!(at, None, "a link onto a folder numbers, so it never asks");
+        }
         std::os::unix::fs::symlink(&b, t.path().join("via")).unwrap();
         std::fs::write(b.join("x.txt"), "").unwrap();
         let beside =

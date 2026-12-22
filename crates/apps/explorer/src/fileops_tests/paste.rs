@@ -1570,20 +1570,32 @@ fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
     let undo = landed_undo(
-        &src,
-        DropOp::Move,
+        (&src, DropOp::Move),
         dest.clone(),
         false,
         None,
         None,
         Stayed::Whole,
+        None,
     );
     assert!(
         matches!(&undo, Undoable::Copied(at, None) if *at == dest),
         "{undo:?}"
     );
-    let undo = landed_undo(&src, DropOp::Move, dest, false, None, None, Stayed::Nothing);
-    assert!(matches!(undo, Undoable::Move { .. }), "{undo:?}");
+    let was = Some(PathBuf::from("../x"));
+    let undo = landed_undo(
+        (&src, DropOp::Move),
+        dest,
+        false,
+        None,
+        None,
+        Stayed::Nothing,
+        was.clone(),
+    );
+    assert!(
+        matches!(&undo, Undoable::Move { link, .. } if *link == was),
+        "{undo:?}"
+    );
 }
 
 #[test]

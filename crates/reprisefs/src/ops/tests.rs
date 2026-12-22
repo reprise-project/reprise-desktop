@@ -381,10 +381,10 @@ fn put_in_refuses_a_destination_inside_the_source() {
     );
 }
 
-/// A moved link is the link, so it may go into the folder it points at; a copy follows it, so
-/// copying it there is refused, as is moving a folder into itself through a link.
+/// A link is the link, so it may go into the folder it points at; moving a folder into itself
+/// through a link is refused.
 #[test]
-fn a_link_to_a_folder_moves_into_its_target_but_does_not_copy_there() {
+fn a_link_to_a_folder_goes_into_its_target_but_the_folder_does_not() {
     let t = tempfile::tempdir().unwrap();
     let src = t.path().join("Reports");
     let deep = src.join("2005");
@@ -393,8 +393,11 @@ fn a_link_to_a_folder_moves_into_its_target_but_does_not_copy_there() {
     std::os::unix::fs::symlink(&src, &link).unwrap();
     let sc = |_: &str| Some(String::new());
 
-    let err = put_in(&link, "Link", false, &deep, DropOp::Copy, &[], &sc).unwrap_err();
-    assert!(matches!(err, PutError::Subfolder), "{err}");
+    assert_eq!(
+        put_in(&link, "Link", false, &src, DropOp::Copy, &[], &sc).unwrap(),
+        "Link"
+    );
+    assert_eq!(fs::read_link(src.join("Link")).unwrap(), src);
     for dir in [link.clone(), link.join("2005")] {
         let err = put_in(&src, "Reports", false, &dir, DropOp::Move, &[], &sc).unwrap_err();
         assert!(matches!(err, PutError::Subfolder), "{dir:?}: {err}");
@@ -611,6 +614,7 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             &[],
             &sc,
             Some(&answered),
+            None,
             &never,
         )
         .unwrap();
@@ -800,6 +804,7 @@ fn a_stale_answer_numbers_instead_of_replacing() {
             &[],
             &sc,
             yes(seen).as_ref(),
+            None,
             &AtomicBool::new(false),
         )
         .unwrap();
@@ -908,6 +913,7 @@ fn a_changed_target_is_swapped_back_and_numbered() {
             &a.join("x.txt"),
             &b.join("x.txt"),
             &from,
+            None,
             moving,
             asked_about,
             &AtomicBool::new(false),
@@ -947,6 +953,7 @@ fn a_failed_swap_back_keeps_both_files() {
         &a.join("x.txt"),
         &b.join("x.txt"),
         &from,
+        None,
         false,
         (0, 0),
         &AtomicBool::new(false),
@@ -994,7 +1001,7 @@ fn stopped_in_swap(
         std::thread::spawn(move || {
             FAIL_SWAP_BACK.with(|f| f.set(true));
             let from = fs::metadata(&src).unwrap();
-            replace_file(&src, &dest, &from, false, expect, &stop).map(|(swap, _)| swap)
+            replace_file(&src, &dest, &from, None, false, expect, &stop).map(|(swap, _)| swap)
         })
     };
     dead::reached("exchange", &dest);
@@ -1061,6 +1068,7 @@ fn a_swap_back_failure_moves_the_other_file_aside_on_a_second_try() {
         &a.join("x.txt"),
         &b.join("x.txt"),
         &from,
+        None,
         false,
         (0, 0),
         &AtomicBool::new(false),
@@ -1096,6 +1104,7 @@ fn a_replace_by_move_whose_rename_crosses_mounts_refuses_a_stuck_original_before
         &src,
         &dest,
         &from,
+        None,
         true,
         (m.dev(), m.ino()),
         &AtomicBool::new(false),
@@ -1171,7 +1180,7 @@ fn plain_replace_left(
             NO_LINK.with(|f| f.set(!link));
             seams();
             let from = fs::metadata(&src).unwrap();
-            replace_file(&src, &dest, &from, moving, expect, &stop)
+            replace_file(&src, &dest, &from, None, moving, expect, &stop)
         })
     };
     if !run.is_finished() {
@@ -1648,6 +1657,7 @@ fn a_replacing_move_another_client_removed_before_the_link_back_lands_overtaken(
                 &[],
                 &sc,
                 replacing.as_ref(),
+                None,
                 &stop,
             );
             landing.map(|l| (l.name, l.replaced, l.overtaken))
@@ -1990,6 +2000,7 @@ fn the_target_asked_about_is_swapped_out() {
         &a.join("x.txt"),
         &b.join("x.txt"),
         &from,
+        None,
         false,
         (m.dev(), m.ino()),
         &AtomicBool::new(false),
@@ -2330,10 +2341,8 @@ fn a_copied_merge_skips_a_fifo() {
     assert!(fs::symlink_metadata(dest.join("Reports/pipe")).is_err());
 }
 
-/// A link as the source of a copy is followed when it replaces, as it
-/// is when it lands on a free name: the file it points at is copied.
 #[test]
-fn a_copied_link_replaces_with_what_it_points_at() {
+fn a_copied_link_replaces_as_a_link_and_leaves_its_target_alone() {
     let t = tempfile::tempdir().unwrap();
     let (a, b) = (t.path().join("a"), t.path().join("b"));
     fs::create_dir_all(&a).unwrap();
@@ -2353,9 +2362,9 @@ fn a_copied_link_replaces_with_what_it_points_at() {
         yes(Seen::of(&b.join("x.txt"))).as_ref(),
     )
     .unwrap();
-    let meta = fs::symlink_metadata(b.join("x.txt")).unwrap();
-    assert!(meta.is_file(), "a file, not a link");
-    assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "target");
+    let target = t.path().join("target.txt");
+    assert_eq!(fs::read_link(b.join("x.txt")).unwrap(), target);
+    assert_eq!(fs::read_to_string(target).unwrap(), "target");
 }
 
 /// Replacing a file with another link to the same file is refused,
@@ -2647,6 +2656,7 @@ fn a_stopped_put_moves_copies_and_links_nothing() {
             &[],
             &|_| Some(String::new()),
             None,
+            None,
             &stop,
         );
         assert!(put.is_err(), "{op:?} refuses once stopped");
@@ -2689,6 +2699,7 @@ fn a_move_to_another_drive_stopped_during_the_flush_keeps_the_source() {
             &[],
             &|_| None,
             yes(Seen::of(&dir.join("x.txt"))).as_ref(),
+            None,
             &stop,
         );
         assert!(
@@ -2760,6 +2771,7 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
             &[],
             &|_| None,
             replace.as_ref(),
+            None,
             &AtomicBool::new(false),
         )
         .unwrap();
@@ -3080,6 +3092,7 @@ fn a_move_to_another_drive_whose_name_is_taken_during_the_flush_lands_numbered()
         DropOp::Move,
         &[],
         &|_| None,
+        None,
         None,
         &AtomicBool::new(false),
     )
@@ -5274,13 +5287,11 @@ fn a_copy_out_of_the_document_portal_follows_no_link() {
     fs::remove_dir(&into).unwrap();
     copy(dir.join("mine.txt")).unwrap();
     assert_eq!(fs::read_to_string(dest.join("mine.txt")).unwrap(), "mine");
+    assert!(copy(dir.join("tree")).is_err(), "a folder holding a link");
+    assert!(!dest.join("tree").exists());
+    fs::remove_file(dir.join("tree/out")).unwrap();
     copy(dir.join("tree")).unwrap();
     assert_eq!(fs::read_to_string(dest.join("tree/f")).unwrap(), "f");
-    let out = fs::symlink_metadata(dest.join("tree/out")).unwrap();
-    assert!(
-        out.is_symlink(),
-        "a link inside a folder is copied as a link"
-    );
     copy(t.path().join("via/key")).unwrap();
     assert_eq!(
         fs::read_to_string(dest.join("key")).unwrap(),

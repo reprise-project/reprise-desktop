@@ -624,10 +624,10 @@ impl std::ops::Add for Totals {
     }
 }
 
-/// The bytes and files under `src` a copy writes: a link is one item of no bytes, a top-level
-/// link is followed (a copy follows it), and what is neither file, folder nor link is skipped as
-/// the copy skips it. `None` once `m` is cancelled. A tree with no folder on another device
-/// than its parent's is noted on `m` ([`Meter::walked_clear`]).
+/// The bytes and files under `src` a copy writes: a link is one item of no bytes, a top-level one
+/// read through with `follow`, as a program's launcher is copied, and what is neither file, folder
+/// nor link is left out as the copy leaves it out. `None` once `m` is cancelled. A tree with no
+/// folder on another device than its parent's is noted on `m` ([`Meter::walked_clear`]).
 pub(crate) fn walk(src: &Path, follow: bool, m: &Meter) -> Option<Totals> {
     let mut mount = false;
     let t = walk_in(src, follow, None, m, &mut mount)?;

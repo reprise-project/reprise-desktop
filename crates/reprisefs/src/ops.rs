@@ -5,6 +5,7 @@ mod copy;
 mod erase;
 mod fileio;
 mod left;
+pub(crate) mod links;
 mod mounts;
 mod parts;
 mod put;
@@ -13,7 +14,7 @@ mod put;
 pub(crate) use copy::BEFORE_READ;
 pub use copy::copy_dir_all;
 pub(crate) use copy::{
-    Declined, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
+    Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
 };
 #[cfg(test)]
 pub(crate) use erase::LISTED;
@@ -139,14 +140,14 @@ pub fn lexical(path: &Path) -> PathBuf {
 
 /// Whether `dir` is `src` itself or somewhere under it. Copying a folder
 /// into its own tree would copy the copy, and so on until the name runs
-/// out of room, so [`put_in`] refuses it. A move with `moving` takes a link
-/// as the link: only its folder is resolved, so its target is never looked at.
+/// out of room, so [`put_in`] refuses it. With `as_link`, a link is
+/// the link: only its folder is resolved, so its target is never looked at.
 /// Besides the paths, each folder from `dir` up is compared with `src` by device and inode, which
 /// catches `src` reached through a bind mount, or under another case on a drive that ignores case.
-pub fn inside(src: &Path, dir: &Path, moving: bool) -> bool {
+pub fn inside(src: &Path, dir: &Path, as_link: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let at = match (src.parent(), src.file_name()) {
-        (Some(parent), Some(name)) if moving => {
+        (Some(parent), Some(name)) if as_link => {
             let parent = if parent.as_os_str().is_empty() {
                 Path::new(".")
             } else {
@@ -160,7 +161,7 @@ pub fn inside(src: &Path, dir: &Path, moving: bool) -> bool {
     if dir.starts_with(&at) {
         return true;
     }
-    let meta = match moving {
+    let meta = match as_link {
         true => std::fs::symlink_metadata(src),
         false => std::fs::metadata(src),
     };

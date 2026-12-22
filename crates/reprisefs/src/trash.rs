@@ -1463,7 +1463,9 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Res
     let placed = Placed::of(from);
     match std::fs::rename(from, to) {
         Ok(()) => unless_stopped(from, to, Some(stop), placed),
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => copy_then_remove(from, to, stop, stuck),
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+            copy_then_remove(from, to, None, stop, stuck)
+        }
         Err(e) => Err(e),
     }
 }
@@ -1479,10 +1481,12 @@ fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Res
 /// the part and keeps `from`. The original then loses only what was copied as the copy read it
 /// ([`crate::ops::erase_made`]): an entry the host skipped, one changed since, and one that cannot
 /// be removed stay, with the folders holding them. Once the copy has landed the move no longer
-/// fails: what stayed at `from` is in the [`LeftOut`] it returns.
+/// fails: what stayed at `from` is in the [`LeftOut`] it returns. A link says `says` at `to`, or
+/// else what it says now.
 fn copy_then_remove(
     from: &Path,
     to: &Path,
+    says: Option<&Path>,
     stop: &AtomicBool,
     stuck: Stuck,
 ) -> io::Result<LeftOut> {
@@ -1497,12 +1501,15 @@ fn copy_then_remove(
     }
     let link = kind
         .is_symlink()
-        .then(|| std::fs::read_link(from))
+        .then(|| says.map_or_else(|| crate::ops::links::read(from), |s| Ok(s.to_path_buf())))
         .transpose()?;
     let made = std::cell::RefCell::new(None);
     let read = std::cell::Cell::new(None);
     let make = |part: &crate::ops::Part| match &link {
-        Some(target) => std::os::unix::fs::symlink(target, part),
+        Some(target) => {
+            read.set(Some(crate::ops::Ident::of(&meta)));
+            crate::ops::links::make(target, part, from.file_name().unwrap_or_default())
+        }
         None if kind.is_dir() => {
             *made.borrow_mut() = Some(build_dir(from, top, part, stop)?);
             Ok(())
@@ -1579,6 +1586,18 @@ pub(crate) fn move_whole_until(from: &Path, to: &Path, stop: &AtomicBool) -> io:
     move_free(from, to, Some(stop), Stuck::Refuse)
 }
 
+/// [`move_whole_until`] of link `from`, which says `says` once at `to`: a new link lands there
+/// before the old one goes.
+pub(crate) fn move_link_until(
+    from: &Path,
+    to: &Path,
+    says: &Path,
+    stop: &AtomicBool,
+) -> io::Result<LeftOut> {
+    crate::ops::go_on(stop)?;
+    copy_then_remove(from, to, Some(says), stop, Stuck::Refuse)
+}
+
 /// [`move_to_free`] that refuses to cross file systems (`CrossesDevices`).
 pub(crate) fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
     move_free(from, to, None, Stuck::Leave).map(drop)
@@ -1648,7 +1667,7 @@ fn move_free(
         && CROSS_MOUNTS.get()
         && std::fs::symlink_metadata(to).is_err()
     {
-        return copy_then_remove(from, to, stop, stuck);
+        return copy_then_remove(from, to, None, stop, stuck);
     }
     // SAFETY: both are valid NUL-terminated paths; AT_FDCWD resolves them
     // against the working directory, as `rename` would.
@@ -1671,7 +1690,7 @@ fn move_free(
         Some(libc::EEXIST) => Err(taken()),
         Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
         Some(libc::EXDEV) => match copy {
-            Some(stop) => copy_then_remove(from, to, stop, stuck),
+            Some(stop) => copy_then_remove(from, to, None, stop, stuck),
             None => Err(io::Error::new(
                 io::ErrorKind::CrossesDevices,
                 tr!("move-other-drive"),
@@ -4848,7 +4867,8 @@ mod tests {
         std::fs::create_dir(&to).unwrap();
         std::fs::write(to.join("theirs.txt"), "theirs").unwrap();
 
-        let e = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap_err();
+        let e =
+            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap_err();
 
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(
@@ -4878,7 +4898,7 @@ mod tests {
 
         if dev(shm.path()) == dev(t.path()) {
             eprintln!("/dev/shm and the temp dir share a device: calling copy_then_remove");
-            copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         } else {
             move_path(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
         }
@@ -4896,7 +4916,7 @@ mod tests {
         let link = t.path().join("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let to = t.path().join("moved");
-        copy_then_remove(&link, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+        copy_then_remove(&link, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
         assert!(
             std::fs::symlink_metadata(&to)
@@ -4914,6 +4934,7 @@ mod tests {
         copy_then_remove(
             &f,
             &t.path().join("g.txt"),
+            None,
             &AtomicBool::new(false),
             Stuck::Leave,
         )
@@ -4926,6 +4947,7 @@ mod tests {
         copy_then_remove(
             &target,
             &t.path().join("dir"),
+            None,
             &AtomicBool::new(false),
             Stuck::Leave,
         )
@@ -4949,7 +4971,7 @@ mod tests {
                 flag.store(true, std::sync::atomic::Ordering::Relaxed)
             })));
             let to = t.path().join("moved");
-            let e = copy_then_remove(from, &to, &stop, Stuck::Leave).unwrap_err();
+            let e = copy_then_remove(from, &to, None, &stop, Stuck::Leave).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::Interrupted);
             assert!(
                 std::fs::symlink_metadata(from).is_ok(),
@@ -4982,7 +5004,7 @@ mod tests {
             let (from, to) = (t.path().join("proj"), t.path().join(to));
             crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
             crate::ops::FLUSHES.set(0);
-            let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave);
+            let left = copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave);
             crate::jobs::ONTO_A_DRIVE.set(None);
             assert_eq!(left.unwrap(), crate::ops::LeftOut::default());
             assert_eq!(std::fs::read_to_string(to.join("d3/f24.txt")).unwrap(), "x");
@@ -5005,7 +5027,7 @@ mod tests {
         std::fs::write(from.join("a.txt"), "a").unwrap();
         crate::jobs::ONTO_A_DRIVE.set(Some(true));
         crate::progress::FLUSH_FAULT.set(Some(crate::progress::FlushFault::Eio));
-        let moved = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave);
+        let moved = copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave);
         crate::progress::FLUSH_FAULT.set(None);
         crate::jobs::ONTO_A_DRIVE.set(None);
         assert_eq!(moved.unwrap_err().raw_os_error(), Some(libc::EIO));
@@ -5031,6 +5053,7 @@ mod tests {
         let moved = copy_then_remove(
             &from,
             &drive.join("usb"),
+            None,
             &AtomicBool::new(false),
             Stuck::Leave,
         );
@@ -5055,7 +5078,8 @@ mod tests {
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
             std::fs::write(&path, "draft, saved again").unwrap();
         })));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+        let left =
+            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left, LeftOut::whole(Why::Changed));
         assert_eq!(
             std::fs::read_to_string(&from).unwrap(),
@@ -5139,7 +5163,8 @@ mod tests {
         std::fs::write(&from, "a").unwrap();
         let path = from.clone();
         crate::ops::IN_FLUSH.set(Some(Box::new(move || std::fs::remove_file(&path).unwrap())));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+        let left =
+            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left, LeftOut::default());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "a");
     }
@@ -5157,7 +5182,8 @@ mod tests {
         crate::ops::IN_FLUSH.set(Some(Box::new(move || {
             std::fs::write(&path, "newer and longer").unwrap();
         })));
-        let left = copy_then_remove(&from, &to, &AtomicBool::new(false), Stuck::Leave).unwrap();
+        let left =
+            copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left.stayed, Stayed::Part(id));
         assert_eq!(
             (left.named.iter())
@@ -5193,7 +5219,7 @@ mod tests {
             std::fs::rename(&notes_from, at.join("notes.txt")).unwrap();
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
         })));
-        let e = copy_then_remove(&from, &to, &stop, Stuck::Leave).unwrap_err();
+        let e = copy_then_remove(&from, &to, None, &stop, Stuck::Leave).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Interrupted);
         assert_eq!(
             std::fs::read_to_string(to.join("notes.txt")).unwrap(),

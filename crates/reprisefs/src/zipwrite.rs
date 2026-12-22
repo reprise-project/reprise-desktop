@@ -2370,6 +2370,35 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_link_goes_in_as_a_link_and_not_as_what_it_points_at() {
+        let links = [
+            ("ln", "-> big.txt"),
+            ("dead", "-> gone"),
+            ("big.txt", "target"),
+        ];
+        let (t, zip) = zip_of(&[("a.txt", "a")], &links);
+        pasting(&zip, &["ln", "dead"]).expect("written");
+        let out = t.path().join("out");
+        std::fs::create_dir(&out).expect("mkdir");
+        let status = std::process::Command::new("bsdtar")
+            .args(["-x", "-f"])
+            .arg(&zip)
+            .arg("-C")
+            .arg(&out)
+            .status()
+            .expect("bsdtar runs");
+        assert!(status.success());
+        let says = |n: &str| std::fs::read_link(out.join(n)).expect("a link");
+        assert_eq!(
+            (says("ln"), says("dead")),
+            ("big.txt".into(), "gone".into())
+        );
+        assert!(!out.join("big.txt").exists());
+        let target = std::fs::read_to_string(t.path().join("src/big.txt"));
+        assert_eq!(target.expect("read"), "target");
+    }
+
+    #[test]
     fn a_paste_that_replaced_a_zips_file_clears_undo_instead() {
         let (_t, zip) = zip_of(&[("a.txt", "old")], &[("a.txt", "new")]);
         let wrote = pasting(&zip, &["a.txt"]).expect("written");
