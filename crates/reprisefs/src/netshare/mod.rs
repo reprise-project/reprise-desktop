@@ -345,6 +345,16 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The folder of the mount that `path`, inside gvfs's FUSE folder, is on: the one right under
+/// `gvfs`. `path` itself anywhere else.
+pub fn mount_of(path: &Path) -> &Path {
+    let under = |p: &&Path| {
+        let dir = p.parent().and_then(Path::file_name);
+        dir.is_some_and(|n| n == "gvfs" || n == ".gvfs")
+    };
+    path.ancestors().filter(under).last().unwrap_or(path)
+}
+
 /// Unmounts the share mounted from `uri`.
 fn unmount_uri(uri: &str) -> Result<(), Problem> {
     run_gio(&["mount", "-u", "--", uri], GIO_WAIT).map(|_| ())
@@ -525,6 +535,14 @@ mod tests {
         assert_eq!(a.uri(), "smb://alice@nas:1445/public/music");
         assert_eq!(a.share(), Some("public"));
         assert!(!a.is_server());
+    }
+
+    #[test]
+    fn a_folder_in_gvfs_is_on_the_mount_right_under_it() {
+        let mount = Path::new("/run/user/1000/gvfs/smb-share:server=nas,share=public");
+        assert_eq!(mount_of(&mount.join("Letters/gvfs/2026")), mount);
+        assert_eq!(mount_of(mount), mount);
+        assert_eq!(mount_of(Path::new("/srv/files")), Path::new("/srv/files"));
     }
 
     #[test]
