@@ -196,6 +196,14 @@ installer-source-snap = Snap
 installer-source-snap-by = { $publisher } (Snap)
 installer-note-snap-files = Its settings and files are removed too: snap/{ $name } in every user's home folder, and /var/snap/{ $name }. snapd keeps a copy for 31 days, unless that is turned off.
 installer-note-kept-files = Its settings and files in your home folder are kept.
+# $size is how much disk space they take.
+installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage removes them.
+# $command is typed as it is.
+installer-left-packages =
+    { $count ->
+        [one] 1 package that nothing needs now stays. To remove it,
+       *[other] { NUMBER($count, useGrouping: "false") } packages that nothing needs now stay. To remove them,
+    } run "{ $command }" in a terminal.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
 # In the notes with $who, "me" is an install for this user alone, else it is for every user.

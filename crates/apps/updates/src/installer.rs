@@ -21,6 +21,7 @@ use reprisekit::tr;
 use zbus::Connection;
 
 use crate::flatpakrun::{self, RefInstall, Unready};
+use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
 use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
@@ -125,6 +126,16 @@ impl Plan {
         match self {
             Plan::FlatpakRef { at, .. } => Some(*at),
             Plan::Flatpak { at, .. } if verb == Verb::Install => Some(*at),
+            _ => None,
+        }
+    }
+
+    /// What nothing installed needs before this uninstall, of the kind it may leave; None for one
+    /// that leaves nothing.
+    fn unneeded(&self) -> Option<Unneeded> {
+        match self {
+            Plan::Flatpak { .. } => Some(Unneeded::runtimes()),
+            Plan::Remove(_) => Some(Unneeded::packages()),
             _ => None,
         }
     }
@@ -479,7 +490,10 @@ fn remove_plan(
         found.refused = true;
         return Plan::Nothing;
     }
-    found.note = also(&others, Verb::Uninstall);
+    found.note = match also(&others, Verb::Uninstall) {
+        also if also.is_empty() => tr!("installer-note-kept-files"),
+        also => also,
+    };
     found.ready = true;
     Plan::Remove(id)
 }
@@ -1015,6 +1029,7 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         ..found
     };
     poster.post(Msg::Found(found));
+    let unneeded = (verb == Verb::Uninstall).then(|| plan.unneeded()).flatten();
     // Each installation a run may have added sources to, with the ones it had before.
     let mut before: Vec<(Installation, Vec<(String, String)>)> = Vec::new();
     while let Ok(only_me) = go.recv() {
@@ -1051,7 +1066,14 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
             job.tell(host);
         }
         let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
+        let done = ended.is_ok();
         poster.post(Msg::Ended(ended));
+        if let (true, Some(old)) = (done, &unneeded)
+            && let Some(left) = old.note(&old.again(), reprisefs::sysinfo::family())
+        {
+            let kept = tr!("installer-note-kept-files");
+            poster.post(Msg::DoneNote(format!("{kept} {left}")));
+        }
         if !again {
             break;
         }
@@ -1290,7 +1312,10 @@ impl Installer {
                 }
             }
             Msg::Added(hosts) => self.added = hosts,
-            Msg::DoneNote(note) => self.sheet.note = note,
+            Msg::DoneNote(note) => {
+                self.sheet.note = note;
+                self.stale = true;
+            }
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
                 if let Err(Failure::Source(host)) = &ended {
@@ -2147,6 +2172,26 @@ mod tests {
         }));
         bundle.worker_msg(Msg::Download(30_400_000));
         assert_eq!(bundle.sheet.facts[0].1, "12.0 MB", "a known size is kept");
+    }
+
+    #[test]
+    fn what_an_uninstall_left_shows_whole() {
+        let kept = tr!("installer-note-kept-files");
+        let command = "sudo pacman -Rs $(pacman -Qdtq)";
+        for left in [
+            tr!("installer-left-runtimes", size = "1023 MB"),
+            tr!("installer-left-packages", count = 124, command = command),
+        ] {
+            let mut app = Installer::new(Target::Uninstall("/a/x.desktop".into()));
+            app.worker_msg(Msg::Ended(Ok(())));
+            app.worker_msg(Msg::DoneNote(format!("{kept} {left}")));
+            app.form(&test_ctx(100));
+            let form = app.form.as_ref().unwrap();
+            assert!(
+                installsheet::shows_whole(&app.sheet, form, "stay"),
+                "{left}"
+            );
+        }
     }
 
     #[test]
