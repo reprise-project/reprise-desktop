@@ -230,6 +230,7 @@ Missing packages disable only their feature.
 **Input, text and files**
 
 - **fcitx5 or ibus:** Input methods (with their Wayland frontend).
+- **squeekboard:** An on-screen keyboard. Run `gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true` once, then add `/usr/bin/squeekboard` in Settings > Startup (Add..., Browse...). It then comes up while a text field has the keyboard, in programs with Wayland text input. It shows the US layout whatever `[keyboard] layout` says; `gsettings set org.gnome.desktop.input-sources sources "[('xkb','us'),('xkb','hu')]"` puts others under its globe key. It is an input method, so it does not run beside fcitx5 or ibus, and it does not type on the lock screen.
 - **libx11 Compose files:** Dead keys and the Compose key in the lock screen password field.
 - **at-spi2-core and Orca:** Screen reader support. Super+Alt+S and Settings start and stop Orca (including `/usr/bin/orca` as `reprise-greeter` on the login screen).
 - **Noto Sans:** Glass's text without Segoe UI or Selawik installed; without any of the three, Glass falls back to DejaVu Sans, which is wider and cuts some labels.

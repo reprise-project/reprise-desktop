@@ -459,6 +459,9 @@ pages-input-on-screen-display = On-screen display
 pages-input-show-caps-lock = Show &Caps Lock
 pages-input-show-num-lock = Show &Num Lock
 pages-input-show-layout = Show the keyboard layou&t when it is switched
+pages-input-on-screen-keyboard = On-screen keyboard
+# "squeekboard" is a program's name, docs/install.md a file in Reprise's GitHub repository. It has one line.
+pages-input-osk-note = Install squeekboard; see docs/install.md on GitHub.
 pages-input-select-a-pointer-speed = Select a &pointer speed:
 pages-input-slow = Slow
 pages-input-fast = Fast

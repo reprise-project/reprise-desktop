@@ -931,6 +931,7 @@ mod tests {
                 &[Page::TextKeys, Page::PointerAlerts, Page::MagnifierFilters],
             ),
             ("onyx", &[Page::Appearance]),
+            ("on-screen keyboard", &[Page::Keyboard]),
         ] {
             for p in pages {
                 assert!(p.find(q).is_some(), "{q}: {}", p.label());

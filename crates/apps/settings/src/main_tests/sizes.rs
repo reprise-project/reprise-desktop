@@ -1136,6 +1136,15 @@ fn at_200_percent_the_keyboard_columns_keep_their_gap() {
     assert_eq!(r(pages::KB_CAPS).right(), r("kb_options").right());
 }
 
+#[test]
+fn at_200_percent_the_on_screen_keyboard_note_fits_its_line() {
+    let (app, ctx) = narrowest_at_200("osk-200", Page::Keyboard);
+    let page = &app.sheet.pages[Page::Keyboard.index()];
+    let width = page.rect("osk_note").unwrap().width;
+    let px = ctx.forms().fonts.size_px;
+    assert_eq!(page.note_rows("osk_note", &ctx.text, width, px), Some(1));
+}
+
 /// At 200% the Region and Language page's add-a-language note holds every row it wraps to and
 /// keeps 20 px above the group under it.
 #[test]
