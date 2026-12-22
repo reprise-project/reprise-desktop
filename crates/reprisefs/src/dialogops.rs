@@ -2,6 +2,7 @@
 //! a rename, Delete and Shift+Delete. Each blocks for as long as the file system does, so a host runs it off
 //! its loop.
 
+use crate::netshare::Address;
 use crate::{bincap, hidden, names, places, trash};
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -112,38 +113,55 @@ pub fn typed_path(
         ("~", Some(h)) => h.to_path_buf(),
         (n, Some(h)) if n.starts_with("~/") => h.join(&n[2..]),
         (n, _) if n.starts_with('/') => aliases.get(n).map_or_else(|| n.into(), PathBuf::from),
-        (n, _) => {
-            let base = base.ok_or_else(|| tr!("folder-gone"))?;
-            match aliases.get(n) {
-                Some(raw) => base.join(raw),
-                None if places::is_recent(base) => {
-                    return Err(tr!(
-                        "not-in-recent",
-                        name = n,
-                        place = places::recent_label()
-                    ));
-                }
-                None => base.join(n),
-            }
+        (n, _) => return named_path(base, n, aliases),
+    };
+    Ok(crate::ops::lexical(&raw))
+}
+
+/// Where `name`, a file name nobody typed, points from `base`, as [`typed_path`] has a relative
+/// one: a `~` in it is the name's own.
+pub fn named_path(
+    base: Option<&Path>,
+    name: &str,
+    aliases: &HashMap<String, OsString>,
+) -> Result<PathBuf, String> {
+    let base = base.ok_or_else(|| tr!("folder-gone"))?;
+    let raw = match aliases.get(name) {
+        Some(raw) => base.join(raw),
+        None if places::is_recent(base) => {
+            return Err(tr!(
+                "not-in-recent",
+                name = name,
+                place = places::recent_label()
+            ));
         }
+        None => base.join(name),
     };
     Ok(crate::ops::lexical(&raw))
 }
 
 /// What [`typed_path`] reads the name of an entry at `path`, listed in `dir`, as: the full path
 /// of one that lives elsewhere (Recent Items), the raw name of one whose name is not
-/// UTF-8; none when the shown name is the name on disk.
+/// UTF-8 or reads as a server's address (`\\nas\x`); none for any other, typed as shown.
 pub fn alias(dir: &Path, path: &Path) -> Option<OsString> {
     if path.parent() != Some(dir) {
         return Some(path.as_os_str().to_os_string());
     }
     let raw = path.file_name()?;
-    raw.to_str().is_none().then(|| raw.to_os_string())
+    let plain = raw
+        .to_str()
+        .is_some_and(|name| Address::parse(name).is_none());
+    (!plain).then(|| raw.to_os_string())
 }
 
 /// The error box's text for a typed name whose folder `dir` is not there.
 pub fn no_folder_text(dir: &Path) -> String {
     tr!("folder-missing", path = dir.display().to_string().as_str())
+}
+
+/// The error box's text for a typed server address on no connected share.
+pub fn not_connected_text(address: &Address) -> String {
+    tr!("server-not-connected", address = address.uri())
 }
 
 /// The most bytes one file or folder name may have (Linux's `NAME_MAX`).
@@ -248,6 +266,8 @@ mod tests {
         );
         let raw = std::ffi::OsStr::from_bytes(b"caf\xe9");
         assert_eq!(alias(dir, &dir.join(raw)), Some(raw.to_os_string()));
+        let address = String::from(r"\\nas\x.txt");
+        assert_eq!(alias(dir, &dir.join(&address)), Some(address.into()));
     }
 
     #[test]

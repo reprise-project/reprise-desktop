@@ -674,6 +674,9 @@ fn mount_device(field: &[u8]) -> String {
     String::from_utf8_lossy(&unescape_mount(field)).into_owned()
 }
 
+/// The file system type of the mount that holds every share gvfs mounted.
+const GVFS_FS: &str = "fuse.gvfsd-fuse";
+
 /// Whether a mount of `device` as `fs` can wait on a server. davfs2 mounts as plain `fuse` with
 /// its URL as the device.
 fn is_network(device: &[u8], fs: &str) -> bool {
@@ -816,6 +819,22 @@ impl DriveKind {
 }
 
 impl Drive {
+    /// A connected share as Computer lists it beside the disks, by its own name.
+    pub fn of_share(share: &crate::netshare::Share) -> Drive {
+        Drive {
+            mount: share.path.clone(),
+            device: String::new(),
+            fs: GVFS_FS.into(),
+            label: Some(share.name.clone()),
+            removable: false,
+            optical: false,
+            total: 0,
+            free: 0,
+            used: 0,
+            twin: false,
+        }
+    }
+
     pub fn kind(&self) -> DriveKind {
         if is_network(self.device.as_bytes(), &self.fs) {
             DriveKind::Network
@@ -837,6 +856,7 @@ impl Drive {
         let mount = match (self.plugged(), self.twin) {
             (true, true) if folder != label => folder,
             (true, _) => return label,
+            (false, _) if self.fs == GVFS_FS => return label,
             (false, _) => self.mount.to_string_lossy(),
         };
         tr!(

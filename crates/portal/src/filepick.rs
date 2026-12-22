@@ -48,7 +48,7 @@ fn decide(
 ) -> Decision {
     let mut paths = Vec::new();
     for n in names {
-        match host.resolve_probed(n) {
+        match host.resolve_accepted(dlg, n) {
             Err(msg) => return Decision::Error(msg),
             Ok((Resolved::Folder(id, p), _)) => {
                 if !folder_mode {
@@ -506,6 +506,65 @@ mod tests {
     fn the_dialog_takes_the_requesting_app_s_id_when_known() {
         assert_eq!(window_app_id("org.gnome.Zenity"), "org.gnome.Zenity");
         assert_eq!(window_app_id(""), "reprise.portal");
+    }
+
+    /// What Enter in Save's File name decides in folder `t`.
+    fn saves(t: &Path, dlg: &mut FileDlg) -> Decision {
+        let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
+        match dlg.key(r, form::Key::Enter, None, Default::default()) {
+            FileEvent::Accept(names) => decide(Kind::Save, false, &mut host(t), dlg, &names, &[]),
+            ev => panic!("expected Accept, got {ev:?}"),
+        }
+    }
+
+    #[test]
+    fn a_suggested_name_saves_as_one_file_in_the_folder_shown() {
+        use zbus::Variant;
+        let t = tmp("one-name");
+        for name in [
+            r"\\nas\public\x.txt",
+            r#""\\nas\public\x.txt""#,
+            r#""a" "b""#,
+            "*.txt",
+            "~",
+        ] {
+            let file = [
+                t.join("sub").as_os_str().as_bytes(),
+                b"/",
+                name.as_bytes(),
+                b"\0",
+            ]
+            .concat();
+            for (key, value) in [
+                ("current_name", Variant::from(name)),
+                ("current_file", Variant::new(file)),
+            ] {
+                let options = std::collections::HashMap::from([(key.to_string(), value)]);
+                let mut d = dlg();
+                d.set_file_name(&crate::filechooser::start_name(&options).0);
+                let want = Decision::Done(vec![t.join(name)]);
+                assert_eq!(saves(&t, &mut d), want, "{key} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_suggested_name_the_person_changed_is_read_as_typed_until_put_back() {
+        use reprisekit::textedit::EditKey;
+        let t = tmp("edited-name");
+        let name = r#""\\nas\public\x.txt""#;
+        let mut d = dlg();
+        d.set_file_name(name);
+        let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
+        let key = |d: &mut FileDlg, k| d.key(r, form::Key::Edit(k), None, Default::default());
+        key(&mut d, EditKey::End { select: false });
+        key(&mut d, EditKey::Backspace { word: false });
+        let text =
+            r"smb://nas/public/x.txt is not connected. Open it in Explorer first, then try again.";
+        assert_eq!(saves(&t, &mut d), Decision::Error(text.into()));
+        key(&mut d, EditKey::Undo);
+        assert_eq!(d.file_name(), name);
+        assert_eq!(saves(&t, &mut d), Decision::Done(vec![t.join(name)]));
     }
 
     #[test]

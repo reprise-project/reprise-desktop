@@ -2608,7 +2608,7 @@ mod saving {
             v.saveas_dialog();
             let dlg = &mut v.saveas.as_mut().unwrap().dlg;
             dlg.set_filter(filter);
-            dlg.set_file_name(&format!("\"{name}\""));
+            dlg.type_file_name(&format!("\"{name}\""));
             v.saveas_picked(path.clone());
             let want = format!("{name} is the picture shown. {said}\nDo you want to replace it?");
             assert_eq!(question(&v), Some(want), "{name}");

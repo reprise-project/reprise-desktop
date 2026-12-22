@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Event, PointerInput};
 use reprisefs::listing::{Item, Row};
+use reprisefs::netshare::{Address, Share, Snapshot};
 use reprisefs::pins::{Pin, Pins};
-use reprisefs::places::{ComputerDrives, DialogPlace, LinkKind, UserDirs};
+use reprisefs::places::{ComputerDrives, DialogPlace, Drive, LinkKind, UserDirs};
 use reprisefs::search::Query;
 use reprisekit::controls::filedlg::DlgMode;
 use reprisekit::controls::form;
@@ -20,6 +21,7 @@ use reprisekit::selection::Mods;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use std::sync::Mutex;
+use std::sync::mpsc::Receiver;
 
 use crate::asks::{self, Asks};
 use crate::iconjobs::IconWaits;
@@ -44,13 +46,14 @@ use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::{Metrics, TextUnits, Theme};
 
-fn dialog_places(dirs: &UserDirs, pins: &[Pin]) -> Vec<DialogPlace> {
-    reprisefs::places::dialog_places_with(repriseconf::current().recent_files, dirs, pins, &[])
+fn dialog_places(dirs: &UserDirs, pins: &[Pin], shares: &[Share]) -> Vec<DialogPlace> {
+    let recent = repriseconf::current().recent_files;
+    reprisefs::places::dialog_places_with(recent, dirs, pins, shares)
 }
 
 /// The built-in tiles, without icons or pinned folders.
 pub fn places() -> Vec<Place> {
-    tiles(&dialog_places(&UserDirs::read(), &[]), |_| None)
+    tiles(&dialog_places(&UserDirs::read(), &[], &[]), |_| None)
 }
 
 /// The tiles for `places`, each wearing the icon `icon` gives its index.
@@ -255,7 +258,7 @@ impl Icons {
 
     /// The built-in tiles with their icons.
     pub fn places(&self) -> Vec<Place> {
-        self.places_for(&dialog_places(&UserDirs::read(), &[]))
+        self.places_for(&dialog_places(&UserDirs::read(), &[], &[]))
     }
 
     fn places_for(&self, places: &[DialogPlace]) -> Vec<Place> {
@@ -265,7 +268,7 @@ impl Icons {
 
     /// The dialog with the built-in tiles.
     pub fn dialog(&self, fields: Fields) -> FileDlg {
-        self.dialog_with(fields, &dialog_places(&UserDirs::read(), &[]))
+        self.dialog_with(fields, &dialog_places(&UserDirs::read(), &[], &[]))
     }
 
     fn dialog_with(&self, fields: Fields, places: &[DialogPlace]) -> FileDlg {
@@ -822,6 +825,10 @@ pub struct Host {
     pub first_view: Option<Mode>,
     /// The drives Look in lists under Computer.
     drives: ComputerDrives,
+    /// The shares gvfs has mounted, listed after the drives, and where it posts them as they
+    /// change.
+    shares: Vec<Share>,
+    share_changes: Option<Receiver<Snapshot>>,
     /// The kind of each Look in row the shown folder's listing gave, for their icons.
     chain: Vec<LinkKind>,
     /// The subfolders of the folder a chevron opened on, read off the loop: a folder on a mount
@@ -969,6 +976,7 @@ impl Host {
         }
         self.follow_cache(repriseconf::current().thumbnail_cache);
         self.start_pins();
+        self.start_shares();
         let tiles = self.tiles();
         let mut dlg = self.icons.dialog_with(fields, &tiles);
         dlg.set_place_folders(self.place_folders(&tiles));
@@ -1060,8 +1068,58 @@ impl Host {
         (self.pins_at.clone()).unwrap_or_else(reprisefs::pins::bookmarks_file)
     }
 
+    /// Follows gvfs's mounted shares from the first dialog on, waiting [`PINS_WAIT`] for them once.
+    /// This crate's tests set their own.
+    fn start_shares(&mut self) {
+        if self.share_changes.is_some() {
+            self.take_shares();
+            return;
+        }
+        if cfg!(test) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slot = self.pins_wake.clone();
+        reprisefs::netshare::follow(move |snap| {
+            let kept = tx.send(snap).is_ok();
+            if kept && let Some(w) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                w.wake();
+            }
+            kept
+        });
+        if let Ok(snap) = rx.recv_timeout(PINS_WAIT) {
+            self.keep_shares(snap);
+        }
+        self.share_changes = Some(rx);
+    }
+
+    /// Takes the latest shares gvfs posted; true when they changed.
+    fn take_shares(&mut self) -> bool {
+        let snap = self
+            .share_changes
+            .as_ref()
+            .and_then(|c| c.try_iter().last());
+        snap.is_some_and(|s| self.keep_shares(s))
+    }
+
+    fn keep_shares(&mut self, snap: Snapshot) -> bool {
+        let shares: Vec<Share> = (snap.shares.into_iter())
+            .filter(|s| !s.is_portable())
+            .collect();
+        let changed = shares != self.shares;
+        self.shares = shares;
+        changed
+    }
+
+    /// The drives and connected shares Computer holds.
+    fn computer_drives(&mut self) -> Vec<Drive> {
+        let mut drives = self.drives.listed().to_vec();
+        drives.extend(self.shares.iter().map(Drive::of_share));
+        drives
+    }
+
     fn tiles(&self) -> Vec<DialogPlace> {
-        dialog_places(&self.user_dirs, &self.shown_pins)
+        dialog_places(&self.user_dirs, &self.shown_pins, &self.shares)
     }
 
     fn place_folders(&mut self, tiles: &[DialogPlace]) -> Vec<Option<FolderId>> {
@@ -1070,15 +1128,16 @@ impl Host {
             .collect()
     }
 
-    /// Shows the pinned folders anew once their read changed; true when it did.
+    /// Shows the pinned folders and connected shares anew once either changed; true when one did.
     fn follow_pins(&mut self, dlg: &mut FileDlg) -> bool {
-        let Some(p) = &mut self.pins else {
-            return false;
-        };
-        if !p.take_changed() {
+        let shares = self.take_shares();
+        let pins = self.pins.as_mut().is_some_and(|p| p.take_changed());
+        if !shares && !pins {
             return false;
         }
-        self.shown_pins = p.current();
+        if let Some(p) = &self.pins {
+            self.shown_pins = p.current();
+        }
         let tiles = self.tiles();
         let folders = self.place_folders(&tiles);
         dlg.set_places(self.icons.places_for(&tiles), folders);
@@ -1092,7 +1151,7 @@ impl Host {
     /// first.
     fn wear_drives(&mut self, dlg: &mut FileDlg) {
         let computer = computer_place(&self.tiles());
-        let drives = self.drives.listed().to_vec();
+        let drives = self.computer_drives();
         let fixed = |d: &&reprisefs::places::Drive| d.kind().fixed();
         let ordered = (drives.iter().filter(fixed)).chain(drives.iter().filter(|d| !fixed(d)));
         let nav = ordered
@@ -2204,7 +2263,7 @@ impl Host {
         );
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let mut chain =
-            reprisefs::places::dialog_chain(&path, home.as_deref(), self.drives.listed());
+            reprisefs::places::dialog_chain(&path, home.as_deref(), &self.computer_drives());
         if self.asked.as_ref() != device.as_ref().map(|(folder, _)| folder) {
             self.asked = None;
         }
@@ -2280,7 +2339,10 @@ impl Host {
         p.answered.extend(sized);
         let text = match reprisefs::places::is_recent(&read_path) {
             true => reprisefs::places::recent_label(),
-            false => read_path.to_string_lossy().into_owned(),
+            // A share by its address, which typed takes back.
+            false => (reprisefs::netshare::address_of(&read_path))
+                .filter(|a| reprisefs::netshare::folder_of(a, &self.shares).is_some())
+                .unwrap_or_else(|| read_path.to_string_lossy().into_owned()),
         };
         dlg.set_place_text(&text);
         self.wear_drives(dlg);
@@ -2584,7 +2646,7 @@ impl Host {
     where
         K: Fn(&Item) -> bool + Clone + Send + 'static,
     {
-        match self.resolve_probed(name) {
+        match self.resolve_accepted(dlg, name) {
             Ok((Resolved::Folder(_, path), _)) if dlg.mode() == DlgMode::Folder => {
                 Driven::Picked(path)
             }
@@ -2620,12 +2682,37 @@ impl Host {
         self.resolve_probed(name).map(|(r, _)| r)
     }
 
-    /// [`Host::resolve`], with whether a file is at the path: `None` for a folder or when the
-    /// stat failed (no access, a loop), so only a definite answer refuses an open.
-    pub fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
+    /// Where `name`, out of `dlg`'s Accept, leads, with whether a file is at the path: `None` for a
+    /// folder or when the stat failed (no access, a loop), so only a definite answer refuses an
+    /// open. Only a name the person typed is looked up as a path or an address
+    /// ([`FileDlg::one_name`]).
+    pub fn resolve_accepted(
+        &mut self,
+        dlg: &FileDlg,
+        name: &str,
+    ) -> Result<(Resolved, Option<bool>), String> {
+        if !dlg.one_name(name) {
+            return self.resolve_probed(name);
+        }
+        let base = self.folder.and_then(|id| self.folders.path(id));
+        let path = reprisefs::dialogops::named_path(base, name, &self.aliases)?;
+        self.probe(path)
+    }
+
+    fn resolve_probed(&mut self, name: &str) -> Result<(Resolved, Option<bool>), String> {
         let base = self.folder.and_then(|id| self.folders.path(id));
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let path = reprisefs::dialogops::typed_path(base, name, home.as_deref(), &self.aliases)?;
+        // A listed file may have a name that reads as an address: it is picked, not looked up.
+        let address = Address::parse(name).filter(|_| !self.aliases.contains_key(name));
+        let path = match address {
+            Some(address) => reprisefs::netshare::folder_of(name, &self.shares)
+                .ok_or_else(|| reprisefs::dialogops::not_connected_text(&address))?,
+            None => reprisefs::dialogops::typed_path(base, name, home.as_deref(), &self.aliases)?,
+        };
+        self.probe(path)
+    }
+
+    fn probe(&mut self, path: PathBuf) -> Result<(Resolved, Option<bool>), String> {
         let job = match self.probing.take() {
             Some((p, job)) if p == path => job,
             _ => probe_folders(&path),

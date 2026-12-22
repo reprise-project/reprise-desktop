@@ -1551,7 +1551,7 @@ fn a_quoted_save_as_name_is_written_as_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = Paint::new(None);
     p.saveas_dialog();
-    p.saveas.as_mut().unwrap().set_file_name("\"cat\"");
+    p.saveas.as_mut().unwrap().type_file_name("\"cat\"");
     let path = dir.path().join("cat");
     p.saveas_driven(Driven::Picked(path.clone()));
     assert!(path.exists(), "cat is written");

@@ -2449,7 +2449,7 @@ fn save_as_adds_the_text_types_extension_unless_all_files_or_quoted() {
         np.saveas_dialog();
         let dlg = np.saveas.as_mut().expect("Save As");
         dlg.set_filter(filter);
-        dlg.set_file_name(field);
+        dlg.type_file_name(field);
         let id = np.host.folders.id(dir);
         np.host.folder = Some(id);
         np.saveas_accept("hc-notes", &mut test_icons());
