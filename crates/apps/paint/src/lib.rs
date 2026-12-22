@@ -127,8 +127,7 @@ struct Paint {
     waker: Option<Waker>,
     /// JPEG quality, from Save As.
     quality: u8,
-    /// The zoom: device px per picture px.
-    zoom: i32,
+    zoom: mapping::Zoom,
     /// Device px per logical px of the main window's canvas.
     scale: i32,
     /// The output's fractional scale the picture lays out at and shows in the window's layer.
@@ -273,7 +272,7 @@ impl Paint {
             waker: None,
             path,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
-            zoom: 1,
+            zoom: view::ACTUAL,
             scale: 1,
             fraction: None,
             layer_at: None,

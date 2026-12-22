@@ -1,7 +1,7 @@
 //! The picture and what each tool does to it under the pointer, in picture pixels. A stroke,
 //! shape or selection move is one undo step, from [`Doc::begin`] to [`Doc::commit`].
 
-use crate::bitmap::{Bitmap, TRANSPARENT};
+use crate::bitmap::{Bitmap, TRANSPARENT, over};
 use crate::history::History;
 use crate::shapes::{self, BoxShape, Brush, Pts, Spray, Tip};
 use reprisekit::raster::Rect;
@@ -97,10 +97,13 @@ impl Default for Options {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What goes with a pointer position beside the tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mods {
     pub shift: bool,
     pub ctrl: bool,
+    /// The picture px a side of the pointer's device px, whose first one the position is.
+    pub cell: i32,
 }
 
 /// A selection: `rect` where it sits now; `mask`, for a free-form one, which of its pixels are
@@ -141,10 +144,17 @@ enum Drag {
     Stroke { last: P, ink: Ink },
     Spray { at: P, ink: Ink },
     Shape { from: P, ink: Ink },
-    Marquee { from: P, to: P },
+    Marquee { from: P, to: P, cell: i32 },
     Lasso { pts: Pts },
     Move { grab: P },
-    TextBox { from: P, to: P },
+    TextBox { from: P, to: P, cell: i32 },
+}
+
+/// The box dragged out from `from` to `to`, its far corner's `cell` whole; one px for a click.
+fn boxed(from: P, to: P, cell: i32) -> Rect {
+    let r = shapes::span(from, to);
+    let more = if from == to { 0 } else { cell - 1 };
+    Rect::new(r.x, r.y, r.width + more, r.height + more)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,7 +346,11 @@ impl Doc {
                 } else {
                     self.drop_selection();
                     self.drag = Some(if tool == Tool::Select {
-                        Drag::Marquee { from: at, to: at }
+                        Drag::Marquee {
+                            from: at,
+                            to: at,
+                            cell: m.cell,
+                        }
                     } else {
                         Drag::Lasso { pts: vec![at] }
                     });
@@ -344,7 +358,11 @@ impl Doc {
                 Effect::Redraw
             }
             Tool::Text => {
-                self.drag = Some(Drag::TextBox { from: at, to: at });
+                self.drag = Some(Drag::TextBox {
+                    from: at,
+                    to: at,
+                    cell: m.cell,
+                });
                 Effect::Redraw
             }
             Tool::Picker => match self.img.get(at.0, at.1) {
@@ -448,8 +466,20 @@ impl Doc {
                 }
                 _ => self.shape(tool, from, at, ink, m),
             },
-            Drag::Marquee { from, .. } => self.drag = Some(Drag::Marquee { from, to: at }),
-            Drag::TextBox { from, .. } => self.drag = Some(Drag::TextBox { from, to: at }),
+            Drag::Marquee { from, .. } => {
+                self.drag = Some(Drag::Marquee {
+                    from,
+                    to: at,
+                    cell: m.cell,
+                })
+            }
+            Drag::TextBox { from, .. } => {
+                self.drag = Some(Drag::TextBox {
+                    from,
+                    to: at,
+                    cell: m.cell,
+                })
+            }
             Drag::Lasso { mut pts } => {
                 if pts.last() != Some(&at) {
                     pts.push(at);
@@ -492,8 +522,8 @@ impl Doc {
                 Tool::Polygon => {}
                 _ => self.commit(),
             },
-            Drag::Marquee { from, to } => {
-                let r = shapes::span(from, to).intersect(&self.img.bounds());
+            Drag::Marquee { from, to, cell } => {
+                let r = boxed(from, to, cell).intersect(&self.img.bounds());
                 if from != to && !r.is_empty() {
                     self.sel = Some(Selection {
                         rect: r,
@@ -503,8 +533,8 @@ impl Doc {
                 }
             }
             Drag::Lasso { pts } => self.lasso(&pts),
-            Drag::TextBox { from, to } => {
-                let r = shapes::span(from, to).intersect(&self.img.bounds());
+            Drag::TextBox { from, to, cell } => {
+                let r = boxed(from, to, cell).intersect(&self.img.bounds());
                 if !r.is_empty() {
                     self.text_box = Some(r);
                 }
@@ -530,8 +560,8 @@ impl Doc {
     /// The marquee or text box being dragged out, for the window to outline.
     pub fn dragged_box(&self) -> Option<Rect> {
         match &self.drag {
-            Some(Drag::Marquee { from, to } | Drag::TextBox { from, to }) => {
-                Some(shapes::span(*from, *to))
+            Some(Drag::Marquee { from, to, cell } | Drag::TextBox { from, to, cell }) => {
+                Some(boxed(*from, *to, *cell))
             }
             _ => None,
         }
@@ -929,6 +959,22 @@ impl Doc {
         done
     }
 
+    /// The picture px at `(x, y)` as [`Doc::composite`] shows it; `(x, y)` is on the picture.
+    pub fn shown_px(&self, x: i32, y: i32) -> u32 {
+        let px = self.img.px[(y * self.img.w + x) as usize];
+        let Some((s, f)) = (self.sel.as_ref()).and_then(|s| Some((s, s.float.as_ref()?))) else {
+            return px;
+        };
+        if !s.rect.contains(x, y) {
+            return px;
+        }
+        let i = ((y - s.rect.y) * f.w + x - s.rect.x) as usize;
+        match f.px.get(i) {
+            Some(&c) if !floats_out(s, i, c, self.secondary, self.opts.opaque) => over(c, px),
+            _ => px,
+        }
+    }
+
     /// The picture as shown over `r`: with a moved selection laid on it.
     pub fn composite(&self, r: Rect) -> Bitmap {
         let mut out = self.img.copy(r, 0xFF80_8080);
@@ -972,8 +1018,13 @@ pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
 /// secondary-coloured pixels.
 fn stamp_float(img: &mut Bitmap, s: &Selection, f: &Bitmap, secondary: u32, opaque: bool) {
     img.lay_over(s.rect.x, s.rect.y, f, |i, c| {
-        s.masked(i) || (!opaque && c == secondary)
+        floats_out(s, i, c, secondary, opaque)
     });
+}
+
+/// Whether px `i` of `s`'s float, coloured `c`, is left out of the picture under it.
+fn floats_out(s: &Selection, i: usize, c: u32, secondary: u32, opaque: bool) -> bool {
+    s.masked(i) || (!opaque && c == secondary)
 }
 
 #[cfg(test)]

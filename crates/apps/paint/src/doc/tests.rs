@@ -26,10 +26,12 @@ fn rows(d: &Doc) -> Vec<String> {
 const NO: Mods = Mods {
     shift: false,
     ctrl: false,
+    cell: 1,
 };
 const SHIFT: Mods = Mods {
     shift: true,
     ctrl: false,
+    cell: 1,
 };
 
 fn drag(d: &mut Doc, tool: Tool, path: &[P], ink: Ink, m: Mods) {
@@ -330,6 +332,7 @@ fn a_click_inside_a_selection_opens_no_edit_until_it_moves() {
     let ctrl = Mods {
         shift: false,
         ctrl: true,
+        cell: 1,
     };
     drag(&mut d, Tool::Select, &[(0, 0), (2, 1)], Ink::Primary, NO);
     drag(&mut d, Tool::Select, &[(2, 1), (0, 0)], Ink::Primary, ctrl);
@@ -346,6 +349,7 @@ fn ctrl_drag_copies_and_transparent_leaves_out_the_secondary() {
     let ctrl = Mods {
         shift: false,
         ctrl: true,
+        cell: 1,
     };
     drag(&mut d, Tool::Select, &[(0, 0), (2, 0)], Ink::Primary, ctrl);
     d.finish();
@@ -655,4 +659,25 @@ fn a_sprite_moved_one_pixel_keeps_its_clear_pixels() {
     assert_eq!(d.img, before);
     assert!(d.redo());
     assert_eq!(d.img, moved);
+}
+
+#[test]
+fn a_shown_px_is_the_composites_with_a_masked_transparent_float() {
+    let mut d = doc(8, 6);
+    d.img.set(3, 3, RED);
+    let mut float = Bitmap::new(4, 3, BLACK);
+    float.set(1, 1, d.secondary);
+    float.set(2, 1, 0x8000_FF00);
+    d.opts.opaque = false;
+    d.sel = Some(Selection {
+        rect: Rect::new(2, 2, 4, 3),
+        mask: Some((0..12).map(|i| i != 0).collect()),
+        float: Some(float),
+    });
+    let whole = d.composite(d.img.bounds());
+    for y in 0..6 {
+        for x in 0..8 {
+            assert_eq!(Some(d.shown_px(x, y)), whole.get(x, y), "{x},{y}");
+        }
+    }
 }

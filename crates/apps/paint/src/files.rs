@@ -720,7 +720,7 @@ impl Paint {
                     self.forget_rescued();
                 }
                 self.open = None;
-                self.zoom = 1;
+                self.zoom = view::ACTUAL;
                 if rescued {
                     self.show_rescued(doc, path);
                     return Reply::redraw_all();

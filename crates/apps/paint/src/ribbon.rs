@@ -58,7 +58,7 @@ const SELECT_ROWS: [Option<SelectRow>; 7] = [
 ];
 
 /// The theme icons the ribbon shows: its key, the names tried in turn, and its size.
-const THEMED: [(&str, &[&str], i32); 10] = [
+const THEMED: [(&str, &[&str], i32); 11] = [
     ("save", &["document-save"], 16),
     ("undo", &["edit-undo"], 16),
     ("redo", &["edit-redo"], 16),
@@ -68,6 +68,7 @@ const THEMED: [(&str, &[&str], i32); 10] = [
     ("zoom-in", &["zoom-in"], 32),
     ("zoom-out", &["zoom-out"], 32),
     ("actual", &["zoom-original"], 32),
+    ("fit", &["zoom-fit-best"], 32),
     ("colors", &["preferences-desktop-color", "color-select"], 32),
 ];
 
@@ -545,9 +546,16 @@ impl Paint {
                 Kind::Button,
                 tr!("tip-actual-size"),
             ),
+            self.row_cmd(
+                title::VIEW,
+                row::FIT,
+                tr!("ribbon-fit"),
+                Kind::Button,
+                tr!("tip-fit"),
+            ),
         ]
         .into_iter()
-        .zip(["zoom-in", "zoom-out", "actual"])
+        .zip(["zoom-in", "zoom-out", "actual", "fit"])
         .map(|(c, key)| self.themed(c.size(Size::Large), key))
         .collect();
         let check = |t: usize, r: usize, label: String, tip: String| {

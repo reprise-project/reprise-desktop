@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::doc::{Effect, Ink, Mods};
+use crate::mapping::Zoom;
 use crate::view::{self, Options, options_of};
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::LINE_H;
@@ -323,7 +324,7 @@ impl Paint {
             Options::Eraser => o.eraser = view::ERASERS[i],
             Options::Zoom => {
                 self.magnify = view::MAGNIFY[i];
-                self.zoom_to(self.magnify, None, ctx);
+                self.zoom_to(Zoom::times(self.magnify), None, ctx);
             }
             Options::Tips => {
                 let (tip, size) = view::TIPS[i];
@@ -348,7 +349,10 @@ impl Paint {
                 Reply::redraw()
             }
             Effect::Magnify(at) => {
-                let z = if self.zoom == 1 { self.magnify } else { 1 };
+                let z = match self.zoom {
+                    view::ACTUAL => Zoom::times(self.magnify),
+                    _ => view::ACTUAL,
+                };
                 self.held = None;
                 self.zoom_to(z, Some(at), ctx);
                 Reply::redraw()
@@ -360,6 +364,7 @@ impl Paint {
         Mods {
             shift: m.shift || self.shift,
             ctrl: m.ctrl,
+            cell: self.zoom.q,
         }
     }
 
@@ -464,7 +469,7 @@ impl Paint {
         let Some(d) = &mut self.sizing else {
             return Reply::none();
         };
-        let changed = d.motion(device, l.map.p, dialogs::MAX_SIDE);
+        let changed = d.motion(device, (l.map.zoom.p, l.map.zoom.q), dialogs::MAX_SIDE);
         Reply {
             redraw: changed || moved,
             tick: d.past(l.view.scaled_by(l.map.d)) != (0, 0),
@@ -497,7 +502,7 @@ impl Paint {
             l.map.origin.1 - after.origin.1,
         );
         if let Some(d) = &mut self.sizing {
-            d.scrolled(by, after.p, dialogs::MAX_SIDE);
+            d.scrolled(by, (after.zoom.p, after.zoom.q), dialogs::MAX_SIDE);
         }
         self.hover = Some(after.picture_of(d.at));
         Reply {
@@ -546,8 +551,8 @@ impl Paint {
                     {
                         match hit {
                             trackbar::Hit::Thumb => self.zoom_thumb = Interaction::Pressed,
-                            trackbar::Hit::Left => self.zoom_by(-1, ctx),
-                            trackbar::Hit::Right => self.zoom_by(1, ctx),
+                            trackbar::Hit::Left => self.zoom_out(ctx),
+                            trackbar::Hit::Right => self.zoom_in(ctx),
                         }
                         return Reply::redraw();
                     }

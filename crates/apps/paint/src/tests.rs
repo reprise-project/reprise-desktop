@@ -1,5 +1,6 @@
 use super::*;
 use crate::bitmap::BLACK;
+use crate::mapping::Zoom;
 use crate::view::Lay;
 use repriseapp::filedlg::Driven;
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, Mods, PointerInput};
@@ -370,7 +371,7 @@ fn at_100_percent_a_picture_px_is_one_device_px_at_every_scale() {
         p.doc.img = Bitmap::new(480, 320, WHITE);
         at_output(&mut p, d, &mut ctx);
         for zoom in [1, 2, 4] {
-            p.zoom = zoom;
+            p.zoom = Zoom::times(zoom);
             let l = p.lay(&ctx);
             let r = l.map.device_rect(p.doc.img.bounds());
             assert_eq!(
@@ -390,7 +391,7 @@ fn a_drag_on_the_picture_draws_at_every_zoom() {
     for zoom in [1, 4] {
         let mut ctx = test_ctx();
         let mut p = Paint::new(None);
-        p.zoom = zoom;
+        p.zoom = Zoom::times(zoom);
         pick(&mut p, &mut ctx, Tool::Line);
         drag(&mut p, &mut ctx, (2, 3), (9, 3), BTN_LEFT);
         for x in 2..=9 {
@@ -481,7 +482,7 @@ fn the_magnifier_zooms_in_on_the_point_and_back_out() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Magnifier);
     drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
-    assert_eq!(p.zoom, 4);
+    assert_eq!(p.zoom, Zoom::times(4));
     let l = p.lay(&ctx);
     let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);
     let (x, y) = p.to_picture(&l, mid.0, mid.1);
@@ -490,7 +491,7 @@ fn the_magnifier_zooms_in_on_the_point_and_back_out() {
         "{x},{y} is in the middle"
     );
     drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
-    assert_eq!(p.zoom, 1);
+    assert_eq!(p.zoom, Zoom::times(1));
 }
 
 #[test]
@@ -499,7 +500,7 @@ fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Magnifier);
     drag(&mut p, &mut ctx, (300, 200), (300, 200), BTN_LEFT);
-    assert_eq!(p.zoom, 4);
+    assert_eq!(p.zoom, Zoom::times(4));
     let middle = |p: &Paint, ctx: &Ctx| {
         let l = p.lay(ctx);
         p.to_picture(
@@ -514,14 +515,17 @@ fn a_zoom_picked_in_the_magnifiers_box_applies_at_once_about_the_middle() {
         p.event(MAIN, press(r.x + 1, r.y + 1, BTN_LEFT), ctx);
     };
     option(&mut p, &mut ctx, 1);
-    assert_eq!((p.zoom, p.toolbox(1, &ctx).option), (2, Some(1)));
+    assert_eq!(
+        (p.zoom, p.toolbox(1, &ctx).option),
+        (Zoom::times(2), Some(1))
+    );
     let (x, y) = middle(&p, &ctx);
     assert!(
         (x - 300).abs() <= 1 && (y - 200).abs() <= 1,
         "{x},{y} stays in the middle"
     );
     option(&mut p, &mut ctx, 0);
-    assert_eq!(p.zoom, 1);
+    assert_eq!(p.zoom, Zoom::times(1));
 }
 
 #[test]
@@ -530,7 +534,7 @@ fn the_grid_shows_from_four_times() {
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(20, 20, BLACK);
     for (zoom, grid) in [(2, false), (4, true)] {
-        p.zoom = zoom;
+        p.zoom = Zoom::times(zoom);
         let l = p.lay(&ctx);
         let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
         p.draw(MAIN, &mut c, &ctx);
@@ -880,7 +884,7 @@ fn the_edge_handles_move_one_side_at_the_zoom_and_escape_drops_the_drag() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(40, 30, WHITE);
-    p.zoom = 2;
+    p.zoom = Zoom::times(2);
     let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Right);
     p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     p.event(MAIN, motion(x - 20, y + 50), &mut ctx);
@@ -2041,17 +2045,21 @@ fn the_status_bars_zoom_slider_shows_and_sets_the_zoom() {
     let (x, y) = (lay.thumb.right() + 4, lay.thumb.y + lay.thumb.height / 2);
     p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     p.event(MAIN, release(x, y, BTN_LEFT), &mut ctx);
-    assert_eq!(p.zoom, 2, "a click right of the thumb steps once");
+    assert_eq!(
+        p.zoom,
+        Zoom::times(2),
+        "a click right of the thumb steps once"
+    );
     let (zoom, lay) = slider(&p, &ctx);
     assert_eq!(zoom, "200%");
     let (tx, ty) = (lay.thumb.x + lay.thumb.width / 2, lay.thumb.y + 4);
     p.event(MAIN, press(tx, ty, BTN_LEFT), &mut ctx);
     assert_eq!(p.zoom_thumb, Interaction::Pressed);
-    p.event(MAIN, motion(lay.ticks[4], ty), &mut ctx);
-    assert_eq!(p.zoom, view::ZOOMS[4]);
-    p.event(MAIN, motion(lay.ticks[5] + 40, ty), &mut ctx);
-    p.event(MAIN, release(lay.ticks[5] + 40, ty, BTN_LEFT), &mut ctx);
-    assert_eq!((p.zoom, p.zoom_thumb), (8, Interaction::Idle));
+    p.event(MAIN, motion(lay.ticks[7], ty), &mut ctx);
+    assert_eq!(p.zoom, view::ZOOMS[7]);
+    p.event(MAIN, motion(lay.ticks[9] + 40, ty), &mut ctx);
+    p.event(MAIN, release(lay.ticks[9] + 40, ty, BTN_LEFT), &mut ctx);
+    assert_eq!((p.zoom, p.zoom_thumb), (Zoom::times(8), Interaction::Idle));
     assert_eq!(slider(&p, &ctx).0, "800%");
     let (bar, _) = p.status(&p.lay(&ctx), &ctx).unwrap();
     let read = bar.slider.map(|s| (s.value, s.values[s.track.pos]));
@@ -3706,7 +3714,7 @@ fn the_selection_outline_is_black_dots_on_a_white_line_over_a_dark_picture() {
         p.doc.img = Bitmap::new(120, 80, BLACK);
         // A picture px is a logical px, as at scale 1.
         at_output(&mut p, f64::from(s), &mut ctx);
-        p.zoom = s;
+        p.zoom = Zoom::times(s);
         pick(&mut p, &mut ctx, Tool::Select);
         drag(&mut p, &mut ctx, (10, 10), (60, 40), BTN_LEFT);
         let l = p.lay(&ctx);
@@ -3811,7 +3819,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
                 p.doc.img = Bitmap::new(2000, 1600, WHITE);
                 p.grid = false;
                 at_output(&mut p, d, &mut ctx);
-                p.zoom = zoom;
+                p.zoom = Zoom::times(zoom);
                 (p.hscroll.top, p.vscroll.top) = scroll;
                 pick(&mut p, &mut ctx, Tool::Pencil);
                 let l = p.lay(&ctx);
@@ -3883,7 +3891,7 @@ fn the_pencil_draws_nothing_from_the_device_px_just_past_the_picture() {
             let mut p = Paint::new(None);
             p.doc.img = Bitmap::new(40, 30, WHITE);
             at_output(&mut p, d, &mut ctx);
-            p.zoom = zoom;
+            p.zoom = Zoom::times(zoom);
             pick(&mut p, &mut ctx, Tool::Pencil);
             let l = p.lay(&ctx);
             let right = l.map.device_rect(Rect::new(39, 5, 1, 1));
@@ -3940,7 +3948,7 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_a_stroke_and_the_zoom() {
     drag(&mut p, &mut ctx, (3, 4), (20, 10), BTN_LEFT);
     let drawn = key(&p, &ctx);
     assert_ne!(drawn, before, "a stroke draws the layer again");
-    p.zoom = 2;
+    p.zoom = Zoom::times(2);
     assert_ne!(key(&p, &ctx), drawn, "a zoom draws the layer again");
 }
 
@@ -4077,13 +4085,13 @@ fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
         let dv = l.view.scaled_by(1.5);
         let r = l.map.device_rect(p.doc.sel.as_ref().expect("pasted").rect);
         assert!(
-            r.x <= dv.x && dv.x < r.x + l.map.p,
+            r.x <= dv.x && dv.x < r.x + l.map.zoom.p,
             "{off}: x {} at {}",
             r.x,
             dv.x
         );
         assert!(
-            r.y <= dv.y && dv.y < r.y + l.map.p,
+            r.y <= dv.y && dv.y < r.y + l.map.zoom.p,
             "{off}: y {} at {}",
             r.y,
             dv.y
@@ -4113,7 +4121,7 @@ fn at_150_percent_the_magnifier_keeps_the_point_in_the_middle() {
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(800, 600, WHITE);
     at_output(&mut p, 1.5, &mut ctx);
-    p.zoom_to(4, Some((300, 200)), &ctx);
+    p.zoom_to(Zoom::times(4), Some((300, 200)), &ctx);
     let l = p.lay(&ctx);
     let mid = (l.view.x + l.view.width / 2, l.view.y + l.view.height / 2);
     let (x, y) = l.map.picture_at((f64::from(mid.0), f64::from(mid.1)));
@@ -4495,6 +4503,135 @@ fn a_picture_dropped_on_the_window_opens_after_save_changes() {
         "No opens the drop"
     );
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
+}
+
+#[test]
+fn a_photo_fits_the_window_and_zooms_on_from_there_by_the_steps() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(2400, 1800, WHITE);
+    let bars = |p: &Paint, ctx: &Ctx| {
+        let l = p.lay(ctx);
+        l.vbar.is_some() || l.hbar.is_some()
+    };
+    assert!(bars(&p, &ctx));
+    p.event(MAIN, key(0x31, true), &mut ctx);
+    assert!(!bars(&p, &ctx), "Ctrl+1 shows the whole picture");
+    let fit = p.zoom;
+    p.zoom = Zoom::over(fit.q - 1);
+    assert!(bars(&p, &ctx), "the next larger zoom does not fit");
+    p.zoom = fit;
+    let l = p.lay(&ctx);
+    let (bar, _) = p.status(&l, &ctx).unwrap();
+    let shown = &bar.panels.last().unwrap().text;
+    assert_eq!(*shown, format!("{}%", fit.percent()));
+    p.zoom_in(&ctx);
+    assert!(p.zoom > fit && view::ZOOMS.contains(&p.zoom));
+    p.zoom = fit;
+    p.zoom_out(&ctx);
+    assert!(p.zoom < fit && view::ZOOMS.contains(&p.zoom));
+
+    p.doc.img = Bitmap::new(20, 10, WHITE);
+    p.event(MAIN, key(0x31, true), &mut ctx);
+    assert_eq!(p.zoom, view::ACTUAL, "a small picture stays at 100%");
+}
+
+#[test]
+fn below_100_percent_a_device_px_is_the_mean_of_the_picture_px_in_it() {
+    for d in [1.0, 1.5] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        let mut img = Bitmap::new(41, 30, WHITE);
+        for y in 0..30 {
+            for x in (y % 2..20).step_by(2) {
+                img.set(x, y, BLACK);
+            }
+        }
+        p.doc.img = img;
+        at_output(&mut p, d, &mut ctx);
+        p.zoom = Zoom::over(2);
+        let m = p.lay(&ctx).map;
+        let r = m.device_rect(p.doc.img.bounds());
+        assert_eq!((r.width, r.height), (21, 15), "the odd column shows too");
+        let mut c = Canvas::new(30, 20);
+        let at_corner = crate::mapping::Map {
+            origin: (0, 0),
+            ..m
+        };
+        p.draw_px_smaller(&mut c, &at_corner, Rect::new(0, 0, 21, 15), &ctx);
+        assert_eq!(c.get(3, 3), 0xFF80_8080, "half black, half white");
+        assert_eq!((c.get(12, 3), c.get(20, 14)), (WHITE, WHITE));
+        assert_eq!(c.get(21, 3), 0, "nothing past the picture");
+    }
+}
+
+#[test]
+fn a_drag_past_the_far_corner_below_100_percent_selects_the_whole_picture() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(400, 301, WHITE);
+    p.zoom = Zoom::over(3);
+    pick(&mut p, &mut ctx, Tool::Select);
+    let r = p.on_window(&p.lay(&ctx), p.doc.img.bounds());
+    p.event(MAIN, press(r.x, r.y, BTN_LEFT), &mut ctx);
+    p.event(MAIN, motion(r.right() + 9, r.bottom() + 9), &mut ctx);
+    p.event(
+        MAIN,
+        release(r.right() + 9, r.bottom() + 9, BTN_LEFT),
+        &mut ctx,
+    );
+    let sel = p.doc.sel.as_ref().map(|s| s.rect);
+    assert_eq!(sel, Some(Rect::new(0, 0, 400, 301)));
+}
+
+#[test]
+fn a_box_dragged_out_below_100_percent_holds_every_px_of_its_corners_cells() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(400, 300, WHITE);
+    p.zoom = Zoom::over(10);
+    let o = p.on_window(&p.lay(&ctx), p.doc.img.bounds());
+    let (near, far) = ((o.x + 2, o.y + 3), (o.x + 6, o.y + 5));
+    let want = Rect::new(20, 30, 50, 30);
+    for (tool, from, to) in [
+        (Tool::Select, near, far),
+        (Tool::Select, far, near),
+        (Tool::Text, near, far),
+    ] {
+        pick(&mut p, &mut ctx, tool);
+        p.event(MAIN, press(from.0, from.1, BTN_LEFT), &mut ctx);
+        p.event(MAIN, motion(to.0, to.1), &mut ctx);
+        assert_eq!(p.doc.dragged_box(), Some(want), "{tool:?}");
+        p.event(MAIN, release(to.0, to.1, BTN_LEFT), &mut ctx);
+        let got = match tool {
+            Tool::Text => p.doc.text_box,
+            _ => p.doc.sel.as_ref().map(|s| s.rect),
+        };
+        assert_eq!(got, Some(want), "{tool:?}");
+        p.doc.sel = None;
+    }
+}
+
+#[test]
+fn a_pencil_dot_shows_at_every_zoom_below_100_percent() {
+    let mut ctx = test_ctx();
+    for zoom in view::ZOOMS.into_iter().filter(|z| z.q > 1) {
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(400, 300, WHITE);
+        p.zoom = zoom;
+        pick(&mut p, &mut ctx, Tool::Pencil);
+        let o = p.on_window(&p.lay(&ctx), p.doc.img.bounds());
+        p.event(MAIN, press(o.x + 4, o.y + 3, BTN_LEFT), &mut ctx);
+        p.event(MAIN, release(o.x + 4, o.y + 3, BTN_LEFT), &mut ctx);
+        let m = crate::mapping::Map {
+            origin: (0, 0),
+            ..p.lay(&ctx).map
+        };
+        let mut c = Canvas::new(8, 8);
+        p.draw_px_smaller(&mut c, &m, Rect::new(0, 0, 8, 8), &ctx);
+        assert_ne!(c.get(4, 3), WHITE, "{zoom:?}");
+        assert_eq!(c.get(5, 3), WHITE, "{zoom:?}");
+    }
 }
 
 /// An 8x4 JPEG taken 1965:05:01 10:20:30 that shows turned to 4x8, stating its coded size.

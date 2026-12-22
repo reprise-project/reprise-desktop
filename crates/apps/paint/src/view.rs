@@ -5,7 +5,7 @@
 use super::*;
 use crate::art;
 use crate::doc::{FillStyle, TOOLS};
-use crate::mapping::{self, Map};
+use crate::mapping::{self, Map, Zoom};
 use crate::shapes::{Brush, Tip};
 use reprisekit::access::ROOT;
 use reprisekit::classic::widgets::{BarHit, ScrollParts, bar_hit};
@@ -36,10 +36,27 @@ const ZOOM_SLIDER_W: i32 = 100;
 /// The gap between the view's corner and the picture's.
 pub const MARGIN: i32 = 4;
 
-pub const ZOOMS: [i32; 6] = [1, 2, 3, 4, 6, 8];
+/// The zooms the slider and Zoom In and Out step through; Fit to Window also sets others.
+pub const ZOOMS: [Zoom; 10] = [
+    Zoom::over(10),
+    Zoom::over(5),
+    Zoom::over(3),
+    Zoom::over(2),
+    ACTUAL,
+    Zoom::times(2),
+    Zoom::times(3),
+    Zoom::times(4),
+    Zoom::times(6),
+    Zoom::times(8),
+];
+pub const ACTUAL: Zoom = Zoom::times(1);
+/// The most picture px a device px takes a side, however large the picture Fit to Window shows.
+pub(crate) const MOST_OVER: i32 = 100;
+/// The most picture px averaged a side for a device px below 100%, spread evenly over it.
+const SAMPLES: i32 = 3;
 
 /// The step of [`ZOOMS`] at `zoom` or the first past it.
-pub(crate) fn zoom_step(zoom: i32) -> usize {
+pub(crate) fn zoom_step(zoom: Zoom) -> usize {
     ZOOMS
         .iter()
         .position(|&z| z >= zoom)
@@ -551,7 +568,7 @@ impl Paint {
             (None, true) => tr!("status-applying"),
             (None, false) => tool_hint(self.tool),
         };
-        let zoom = tr!("status-zoom", percent = 100 * l.map.p);
+        let zoom = tr!("status-zoom", percent = l.map.zoom.percent());
         // The size pane shows only while there is a size, so the hint takes its width otherwise.
         let mut panels = vec![panel(hint, 0), panel(pos, FIELD_W)];
         panels.extend(size.map(|size| panel(size, FIELD_W)));
@@ -564,7 +581,7 @@ impl Paint {
                 width: ZOOM_SLIDER_W,
                 thumb: self.zoom_thumb,
                 name: tr!("status-zoom-slider"),
-                values: ZOOMS.iter().map(|z| 100 * z).collect(),
+                values: ZOOMS.iter().map(|z| z.percent()).collect(),
                 value: zoom,
             }),
         };
@@ -673,7 +690,7 @@ impl Paint {
             self.sizing.map(|d| d.size),
         )
             .hash(&mut h);
-        (v.x, v.y, v.width, v.height, m.origin, m.p, m.d.to_bits()).hash(&mut h);
+        (v.x, v.y, v.width, v.height, m.origin, m.d.to_bits()).hash(&mut h);
         (self.doc.text_box.is_some() && ctx.caret_on).hash(&mut h);
         h.finish()
     }
@@ -708,41 +725,14 @@ impl Paint {
     /// The picture with its grid, selection rings and lasso into `c`'s device px, `m` placing it
     /// and `view` (device px) bounding it.
     fn draw_picture(&self, c: &mut Canvas, m: &Map, view: Rect, ctx: &Ctx) {
-        let z = self.zoom;
         let vis = m.device_rect(self.doc.img.bounds()).intersect(&view);
         if vis.is_empty() {
             return;
         }
-        let (x0, y0) = m.picture_of((vis.x, vis.y));
-        let (x1, y1) = m.picture_of((vis.right() - 1, vis.bottom() - 1));
-        let r = Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        let shown = self.shown(r, ctx.caret_on);
-        let grid = self.grid && z >= GRID_FROM;
-        let (p, (ox, oy)) = (m.p, m.origin);
-        let dw = c.width as i32;
         let k = mapping::chrome_scale(m.d);
-        let cell = CHECK_CELL * k;
-        let check = |dx: i32, dy: i32| {
-            CHECK[((dx - ox).div_euclid(cell) + (dy - oy).div_euclid(cell)).rem_euclid(2) as usize]
-        };
-        for dy in vis.y..vis.bottom() {
-            let iy = (dy - oy).div_euclid(p) - r.y;
-            let on_row = grid && (dy - oy).rem_euclid(p) == 0;
-            for dx in vis.x..vis.right() {
-                let ix = (dx - ox).div_euclid(p) - r.x;
-                let px = if on_row || (grid && (dx - ox).rem_euclid(p) == 0) {
-                    GRID_INK
-                } else {
-                    let px = shown.px[(iy * shown.w + ix) as usize];
-                    match px >> 24 {
-                        0xFF => px,
-                        _ => crate::bitmap::over(px, check(dx, dy)),
-                    }
-                };
-                if let Some(at) = c.pixels.get_mut((dy * dw + dx) as usize) {
-                    *at = px;
-                }
-            }
+        match m.zoom.q {
+            1 => self.draw_px(c, m, vis, ctx),
+            _ => self.draw_px_smaller(c, m, vis, ctx),
         }
         let paint = Look {
             s: k,
@@ -759,10 +749,78 @@ impl Paint {
             // Each segment repeats the joint it shares with the next; a repeat would break the
             // alternation, and a slow drag's one-pixel segments would all end black.
             let dashes = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF)];
-            let mut pts = crate::shapes::polyline(path);
-            pts.dedup();
-            for (i, &(x, y)) in pts.iter().enumerate() {
-                c.fill_rect(m.device_rect(Rect::new(x, y, 1, 1)), dashes[i % 2]);
+            let pts = crate::shapes::polyline(path);
+            let mut dots: Vec<Rect> = (pts.iter())
+                .map(|&(x, y)| m.device_rect(Rect::new(x, y, 1, 1)))
+                .collect();
+            dots.dedup();
+            for (i, &dot) in dots.iter().enumerate() {
+                c.fill_rect(dot, dashes[i % 2]);
+            }
+        }
+    }
+
+    /// The picture px over `vis` at 100% and up, with the grid.
+    fn draw_px(&self, c: &mut Canvas, m: &Map, vis: Rect, ctx: &Ctx) {
+        let (x0, y0) = m.picture_of((vis.x, vis.y));
+        let (x1, y1) = m.picture_of((vis.right() - 1, vis.bottom() - 1));
+        let r = Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        let shown = self.shown(r, ctx.caret_on);
+        let grid = self.grid && m.zoom.p >= GRID_FROM;
+        let (p, (ox, oy)) = (m.zoom.p, m.origin);
+        let dw = c.width as i32;
+        for dy in vis.y..vis.bottom() {
+            let iy = (dy - oy).div_euclid(p) - r.y;
+            let on_row = grid && (dy - oy).rem_euclid(p) == 0;
+            for dx in vis.x..vis.right() {
+                let ix = (dx - ox).div_euclid(p) - r.x;
+                let px = if on_row || (grid && (dx - ox).rem_euclid(p) == 0) {
+                    GRID_INK
+                } else {
+                    let px = shown.px[(iy * shown.w + ix) as usize];
+                    match px >> 24 {
+                        0xFF => px,
+                        _ => crate::bitmap::over(px, check(m, dx, dy)),
+                    }
+                };
+                if let Some(at) = c.pixels.get_mut((dy * dw + dx) as usize) {
+                    *at = px;
+                }
+            }
+        }
+    }
+
+    /// The picture over `vis` below 100%: each device px the mean of up to [`SAMPLES`] picture px a
+    /// side.
+    pub(crate) fn draw_px_smaller(&self, c: &mut Canvas, m: &Map, vis: Rect, ctx: &Ctx) {
+        let text = (self.text_ink_box()).map(|b| (b, self.shown(b, ctx.caret_on)));
+        let at = |x: i32, y: i32| match &text {
+            Some((b, t)) if b.contains(x, y) => t.px[((y - b.y) * t.w + x - b.x) as usize],
+            _ => self.doc.shown_px(x, y),
+        };
+        let q = m.zoom.q;
+        let n = q.min(SAMPLES);
+        let (last_x, last_y) = (self.doc.img.w - 1, self.doc.img.h - 1);
+        let dw = c.width as i32;
+        for dy in vis.y..vis.bottom() {
+            for dx in vis.x..vis.right() {
+                let (x, y) = m.picture_of((dx, dy));
+                let ground = check(m, dx, dy);
+                let mut sum = [0u32; 3];
+                for i in 0..n * n {
+                    // The first px of each cell is one: it is the px a tool acts on.
+                    let in_cell = |i: i32| i * q / n;
+                    let (sx, sy) = (x + in_cell(i % n), y + in_cell(i / n));
+                    let px = crate::bitmap::over(at(sx.min(last_x), sy.min(last_y)), ground);
+                    for (s, shift) in sum.iter_mut().zip([16, 8, 0]) {
+                        *s += px >> shift & 0xFF;
+                    }
+                }
+                let n = (n * n) as u32;
+                let [r, g, b] = sum.map(|s| (s + n / 2) / n);
+                if let Some(at) = c.pixels.get_mut((dy * dw + dx) as usize) {
+                    *at = 0xFF << 24 | r << 16 | g << 8 | b;
+                }
             }
         }
     }
@@ -813,6 +871,16 @@ impl Paint {
         };
         tree.set_focus(menus.unwrap_or(keys));
     }
+}
+
+/// The checkerboard's colour under a clear picture px at device px `(dx, dy)`.
+fn check(m: &Map, dx: i32, dy: i32) -> u32 {
+    let cell = CHECK_CELL * mapping::chrome_scale(m.d);
+    let (cx, cy) = (
+        (dx - m.origin.0).div_euclid(cell),
+        (dy - m.origin.1).div_euclid(cell),
+    );
+    CHECK[(cx + cy).rem_euclid(2) as usize]
 }
 
 /// A zoom option's label as a mask in a 32x12 cell at scale `s`, at the 100% font: the tool box
