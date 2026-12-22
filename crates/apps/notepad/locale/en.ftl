@@ -68,10 +68,11 @@ font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrou
 open-button = Open
 save-button = Save
 encoding-label = &Encoding:
-# Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, picks the encoding.
+# Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, else the system's
+# language picks the encoding.
 encoding-auto = Auto-Detect
 # An encoding's name in the Encoding rows, the status bar and sentences; $encoding is utf-8,
-# utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order) or cp1252.
+# utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order), cp1252, cp1250 or iso-8859-2.
 encoding-name =
     { $encoding ->
         [utf-8-bom] UTF-8 with BOM
@@ -79,6 +80,8 @@ encoding-name =
         [utf-16-be] UTF-16 BE
         [utf-16] UTF-16
         [cp1252] Western (CP1252)
+        [cp1250] Central European (CP1250)
+        [iso-8859-2] Central European (ISO 8859-2)
        *[utf-8] UTF-8
     }
 # A filter keeps its pattern in brackets: the file dialog matches names against it.

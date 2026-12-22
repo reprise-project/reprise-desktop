@@ -1,6 +1,7 @@
 #[cfg(test)]
 reprisebus::test_session!();
 
+mod codepage;
 mod dialogs;
 mod document;
 mod drop;
