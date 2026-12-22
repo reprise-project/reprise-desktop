@@ -306,8 +306,8 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
             // keeps a scrollbar down its right edge here and nothing along its bottom, the
             // Taskbar, Effects, Advanced, Text and Keys, Login Manager and Default Programs
             // pages, Fonts and Icons, whose full-width Family row runs it 6 px past the room
-            // under Glass's taller page title, and Screen Capture, whose Audio group also runs
-            // past that room.
+            // under Glass's taller page title, Screen Capture, whose Audio group also runs past
+            // that room, and Privacy, whose list keeps its rows once the page scrolls.
             ctx.size = (w, h + app.sheet.row_height());
             app.event(MAIN, Event::Resized, &mut ctx);
             let mut c = Canvas::new(w as u32, ctx.size.1 as u32);
@@ -324,6 +324,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                     Page::DefaultPrograms,
                     Page::FontsAndIcons,
                     Page::ScreenCapture,
+                    Page::Privacy,
                 ];
                 if scrolls.contains(&pg) && l.bar.is_some() || pg == Page::Appearance {
                     let bar = l.bar.expect("the Appearance page scrolls down here");

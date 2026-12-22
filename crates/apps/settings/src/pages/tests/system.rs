@@ -726,18 +726,17 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
         privacy(tall).item("sharing_group").unwrap().rect.bottom(),
         478 + 41
     );
-    let cut = Area {
-        foot: 0,
-        ..Area::MIN
+    let cut = |foot: i32| {
+        let a = Area { foot, ..Area::MIN };
+        let end = privacy(a).item("sharing_group").unwrap().rect.bottom();
+        (permissions(a).height, end)
     };
     assert_eq!(
-        (
-            permissions(cut).height,
-            privacy(cut).item("sharing_group").unwrap().rect.bottom()
-        ),
-        (56, 449),
-        "a window cut short takes the button's row from the answers"
+        cut(10),
+        (66, 459),
+        "a window cut a little short takes the button's row from the answers"
     );
+    assert_eq!(cut(0), (85, 478), "one that scrolls keeps their rows");
     assert_eq!(PERMISSION_COLUMNS[2].0(), "Answer");
     inside_page(&s, p);
 }
