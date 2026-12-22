@@ -400,6 +400,9 @@ impl OpenWith {
                 Focus::Browse => self.press(self.focus),
                 _ => self.press(Focus::Ok),
             },
+            Key::Space if self.focus == Focus::List && self.list.typed.takes(' ') => {
+                self.type_ahead(' ')
+            }
             Key::Space => self.press(self.focus),
             Key::Access(c) => match c.to_ascii_lowercase() {
                 'a' => self.press(Focus::Always),
@@ -431,7 +434,7 @@ impl OpenWith {
     }
 
     fn type_ahead(&mut self, c: char) -> Event {
-        if !crate::selection::types_ahead(c) {
+        if !self.list.typed.takes(c) {
             return Event::None;
         }
         redraw_if(self.list.jump(c, self.rows.get()))
@@ -1418,6 +1421,21 @@ mod tests {
             o.key(Key::Char(c));
         }
         assert_eq!(o.list.rows[o.list.selected.unwrap()].label(), "Notepad");
+    }
+
+    #[test]
+    fn a_space_goes_on_with_the_program_name_typed() {
+        let others = ["Disk Images", "Disk Usage"];
+        let others = (others.iter())
+            .map(|n| p(&format!("{}.desktop", n.to_lowercase()), n))
+            .collect();
+        let mut o = OpenWith::new("a.txt", vec![p("vim.desktop", "Vim")], others);
+        for c in "disk".chars() {
+            o.key(Key::Char(c));
+        }
+        assert_eq!(o.key(Key::Space), Event::None, "the row stays");
+        o.key(Key::Char('u'));
+        assert_eq!(o.list.rows[o.list.selected.unwrap()].label(), "Disk Usage");
     }
 
     #[test]

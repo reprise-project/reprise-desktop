@@ -17,7 +17,7 @@ use crate::look::widgets::item::{self, Mark};
 use crate::look::widgets::{draw_field_frame, draw_focus_ring, draw_scrollbar};
 use crate::pointer::{Click, DoubleClick, Lit, Pointer};
 use crate::raster::{Canvas, Rect};
-use crate::selection::{TypeAhead, types_ahead};
+use crate::selection::TypeAhead;
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
 use accesskit::{NodeId, Role};
@@ -216,8 +216,8 @@ impl TileList {
             k => k.clone(),
         };
         let typed = match key {
-            form::Key::Char(c) if types_ahead(c) => Some(c),
-            form::Key::Space if self.typed.under_way() => Some(' '),
+            form::Key::Char(c) if self.typed.takes(c) => Some(c),
+            form::Key::Space if self.typed.takes(' ') => Some(' '),
             _ => None,
         };
         if let Some(c) = typed {

@@ -136,6 +136,8 @@ pub struct Modes {
     /// No window and no keyboard-interactive layer surface has the keyboard.
     pub desktop_has_keyboard: bool,
     pub has_icons: bool,
+    /// A letter was typed on the icons just now ([`reprisekit::selection::TypeAhead::under_way`]).
+    pub icon_typing: bool,
     pub selected_icon: Option<usize>,
 }
 
@@ -762,7 +764,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let typed = (k.syms.first()).and_then(|&s| key_char(s));
         if modes.has_icons
             && k.mods & (MOD_CTRL | MOD_ALT | MOD_LOGO) == 0
-            && let Some(c) = typed.filter(|&c| reprisekit::selection::types_ahead(c))
+            && let Some(c) = typed
+                .filter(|&c| reprisekit::selection::types_ahead(c) || c == ' ' && modes.icon_typing)
         {
             return with(KeyRoute::IconType(c));
         }

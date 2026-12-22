@@ -2399,6 +2399,11 @@ fn a_letter_typed_on_the_icons_is_type_ahead_and_a_chord_is_not() {
     assert_eq!(r(&m, &press(KEY_7, 0)), KeyRoute::IconType('7'));
     assert_eq!(r(&m, &press(KEY_t, MOD_ALT)), KeyRoute::Client);
     assert_eq!(r(&m, &press(KEY_space, 0)), KeyRoute::Client);
+    let typing = Modes {
+        icon_typing: true,
+        ..m
+    };
+    assert_eq!(r(&typing, &press(KEY_space, 0)), KeyRoute::IconType(' '));
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Client);
     let empty = Modes {
         has_icons: false,

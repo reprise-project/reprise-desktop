@@ -454,9 +454,20 @@ impl Explorer {
             }
             return self.open_selected(ctx);
         }
+        // In the middle of a typed name a Space goes on with it when an entry has it there.
+        let plain = !(k.mods.ctrl || k.mods.alt || k.mods.shift);
+        if k.sym == SPACE
+            && plain
+            && self.sv.typed.takes(' ')
+            && shellview::type_ahead(&mut self.sv, ' ')
+        {
+            shellview::follow(&mut self.sv, &sl);
+            self.refresh_chrome(ctx);
+            return Reply::redraw();
+        }
         // Ctrl+Space: the focused entry joins or leaves the selection without disturbing the
         // rest. A bare Space selects a focused entry that is not selected (Shift+Space extends to
-        // it from the anchor), else is the preview's, never type-ahead.
+        // it from the anchor), else is the preview's.
         if k.sym == SPACE
             && !k.mods.alt
             && let Some(i) = self.sv.selection.focus

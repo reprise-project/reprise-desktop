@@ -265,6 +265,12 @@ impl TypeAhead {
         !self.typed.is_empty() && self.adds_at(Instant::now())
     }
 
+    /// Whether a list takes `c`, typed now, for type-ahead: [`types_ahead`], and a space in the
+    /// middle of a name.
+    pub fn takes(&self, c: char) -> bool {
+        types_ahead(c) || c == ' ' && self.under_way()
+    }
+
     fn adds_at(&self, now: Instant) -> bool {
         self.last
             .is_some_and(|t| now.saturating_duration_since(t) <= TYPE_AHEAD_GAP)
@@ -394,8 +400,8 @@ impl TypeAhead {
     }
 }
 
-/// Whether a list takes `c` for type-ahead: any printing character but a space, which works the
-/// focused row.
+/// Whether `c` starts a type-ahead: any printing character but a space, which works the focused
+/// row.
 pub fn types_ahead(c: char) -> bool {
     !c.is_control() && !c.is_whitespace()
 }
