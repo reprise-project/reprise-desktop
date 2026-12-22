@@ -699,6 +699,7 @@ impl DiskUsage {
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
         let fields = Fields {
             text: c.confirm_text(),
+            shield: [c.shielded(), false, false],
             icon: self.warning_icon.clone(),
             buttons: buttons.iter().map(|b| b.to_string()).collect(),
             default: dlgtemplate::delete_default_index(&buttons, true),

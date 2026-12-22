@@ -9,6 +9,9 @@ fn places(cache: &Path) -> Places {
         flatpak: None,
         flatpak_user: None,
         coredumpctl: None,
+        pkexec: None,
+        packages: None,
+        journals: None,
         // SAFETY: getuid cannot fail.
         uid: unsafe { libc::getuid() },
         home: Some(PathBuf::from("/nonexistent/n15e-home")),
@@ -256,6 +259,178 @@ fn crash_dumps_are_never_cleaned() {
     let p = places(t.path());
     assert!(!p.count(Part::Coredumps).removable);
     assert!(p.empty(Part::Coredumps).is_err());
+}
+
+/// Program `name` in `dir` running shell `body`.
+fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(name);
+    fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// Places whose pkexec logs its arguments and any `$SHELL` to `log`, says `why` and exits with
+/// `status`.
+fn with_pkexec(dir: &Path, log: &Path, status: i32, why: &str) -> Places {
+    let body = format!(
+        "echo \"$*$(env | grep ^SHELL=)\" >> '{}'\necho '{why}' >&2\nexit {status}",
+        log.display()
+    );
+    Places {
+        pkexec: Some(script(dir, "pkexec", &body)),
+        ..places(&dir.join("cache"))
+    }
+}
+
+#[test]
+fn the_package_cache_counts_what_paccache_would_remove_and_pkexec_removes_it() {
+    let t = tempfile::tempdir().unwrap();
+    let (log, old, kept) = (
+        t.path().join("log"),
+        t.path().join("old"),
+        t.path().join("kept"),
+    );
+    fs::write(&old, vec![1u8; 64 * 1024]).unwrap();
+    fs::write(&kept, vec![1u8; 64 * 1024]).unwrap();
+    let body = format!(
+        "[ \"$*\" = '-dvv -k2 --nocolor' ] || exit 1\n\
+         echo '==> Candidate packages:'\necho '{}'\necho\n\
+         echo '==> finished dry run: 1 candidates (disk space saved: 64 KiB)'",
+        old.display()
+    );
+    let paccache = script(t.path(), "paccache", &body);
+    let p = Places {
+        packages: Some(Packages::Pacman {
+            paccache: paccache.clone(),
+        }),
+        ..with_pkexec(t.path(), &log, 0, "")
+    };
+    let found = p.count(Part::Packages);
+    assert!((64 * 1024..128 * 1024).contains(&found.size), "{found:?}");
+    assert!(!log.exists(), "counting asks for no password");
+    p.clean(Part::Packages, &found).unwrap();
+    let ran = fs::read_to_string(&log).unwrap();
+    assert_eq!(ran, format!("{} -r -k2\n", paccache.display()));
+}
+
+#[test]
+fn apts_package_cache_counts_its_packages_and_is_cleaned_by_apt_get() {
+    let t = tempfile::tempdir().unwrap();
+    let (log, cache) = (t.path().join("log"), t.path().join("apt"));
+    fs::create_dir_all(cache.join("archives/partial")).unwrap();
+    let removed = [
+        "archives/a_1_amd64.deb",
+        "archives/partial/b_1_amd64.deb",
+        "pkgcache.bin",
+        "srcpkgcache.bin",
+    ];
+    for f in removed.iter().chain(&["archives/lock", "other"]) {
+        fs::write(cache.join(f), vec![1u8; 64 * 1024]).unwrap();
+    }
+    let p = Places {
+        packages: Some(Packages::Apt {
+            apt_get: "/usr/bin/apt-get".into(),
+            cache,
+            prepared: || false,
+        }),
+        ..with_pkexec(t.path(), &log, 0, "")
+    };
+    let size = p.count(Part::Packages).size;
+    assert!((256 * 1024..320 * 1024).contains(&size), "{size}");
+    p.empty(Part::Packages).unwrap();
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        "/usr/bin/apt-get clean\n"
+    );
+}
+
+#[test]
+fn apts_packages_are_held_while_an_update_waits_for_the_restart() {
+    let t = tempfile::tempdir().unwrap();
+    let log = t.path().join("log");
+    let p = Places {
+        packages: Some(Packages::Apt {
+            apt_get: "/usr/bin/apt-get".into(),
+            cache: t.path().join("apt"),
+            prepared: || true,
+        }),
+        ..with_pkexec(t.path(), &log, 0, "")
+    };
+    let found = p.count(Part::Packages);
+    assert!(found.held && !found.removable);
+    let e = p.clean(Part::Packages, &found).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::ResourceBusy);
+    assert!(!log.exists(), "nothing ran as root");
+}
+
+#[test]
+fn only_archived_journal_files_begun_before_the_limit_count() {
+    let t = tempfile::tempdir().unwrap();
+    let (log, folder) = (t.path().join("log"), t.path().join("journal"));
+    fs::create_dir(&folder).unwrap();
+    // Every name's time is 2025-01-01, and so past the limit, or 2100-01-01.
+    let (old, new) = ("00062a99ba0c6000", "000e9326dd03c000");
+    let id = "e65fd587cceb4b1fbad6c2fd3329016c-0000000000214795";
+    let j = Journals {
+        journalctl: "/usr/bin/journalctl".into(),
+        folders: vec![folder.clone(), t.path().join("none")],
+    };
+    let size_with = |name: &str| {
+        let f = folder.join(name);
+        fs::write(&f, vec![1u8; 64 * 1024]).unwrap();
+        let size = j.size(SystemTime::now());
+        fs::remove_file(f).unwrap();
+        size > 0
+    };
+    assert!(size_with(&format!("system@{id}-{old}.journal")));
+    assert!(size_with(&format!(
+        "user-1000@{old}-0123456789abcdef.journal~"
+    )));
+    let restored = folder.join(format!("system@{id}-{new}.journal"));
+    fs::write(&restored, vec![1u8; 64 * 1024]).unwrap();
+    let file = fs::File::options().write(true).open(&restored).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    assert!(j.size(SystemTime::now()) > 0, "a file older than its name");
+    fs::remove_file(&restored).unwrap();
+    for kept in [
+        format!("system@{id}-{new}.journal"),
+        "system.journal".into(),
+        "user-1000.journal".into(),
+        format!("notes-{old}.txt"),
+    ] {
+        assert!(!size_with(&kept), "{kept}");
+    }
+    let p = Places {
+        journals: Some(j),
+        ..with_pkexec(t.path(), &log, 0, "")
+    };
+    p.empty(Part::Journals).unwrap();
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("/usr/bin/journalctl --vacuum-time={JOURNAL_DAYS}days\n")
+    );
+}
+
+#[test]
+fn a_dismissed_or_refused_prompt_is_told_from_a_tool_that_failed() {
+    let t = tempfile::tempdir().unwrap();
+    let clean = |status, why| {
+        let p = Places {
+            packages: Some(Packages::Apt {
+                apt_get: "/usr/bin/apt-get".into(),
+                cache: t.path().into(),
+                prepared: || false,
+            }),
+            ..with_pkexec(t.path(), &t.path().join("log"), status, why)
+        };
+        p.empty(Part::Packages).unwrap_err()
+    };
+    let refused = "Error executing command as another user: Not authorized";
+    assert_eq!(clean(126, "why").kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(clean(127, refused).kind(), io::ErrorKind::PermissionDenied);
+    let no_agent = "Error creating textual authentication agent";
+    assert_eq!(clean(127, no_agent).to_string(), no_agent);
+    assert_eq!(clean(100, "why").to_string(), "why", "the tool's last line");
 }
 
 const TABLE: &str = "
@@ -517,9 +692,22 @@ fn a_part_the_system_lacks_is_not_offered() {
         bins: Some(Bins::new(t.path().join("Trash"), Vec::new())),
         flatpak: Some("/bin/true".into()),
         coredumpctl: Some("/bin/true".into()),
+        pkexec: Some("/bin/true".into()),
+        packages: Some(Packages::Pacman {
+            paccache: "/bin/true".into(),
+        }),
+        journals: Some(Journals {
+            journalctl: "/bin/true".into(),
+            folders: Vec::new(),
+        }),
         ..places(t.path())
     };
     assert_eq!(all.parts(), Part::ALL);
+    let no_pkexec = Places {
+        pkexec: None,
+        ..all
+    };
+    assert!(!no_pkexec.parts().iter().any(|p| p.as_root()));
 }
 
 #[test]

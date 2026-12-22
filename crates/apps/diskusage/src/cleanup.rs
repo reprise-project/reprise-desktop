@@ -5,7 +5,7 @@
 //! Program caches, the last part, gets a row per cache under it once it is counted. Its own check
 //! sets theirs, and is set while all of theirs are.
 
-use reprisefs::cleanup::{Cache, Found, Part, Places};
+use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
@@ -14,6 +14,7 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
+use std::io::ErrorKind;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,7 +58,8 @@ fn icon_name(p: Part) -> &'static str {
         Part::Thumbnails => "image-x-generic",
         Part::Caches => "folder",
         Part::Coredumps => "application-x-executable",
-        Part::Flatpak => "package-x-generic",
+        Part::Flatpak | Part::Packages => "package-x-generic",
+        Part::Journals => "text-x-generic",
     }
 }
 
@@ -68,16 +70,37 @@ pub fn name(p: Part) -> String {
         Part::Caches => tr!("cleanup-caches"),
         Part::Coredumps => tr!("cleanup-coredumps"),
         Part::Flatpak => tr!("cleanup-flatpak"),
+        Part::Packages => tr!("cleanup-packages"),
+        Part::Journals => tr!("cleanup-journals"),
     }
 }
 
-fn about(p: Part) -> String {
+/// `held`: a prepared update needs the packages ([`Found::held`]).
+fn about(p: Part, places: &Places, held: bool) -> String {
     match p {
         Part::RecycleBin => tr!("cleanup-about-recycle-bin"),
         Part::Thumbnails => tr!("cleanup-about-thumbnails"),
         Part::Caches => tr!("cleanup-about-caches"),
         Part::Coredumps => tr!("cleanup-about-coredumps"),
         Part::Flatpak => tr!("cleanup-about-flatpak"),
+        Part::Packages if held => tr!("cleanup-about-packages-held"),
+        Part::Packages => match places.packages {
+            Some(Packages::Apt { .. }) => tr!("cleanup-about-packages-apt"),
+            _ => tr!("cleanup-about-packages-pacman"),
+        },
+        Part::Journals => tr!("cleanup-about-journals", days = JOURNAL_DAYS),
+    }
+}
+
+/// The confirm box's line saying which of a part's files the system's own tool takes.
+fn taken(p: Part, places: &Places) -> Option<String> {
+    match p {
+        Part::Packages => Some(match places.packages {
+            Some(Packages::Apt { .. }) => tr!("cleanup-confirm-packages-apt"),
+            _ => tr!("cleanup-confirm-packages-pacman"),
+        }),
+        Part::Journals => Some(tr!("cleanup-confirm-journals", days = JOURNAL_DAYS)),
+        _ => None,
     }
 }
 
@@ -126,6 +149,8 @@ pub struct Cleanup {
     pub parts: Vec<(Part, Option<Found>)>,
     /// Program caches' check when [`Cleanup::sync`] last saw it.
     seen_caches: bool,
+    /// Whether polkit asks the user for their own password: OK then wears no shield.
+    pub admin: bool,
     /// Tags this box's counts, so one posted for an earlier box is dropped.
     pub generation: u64,
     /// The part the description is of: the row last picked or pointed at, a cache's row being
@@ -219,6 +244,7 @@ impl Cleanup {
             places,
             parts,
             seen_caches: false,
+            admin: reprisebus::polkit::is_admin(),
             generation,
             described,
             seen_row: None,
@@ -365,6 +391,19 @@ impl Cleanup {
         self.seen_caches = list.checks[i];
     }
 
+    /// Whether what is checked asks for an administrator who is not the user.
+    pub fn shielded(&self) -> bool {
+        let root = |(p, f): &(Part, Found)| p.as_root() || f.items.iter().any(|r| r.system);
+        !self.admin && self.picked().iter().any(root)
+    }
+
+    fn describe(&mut self) {
+        let mut counts = self.parts.iter();
+        let held = counts.any(|(p, f)| *p == self.described && f.as_ref().is_some_and(|f| f.held));
+        let text = about(self.described, &self.places, held);
+        self.form.set_lines(ABOUT, &[text]);
+    }
+
     /// The greyed rows' checks, the total, the OK button and the description, after any change.
     pub fn sync(&mut self) {
         let (list, _) = self.list_mut();
@@ -389,7 +428,11 @@ impl Cleanup {
         };
         self.form.set_text(TOTAL, &total);
         self.form.set_enabled(OK, ok);
-        self.form.set_lines(ABOUT, &[about(self.described)]);
+        let shield = self.shielded();
+        if let Some(button) = self.form.item_mut(OK) {
+            button.shield = shield;
+        }
+        self.describe();
     }
 
     /// The description follows the pointer onto a row, a greyed one too; true when it changed.
@@ -402,7 +445,7 @@ impl Cleanup {
         match row.and_then(|i| self.part_at(i)) {
             Some(p) if p != self.described => {
                 self.described = p;
-                self.form.set_lines(ABOUT, &[about(p)]);
+                self.describe();
                 true
             }
             _ => false,
@@ -424,6 +467,7 @@ impl Cleanup {
                 ),
                 None => tr!("cleanup-confirm-row", part = name(p), size = size),
             });
+            lines.extend(taken(p, &self.places));
             lines.extend(f.caches.iter().map(|c| {
                 let size = short_size(c.size);
                 match cache_name(c) {
@@ -467,7 +511,11 @@ pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) +
     std::thread::spawn(move || {
         let done = (parts.into_iter())
             .map(|(part, f)| {
-                let result = places.clean(part, &f).map_err(|e| e.to_string());
+                let result = places.clean(part, &f).map_err(|e| match e.kind() {
+                    ErrorKind::PermissionDenied if part.as_root() => tr!("cleanup-not-allowed"),
+                    ErrorKind::ResourceBusy if part.as_root() => tr!("cleanup-held"),
+                    _ => e.to_string(),
+                });
                 let freed = match (&result, part) {
                     (Ok(()), _) => f.size,
                     (Err(_), Part::Coredumps | Part::Flatpak) => 0,

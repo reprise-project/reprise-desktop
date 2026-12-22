@@ -74,6 +74,8 @@ cleanup-cache = Cache: { $name }
 cleanup-cache-others = Other caches
 cleanup-coredumps = Crash dumps
 cleanup-flatpak = Unused Flatpak runtimes
+cleanup-packages = Downloaded packages
+cleanup-journals = Old system logs
 # A part's size while it is still being counted.
 cleanup-counting = Counting...
 # $size is a file size such as "4.0 KB".
@@ -84,6 +86,10 @@ cleanup-about-thumbnails = Small pictures of your files that folders show. Folde
 cleanup-about-caches = Files programs keep to start or load faster, and make again when they need them. Copies kept for Undo and files opened from archives or received over Bluetooth stay.
 cleanup-about-coredumps = Copies of programs' memory saved when they crashed. The system keeps them and removes them itself after a while.
 cleanup-about-flatpak = Runtimes no installed Flatpak program uses. Flatpak decides which runtimes are unused and removes them.
+cleanup-about-packages-pacman = Packages kept from earlier installs and updates. The two newest versions of each stay, to go back to. Needs an administrator.
+cleanup-about-packages-apt = Packages apt downloaded to install, and its index of all packages. It gets them again when it needs them. Needs an administrator.
+cleanup-about-packages-held = An update is ready to install when you restart, and needs these packages. They can go once it is installed.
+cleanup-about-journals = System log files begun more than { $days } days ago. Newer ones stay. Needs an administrator.
 cleanup-confirm = Are you sure you want to permanently remove these files?
 # A line of the confirm box. $part is a part's name, $size its size.
 cleanup-confirm-row = { $part }: { $size }
@@ -99,8 +105,16 @@ cleanup-confirm-runtime = - { $runtime } ({ $installation ->
         [system] system installation
        *[user] your installation
     })
+# Lines under the Downloaded packages and Old system logs lines, saying which files go.
+cleanup-confirm-packages-pacman = - all but the two newest versions of each package
+cleanup-confirm-packages-apt = - every package apt downloaded, and its index of all packages
+cleanup-confirm-journals = - log files begun more than { $days } days ago
 # The box after a removal. $size is a file size such as "4.0 KB".
 cleanup-freed = Clean Up freed { $size }.
 cleanup-failed = Some files could not be removed.
 # $reason is the system's error message.
 cleanup-failed-row = { $part }: { $reason }
+# A $reason: the packages are those of an update that installs at the next restart.
+cleanup-held = an update that waits for a restart needs them
+# A $reason: the password prompt was cancelled or refused.
+cleanup-not-allowed = no administrator allowed it
