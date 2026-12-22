@@ -4,6 +4,8 @@
 //!   connector (`State::saved_monitors`) in `screens`, and found again tolerantly
 //!   ([`crate::outputset::find_monitor`]). An icon with no output on record (one saved
 //!   before the desktop spanned outputs, or never placed) stands on the primary output.
+//! - An icon saved in a cell an earlier one on its output has stands in the free cell nearest it
+//!   once the others have theirs, or on the next output when there is none. Its saved cell stays.
 //! - An icon whose output is not in the layout (unplugged, swapped for another monitor, a lid
 //!   shut) stands on the primary: in its saved column and row when that cell is free once the
 //!   primary's own icons have theirs, else in the free cell nearest it, or flowing into the free

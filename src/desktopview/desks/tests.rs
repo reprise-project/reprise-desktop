@@ -288,6 +288,47 @@ fn an_icon_past_a_full_primary_flows_onto_the_next_output_unpinned_and_comes_bac
 }
 
 #[test]
+fn an_icon_saved_over_another_on_a_full_primary_stands_on_the_next_output_and_keeps_its_cell() {
+    let (h, _, one, _) = desktop_of(
+        "desks-stacked-size",
+        &[],
+        crate::state::Persisted::default(),
+        (300, 300),
+    );
+    let (area, grid) = (h.state.usable_area(Some(&one)), h.state.desktop_grid());
+    let (cols, rows) = (
+        desktop::columns(grid, area),
+        desktop::rows_per_column(grid, area),
+    );
+    drop(h);
+    let mut cells: BTreeMap<String, (i32, i32)> = (0..cols * rows)
+        .map(|i| {
+            (
+                format!("f{i:02}.txt"),
+                ((i / rows) as i32, (i % rows) as i32),
+            )
+        })
+        .collect();
+    cells.insert("f00b.txt".into(), (0, 0));
+    let files: Vec<&str> = cells.keys().map(String::as_str).collect();
+    let persisted = crate::state::Persisted {
+        desktop_cells: Some(cells.clone()),
+        desktop_cells_from: Some(crate::state::positions_stamp(&BTreeMap::new())),
+        ..Default::default()
+    };
+    let (h, _, one, two) = desktop_of("desks-stacked", &files, persisted, (300, 300));
+    let (over, under): (Vec<&str>, Vec<&str>) =
+        (files.iter()).partition(|f| cell_on(&h, &two, f).is_some());
+    assert_eq!(over.len(), 1, "{over:?} on TEST-2");
+    assert!(over[0].starts_with("f00"), "{over:?}");
+    assert_eq!(cell_on(&h, &two, over[0]), Some((0, 0)));
+    for f in under {
+        assert_eq!(cell_on(&h, &one, f), Some(cells[f]), "{f}");
+    }
+    assert_eq!(saved(&h, over[0]).0, Some((0, 0)));
+}
+
+#[test]
 fn a_remote_session_keeps_the_console_primarys_cells_and_records_its_id() {
     let cells = BTreeMap::from([("a.txt".to_string(), (3, 2))]);
     let screens = BTreeMap::from([
