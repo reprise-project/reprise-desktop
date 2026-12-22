@@ -4496,3 +4496,172 @@ fn a_picture_dropped_on_the_window_opens_after_save_changes() {
     );
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 3));
 }
+
+/// An 8x4 JPEG taken 1965:05:01 10:20:30 that shows turned to 4x8, stating its coded size.
+fn dated_jpeg() -> Vec<u8> {
+    jpeg_with(dated_tiff(None))
+}
+
+/// The Exif of [`dated_jpeg`], with the MakerNote `note` when given. IFD0's link to IFD1 lies at 34.
+fn dated_tiff(note: Option<&[u8]>) -> Vec<u8> {
+    let entry = |tag: u16, kind: u16, count: u32, value: [u8; 4]| {
+        [
+            &tag.to_be_bytes()[..],
+            &kind.to_be_bytes(),
+            &count.to_be_bytes(),
+            &value,
+        ]
+        .concat()
+    };
+    let date = 80 + 12 * u32::from(note.is_some());
+    let note_entry = |n: &[u8]| entry(0x927c, 7, n.len() as u32, (date + 20).to_be_bytes());
+    [
+        b"MM\0*\0\0\0\x08\0\x02".to_vec(),
+        entry(0x112, 3, 1, [0, 6, 0, 0]),
+        entry(0x8769, 4, 1, 38u32.to_be_bytes()),
+        vec![0, 0, 0, 0, 0, 3 + u8::from(note.is_some())],
+        entry(0x9003, 2, 20, date.to_be_bytes()),
+        note.map(note_entry).unwrap_or_default(),
+        entry(0xa002, 3, 1, [0, 8, 0, 0]),
+        entry(0xa003, 3, 1, [0, 4, 0, 0]),
+        b"\0\0\0\x001965:05:01 10:20:30\0".to_vec(),
+        note.unwrap_or_default().to_vec(),
+    ]
+    .concat()
+}
+
+/// An 8x4 JPEG holding the Exif `tiff`.
+fn jpeg_with(tiff: Vec<u8>) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let mut bytes = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
+    enc.set_exif_metadata(tiff).unwrap();
+    enc.write_image(&[200; 96], 8, 4, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    bytes
+}
+
+/// The facing, the date taken and the size the Exif of the file at `path` states.
+fn stated(path: &Path) -> Option<(u16, Option<i64>, (u8, u8))> {
+    let bytes = std::fs::read(path).unwrap();
+    let tiff = reprisefs::exif::tiff_of(&bytes)?;
+    Some((
+        reprisefs::orient::exif_facing(tiff)?.exif(),
+        reprisefs::orient::exif_taken(tiff),
+        (tiff[61], tiff[73]),
+    ))
+}
+
+#[test]
+fn a_photo_cropped_and_saved_keeps_its_date_taken_upright_at_its_new_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    std::fs::write(&path, dated_jpeg()).unwrap();
+    let taken = stated(&path).unwrap().1;
+    assert!(taken.is_some());
+    let mut p = Paint::new(Some(path.clone()));
+    assert_eq!(
+        (p.doc.img.w, p.doc.img.h),
+        (4, 8),
+        "shown turned by its tag"
+    );
+    p.doc.sel = Some(crate::doc::Selection {
+        rect: Rect::new(0, 0, 4, 5),
+        mask: None,
+        float: None,
+    });
+    p.doc.crop();
+    p.save();
+    assert!(prompt_text(&p).is_none());
+    let want = Some((1, taken, (4, 5)));
+    assert_eq!(stated(&path), want, "Save");
+    let back = file::load(&path).unwrap();
+    assert_eq!((back.w, back.h), (4, 5), "not turned again");
+
+    for (filter, name) in [(1, "copy.jpg"), (0, "copy.png")] {
+        p.saveas_dialog();
+        p.saveas.as_mut().unwrap().set_filter(filter);
+        p.saveas_driven(Driven::Picked(dir.path().join(name)));
+        assert_eq!(stated(&dir.path().join(name)), want, "Save As {name}");
+    }
+    p.confirm(Then::New);
+    p.saveas_dialog();
+    p.saveas_driven(Driven::Picked(dir.path().join("new.png")));
+    assert_eq!(stated(&dir.path().join("new.png")), None, "a new picture");
+}
+
+#[test]
+fn a_cropped_photo_s_exif_holds_nothing_of_the_picture_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    let old = [&[0xff, 0xd8, 0xff][..], &[0xab; 60]].concat();
+    let mut tiff = dated_tiff(Some(&[&b"Camera\0"[..], &old].concat()));
+    let ifd1 = tiff.len() as u32;
+    tiff[34..38].copy_from_slice(&ifd1.to_be_bytes());
+    tiff.extend(b"\0\x02\x02\x01\0\x04\0\0\0\x01");
+    tiff.extend((ifd1 + 30).to_be_bytes());
+    tiff.extend(b"\x02\x02\0\x04\0\0\0\x01");
+    tiff.extend((old.len() as u32).to_be_bytes());
+    tiff.extend([0; 4]);
+    tiff.extend(&old);
+    std::fs::write(&path, jpeg_with(tiff)).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    p.doc.sel = Some(crate::doc::Selection {
+        rect: Rect::new(0, 0, 4, 5),
+        mask: None,
+        float: None,
+    });
+    p.doc.crop();
+    p.save();
+    let saved = std::fs::read(&path).unwrap();
+    let kept = reprisefs::exif::tiff_of(&saved).unwrap();
+    assert!(reprisefs::orient::exif_taken(kept).is_some());
+    assert_eq!(stated(&path).unwrap().2, (4, 5));
+    assert!(!kept.windows(3).any(|w| w == [0xff, 0xd8, 0xff]));
+    assert!(!kept.contains(&0xab));
+}
+
+#[test]
+fn a_recovered_photo_still_has_its_date_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    std::fs::write(&path, dated_jpeg()).unwrap();
+    let taken = stated(&path).unwrap().1;
+    let mut p = Paint::new(Some(path));
+    p.rescue_dir = Some(dir.path().join("recovery"));
+    p.doc.dirty = true;
+    p.emergency();
+    let kept = reprisefs::recovery::found(&dir.path().join("recovery"), "png").remove(0);
+    let mut next = Paint::new(None);
+    next.recovered_answered(kept, Some(0));
+    next.saveas_dialog();
+    next.saveas.as_mut().unwrap().set_filter(1);
+    next.saveas_driven(Driven::Picked(dir.path().join("again.jpg")));
+    let again = stated(&dir.path().join("again.jpg"));
+    assert_eq!(again, Some((1, taken, (4, 8))));
+}
+
+#[test]
+fn a_photo_whose_exif_is_broken_saves_without_it() {
+    use image::ImageEncoder as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.jpg");
+    for tiff in [
+        &b"MM\0*\xff\xff\xff\xff"[..],
+        b"MM\0*\0\0\0\x08\xff\xff",
+        b"II",
+    ] {
+        let mut bytes = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut bytes);
+        enc.set_exif_metadata(tiff.to_vec()).unwrap();
+        enc.write_image(&[9; 12], 2, 2, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let mut p = Paint::new(Some(path.clone()));
+        p.doc.dirty = true;
+        p.save();
+        assert!(!p.doc.dirty && prompt_text(&p).is_none());
+        assert_eq!(stated(&path), None);
+        assert_eq!(file::load(&path).unwrap().w, 2);
+    }
+}

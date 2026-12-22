@@ -9,6 +9,8 @@
 //! upright carries its source's Exif, set to upright ([`upright_exif`]).
 
 use reprisekit::controls::imageview::source_of;
+use std::collections::HashSet;
+use std::ops::Range;
 
 /// A picture's facing: mirrored left to right when `mirror`, then turned `turns` quarter turns
 /// clockwise.
@@ -101,7 +103,7 @@ const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 struct Segment {
     marker: u8,
     start: usize,
-    body: std::ops::Range<usize>,
+    body: Range<usize>,
 }
 
 /// `jpeg`'s segments up to its first scan, and the offset of that scan's (or the end's) marker.
@@ -228,63 +230,81 @@ impl Tiff<'_> {
         Some((sub, self.count_at(sub)?))
     }
 
-    /// The bytes the IFD at `ifd` of `count` entries and each value it holds outside itself take.
-    /// None when an entry's type is unknown.
-    fn spans(&self, ifd: usize, count: usize) -> Option<Vec<std::ops::Range<usize>>> {
-        let mut out = Vec::with_capacity(count + 1);
-        out.push(ifd..ifd + 2 + 12 * count + 4);
-        for at in (0..count).map(|i| ifd + 2 + 12 * i) {
-            let size: usize = match self.u16_at(at + 2)? {
-                1 | 2 | 6 | 7 => 1,
-                3 | 8 => 2,
-                4 | 9 | 11 | 13 => 4,
-                5 | 10 | 12 => 8,
-                _ => return None,
-            };
-            let len = size.checked_mul(usize::try_from(self.u32_at(at + 4)?).ok()?)?;
-            if len > 4 {
-                let from = usize::try_from(self.u32_at(at + 8)?).ok()?;
-                out.push(from..from.checked_add(len)?);
-            }
-        }
-        Some(out)
-    }
-
-    /// Where IFD1, its values and the JPEG thumbnail it links start, when nothing IFD0, the Exif,
-    /// GPS and interoperability IFDs hold lies after that. None with SubIFDs or a MakerNote,
-    /// whose data may lie anywhere.
-    fn thumbnail_at(&self) -> Option<usize> {
-        let ifd1 = usize::try_from(self.u32_at(self.entry(self.count))?).ok()?;
-        let count = self.count_at(ifd1).filter(|_| ifd1 != 0)?;
+    /// The IFDs a copy keeps: IFD0 and the Exif, GPS and interoperability IFDs, each once, as its
+    /// offset and entry count.
+    fn kept_ifds(&self) -> Vec<(usize, usize)> {
         let exif = self.sub_ifd(self.ifd, self.count, 0x8769);
-        let elsewhere = self.find(self.ifd, self.count, 0x14a).is_some()
-            || exif.is_some_and(|(ifd, count)| self.find(ifd, count, 0x927c).is_some());
-        if elsewhere || self.find(ifd1, count, 0x111).is_some() {
-            return None;
-        }
-        let mut tail = self.spans(ifd1, count)?;
-        let value = |tag| {
-            let (kind, at) = self.single(self.find(ifd1, count, tag)?)?;
-            let v = match kind {
-                3 => self.u16_at(at).map(u32::from),
-                _ => self.u32_at(at),
-            };
-            usize::try_from(v?).ok()
-        };
-        if let (Some(from), Some(len)) = (value(0x201), value(0x202)) {
-            tail.push(from..from.saturating_add(len));
-        }
-        let start = tail.iter().map(|r| r.start).min()?;
         let subs = [
             exif,
             self.sub_ifd(self.ifd, self.count, 0x8825),
             exif.and_then(|(ifd, count)| self.sub_ifd(ifd, count, 0xa005)),
         ];
-        let mut rest = self.spans(self.ifd, self.count)?;
-        for (ifd, count) in subs.into_iter().flatten() {
-            rest.extend(self.spans(ifd, count)?);
+        let mut out = vec![(self.ifd, self.count)];
+        for sub in subs.into_iter().flatten() {
+            if !out.contains(&sub) {
+                out.push(sub);
+            }
         }
-        (start >= 8 && rest.iter().all(|r| r.end <= start)).then_some(start)
+        out
+    }
+
+    /// Where the value of the entry at `at` lies when it is too long for the entry itself. Err
+    /// when the entry's type is unknown.
+    fn value_outside(&self, at: usize) -> Result<Option<Range<usize>>, ()> {
+        let size: usize = match self.u16_at(at + 2) {
+            // 129 is Exif 3.0's UTF-8 text.
+            Some(1 | 2 | 6 | 7 | 129) => 1,
+            Some(3 | 8) => 2,
+            Some(4 | 9 | 11 | 13) => 4,
+            Some(5 | 10 | 12) => 8,
+            _ => return Err(()),
+        };
+        let long = |at| self.u32_at(at).map_or(0, |v| v as usize);
+        let len = size.saturating_mul(long(at + 4));
+        let from = long(at + 8);
+        Ok((len > 4).then(|| from..from.saturating_add(len)))
+    }
+
+    /// The bytes the IFD at `ifd` of `count` entries and each value it holds outside itself take.
+    fn spans(&self, ifd: usize, count: usize) -> impl Iterator<Item = Range<usize>> {
+        let values = (0..count).filter_map(move |i| self.value_outside(ifd + 2 + 12 * i).ok()?);
+        std::iter::once(ifd..ifd + 2 + 12 * count + 4).chain(values)
+    }
+
+    /// The SHORT or LONG values of the entry tagged `tag` in the IFD at `ifd` of `count` entries,
+    /// up to the first past the end.
+    fn numbers(&self, ifd: usize, count: usize, tag: u16) -> impl Iterator<Item = usize> {
+        let at = self.find(ifd, count, tag);
+        let short = at.is_some_and(|at| self.u16_at(at + 2) == Some(3));
+        let from = at.map(|at| match self.value_outside(at) {
+            Ok(Some(r)) => r.start,
+            _ => at + 8,
+        });
+        let n = at.and_then(|at| self.u32_at(at + 4)).unwrap_or(0) as usize;
+        (0..n).map_while(move |i| match short {
+            true => self.u16_at(from?.checked_add(2 * i)?).map(usize::from),
+            false => Some(self.u32_at(from?.checked_add(4 * i)?)? as usize),
+        })
+    }
+
+    /// The bytes IFD1, any IFD linked after it, their values and their thumbnails take.
+    fn thumbnails(&self) -> Vec<Range<usize>> {
+        let mut out = vec![];
+        let mut last = (self.ifd, self.count);
+        for _ in 0..MOST_LINKED {
+            let next = self.u32_at(last.0 + 2 + 12 * last.1).unwrap_or(0) as usize;
+            let Some(count) = self.count_at(next).filter(|_| next != 0) else {
+                break;
+            };
+            out.extend(self.spans(next, count));
+            for [from, len] in PICTURE_DATA {
+                let at = self.numbers(next, count, from);
+                let ranges = at.zip(self.numbers(next, count, len)).take(MOST_PARTS);
+                out.extend(ranges.map(|(at, len)| at..at.saturating_add(len)));
+            }
+            last = (next, count);
+        }
+        out
     }
 
     /// Writes `v` as a SHORT (3) or LONG at `at` in `out`, a copy of the TIFF; false when it does
@@ -376,6 +396,68 @@ impl Tiff<'_> {
         let next = self.entry(self.count);
         out.extend_from_slice(&self.bytes[next..next + 4]);
         out
+    }
+}
+
+/// `ranges` in order, those that touch or overlap made one.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = vec![];
+    for r in ranges {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+/// Zeroes the bytes of `out`, a TIFF whose IFD1 is unlinked, that no kept IFD reaches, and cuts
+/// them off at the end; no offset moves. A MakerNote, SubIFDs, an entry of an unknown type and a
+/// kept IFD that does not parse may use bytes anywhere, so beside one only `thumbnails` is zeroed.
+fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>) {
+    let Some(t) = Tiff::of(out) else {
+        return;
+    };
+    let ifds = t.kept_ifds();
+    let mut kept: Vec<_> = std::iter::once(0..8).collect();
+    let mut anywhere = false;
+    for &(ifd, count) in &ifds {
+        kept.extend(t.spans(ifd, count));
+        anywhere |= (0..count).map(|i| ifd + 2 + 12 * i).any(|at| {
+            let tag = t.u16_at(at).unwrap_or(0);
+            matches!(tag, 0x14a | 0x927c)
+                || t.value_outside(at).is_err()
+                || (matches!(tag, 0x8769 | 0x8825 | 0xa005) && t.sub_ifd(ifd, count, tag).is_none())
+        });
+        for sub in t.numbers(ifd, count, 0x14a).take(MOST_LINKED) {
+            kept.extend(t.count_at(sub).into_iter().flat_map(|n| t.spans(sub, n)));
+        }
+    }
+    let kept = merged(kept);
+    let gone = match anywhere {
+        true => merged(thumbnails),
+        false => std::iter::once(0..out.len()).collect(),
+    };
+    let len = out.len();
+    for r in gone {
+        let mut at = r.start;
+        let end = r.end.min(len);
+        for k in &kept[kept.partition_point(|k| k.end <= r.start)..] {
+            if k.start >= end {
+                break;
+            }
+            if at < k.start {
+                out[at..k.start].fill(0);
+            }
+            at = k.end;
+        }
+        if at < end {
+            out[at..end].fill(0);
+        }
+    }
+    if !anywhere {
+        out.truncate(kept.last().map_or(0, |k| k.end));
     }
 }
 
@@ -621,12 +703,22 @@ const EXIF_SIZE: [u16; 2] = [0xa002, 0xa003];
 /// Exif IFD tags placed on the source's pixel grid: SubjectArea, SubjectLocation and the focal
 /// plane resolution with its unit. A turn or resize moves the grid, so a copy drops them.
 const ON_GRID: [u16; 5] = [0x9214, 0xa214, 0xa20e, 0xa20f, 0xa210];
+/// Tags that place a picture's data, each with the one that gives its length: a JPEG thumbnail,
+/// strips and tiles.
+const PICTURE_DATA: [[u16; 2]; 3] = [[0x201, 0x202], [0x111, 0x117], [0x144, 0x145]];
+/// Tags whose value can hold a preview: JpgFromRaw, SubIFDs, XMP, IPTC, Photoshop's resources and
+/// layers, the MakerNote and DNG's private data.
+const PICTURE_TAGS: [u16; 8] = [0x2e, 0x14a, 0x2bc, 0x83bb, 0x8649, 0x935c, 0x927c, 0xc634];
+/// The most IFDs followed from IFD0 on, where a photo links one, and the most SubIFDs read.
+const MOST_LINKED: usize = 16;
+/// The most strips or tiles of a thumbnail read, where a photo's has a few.
+const MOST_PARTS: usize = 1 << 16;
 
 /// Exif `tiff` for a copy of its picture coded again upright at `size`: IFD0's Orientation set to
 /// upright (dropped when it is not a single SHORT), each pixel size set to `size` (a SHORT that
 /// cannot hold it made a LONG, one that is neither dropped), [`ON_GRID`] tags dropped, and IFD1,
-/// whose thumbnail shows the picture as it was, unlinked and cut off when it and its thumbnail
-/// are the TIFF's last bytes. None when IFD0 does not parse.
+/// whose thumbnail shows the picture as it was, unlinked and its bytes gone ([`clear_unreached`]).
+/// None when IFD0 does not parse.
 pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     let t = Tiff::of(tiff)?;
     let mut out = tiff.to_vec();
@@ -659,14 +751,50 @@ pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     if let Some((ifd, _)) = exif {
         drops.extend(ON_GRID.map(|tag| (ifd, tag)));
     }
-    let tail = t.thumbnail_at();
+    let thumbnails = t.thumbnails();
     t.put(&mut out, t.entry(t.count), 4, 0);
     for (ifd, count) in [(t.ifd, t.count)].into_iter().chain(exif) {
         t.drop_entries(&mut out, ifd, count, |tag| drops.contains(&(ifd, tag)));
     }
-    if let Some(at) = tail {
-        out.truncate(at);
+    clear_unreached(&mut out, thumbnails);
+    Some(out)
+}
+
+/// Exif `tiff` without the tags that can hold a picture of their own ([`PICTURE_TAGS`], or a value
+/// a JPEG lies in) and without IFD1, their bytes gone too: for a picture that is edited, so nothing
+/// cropped or painted out stays in its Exif. An entry of an unknown type or pointing to an IFD that
+/// does not parse goes as well, as no one can tell what it holds. None when IFD0 does not parse.
+pub fn without_pictures(tiff: &[u8]) -> Option<Vec<u8>> {
+    let t = Tiff::of(tiff)?;
+    let mut out = tiff.to_vec();
+    t.put(&mut out, t.entry(t.count), 4, 0);
+    let jpegs: Vec<usize> = (tiff.windows(3).enumerate())
+        .filter_map(|(i, w)| (w == b"\xff\xd8\xff").then_some(i))
+        .collect();
+    for (ifd, count) in t.kept_ifds() {
+        let gone: HashSet<u16> = (0..count)
+            .map(|i| ifd + 2 + 12 * i)
+            .filter_map(|at| {
+                let tag = t.u16_at(at)?;
+                let pointer = matches!(tag, 0x8769 | 0x8825 | 0xa005);
+                let holds = match t.value_outside(at) {
+                    Err(()) => true,
+                    Ok(None) => false,
+                    Ok(Some(r)) => {
+                        let next = jpegs.partition_point(|&at| at < r.start);
+                        r.end > tiff.len() || jpegs.get(next).is_some_and(|&at| at < r.end)
+                    }
+                };
+                let gone = PICTURE_TAGS.contains(&tag)
+                    || PICTURE_DATA.as_flattened().contains(&tag)
+                    || (pointer && t.sub_ifd(ifd, count, tag).is_none())
+                    || holds;
+                gone.then_some(tag)
+            })
+            .collect();
+        t.drop_entries(&mut out, ifd, count, |tag| gone.contains(&tag));
     }
+    clear_unreached(&mut out, vec![]);
     Some(out)
 }
 
@@ -806,7 +934,7 @@ mod tests {
     }
 
     /// The span of the segment starting at `at` (its marker), to its end.
-    fn segment_at(bytes: &[u8], at: usize) -> std::ops::Range<usize> {
+    fn segment_at(bytes: &[u8], at: usize) -> Range<usize> {
         let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
         at..at + 2 + len
     }
@@ -1242,22 +1370,99 @@ mod tests {
     }
 
     #[test]
-    fn a_thumbnail_with_data_after_it_or_beside_a_maker_note_or_sub_ifds_is_only_unlinked() {
+    fn a_thumbnail_with_data_after_it_or_beside_a_maker_note_or_sub_ifds_is_zeroed_in_its_place() {
         let with_tag = |at: usize, tag: u16| {
             let mut t = photo_tiff(false, (3, 6), false);
             t[at..at + 2].copy_from_slice(&tag.to_le_bytes());
             t
         };
-        for (before, what) in [
-            (photo_tiff(false, (3, 6), true), "a date after it"),
-            (with_tag(62 + 2 + 12, 0x927c), "a MakerNote"),
-            (with_tag(8 + 2, 0x14a), "SubIFDs"),
+        let strips = |mut t: Vec<u8>| {
+            for (at, tag) in [(158 + 12, 0x111u16), (158 + 24, 0x117)] {
+                t[at..at + 2].copy_from_slice(&tag.to_le_bytes());
+            }
+            t
+        };
+        let note = with_tag(62 + 2 + 12, 0x927c);
+        for (before, ifd1, what) in [
+            (photo_tiff(false, (3, 6), true), 136, "a date after it"),
+            (note.clone(), 156, "a MakerNote"),
+            (strips(note), 156, "a MakerNote and a thumbnail in strips"),
+            (with_tag(8 + 2, 0x14a), 156, "SubIFDs"),
         ] {
             let tiff = upright_exif(&before, (5, 3)).unwrap();
-            assert_eq!(tiff.len(), before.len(), "{what}: nothing cut");
+            assert_eq!(tiff.len(), before.len(), "{what}: nothing moves");
             let t = Tiff::of(&tiff).unwrap();
             assert_eq!(t.u32_at(t.entry(t.count)), Some(0), "{what}: unlinked");
+            let gone = &tiff[ifd1..ifd1 + 42 + 16];
+            assert!(gone.iter().all(|&b| b == 0), "{what}: {gone:?}");
+            assert_eq!(exif_taken(&tiff), exif_taken(&before), "{what}");
+            assert!(exif_taken(&tiff).is_some(), "{what}");
         }
+    }
+
+    #[test]
+    fn a_thumbnail_that_overlaps_a_kept_value_leaves_that_value_whole() {
+        let mut before = photo_tiff(false, (3, 6), true);
+        before[136 + 2 + 24 + 8..][..4].copy_from_slice(&26u32.to_le_bytes());
+        let tiff = upright_exif(&before, (5, 3)).unwrap();
+        assert!(tiff[136..194].iter().all(|&b| b == 0));
+        assert_eq!(&tiff[194..], &before[194..]);
+        before[62 + 2 + 12..][..2].copy_from_slice(&0x927cu16.to_le_bytes());
+        let tiff = upright_exif(&before, (5, 3)).unwrap();
+        assert!(tiff[136..194].iter().all(|&b| b == 0), "beside a MakerNote");
+        assert_eq!(&tiff[194..], &before[194..], "beside a MakerNote");
+    }
+
+    #[test]
+    fn exif_without_pictures_keeps_its_date_camera_and_lens_and_no_byte_of_a_tag_that_can_hold_one()
+    {
+        let ifd = |out: &mut Vec<u8>, entries: &[(u16, u16, &[u8])]| {
+            let mut data = out.len() + 2 + 12 * entries.len() + 4;
+            out.extend((entries.len() as u16).to_be_bytes());
+            for (tag, kind, value) in entries {
+                out.extend([tag.to_be_bytes(), kind.to_be_bytes()].concat());
+                out.extend((value.len() as u32).to_be_bytes());
+                out.extend((data as u32).to_be_bytes());
+                data += value.len();
+            }
+            out.extend([0; 4]);
+            entries.iter().for_each(|(_, _, value)| out.extend(*value));
+        };
+        let mut before = b"MM\0*\0\0\0\x08".to_vec();
+        ifd(
+            &mut before,
+            &[
+                (0x10f, 2, b"Camera\0"),
+                (0x2bc, 1, &[0xab; 40]),
+                (0x8649, 7, &[0xab; 40]),
+                (0x8769, 13, b"\0\0\0\0"),
+                (0xfe00, 7, b"\xab\xab\xab\xff\xd8\xff\xab"),
+            ],
+        );
+        let exif = before.len() as u32;
+        let at = 8 + 2 + 3 * 12 + 4;
+        before[at..at + 8].copy_from_slice(&[1u32.to_be_bytes(), exif.to_be_bytes()].concat());
+        ifd(
+            &mut before,
+            &[
+                (0x9003, 2, b"2024:07:15 20:05:00\0"),
+                (0x927c, 7, &[0xab; 60]),
+                (0x9999, 99, &[0xab; 60]),
+                (0xa434, 129, b"35mm F2\0"),
+            ],
+        );
+        let kept = without_pictures(&before).unwrap();
+        assert_eq!(kept.len(), before.len(), "the lens is the last value");
+        let t = Tiff::of(&kept).unwrap();
+        let tags = |ifd| -> Vec<u16> { entries(&t, ifd).iter().map(|e| e.0).collect() };
+        assert_eq!(tags(8), [0x10f, 0x8769]);
+        assert_eq!(tags(exif as usize), [0x9003, 0xa434]);
+        assert_eq!(exif_taken(&kept), exif_taken(&before));
+        assert!(exif_taken(&kept).is_some());
+        for text in [&b"Camera\0"[..], b"35mm F2\0"] {
+            assert!(kept.windows(text.len()).any(|w| w == text), "{text:?}");
+        }
+        assert!(!kept.iter().any(|b| [0xab, 0xff].contains(b)));
     }
 
     #[test]

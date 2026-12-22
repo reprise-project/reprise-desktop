@@ -1,6 +1,7 @@
 //! A PNG turned in its pixels, coded again with nothing lost: its pixels, the chunks that say how to
 //! show them and its Exif go along, and a PNG that holds anything else is refused.
 
+use crate::exif;
 use crate::orient::{self, Orient};
 use crate::stillfile::{Pixels, PngLevel, Still};
 use image::RgbaImage;
@@ -145,10 +146,12 @@ pub fn is_png(file: &[u8]) -> bool {
     file.starts_with(PNG_SIGNATURE)
 }
 
-/// The TIFF of PNG `file`'s first eXIf chunk; Err when its CRC is wrong.
+/// The TIFF of PNG `file`'s first eXIf chunk; Err when it is longer than [`exif::MOST`] or its CRC
+/// is wrong.
 pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
     let c = Chunks::of(file)?.find(|c| c.kind == *b"eXIf")?;
-    Some(if c.sound() { Ok(c.data) } else { Err(()) })
+    let read = c.data.len() <= exif::MOST && c.sound();
+    Some(if read { Ok(c.data) } else { Err(()) })
 }
 
 /// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
