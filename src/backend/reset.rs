@@ -1,6 +1,7 @@
-//! The device reset after a session return: every CRTC, connector and plane off, so a CRTC
-//! another DRM master left lit on a connector one of ours claims cannot fail our commits. Its
-//! blocking commit runs on the `commit-device` thread; main finishes the outputs on its `Done`.
+//! The device reset after a session return, or after a start on lit screens (`inherit`) that failed:
+//! every CRTC, connector and plane off, so a CRTC another DRM master left lit on a connector one of
+//! ours claims cannot fail our commits. Its blocking commit runs on the `commit-device` thread; main
+//! finishes the outputs on its `Done`.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -94,9 +95,9 @@ impl super::commit::Committer for Device {
 }
 
 /// An object's properties by name: handle and value.
-type Props = HashMap<String, (property::Handle, u64)>;
+pub(super) type Props = HashMap<String, (property::Handle, u64)>;
 
-fn props<H: ResourceHandle>(
+pub(super) fn props<H: ResourceHandle>(
     fd: &DrmDeviceFd,
     h: H,
     names: &mut HashMap<property::Handle, String>,
