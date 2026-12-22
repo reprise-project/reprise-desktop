@@ -376,14 +376,32 @@ impl Explorer {
                 ctx,
             );
         };
-        self.spawn_job(ctx, move || {
-            let mounted = udisks.mount_image(&path);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match mounted {
-                Ok(at) => ex.go(Place::Folder(at), ctx),
-                Err(e) => ex.udisks_failed(&title, &e, ctx),
+        let image = path.clone();
+        let started = self.spawn_job(ctx, move || {
+            let mounted = udisks.mount_image(&image);
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                if let Some(i) = ex.mounting.iter().position(|p| *p == image) {
+                    ex.mounting.remove(i);
+                }
+                ex.refresh_chrome(ctx);
+                match mounted {
+                    Ok(at) => ex.go(Place::Folder(at), ctx),
+                    Err(e) => ex.udisks_failed(&title, &e, ctx),
+                }
             })
         });
+        if started {
+            self.mounting.push(path);
+            self.refresh_chrome(ctx);
+        }
         Reply::redraw()
+    }
+
+    /// "Mounting <image>..." while a disk image is being set up, for the status bar and the
+    /// details pane: one with nothing on it to mount takes seconds to fail.
+    pub(crate) fn mounting_text(&self) -> Option<String> {
+        let name = self.mounting.last()?.file_name()?.to_string_lossy();
+        Some(tr!("volumes-mounting-image", name = name))
     }
 
     /// The item menu's Open on a disk image: its program, past the Mount default.

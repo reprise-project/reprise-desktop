@@ -19,7 +19,10 @@ impl Explorer {
     pub(crate) fn sync_details(&mut self, ctx: &mut repriseapp::Ctx) {
         if self.shell_on {
             self.request_selected_thumb(ctx.icons.scale());
-            let facts = self.facts_for(&mut ctx.icons, ctx.theme.text);
+            let mut facts = self.facts_for(&mut ctx.icons, ctx.theme.text);
+            if let Some(text) = self.mounting_text() {
+                facts.subtitle = text;
+            }
             self.details.set(facts);
         }
     }
