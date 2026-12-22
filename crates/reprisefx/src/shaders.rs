@@ -369,15 +369,17 @@ float unpack(vec2 c) {
 }
 "#;
 
-/// Desktop water's step: each texel's next height from its four neighbours
+/// Desktop water's step: each texel's next height from its eight neighbours
 /// and previous height, damped, plus up to four capsule splashes (`seg*` ends
 /// in texels, `radius` and `depth` one lane each; depth 0 is no splash).
 /// Writes (next, current): next rounded with a dither from the texel and
 /// `seed` (new each step), current as read, plus the splashes.
 ///
-/// `next = d * (2h + c2 * lap) - d^2 * prev`, with `lap` the neighbours' sum
-/// less 4h and `c2` the wave speed squared (`reprisekit::water::Step`): at 0.5
-/// it is `d * (sum / 2 - d * prev)`. `prev` is damped too, so every wave's
+/// `next = d * (2h + c2 * lap) - d^2 * prev`, with `c2` the wave speed squared
+/// (`reprisekit::water::Step`) and `lap` a sixth of four times the edge
+/// neighbours' sum plus the corner ones' less 20h: weighed so, a ring keeps
+/// one height and speed all round. The edge neighbours alone carry short waves
+/// better along the diagonals, which squares the ring off. `prev` is damped too, so every wave's
 /// height falls by `damping` per step (`reprisekit::water::Energy` takes
 /// `damping` squared). A splash goes into both lanes: it lifts the water at
 /// rest rather than pushing it, so the mean height doesn't drift from 0.
@@ -433,8 +435,11 @@ void main() {
     float prev = unpack(c.ba);
     vec2 dx = vec2(1.0 / size.x, 0.0);
     vec2 dy = vec2(0.0, 1.0 / size.y);
-    float sum = at(v_coords + dx) + at(v_coords - dx) + at(v_coords + dy) + at(v_coords - dy);
-    float n = damping * ((2.0 - 4.0 * c2) * h + c2 * sum) - damping * damping * prev;
+    float edges = at(v_coords + dx) + at(v_coords - dx) + at(v_coords + dy) + at(v_coords - dy);
+    float corners = at(v_coords + dx + dy) + at(v_coords + dx - dy)
+                  + at(v_coords - dx + dy) + at(v_coords - dx - dy);
+    float lap = (4.0 * edges + corners - 20.0 * h) / 6.0;
+    float n = damping * (2.0 * h + c2 * lap) - damping * damping * prev;
     vec2 p = v_coords * size;
     float s = splash(p, seg0, radius.x, depth.x) + splash(p, seg1, radius.y, depth.y)
             + splash(p, seg2, radius.z, depth.z) + splash(p, seg3, radius.w, depth.w);
