@@ -206,9 +206,15 @@ mod at {
 }
 
 /// The panel's frame and left pane as drawn on a clear canvas for one size, scale and style.
-/// Kept across draws (and opens), it saves the two largest parts' blits on every later draw.
+/// Kept across draws, it saves the two largest parts' blits on every later draw.
 #[derive(Default)]
 pub struct Backing(Option<Backed>);
+
+impl Backing {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+}
 
 struct Backed {
     style: Arc<Style>,

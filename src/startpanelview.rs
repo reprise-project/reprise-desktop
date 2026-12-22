@@ -255,6 +255,7 @@ impl State {
         let Some(mut v) = self.start_panel.take() else {
             return;
         };
+        self.start_backing = Default::default();
         if let Some(t) = v.hover.take() {
             self.handle.remove(t);
         }
