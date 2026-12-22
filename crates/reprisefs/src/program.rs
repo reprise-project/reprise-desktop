@@ -1,6 +1,7 @@
 //! Files that run when opened instead of opening in their type's program.
 
 use crate::apps::{AppEntry, LaunchPlan};
+use crate::mimetree::MimeTree;
 use reprisekit::text::shown_exact;
 use reprisekit::tr;
 use std::ffi::OsString;
@@ -588,10 +589,17 @@ fn root_owned(dir: &Path, real: &Path, stat: impl Fn(&Path) -> Option<(u32, u32)
 /// the source.
 pub const PATCH_TYPE: &str = concat!("application/micro", "softpatch");
 
+/// The type of `.efi`, `.ocx` and `.sys` files, a child of `.exe`'s, spelled as [`PATCH_TYPE`] is.
+pub(crate) const PORTABLE_EXECUTABLE: &str =
+    concat!("application/vnd.micro", "soft.portable-executable");
+
+/// Parent of script types that editors open; only the type itself counts as runnable.
+const EXECUTABLE: &str = "application/x-executable";
+
 /// Types whose program runs the file rather than showing it: `.exe`, `.msi`, `.msp`, `.bat`,
 /// `.lnk`, `.reg`, `.url`, `.hta`, `.vbs` and `.vbe` files under Wine, Java archives, AppImages
-/// and executables named by type. [`runs_in_its_program`] also counts some [`WINE_EXTENSION`]
-/// types.
+/// and executables named by type. [`runs_in_its_program`] also counts their children and some
+/// [`WINE_EXTENSION`] types.
 const RUNNABLE_TYPES: [&str; 18] = [
     "application/x-msdownload",
     "application/x-ms-dos-executable",
@@ -610,7 +618,7 @@ const RUNNABLE_TYPES: [&str; 18] = [
     "application/java-archive",
     "application/x-java-archive",
     "application/vnd.appimage",
-    "application/x-executable",
+    EXECUTABLE,
 ];
 
 /// Prefix of the type Wine's menu builder registers for an extension that has no type of its own,
@@ -624,13 +632,21 @@ const WINE_RUN_EXTENSIONS: [&str; 20] = [
 ];
 
 /// Whether `mime`'s program runs a file of that type, so opening it asks first as a program does.
-/// A file whose program is a Wine association runs too ([`opens_as_a_program`]).
+/// A type runs when one it descends from does, as a parent's program opens it too. A file whose
+/// program is a Wine association runs as well ([`opens_as_a_program`]).
 pub fn runs_in_its_program(mime: &str) -> bool {
-    let mime = mime.to_ascii_lowercase();
-    RUNNABLE_TYPES.contains(&mime.as_str())
-        || mime
-            .strip_prefix(WINE_EXTENSION)
-            .is_some_and(|ext| WINE_RUN_EXTENSIONS.contains(&ext))
+    runs_in(&MimeTree::shared(), mime)
+}
+
+fn runs_in(tree: &MimeTree, mime: &str) -> bool {
+    let named = |m: &str| {
+        RUNNABLE_TYPES.contains(&m)
+            || (m.strip_prefix(WINE_EXTENSION))
+                .is_some_and(|ext| WINE_RUN_EXTENSIONS.contains(&ext))
+    };
+    named(&tree.canonical(mime))
+        || (tree.lineage(mime).iter().enumerate())
+            .any(|(i, m)| named(m) && (i == 0 || m != EXECUTABLE))
 }
 
 /// Whether opening `path` (of type `mime`) in `app` runs it: a runnable type or a Wine association.
@@ -1293,6 +1309,29 @@ mod tests {
         }
         for mime in ["application/pdf", "text/x-shellscript", "application/zip"] {
             assert!(!runs_in_its_program(mime), "{mime}");
+        }
+    }
+
+    #[test]
+    fn a_type_runs_when_one_it_descends_from_does() {
+        let tree = MimeTree::parse(
+            ["application/x-old-exe application/x-msdownload\n"],
+            [
+                &*format!("{PORTABLE_EXECUTABLE} application/x-msdownload\n"),
+                "application/x-msdownload application/x-executable\n",
+                "application/x-child application/x-old-exe\n",
+                "text/x-python application/x-executable\n",
+            ],
+        );
+        for mime in [
+            PORTABLE_EXECUTABLE,
+            "application/x-child",
+            "application/x-old-exe",
+        ] {
+            assert!(runs_in(&tree, mime), "{mime}");
+        }
+        for mime in ["text/x-python", "text/plain"] {
+            assert!(!runs_in(&tree, mime), "{mime}: an editor opens it");
         }
     }
 

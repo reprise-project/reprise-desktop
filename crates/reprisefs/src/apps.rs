@@ -66,6 +66,12 @@ impl AppEntry {
         self.id.as_str().starts_with(BROWSED_PREFIX)
     }
 
+    /// Whether it is offered for the types it names: a shown entry, or Reprise's own for Wine
+    /// ([`crate::wine`]), which no menu lists.
+    pub fn offered(&self) -> bool {
+        self.shown || self.id == crate::wine::ID
+    }
+
     /// Whether its command takes files: its `Exec=` holds `%f`, `%F`, `%u` or `%U`.
     pub fn takes_files(&self) -> bool {
         file_code(&self.exec_line).is_some()
@@ -1816,7 +1822,7 @@ pub fn declares_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize>
             || (text && m == "text/plain")
     };
     (apps.iter().enumerate())
-        .filter(|(_, a)| (a.shown || a.is_browsed()) && a.mime_types.iter().any(opens))
+        .filter(|(_, a)| (a.offered() || a.is_browsed()) && a.mime_types.iter().any(opens))
         .map(|(i, _)| i)
         .collect()
 }
@@ -1833,7 +1839,7 @@ fn related_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
     };
     let declared = declares_in(apps, tree, mime);
     (apps.iter().enumerate())
-        .filter(|&(i, a)| a.shown && !declared.contains(&i) && a.mime_types.iter().any(opens))
+        .filter(|&(i, a)| a.offered() && !declared.contains(&i) && a.mime_types.iter().any(opens))
         .map(|(i, _)| i)
         .collect()
 }
