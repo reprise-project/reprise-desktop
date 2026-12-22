@@ -5,8 +5,8 @@ use crate::document::LineEnd;
 
 pub(crate) const EDIT_PX: u32 = 13;
 /// The status bar's fixed panels at 100% text: the caret's line and column (its least width,
-/// see [`position_panel_w`]), the line ends ("CRLF"), the encoding ("Western (CP1252)") and the
-/// zoom ("500%" clear of the grip).
+/// see [`fit_panel_w`]), the line ends ("CRLF"), the encoding (its least width) and the zoom
+/// ("500%" clear of the grip).
 const POSITION_PANEL_W: i32 = 140;
 const LINE_END_PANEL_W: i32 = 56;
 const ENCODING_PANEL_W: i32 = 130;
@@ -15,12 +15,11 @@ const ZOOM_PANEL_W: i32 = 76;
 /// What picks the rows the text area shows: how many fit, and the width they wrap at.
 pub(crate) type Shape = (usize, Option<i32>);
 
-/// The caret's field at 100% text: wide enough for line 99999999 at column 9999999.
-fn position_panel_w(ctx: &Ctx) -> i32 {
-    let widest = tr!("status-position", line = "99999999", column = "9999999");
+/// A field at 100% text that holds `widest`, at least `least` wide.
+fn fit_panel_w(ctx: &Ctx, widest: &str, least: i32) -> i32 {
     let (px, u) = (ctx.theme.fonts.size_px, ctx.theme.text);
-    let fit = statusbar::fit_width(&ctx.text, &widest, px, statusbar::TEXT_PAD, u);
-    fit.max(POSITION_PANEL_W)
+    let fit = statusbar::fit_width(&ctx.text, widest, px, statusbar::TEXT_PAD, u);
+    fit.max(least)
 }
 
 /// The text box's font, set in its italic face for an italic pick.
@@ -265,6 +264,8 @@ impl Notepad {
             LineEnd::Cr => "cr",
         };
         let encoding = shown_encoding(ENCODINGS[self.format.encoding_row()].0);
+        let encoding_w = fit_panel_w(ctx, &encoding, ENCODING_PANEL_W);
+        let widest = tr!("status-position", line = "99999999", column = "9999999");
         let bar = StatusBar {
             panels: vec![
                 Panel {
@@ -281,9 +282,9 @@ impl Notepad {
                     pad: statusbar::TEXT_PAD,
                     icon: None,
                 },
-                panel(self.bar_text(), position_panel_w(ctx)),
+                panel(self.bar_text(), fit_panel_w(ctx, &widest, POSITION_PANEL_W)),
                 panel(tr!("status-line-end", end = line_end), LINE_END_PANEL_W),
-                panel(encoding, ENCODING_PANEL_W),
+                panel(encoding, encoding_w),
                 panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
             ],
             grip: !ctx.maximized,

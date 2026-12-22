@@ -120,7 +120,7 @@ impl Paged {
                 Ok(_) => Encoding::Utf8,
                 // A character cut by the end of the page is still UTF-8.
                 Err(e) if e.error_len().is_none() => Encoding::Utf8,
-                Err(_) => Encoding::Cp1252,
+                Err(_) => Encoding::of_system(),
             },
         };
         let bom = bom_of(encoding);
@@ -227,7 +227,7 @@ impl Paged {
     fn unit(&self) -> u64 {
         match self.encoding {
             Encoding::Utf16Le | Encoding::Utf16Be => 2,
-            Encoding::Utf8 | Encoding::Cp1252 => 1,
+            _ => 1,
         }
     }
 
@@ -237,9 +237,9 @@ impl Paged {
         const CR: [&[u8]; 3] = [b"\r", b"\r\0", b"\0\r"];
         let set = if c == b'\r' { CR } else { LF };
         match self.encoding {
-            Encoding::Utf8 | Encoding::Cp1252 => set[0],
             Encoding::Utf16Le => set[1],
             Encoding::Utf16Be => set[2],
+            _ => set[0],
         }
     }
 
@@ -271,11 +271,11 @@ impl Paged {
     fn chars_in(&self, bytes: &[u8]) -> u64 {
         match self.encoding {
             Encoding::Utf8 => bytes.iter().filter(|&&b| b & 0xC0 != 0x80).count() as u64,
-            Encoding::Cp1252 => bytes.len() as u64,
             Encoding::Utf16Le | Encoding::Utf16Be => self
                 .units(bytes)
                 .filter(|u| !(0xDC00..=0xDFFF).contains(&self.unit_value(u)))
                 .count() as u64,
+            _ => bytes.len() as u64,
         }
     }
 

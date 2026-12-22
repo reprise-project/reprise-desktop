@@ -91,6 +91,43 @@ pub enum Encoding {
     Utf16Le,
     Utf16Be,
     Cp1252,
+    Cp1250,
+    Iso8859_2,
+}
+
+impl Encoding {
+    /// The code page of an encoding with one byte a character.
+    pub(crate) fn code_page(self) -> Option<&'static crate::codepage::CodePage> {
+        match self {
+            Encoding::Utf8 | Encoding::Utf16Le | Encoding::Utf16Be => None,
+            Encoding::Cp1252 => Some(&crate::codepage::CP1252),
+            Encoding::Cp1250 => Some(&crate::codepage::CP1250),
+            Encoding::Iso8859_2 => Some(&crate::codepage::ISO_8859_2),
+        }
+    }
+
+    /// The code page of a text that is not Unicode, by the language of the system.
+    pub(crate) fn of_system() -> Encoding {
+        let set = |k: &&str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Encoding::of_locale(
+            &(["LC_ALL", "LC_CTYPE", "LANG"].iter())
+                .find_map(set)
+                .unwrap_or_default(),
+        )
+    }
+
+    /// CP1250 for the languages it is the code page of, else CP1252.
+    fn of_locale(locale: &str) -> Encoding {
+        const CENTRAL_EUROPEAN: [&str; 10] =
+            ["bs", "cs", "hr", "hu", "pl", "ro", "sk", "sl", "sq", "tk"];
+        let language = locale.split(['_', '-', '.', '@']).next().unwrap_or("");
+        // Serbian is Cyrillic, CP1251, unless its locale says Latin.
+        let serbian_latin = language == "sr" && locale.ends_with("@latin");
+        match CENTRAL_EUROPEAN.contains(&language) || serbian_latin {
+            true => Encoding::Cp1250,
+            false => Encoding::Cp1252,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -148,21 +185,25 @@ pub(crate) struct Format {
 }
 
 /// The Save As encoding rows, in the combo's order, each with its `encoding-name` key.
-pub(crate) const ENCODINGS: [(&str, Encoding, bool); 5] = [
+pub(crate) const ENCODINGS: [(&str, Encoding, bool); 7] = [
     ("utf-8", Encoding::Utf8, false),
     ("utf-8-bom", Encoding::Utf8, true),
     ("utf-16-le", Encoding::Utf16Le, true),
     ("utf-16-be", Encoding::Utf16Be, true),
     ("cp1252", Encoding::Cp1252, false),
+    ("cp1250", Encoding::Cp1250, false),
+    ("iso-8859-2", Encoding::Iso8859_2, false),
 ];
 
 /// The Open encoding rows under Auto-Detect, in the combo's order, each with its `encoding-name`
 /// key.
-pub(crate) const READ_AS: [(&str, Encoding); 4] = [
+pub(crate) const READ_AS: [(&str, Encoding); 6] = [
     ("utf-8", Encoding::Utf8),
     ("utf-16-le", Encoding::Utf16Le),
     ("utf-16-be", Encoding::Utf16Be),
     ("cp1252", Encoding::Cp1252),
+    ("cp1250", Encoding::Cp1250),
+    ("iso-8859-2", Encoding::Iso8859_2),
 ];
 
 /// The name `encoding-name` gives the encoding `key` names.
@@ -191,8 +232,9 @@ impl Format {
 
     /// Whether every character of `lines` has bytes in this format's encoding.
     pub(crate) fn holds(self, lines: &[impl AsRef<str>]) -> bool {
-        self.encoding != Encoding::Cp1252
-            || (lines.iter()).all(|l| l.as_ref().chars().all(|c| cp1252::byte(c).is_some()))
+        self.encoding.code_page().is_none_or(|page| {
+            (lines.iter()).all(|l| l.as_ref().chars().all(|c| page.byte(c).is_some()))
+        })
     }
 
     /// This format in UTF-8 without a BOM, which holds any text.
@@ -236,6 +278,8 @@ fn encoding_id(e: Encoding) -> &'static str {
         Encoding::Utf8 => "utf-8",
         Encoding::Utf16Le | Encoding::Utf16Be => "utf-16",
         Encoding::Cp1252 => "cp1252",
+        Encoding::Cp1250 => "cp1250",
+        Encoding::Iso8859_2 => "iso-8859-2",
     }
 }
 
@@ -244,7 +288,7 @@ pub(crate) fn bom_of(e: Encoding) -> &'static [u8] {
         Encoding::Utf8 => BOM_UTF8,
         Encoding::Utf16Le => BOM_UTF16LE,
         Encoding::Utf16Be => BOM_UTF16BE,
-        Encoding::Cp1252 => b"",
+        Encoding::Cp1252 | Encoding::Cp1250 | Encoding::Iso8859_2 => b"",
     }
 }
 
@@ -278,9 +322,10 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Encoding> {
 }
 
 /// A file's text and format, read as `read_as`, or with `None` as [`sniff`] guesses, else as
-/// UTF-8 when it is valid UTF-8, else as CP1252. A UTF-16 guess without a BOM that doesn't
-/// decode falls back to those two. A BOM of the encoding read is not part of the text. CP1252
-/// gives every byte a character, so a file read as it always decodes.
+/// UTF-8 when it is valid UTF-8, else in the system's code page ([`Encoding::of_system`]). A UTF-16
+/// guess without a BOM that doesn't decode falls back to those two. A BOM of the encoding read is
+/// not part of the text. A code page gives every byte a character, so a file read in one always
+/// decodes.
 pub(crate) fn decode(
     bytes: &[u8],
     read_as: Option<Encoding>,
@@ -288,7 +333,7 @@ pub(crate) fn decode(
     let sniffed = sniff(bytes);
     let plain = || match std::str::from_utf8(bytes) {
         Ok(_) => Encoding::Utf8,
-        Err(_) => Encoding::Cp1252,
+        Err(_) => Encoding::of_system(),
     };
     let encoding = read_as.or(sniffed).unwrap_or_else(plain);
     let bom = bom_of(encoding);
@@ -311,7 +356,9 @@ pub(crate) fn decode(
                 Err(_) => Err(String::from_utf16_lossy(&units)),
             }
         }
-        Encoding::Cp1252 => Ok(body.iter().map(|&b| cp1252::char(b)).collect()),
+        Encoding::Cp1252 | Encoding::Cp1250 | Encoding::Iso8859_2 => {
+            Ok(decode_lossy(body, encoding))
+        }
     };
     let guessed = read_as.is_none() && !has_bom && sniffed.is_some();
     if guessed && text.is_err() {
@@ -329,9 +376,12 @@ pub(crate) fn decode(
 /// `bytes` in `encoding` with each bad sequence replaced by U+FFFD: the text of a page of a file
 /// too large to open, which is never written back.
 pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
+    if let Some(page) = encoding.code_page() {
+        return bytes.iter().map(|&b| page.char(b)).collect();
+    }
     match encoding {
         Encoding::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
-        Encoding::Utf16Le | Encoding::Utf16Be => {
+        _ => {
             let unit = match encoding {
                 Encoding::Utf16Le => u16::from_le_bytes,
                 _ => u16::from_be_bytes,
@@ -344,7 +394,6 @@ pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
                 false => text + "\u{fffd}",
             }
         }
-        Encoding::Cp1252 => bytes.iter().map(|&b| cp1252::char(b)).collect(),
     }
 }
 
@@ -366,42 +415,16 @@ pub(crate) fn encode(lines: &[impl AsRef<str>], format: Format) -> Option<Vec<u8
                 Encoding::Utf16Be => part
                     .encode_utf16()
                     .for_each(|u| out.extend_from_slice(&u.to_be_bytes())),
-                Encoding::Cp1252 => {
+                Encoding::Cp1252 | Encoding::Cp1250 | Encoding::Iso8859_2 => {
+                    let page = format.encoding.code_page()?;
                     for c in part.chars() {
-                        out.push(cp1252::byte(c)?);
+                        out.push(page.byte(c)?);
                     }
                 }
             }
         }
     }
     Some(out)
-}
-
-/// Code page 1252. Its five unassigned bytes stand for the C1 controls of the same number, so
-/// every byte reads as a character and writes back as itself.
-mod cp1252 {
-    /// The characters of 0x80..=0x9F; 0x00..=0x7F and 0xA0..=0xFF are U+0000..=U+00FF.
-    const HIGH: [char; 32] = [
-        '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
-        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}',
-        '\u{017D}', '\u{008F}', '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
-        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
-        '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
-    ];
-
-    pub(super) fn char(b: u8) -> char {
-        match b {
-            0x80..=0x9F => HIGH[usize::from(b - 0x80)],
-            _ => char::from(b),
-        }
-    }
-
-    pub(super) fn byte(c: char) -> Option<u8> {
-        match u32::from(c) {
-            n @ (0..=0x7F | 0xA0..=0xFF) => u8::try_from(n).ok(),
-            _ => (HIGH.iter().position(|&h| h == c)).and_then(|i| u8::try_from(0x80 + i).ok()),
-        }
-    }
 }
 
 /// The error of a write `encode` refused.
@@ -601,16 +624,55 @@ mod tests {
     }
 
     #[test]
-    fn every_byte_reads_as_cp1252_and_writes_back_as_itself() {
+    fn every_byte_reads_in_a_code_page_and_writes_back_as_itself() {
         let bytes: Vec<u8> = (0..=255).collect();
-        let (text, format) = decode(&bytes, Some(Encoding::Cp1252)).unwrap();
-        assert_eq!(text.chars().count(), 256);
-        let lf = Format {
-            line_end: LineEnd::Lf,
-            ..format
-        };
-        let lines: Vec<&str> = text.split('\n').collect();
-        assert_eq!(encode(&lines, lf).as_deref(), Some(bytes.as_slice()));
+        for page in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
+            let (text, format) = decode(&bytes, Some(page)).unwrap();
+            assert_eq!(text.chars().count(), 256);
+            let lf = Format {
+                line_end: LineEnd::Lf,
+                ..format
+            };
+            assert!(lf.holds(&[&text]), "{page:?}");
+            let lines: Vec<&str> = text.split('\n').collect();
+            assert_eq!(encode(&lines, lf).as_deref(), Some(bytes.as_slice()));
+        }
+    }
+
+    #[test]
+    fn the_central_european_pages_read_their_letters_and_hold_no_others() {
+        let text = "\u{e1}rv\u{ed}zt\u{171}r\u{151} \u{141}\u{f3}d\u{17a} \u{17d}i\u{17e}ka";
+        let cp1250 = b"\xe1rv\xedzt\xfbr\xf5 \xa3\xf3d\x9f \x8ei\x9eka";
+        let iso = b"\xe1rv\xedzt\xfbr\xf5 \xa3\xf3d\xbc \xaei\xbeka";
+        for (page, bytes) in [(Encoding::Cp1250, cp1250), (Encoding::Iso8859_2, iso)] {
+            let (read, format) = decode(bytes, Some(page)).unwrap();
+            assert_eq!((read.as_str(), format.encoding), (text, page));
+            assert_eq!(encode(&[text], format).as_deref(), Some(bytes.as_slice()));
+            assert!(!format.holds(&["\u{f5}"]), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn the_systems_language_picks_the_code_page() {
+        for locale in [
+            "hu_HU.UTF-8",
+            "pl",
+            "cs_CZ",
+            "sr_RS@latin",
+            "ro_RO.UTF-8@euro",
+        ] {
+            assert_eq!(Encoding::of_locale(locale), Encoding::Cp1250, "{locale}");
+        }
+        for locale in [
+            "",
+            "C.UTF-8",
+            "en_US.UTF-8",
+            "de_DE",
+            "sr_RS.UTF-8",
+            "ru_RU",
+        ] {
+            assert_eq!(Encoding::of_locale(locale), Encoding::Cp1252, "{locale}");
+        }
     }
 
     #[test]
