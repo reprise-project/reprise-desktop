@@ -238,10 +238,22 @@ fn decode_item_icon<F: FnMut(&Path, usize) -> HashSet<OsString>>(
 }
 
 pub fn closest(sources: &[IconSource], px: i32) -> Option<Canvas> {
-    sources
-        .iter()
-        .min_by_key(|s| (s.width as i32 - px).abs())
-        .map(|s| s.to_canvas(px))
+    closest_at(sources, px).map(|i| sources[i].to_canvas(px))
+}
+
+fn closest_at(sources: &[IconSource], px: i32) -> Option<usize> {
+    (0..sources.len()).min_by_key(|&i| (sources[i].width as i32 - px).abs())
+}
+
+/// The ones of `sources` that [`closest`] draws from at any of `sizes`.
+pub fn drawn_from(sources: &[IconSource], sizes: &[i32]) -> Vec<IconSource> {
+    let drawn: Vec<usize> = (sizes.iter())
+        .filter_map(|&px| closest_at(sources, px))
+        .collect();
+    (sources.iter().enumerate())
+        .filter(|(i, _)| drawn.contains(i))
+        .map(|(_, s)| s.clone())
+        .collect()
 }
 
 /// `art` as interface `i` draws it at each of `sizes`.
