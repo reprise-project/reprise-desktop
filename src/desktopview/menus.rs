@@ -55,7 +55,7 @@ pub enum Pastable {
 /// ([`Pastable`]). With `show_files` false, New and the Paste pair are greyed (what they make would
 /// land in ~/Desktop, which is not shown). Under the Paste pair, Undo names `undo` (the entry the
 /// history's head names, what it undoes, and whether it can run now), greyed while it cannot, the
-/// files are off or there is nothing to undo. While a `slideshow` runs, "Next desktop background"
+/// files are off or there is nothing to undo. While a `slideshow` runs, "Next Desktop Background"
 /// follows Refresh, ahead of Open in Terminal.
 pub fn desktop_menu(
     paste: Pastable,

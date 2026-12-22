@@ -1250,7 +1250,7 @@ impl State {
         })
     }
 
-    /// Whether a slideshow runs (the desktop menu's "Next desktop background").
+    /// Whether a slideshow runs (the desktop menu's "Next Desktop Background").
     pub fn slideshow_running(&self) -> bool {
         self.slideshow.is_some()
     }
