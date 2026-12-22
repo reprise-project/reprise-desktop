@@ -411,8 +411,8 @@ impl Told {
     /// Takes in the unfinished copies a put could not remove ([`crate::jobs::PutEvent::Unfinished`]).
     pub fn unfinished(&mut self, paths: &[PathBuf]) {
         for path in paths {
-            let path = path.to_string_lossy();
-            let line = tr!("unfinished-copy", path = path.as_ref());
+            let path = crate::netshare::shown_path(path);
+            let line = tr!("unfinished-copy", path = path.as_str());
             let failure = (tr!("unfinished-copy-title"), line);
             self.failed(failure, &path, Reason::Unfinished);
         }
