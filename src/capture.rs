@@ -106,6 +106,8 @@ pub struct Captures {
     readbacks: Readbacks,
     /// Windows with a [`State::wake_window_soon`] timer armed.
     waking: Vec<WindowId>,
+    /// The captured windows a lock blanked at the last [`locks_changed`].
+    locked: Vec<WindowId>,
     /// The wlr views copied lately, the least recent first.
     wlr_streams: Vec<(WlrView, Rc<RefCell<SessionDamage>>)>,
     /// The glass caches of the ext sessions copied lately, the least recent first.
@@ -449,6 +451,28 @@ pub fn window_committed(state: &mut State, w: WindowId, drew: bool, applied: boo
     for waiting in due {
         if let Waiting::Ext { session, frame } = waiting {
             fill_window(state, w, &session, frame);
+        }
+    }
+}
+
+/// A lock may have gone up or down, or a window come under another side's: the captured windows it
+/// blanks or bares have a new picture, which their waiting frames get without a commit.
+pub fn locks_changed(state: &mut State) {
+    let mut shown_now: Vec<WindowId> = Vec::new();
+    for s in &state.captures.sessions {
+        if let Some(Shown::Window(w)) = shown(&s.source())
+            && !shown_now.contains(&w)
+        {
+            shown_now.push(w);
+        }
+    }
+    let locked: Vec<WindowId> = (shown_now.iter().copied())
+        .filter(|&w| state.window_locked(w))
+        .collect();
+    let was = std::mem::replace(&mut state.captures.locked, locked.clone());
+    for w in shown_now {
+        if was.contains(&w) != locked.contains(&w) {
+            window_committed(state, w, true, true);
         }
     }
 }
@@ -2134,10 +2158,12 @@ impl ImageCopyCaptureHandler for State {
             crate::captureborder::refresh(self);
         }
         self.sync_grey_text();
-        if let Some(Shown::Window(w)) = shows
-            && self.mark_suspended(w)
-        {
-            self.send_configure(w);
+        if let Some(Shown::Window(w)) = shows {
+            if self.mark_suspended(w) {
+                self.send_configure(w);
+            }
+            // One that starts under a lock is bared by the unlock.
+            locks_changed(self);
         }
     }
 
@@ -3805,6 +3831,11 @@ mod tests {
         fn new() -> Option<WindowStream> {
             let mut h = drawing()?;
             h.output("TEST-1", 1024, 768);
+            Some(WindowStream::on(h))
+        }
+
+        /// [`WindowStream::new`] on `h`'s desktop.
+        fn on(mut h: Harness) -> WindowStream {
             let mut app = h.connect();
             let window = h.map_toplevel(&mut app, "test.app", 200, 100);
             h.draw_self(&mut app, window, 0xff20_4060);
@@ -3824,7 +3855,7 @@ mod tests {
             };
             assert_eq!(s.frame(), Some(vec![(0, 0, size.w, size.h)]));
             assert!(s.pixels().iter().all(|&p| p == 0x0020_4060));
-            Some(s)
+            s
         }
 
         /// Asks for the next frame; the damage it reports, or None when it waits.
@@ -3911,6 +3942,69 @@ mod tests {
         assert_eq!(s.at((0, 0)), 0x0080_1010);
         assert_eq!(s.at((100, 50)), 0x0020_4060);
         assert!(!s.pixels().contains(&0), "nothing stays blank");
+    }
+
+    #[test]
+    fn a_still_windows_waiting_frame_goes_blank_as_it_locks_and_shows_it_again_as_it_unlocks() {
+        let Some(mut s) = WindowStream::new() else {
+            return;
+        };
+        let height = s.pixels().len() as i32 / s.width;
+        let whole = Some(vec![(0, 0, s.width, height)]);
+        assert_eq!(s.frame(), None, "still");
+        crate::lockview::lock(&mut s.h.state);
+        assert_eq!(s.landed(), whole);
+        assert!(s.pixels().iter().all(|&p| p == 0), "blank");
+        assert_eq!(s.frame(), None, "still under the lock");
+        crate::idle::inhibition_changed(&mut s.h.state);
+        assert_eq!(s.landed(), None, "the same lock wakes nothing");
+        crate::lockview::unlock(&mut s.h.state);
+        assert_eq!(s.landed(), whole);
+        assert!(s.pixels().iter().all(|&p| p == 0x0020_4060));
+    }
+
+    #[test]
+    fn a_window_locked_on_the_remote_side_stays_blank_as_lock_mode_ends() {
+        let Ok(renderer) = reprisefx::headless::renderer() else {
+            return reprisekit::pins::skipped("no renderer");
+        };
+        let (mut h, mut portal, lock) = crate::console::tests::in_lock_mode();
+        h.state.captures.renderer = Some(renderer);
+        let mut s = WindowStream::on(h);
+        assert_eq!(s.frame(), None, "still");
+        crate::lockview::lock_remote(&mut s.h.state);
+        assert!(s.landed().is_some());
+        assert!(s.pixels().iter().all(|&p| p == 0), "blank");
+        assert_eq!(s.frame(), None, "still under the remote side's lock");
+        lock.object.destroy();
+        s.h.roundtrip(&mut portal);
+        assert!(!crate::console::remote_side(&s.h.state));
+        assert!(s.h.state.window_locked(s.window.id), "the console's lock");
+        s.landed();
+        assert!(s.pixels().iter().all(|&p| p == 0), "never bared between");
+    }
+
+    #[test]
+    fn a_window_capture_that_starts_under_the_lock_shows_the_window_as_it_unlocks() {
+        let Some(mut h) = drawing() else { return };
+        h.output("TEST-1", 1024, 768);
+        let mut app = h.connect();
+        let window = h.map_toplevel(&mut app, "test.app", 200, 100);
+        h.draw_self(&mut app, window, 0xff20_4060);
+        crate::lockview::lock(&mut h.state);
+        let size = super::window_size(&h.state, window.id, false).expect("mapped");
+        let mut client = h.connect_capture((size.w, size.h));
+        let mut session = client.window_session(&mut h);
+        client.ext_frame(&mut h, &mut session);
+        land(&mut h);
+        let (buffer, memory) = client.filled_buffer(MARK);
+        client.ext_frame_into(&mut h, &mut session, &buffer);
+        land(&mut h);
+        crate::lockview::unlock(&mut h.state);
+        land(&mut h);
+        client.roundtrip(&mut h);
+        let px = crate::harness::CaptureClient::pixels(&memory);
+        assert!(px.iter().all(|p| p & 0x00ff_ffff == 0x0020_4060));
     }
 
     #[test]
