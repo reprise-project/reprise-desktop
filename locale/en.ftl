@@ -198,6 +198,8 @@ start-remove-from-list = Remove from this &list
 start-jump-pin = Pi&n to this list
 start-jump-unpin = Unpi&n from this list
 start-uninstall = U&ninstall...
+# Takes an AppImage's entry out of the Start menu; the file stays.
+start-remove-entry = Re&move from Start Menu
 start-properties = P&roperties
 
 ## A Start menu row's own menu
