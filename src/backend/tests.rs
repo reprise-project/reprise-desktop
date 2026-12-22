@@ -7,7 +7,7 @@ use super::render::{
 };
 use super::schedule::{Asked, Pending, pointer_ask_renders};
 use super::steps::{MODE_TRIES, PendingMode, Step, next_step};
-use super::{Ask, CrtcNow, StartPlan, pick_gpu, start_plan};
+use super::{Ask, CrtcNow, StartPlan, name_gpu, pick_gpu, start_plan};
 use crate::config::OutputMode;
 use crate::output::ModeInfo;
 use smithay::output::{PhysicalProperties, Subpixel};
@@ -1078,4 +1078,23 @@ mod plane_feedback {
         }
         assert_eq!(builds, 1, "no rebuild each frame after a failure");
     }
+}
+
+#[test]
+fn an_imported_buffer_that_names_no_gpu_gets_the_renderers() {
+    let (ours, theirs) = (1, 2);
+    for linear in [true, false] {
+        assert_eq!(name_gpu(None, ours, true, linear, 1), Some(ours));
+        assert_eq!(name_gpu(None, ours, false, linear, 1), None, "refused");
+        for gpus in [1, 2] {
+            let kept = name_gpu(Some(theirs), ours, true, linear, gpus);
+            assert_eq!(kept, Some(theirs), "the client's own stays");
+        }
+    }
+}
+
+#[test]
+fn beside_a_second_gpu_only_a_tiled_buffer_gets_the_renderers() {
+    assert_eq!(name_gpu(None, 1, true, true, 2), None, "linear");
+    assert_eq!(name_gpu(None, 1, true, false, 2), Some(1));
 }
