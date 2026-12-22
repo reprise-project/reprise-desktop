@@ -94,6 +94,8 @@ result-signal = Ended by a signal
 result-timeout = Timed out
 result-skipped = Skipped, as it already ran since startup
 result-not-started = Failed before the program started
+# The run has a start and no end, as when the power went.
+result-unknown = No result was recorded
 
 ## What the service manager refused; $unit is a unit name, $why its message
 refused-run = { $unit } did not start: { $why }
