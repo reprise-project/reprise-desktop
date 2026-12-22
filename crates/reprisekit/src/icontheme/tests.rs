@@ -2168,6 +2168,42 @@ fn paint_wears_a_paint_programs_palette_before_the_graphics_category() {
 }
 
 #[test]
+fn breeze_installed_beside_adwaita_only_adds_the_names_adwaita_lacks() {
+    let root = fixture("test", INDEX, &[]);
+    for (theme, files) in [
+        ("Adwaita", &["folder.png"][..]),
+        ("breeze", &["folder.png", "kate.png"]),
+    ] {
+        let dir = root.join(theme).join("32x32/apps");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(root.join(theme).join("index.theme"), INDEX).unwrap();
+        for f in files {
+            fs::write(dir.join(f), b"").unwrap();
+        }
+    }
+    let found = |theme: &str, name: &str| {
+        IconTheme::load(theme, std::slice::from_ref(&root)).lookup(name, 32, 1)
+    };
+    let file = |p: &str| Some(root.join(p));
+    for configured in ["test", "hicolor"] {
+        assert_eq!(
+            found(configured, "folder"),
+            file("Adwaita/32x32/apps/folder.png")
+        );
+        assert_eq!(
+            found(configured, "kate"),
+            file("breeze/32x32/apps/kate.png")
+        );
+    }
+    assert_eq!(
+        found("breeze", "folder"),
+        file("breeze/32x32/apps/folder.png"),
+        "the configured theme still comes first"
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     let root = fixture("test", INDEX, &["32x32/apps/mail-forward.png"]);
     for (theme, file) in [("breeze", "mail-send"), ("hicolor", "mail-message-new")] {

@@ -54,15 +54,15 @@ static HOME_PENDING: LazyLock<Mutex<HashMap<String, Weak<HomeRead>>>> =
     LazyLock::new(Mutex::default);
 
 pub struct IconTheme {
-    /// Theme names in lookup order: configured, its inherits, `hicolor`, then breeze and
-    /// Adwaita when installed.
+    /// Theme names in lookup order: configured, its inherits, `hicolor`, then Adwaita
+    /// and breeze when installed.
     pub chain: Vec<String>,
     pub dirs: Vec<DirEntry>,
     /// Range into `dirs` per theme in `chain`, so the exact-then-closest pass runs one theme at
     /// a time.
     groups: Vec<std::ops::Range<usize>>,
     /// How many of `dirs` belong to the configured theme, its inherits and `hicolor`: a stand-in
-    /// there beats the name in breeze or Adwaita.
+    /// there beats the name in Adwaita or breeze.
     own: usize,
     /// The `dirs` of the configured theme and its inherits, `hicolor` aside unless configured:
     /// [`IconTheme::rank`] puts the names they carry first.
@@ -308,8 +308,8 @@ impl IconTheme {
         roots
     }
 
-    /// Load `name`, its inherits (depth first, de-duplicated), then `hicolor`, breeze and
-    /// Adwaita. Directories merge across roots, so a user override still sees the system copy's
+    /// Load `name`, its inherits (depth first, de-duplicated), then `hicolor`, Adwaita and
+    /// breeze. Directories merge across roots, so a user override still sees the system copy's
     /// dirs. Roots under home are read on a worker for [`WAIT`]; past it the theme is read from
     /// the other roots, and [`IconTheme::reload`] takes the whole theme once the read ends.
     pub fn load(name: &str, roots: &[PathBuf]) -> IconTheme {
@@ -395,7 +395,7 @@ impl IconTheme {
             .collect();
         // Fallbacks beyond `hicolor` so standard names (`system-run`, ...) resolve with a bare
         // `hicolor`; only added when a root has their index, with their parents.
-        for fallback in ["hicolor", "breeze", "Adwaita"] {
+        for fallback in ["hicolor", "Adwaita", "breeze"] {
             let installed = roots
                 .iter()
                 .any(|r| r.join(fallback).join("index.theme").is_file());
@@ -582,8 +582,8 @@ impl IconTheme {
 
     /// The first of `name`'s files, best first, that `take` turns into a value: the one
     /// [`IconTheme::lookup_with_extra`] picks, then the next-best sizes and the later themes.
-    /// A name the configured theme's chain lacks tries its [`STAND_INS`] there before breeze
-    /// and Adwaita.
+    /// A name the configured theme's chain lacks tries its [`STAND_INS`] there before Adwaita
+    /// and breeze.
     pub fn find_with_extra<T>(
         &self,
         name: &str,
@@ -618,7 +618,7 @@ impl IconTheme {
     /// `names`, alternatives for one icon, in the order to try them: those the configured theme
     /// or its inherits carry (a name or its [`STAND_INS`], at any size) first, then the rest,
     /// each in list order. So a fallback theme's first name never beats the configured theme's
-    /// second; `hicolor`, breeze and Adwaita come last.
+    /// second; `hicolor`, Adwaita and breeze come last.
     pub fn rank<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
         let (mut mine, rest): (Vec<&str>, Vec<&str>) =
             names.iter().copied().partition(|n| self.mine_carries(n));

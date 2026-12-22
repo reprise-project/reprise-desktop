@@ -37,7 +37,7 @@ Reprise does not ship or link to proprietary fonts. If you hold a license, copy 
 
 Reprise loads application and desktop icons by freedesktop name from `[icons] theme` (default `hicolor`). Each icon theme keeps its own license.
 
-Set `[icons] theme` to a directory name under `/usr/share/icons` or `~/.local/share/icons`, or choose it on the Fonts and Icons page. `hicolor` has very few icons, so install a complete theme. Early-2000s-style themes (32 px desktop, 16 px menu) match best, while Adwaita, Breeze and Papirus cover nearly every requested name.
+Set `[icons] theme` to a directory name under `/usr/share/icons` or `~/.local/share/icons`, or choose it on the Fonts and Icons page. `hicolor` has very few icons, so install a complete theme. Early-2000s-style themes (32 px desktop, 16 px menu) match best, while Adwaita, Breeze and Papirus cover nearly every requested name. A name the theme lacks comes from Adwaita, and from Breeze when Adwaita lacks it too or is not installed.
 
 The settings portal tells GTK programs to use `[icons] theme` when it is installed and is not `hicolor`. Otherwise they get Adwaita, or Breeze when only Breeze is installed, and `[icons] theme` when neither is.
 
