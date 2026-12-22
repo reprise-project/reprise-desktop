@@ -70,7 +70,7 @@ pub fn silent(path: &Path) -> Option<io::Error> {
     match crate::ops::at::id_now(crate::ops::at::cwd(), &c_share) {
         Err(e) if e.kind() != ErrorKind::PermissionDenied => {
             let gone = e.kind() == ErrorKind::NotFound;
-            let lost = gone.then(|| address_shown(&share)).flatten();
+            let lost = gone.then(|| super::address_of(&share)).flatten();
             Some(io::Error::new(
                 ErrorKind::NotConnected,
                 Silent { server, lost },
@@ -78,15 +78,6 @@ pub fn silent(path: &Path) -> Option<io::Error> {
         }
         _ => None,
     }
-}
-
-/// The address of `share` for a message: a password typed into its user is left out with the user.
-fn address_shown(share: &Path) -> Option<String> {
-    let mut address = super::Address::parse(&super::address_of(share)?)?;
-    address
-        .user
-        .take_if(|u| u.to_ascii_lowercase().contains("%3a"));
-    Some(address.uri())
 }
 
 /// The folder of the share holding `path`, and its server.
