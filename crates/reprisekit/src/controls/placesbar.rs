@@ -69,9 +69,7 @@ pub struct PlacesBar {
 /// view: [`PlacesBar::top`] held to the tiles there are now, 0 without a scrollbar.
 fn fitted(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> (PlacesMetrics, Option<Rect>, usize) {
     let pm = cm.places.fit(pb.places.len(), r.height);
-    let n = pb.places.len() as i32;
-    let over = n * pm.tile > r.height;
-    let bar = over.then(|| {
+    let bar = scrolls(pb, r.height, cm).then(|| {
         Rect::new(
             r.right() - BORDER - cm.scroll,
             r.y + BORDER,
@@ -81,6 +79,13 @@ fn fitted(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> (PlacesMetrics, Optio
     });
     let top = pb.top.min(last_top(pb, &pm, bar, r));
     (pm, bar, top)
+}
+
+/// Whether the tiles overflow a bar `h` tall, which then has a scrollbar. A host gives the bar
+/// that much more width, so the labels keep theirs.
+pub fn scrolls(pb: &PlacesBar, h: i32, cm: &ControlMetrics) -> bool {
+    let n = pb.places.len();
+    n as i32 * cm.places.fit(n, h).tile > h
 }
 
 /// The furthest [`PlacesBar::top`] goes: the last tile ends the view.
@@ -807,6 +812,26 @@ mod tests {
             })
             .collect(),
             ..PlacesBar::default()
+        }
+    }
+
+    /// A bar given its scrollbar's width more shows a label of the bar's own width on one line,
+    /// scrolled as unscrolled.
+    #[test]
+    fn a_scrolled_bar_made_wider_by_its_scrollbar_keeps_its_labels_whole() {
+        let text = TextRenderer::load(&FontConfig::default());
+        for pct in [100, 150, 200] {
+            let theme = Theme::default().with_form_text(pct);
+            let cm = ControlMetrics::CLASSIC.grown(theme.text);
+            let mut pb = with_pins(3);
+            pb.places[0].label = "Documents".into();
+            let h = theme.text.len(300);
+            assert!(scrolls(&pb, h, &cm), "the premise: the tiles overflow");
+            let r = Rect::new(0, 0, theme.text.len(WIDTH) + cm.scroll, h);
+            let bar = fitted(&pb, r, &cm).1.expect("a scrollbar");
+            let max_w = r.width - 2 * BORDER - 4 - bar.width;
+            let lines = wrap_label(&text, "Documents", max_w, theme.fonts.size_px);
+            assert_eq!(lines, ["Documents"], "{pct}%");
         }
     }
 

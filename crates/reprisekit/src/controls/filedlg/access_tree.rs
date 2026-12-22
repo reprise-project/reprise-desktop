@@ -49,14 +49,16 @@ impl FileDlg {
                     root,
                     "toolbar",
                 );
-                places = placesbar::access(
-                    &self.places,
-                    lay.places,
-                    &self.drawn.0.get(),
-                    tree,
-                    root,
-                    "places",
-                );
+                if !lay.places.is_empty() {
+                    places = placesbar::access(
+                        &self.places,
+                        lay.places,
+                        &self.drawn.0.get(),
+                        tree,
+                        root,
+                        "places",
+                    );
+                }
             }
         }
         let folder = (self.crumbs.iter()).rfind(|c| Some(c.id) == self.folder);

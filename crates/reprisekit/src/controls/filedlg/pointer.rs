@@ -810,7 +810,8 @@ impl FileDlg {
             return self.chrome_extra_origin(r);
         }
         let cm = self.drawn.0.get();
-        (r.x, rows(r, &cm).y + self.grow(r, &cm))
+        let shift = self.places_shift(r, &cm);
+        (r.x + shift, rows(r, &cm).y + self.grow(r, &cm))
     }
 
     /// One caret blink went by: it times the tip of a cut label in the extra rows

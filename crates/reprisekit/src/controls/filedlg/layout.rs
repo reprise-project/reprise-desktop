@@ -1,9 +1,10 @@
 use super::{
-    CANCEL_DY, FIELD_BUTTON_GAP, FIELD_X, FILENAME_H, FILENAME_Y, FILETYPE_H, FILETYPE_Y, FileDlg,
-    GRIP, LABEL_DY, LOOKIN_H, LOOKIN_ICON_GAP, LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X,
-    LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN, PLACES_H, ROW_LABEL_X, SAVEIN_LABEL_X, SHELL_H,
-    SHELL_X, SHELL_Y, TOOLBAR_GAP, TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label,
-    filename_label, filetype_label, key_around, lookin_label, rows, views_items,
+    CANCEL_DY, CLIENT, FIELD_BUTTON_GAP, FIELD_BUTTON_LEAST, FIELD_X, FILENAME_H, FILENAME_Y,
+    FILETYPE_H, FILETYPE_Y, FileDlg, GAP_COL, GRIP, LABEL_DY, LOOKIN_H, LOOKIN_ICON_GAP,
+    LOOKIN_ICON_PX, LOOKIN_ICON_X, LOOKIN_LABEL_X, LOOKIN_X, LOOKIN_Y, Labels, Layout, MARGIN,
+    PLACES_H, ROW_LABEL_X, SAVEIN_LABEL_X, SHELL_H, SHELL_LEAST_W, SHELL_X, SHELL_Y, TOOLBAR_GAP,
+    TOOLBAR_MARGIN, TOOLBAR_VIEWS, TOOLBAR_Y, cancel_label, filename_label, filetype_label,
+    key_around, lookin_label, rows, views_items,
 };
 use crate::classic::widgets::{self, BUTTON_H, BUTTON_W};
 use crate::controls::combo;
@@ -37,17 +38,77 @@ impl FileDlg {
         lay.filename.inset(widgets::FIELD_PAD)
     }
 
-    /// The places bar's rect when the dialog lays out in client `r`.
+    /// The places bar's rect when the dialog lays out in client `r`: wider by its scrollbar while
+    /// it scrolls, and empty in a client too narrow for it beside a view of [`SHELL_LEAST_W`].
     pub(super) fn places_rect(&self, r: Rect, cm: &ControlMetrics) -> Rect {
         let dy = self.grow(r, cm);
+        let client_w = r.width;
         let r = rows(r, cm);
         let u = |v: i32| cm.text.len(v);
-        Rect::new(
-            r.x + u(MARGIN),
-            r.y + u(SHELL_Y),
-            u(MARGIN + placesbar::WIDTH) - u(MARGIN),
-            u(SHELL_Y + PLACES_H) - u(SHELL_Y) + dy,
-        )
+        let h = u(SHELL_Y + PLACES_H) - u(SHELL_Y) + dy;
+        let w = u(MARGIN + placesbar::WIDTH) - u(MARGIN)
+            + match placesbar::scrolls(&self.places, h, cm) {
+                true => cm.scroll,
+                false => 0,
+            };
+        let least = u(MARGIN) + w + u(GAP_COL + SHELL_LEAST_W + MARGIN);
+        match client_w < least {
+            true => Rect::new(r.x, r.y + u(SHELL_Y), 0, 0),
+            false => Rect::new(r.x + u(MARGIN), r.y + u(SHELL_Y), w, h),
+        }
+    }
+
+    /// How far right of their places at 100% the view and the rows sit: by the places bar's
+    /// scrollbar, or back over the room of a bar that is not shown.
+    pub(super) fn places_shift(&self, r: Rect, cm: &ControlMetrics) -> i32 {
+        let u = |v: i32| cm.text.len(v);
+        match self.places_rect(r, cm).width {
+            0 => u(MARGIN) - u(SHELL_X),
+            w => w - (u(MARGIN + placesbar::WIDTH) - u(MARGIN)),
+        }
+    }
+
+    /// How far the rows run short of their opening width in a client `client_w` wide with
+    /// everything beside the places bar moved by `shift`.
+    fn tight(client_w: i32, shift: i32, cm: &ControlMetrics) -> i32 {
+        (cm.text.len(CLIENT.0) + shift - client_w).max(0)
+    }
+
+    /// The gap before the buttons: it gives way before the fields do.
+    fn field_gap(tight: i32, cm: &ControlMetrics) -> i32 {
+        let u = |v: i32| cm.text.len(v);
+        (u(FIELD_BUTTON_GAP) - tight).max(u(FIELD_BUTTON_LEAST))
+    }
+
+    /// Lays the extra rows, which a host set out for the opening width, out for the client as it
+    /// is: in a narrower one an item ends with the fields, or at the margin if it ran past them.
+    pub(super) fn fit_extra(&mut self) {
+        let cm = (self.drawn.3.borrow().controls_at_100()).grown(self.text);
+        let u = |v: i32| cm.text.len(v);
+        let r = Rect::new(0, 0, self.size.0, self.size.1);
+        let fields = FIELD_X + super::field_w(CLIENT.0);
+        let (fields_end, end) = match self.glass() {
+            true => (None, Some(self.chrome_extra_end(r, &cm))),
+            false => {
+                let tight = Self::tight(r.width, self.places_shift(r, &cm), &cm);
+                let given = u(FIELD_BUTTON_GAP) - Self::field_gap(tight, &cm);
+                (
+                    (tight > given).then(|| u(fields) - (tight - given)),
+                    (tight > 0).then(|| u(CLIENT.0 - MARGIN) - tight),
+                )
+            }
+        };
+        let Some((form, _)) = &mut self.extra else {
+            return;
+        };
+        for (it, &full) in form.items.iter_mut().zip(&self.extra_widths) {
+            let x = it.rect.x;
+            let end = if x + full <= fields { fields_end } else { None }.or(end);
+            it.rect.width = match end {
+                Some(end) => (0..=full).rev().find(|w| u(x + w) <= end).unwrap_or(0),
+                None => full,
+            };
+        }
     }
 
     pub(super) fn layout(
@@ -63,6 +124,9 @@ impl FileDlg {
         }
         let client = r;
         let dy = self.grow(r, cm);
+        let places = self.places_rect(client, cm);
+        let shift = self.places_shift(client, cm);
+        let tight = Self::tight(r.width, shift, cm);
         let r = rows(r, cm);
         // 100% lengths at the text size.
         let u = |v: i32| cm.text.len(v);
@@ -77,7 +141,7 @@ impl FileDlg {
             false => LOOKIN_LABEL_X,
         };
         let lookin_label = Rect::new(
-            r.x + u(lookin_label_x),
+            r.x + (u(lookin_label_x) + shift).max(u(MARGIN)),
             r.y + u(LOOKIN_Y) + label_dy - 1,
             lookin_label_w,
             label_h,
@@ -96,13 +160,17 @@ impl FileDlg {
             cm,
         );
         let toolbar_w = toolbar_rects.last().map_or(0, |b| b.right());
-        let toolbar_x = r.right() - u(TOOLBAR_MARGIN) - toolbar_w;
+        let toolbar_margin = (u(TOOLBAR_MARGIN) - tight).max(u(MARGIN));
+        let toolbar_x = r.right() - toolbar_margin - toolbar_w;
         for b in &mut toolbar_rects {
             b.x += toolbar_x;
         }
         let toolbar = Rect::new(toolbar_x, toolbar_y, toolbar_w, toolbar_h);
 
-        let lookin_x = r.x + u(LOOKIN_X);
+        let lookin_x = match places.width {
+            0 => lookin_label.right() + u(GAP_COL),
+            _ => r.x + u(LOOKIN_X) + shift,
+        };
         let lookin_w = (toolbar_x - u(TOOLBAR_GAP) - lookin_x).max(0);
         let lookin_field = Rect::new(lookin_x, r.y + u(LOOKIN_Y), lookin_w, lookin_h);
         let list_right = client.right() - u(MARGIN);
@@ -120,7 +188,6 @@ impl FileDlg {
             lookin.highlight.width -= shift;
         }
 
-        let places = self.places_rect(client, cm);
         let places_rects = placesbar::layout(&self.places, places, cm);
 
         let label_w = text
@@ -130,18 +197,18 @@ impl FileDlg {
                 px,
             )
             .max(text.measure(&split_mnemonic(&filetype_label()).0, false, px));
-        let field_x = r.x + u(FIELD_X);
+        let field_x = r.x + u(FIELD_X) + shift;
         // Accept and Cancel share a width, grown past 75 px for a label that needs it.
         let label_need = [&*self.accept_label(), &*cancel_label()]
             .map(|l| text.measure(&split_mnemonic(l).0, false, px) + u(6));
         let button_w = label_need.into_iter().fold(u(BUTTON_W), i32::max);
         let button_h = u(BUTTON_H);
         let accept_x = r.right() - u(MARGIN) - button_w;
-        let field_w = (accept_x - u(FIELD_BUTTON_GAP) - field_x).max(0);
+        let field_w = (accept_x - Self::field_gap(tight, cm) - field_x).max(0);
 
         let filename_y = r.y + dy + u(FILENAME_Y);
         let filename_label = Rect::new(
-            r.x + u(ROW_LABEL_X),
+            r.x + u(ROW_LABEL_X) + shift,
             filename_y + label_dy,
             label_w,
             label_h,
@@ -153,7 +220,7 @@ impl FileDlg {
         // two (its baseline 13 px below the field's top).
         let filetype_y = r.y + dy + u(FILETYPE_Y);
         let filetype_label = Rect::new(
-            r.x + u(ROW_LABEL_X),
+            r.x + u(ROW_LABEL_X) + shift,
             filetype_y + label_dy - 2,
             label_w,
             label_h,
@@ -224,11 +291,13 @@ impl FileDlg {
                 .get(&self.shell, self.chrome_frame(r, cm).view, cm);
         }
         let dy = self.grow(r, cm);
+        let shift = self.places_shift(r, cm);
         let r = rows(r, cm);
         let u = |v: i32| cm.text.len(v);
-        let shell_w = (r.width - u(SHELL_X) - u(MARGIN)).max(0);
+        let shell_x = u(SHELL_X) + shift;
+        let shell_w = (r.width - shell_x - u(MARGIN)).max(0);
         let shell_h = u(SHELL_Y + SHELL_H) - u(SHELL_Y) + dy;
-        let shell = Rect::new(r.x + u(SHELL_X), r.y + u(SHELL_Y), shell_w, shell_h);
+        let shell = Rect::new(r.x + shell_x, r.y + u(SHELL_Y), shell_w, shell_h);
         self.drawn.2.get(&self.shell, shell, cm)
     }
 

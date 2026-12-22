@@ -1594,10 +1594,12 @@ impl Host {
         size: (i32, i32),
         metrics: &Metrics,
     ) -> Step {
-        // A text size change reaches the dialog as a resize of its window, at the old size.
+        // A text size change reaches the dialog as a resize of its window, at the old size. A
+        // window its screen already holds back gets no other, so the refit tells the dialog its
+        // size again.
         if *ev == Event::Resized && dlg.text() != forms.text {
             dlg.set_text(forms.text);
-            return Step::Redraw;
+            return Step::Refit;
         }
         // A look switch the program did not pass on relays the dialog out; the window then
         // refits to its new least size.

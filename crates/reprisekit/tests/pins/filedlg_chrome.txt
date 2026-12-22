@@ -16,8 +16,8 @@ Light 100% search @1 89ff43019c6db2d6
 Light 100% search @2 c6d7899c1b720c5f
 Light 100% found @1 72eabc4b43a243d2
 Light 100% found @2 252e015b3fd9a099
-Light 100% narrow @1 0b9fe8629c4d6583
-Light 100% narrow @2 68cb18691e54cc41
+Light 100% narrow @1 679cf1bd048b24d6
+Light 100% narrow @2 52cb735c0c903859
 Light 100% names @1 8d21a44f1ca261ef
 Light 100% names @2 beaf46034af38d2f
 Light 200% open @1 98be1dcf5169e0f6
@@ -40,8 +40,8 @@ Dark 100% search @1 6546cf3ac797c119
 Dark 100% search @2 64db8c4a481b8b15
 Dark 100% found @1 9597fdb611940cd3
 Dark 100% found @2 683f53fb1694d793
-Dark 100% narrow @1 46314dfcd1acd644
-Dark 100% narrow @2 e76be908be08e8da
+Dark 100% narrow @1 cca27ceab7ff652a
+Dark 100% narrow @2 e6ff57607d0193e2
 Dark 100% names @1 8986c34c97b6e82f
 Dark 100% names @2 c181d636f93f7d86
 Dark 200% open @1 38ce0110374696c4
