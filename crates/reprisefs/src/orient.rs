@@ -430,7 +430,9 @@ fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 /// Zeroes the bytes of `out`, a TIFF whose IFD1 is unlinked, that no kept IFD reaches, and cuts
 /// them off at the end; no offset moves. A MakerNote, SubIFDs, an entry of an unknown type and a
 /// kept IFD that does not parse may use bytes anywhere, so beside one only `thumbnails` is zeroed.
-fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>) {
+/// With `private`, so may an entry that points to an IFD not kept, such as a camera maker's own;
+/// without, what it points to goes.
+fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>, private: bool) {
     let Some(t) = Tiff::of(out) else {
         return;
     };
@@ -441,9 +443,15 @@ fn clear_unreached(out: &mut Vec<u8>, thumbnails: Vec<Range<usize>>) {
         kept.extend(t.spans(ifd, count));
         anywhere |= (0..count).map(|i| ifd + 2 + 12 * i).any(|at| {
             let tag = t.u16_at(at).unwrap_or(0);
+            let known = matches!(tag, 0x8769 | 0x8825 | 0xa005);
+            let points = known || t.u16_at(at + 2) == Some(13);
             matches!(tag, 0x14a | 0x927c)
                 || t.value_outside(at).is_err()
-                || (matches!(tag, 0x8769 | 0x8825 | 0xa005) && t.sub_ifd(ifd, count, tag).is_none())
+                || points
+                    && match t.sub_ifd(ifd, count, tag) {
+                        None => known || private,
+                        Some(sub) => private && !ifds.contains(&sub),
+                    }
         });
         for sub in t.numbers(ifd, count, 0x14a).take(MOST_LINKED) {
             kept.extend(t.count_at(sub).into_iter().flat_map(|n| t.spans(sub, n)));
@@ -823,7 +831,7 @@ pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
     for (ifd, count) in [(t.ifd, t.count)].into_iter().chain(exif) {
         t.drop_entries(&mut out, ifd, count, |tag| drops.contains(&(ifd, tag)));
     }
-    clear_unreached(&mut out, thumbnails);
+    clear_unreached(&mut out, thumbnails, true);
     Some(out)
 }
 
@@ -861,7 +869,7 @@ pub fn without_pictures(tiff: &[u8]) -> Option<Vec<u8>> {
             .collect();
         t.drop_entries(&mut out, ifd, count, |tag| gone.contains(&tag));
     }
-    clear_unreached(&mut out, vec![]);
+    clear_unreached(&mut out, vec![], false);
     Some(out)
 }
 
@@ -1532,6 +1540,46 @@ mod tests {
             assert!(gone.iter().all(|&b| b == 0), "{what}: {gone:?}");
             assert_eq!(exif_taken(&tiff), exif_taken(&before), "{what}");
             assert!(exif_taken(&tiff).is_some(), "{what}");
+        }
+    }
+
+    #[test]
+    fn an_ifd_behind_a_pointer_not_followed_stays_in_a_copy_and_goes_from_an_edited_one() {
+        let mut before = b"MM\0*\0\0\0\x08".to_vec();
+        let entry = |tag: u16, to: u32| {
+            let [tag, kind] = [tag, 13].map(u16::to_be_bytes);
+            [&tag[..], &kind, &1u32.to_be_bytes(), &to.to_be_bytes()].concat()
+        };
+        // IFD0 at 8 points to a maker's IFD at 38 and the Exif IFD at 58, which points to a GPS IFD
+        // at 76.
+        for part in [
+            &2u16.to_be_bytes()[..],
+            &entry(0x8769, 58),
+            &entry(0xfe01, 38),
+            &[0; 4],
+            &1u16.to_be_bytes(),
+            b"\xfe\x02\0\x04\0\0\0\x01\xab\xab\xab\xab",
+            &[0; 4 + 2],
+            &1u16.to_be_bytes(),
+            &entry(0x8825, 76),
+            &[0; 4],
+            &1u16.to_be_bytes(),
+            b"\0\x01\0\x04\0\0\0\x01\xcd\xcd\xcd\xcd",
+            &[0; 4],
+        ] {
+            before.extend_from_slice(part);
+        }
+        let holds = |t: &[u8], b: u8| t.windows(4).any(|w| w == [b; 4]);
+        for tag in [0xfe01u16, 0x8825] {
+            let mut one = before.clone();
+            let other = if tag == 0xfe01 { 60 } else { 22 };
+            // The other pointer becomes a plain number.
+            one[other..other + 4].copy_from_slice(b"\xfe\x03\0\x04");
+            let byte = if tag == 0xfe01 { 0xab } else { 0xcd };
+            let copy = upright_exif(&one, (5, 3)).unwrap();
+            assert!(holds(&copy, byte), "{tag:#x} stays");
+            let edited = without_pictures(&one).unwrap();
+            assert!(!holds(&edited, byte), "{tag:#x} goes");
         }
     }
 

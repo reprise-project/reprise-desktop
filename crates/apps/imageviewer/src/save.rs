@@ -541,7 +541,7 @@ impl Viewer {
                 }
                 None => {
                     self.slide_due = None;
-                    self.show(path);
+                    self.show_saved(path);
                 }
             },
             Ok(Saved::Turned {
