@@ -1,8 +1,11 @@
 //! The Clean Up box: a drive header, [`reprisefs::cleanup`]'s parts in a checked list with an
 //! icon per row and their sizes in a right column, the confirm box naming what goes, and the
 //! removal on a thread.
+//!
+//! Program caches, the last part, gets a row per cache under it once it is counted. Its own check
+//! sets theirs, and is set while all of theirs are.
 
-use reprisefs::cleanup::{Found, Part, Places};
+use reprisefs::cleanup::{Cache, Found, Part, Places};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
@@ -78,11 +81,35 @@ fn about(p: Part) -> String {
     }
 }
 
+/// The rows for caches in view under the parts; the list scrolls to the rest.
+const CACHES_SHOWN: usize = 3;
+
+/// The height of the list over `parts` parts.
 fn list_h(parts: usize) -> i32 {
-    listbox::ROW_H * parts as i32 + LIST_EXTRA
+    listbox::ROW_H * (parts + CACHES_SHOWN) as i32 + LIST_EXTRA
 }
 
-/// The box's client size for `parts` rows, at 100% text; a `banded` box (under a look with a
+/// The most characters of a cache's name shown; a longer one ends in an ellipsis.
+const NAME_MAX: usize = 60;
+
+/// The name of a cache's entry in the cache folder, which its program chose.
+fn cache_name(c: &Cache) -> Option<String> {
+    let name = c.name()?.to_string_lossy();
+    let shown = reprisefs::names::shown_line(&name, NAME_MAX + 1);
+    Some(match shown.char_indices().nth(NAME_MAX - 1) {
+        Some((cut, _)) if shown.chars().count() > NAME_MAX => format!("{}\u{2026}", &shown[..cut]),
+        _ => shown,
+    })
+}
+
+fn cache_row(c: &Cache) -> String {
+    match cache_name(c) {
+        Some(name) => tr!("cleanup-cache", name = name),
+        None => tr!("cleanup-cache-others"),
+    }
+}
+
+/// The box's client size for `parts` parts, at 100% text; a `banded` box (under a look with a
 /// button band) holds its buttons [`BAND_ABOVE`] lower, under the band's rule.
 pub fn client(parts: usize, banded: bool) -> (i32, i32) {
     let about_y = LIST_Y + list_h(parts) + 30;
@@ -97,9 +124,12 @@ pub struct Cleanup {
     pub places: Places,
     /// The parts offered, each with its count once it is in.
     pub parts: Vec<(Part, Option<Found>)>,
+    /// Program caches' check when [`Cleanup::sync`] last saw it.
+    seen_caches: bool,
     /// Tags this box's counts, so one posted for an earlier box is dropped.
     pub generation: u64,
-    /// The part the description is of: the row last picked or pointed at.
+    /// The part the description is of: the row last picked or pointed at, a cache's row being
+    /// Program caches'.
     described: Part,
     /// The row [`Cleanup::sync`] last saw picked, so a new pick takes the description.
     seen_row: Option<usize>,
@@ -188,6 +218,7 @@ impl Cleanup {
             banded,
             places,
             parts,
+            seen_caches: false,
             generation,
             described,
             seen_row: None,
@@ -223,6 +254,18 @@ impl Cleanup {
             .expect("an offered part")
     }
 
+    /// The part row `i` is, or is a cache of.
+    fn part_at(&self, i: usize) -> Option<Part> {
+        let last = self.parts.len().checked_sub(1)?;
+        (i < self.list().items.len()).then(|| self.parts[i.min(last)].0)
+    }
+
+    /// Program caches' row and its caches' rows, once they are counted.
+    fn cache_rows(&self) -> Option<(usize, std::ops::Range<usize>)> {
+        let i = (self.parts.iter()).position(|(p, f)| *p == Part::Caches && f.is_some())?;
+        Some((i, self.parts.len()..self.list().items.len()))
+    }
+
     #[cfg(test)]
     pub fn checked(&self, part: Part) -> bool {
         self.list().checks[self.row(part)]
@@ -249,7 +292,8 @@ impl Cleanup {
         if let Some(drive) = cache.get("drive-harddisk", DRIVE_PX) {
             self.form.set_picture(DRIVE, drive);
         }
-        let parts: Vec<Part> = self.parts.iter().map(|(p, _)| *p).collect();
+        let rows = 0..self.list().items.len();
+        let parts: Vec<Part> = rows.filter_map(|i| self.part_at(i)).collect();
         let (_, icons) = self.list_mut();
         *icons = parts
             .iter()
@@ -258,28 +302,67 @@ impl Cleanup {
     }
 
     /// Takes `part`'s count: its row shows the size, or unchecks and greys when there is nothing
-    /// it can remove.
+    /// it can remove. Program caches' count adds a row per cache, checked as its own row is.
     pub fn found(&mut self, part: Part, found: Found) {
         let some = found.removable && (found.size > 0 || !found.items.is_empty());
         let i = self.row(part);
-        let (list, _) = self.list_mut();
+        let (list, icons) = self.list_mut();
         list.detail[i] = short_size(found.size);
         list.greyed[i] = !some;
+        let on = list.checks[i];
+        for c in &found.caches {
+            list.items.push(cache_row(c));
+            list.checks.push(on);
+            list.detail.push(short_size(c.size));
+            list.greyed.push(c.size == 0);
+            icons.push(None);
+        }
+        // The new rows have no icon yet.
+        self.icon_px = 0;
         self.parts[i].1 = Some(found);
         self.sync();
     }
 
-    /// The parts checked, each with its count; empty while a checked part is still counting.
-    pub fn picked(&self) -> Vec<(Part, &Found)> {
+    /// The parts checked, each with its count, Program caches with only the caches checked; empty
+    /// while a checked part is still counting.
+    pub fn picked(&self) -> Vec<(Part, Found)> {
         let checks = &self.list().checks;
         let checked = |i: usize| checks[i];
         if (self.parts.iter().enumerate()).any(|(i, (_, f))| f.is_none() && checked(i)) {
             return Vec::new();
         }
         (self.parts.iter().enumerate())
-            .filter(|&(i, _)| checked(i))
-            .filter_map(|(_, (p, f))| Some((*p, f.as_ref()?)))
+            .filter_map(|(i, (p, f))| {
+                let mut f = f.clone()?;
+                if !f.caches.is_empty() {
+                    let mut on = checks[self.parts.len()..].iter();
+                    f.caches.retain(|_| on.next() == Some(&true));
+                    f.size = f.caches.iter().map(|c| c.size).sum();
+                    return (!f.caches.is_empty()).then_some((*p, f));
+                }
+                checked(i).then_some((*p, f))
+            })
             .collect()
+    }
+
+    /// Program caches' check and its caches' in step: a change of its own sets theirs, else it
+    /// tells whether all that take space are checked.
+    fn sync_caches(&mut self) {
+        let Some((i, rows)) = self.cache_rows().filter(|(_, rows)| !rows.is_empty()) else {
+            return;
+        };
+        let seen = self.seen_caches;
+        let (list, _) = self.list_mut();
+        if list.checks[i] != seen {
+            let on = list.checks[i];
+            for r in rows {
+                list.checks[r] = on && !list.greyed[r];
+            }
+        } else {
+            list.checks[i] =
+                !list.greyed[i] && rows.into_iter().all(|r| list.checks[r] || list.greyed[r]);
+        }
+        self.seen_caches = list.checks[i];
     }
 
     /// The greyed rows' checks, the total, the OK button and the description, after any change.
@@ -289,10 +372,11 @@ impl Cleanup {
             *c &= !g;
         }
         let row = list.selected;
+        self.sync_caches();
         if row != self.seen_row
-            && let Some((p, _)) = row.and_then(|i| self.parts.get(i))
+            && let Some(p) = row.and_then(|i| self.part_at(i))
         {
-            self.described = *p;
+            self.described = p;
         }
         self.seen_row = row;
         let picked = self.picked();
@@ -311,9 +395,11 @@ impl Cleanup {
     /// The description follows the pointer onto a row, a greyed one too; true when it changed.
     pub fn point(&mut self, x: i32, y: i32, u: TextUnits) -> bool {
         let (top, row_h) = (u.len(LIST_Y) + 2, u.len(listbox::ROW_H));
-        let inside = (u.len(MARGIN)..u.len(CLIENT_W - MARGIN)).contains(&x) && y >= top;
-        let row = Some(((y - top) / row_h) as usize).filter(|&i| inside && i < self.parts.len());
-        match row.map(|i| self.parts[i].0) {
+        let foot = top + u.len(list_h(self.parts.len())) - 4;
+        let inside = (u.len(MARGIN)..u.len(CLIENT_W - MARGIN)).contains(&x);
+        let row = (inside && (top..foot).contains(&y))
+            .then(|| ((y - top) / row_h) as usize + self.list().top);
+        match row.and_then(|i| self.part_at(i)) {
             Some(p) if p != self.described => {
                 self.described = p;
                 self.form.set_lines(ABOUT, &[about(p)]);
@@ -323,8 +409,8 @@ impl Cleanup {
         }
     }
 
-    /// The confirm box's text: what goes, part by part, a folder part with its folder and
-    /// Flatpak's runtimes by ref.
+    /// The confirm box's text: what goes, part by part, a folder part with its folder, Program
+    /// caches with each cache and Flatpak's runtimes by ref.
     pub fn confirm_text(&self) -> String {
         let mut lines = vec![tr!("cleanup-confirm"), String::new()];
         for (p, f) in self.picked() {
@@ -338,6 +424,13 @@ impl Cleanup {
                 ),
                 None => tr!("cleanup-confirm-row", part = name(p), size = size),
             });
+            lines.extend(f.caches.iter().map(|c| {
+                let size = short_size(c.size);
+                match cache_name(c) {
+                    Some(name) => tr!("cleanup-confirm-cache", name = name, size = size),
+                    None => tr!("cleanup-confirm-cache-others", size = size),
+                }
+            }));
             lines.extend(f.items.iter().map(|r| {
                 let installation = if r.system { "system" } else { "user" };
                 tr!(
@@ -378,10 +471,7 @@ pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) +
                 let freed = match (&result, part) {
                     (Ok(()), _) => f.size,
                     (Err(_), Part::Coredumps | Part::Flatpak) => 0,
-                    (Err(_), _) => {
-                        let left = places.measure(part, &AtomicBool::new(false)).size;
-                        f.size.saturating_sub(left)
-                    }
+                    (Err(_), _) => f.size.saturating_sub(places.left(part, &f)),
                 };
                 Cleaned {
                     part,

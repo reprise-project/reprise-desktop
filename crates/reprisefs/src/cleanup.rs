@@ -17,7 +17,7 @@ use crate::ops::{Failures, entries_at, erase_all_at};
 use crate::subprocess;
 use crate::trash::Bins;
 use std::collections::HashSet;
-use std::ffi::{CStr, OsStr};
+use std::ffi::{CStr, OsStr, OsString};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -31,18 +31,18 @@ use std::time::Duration;
 pub enum Part {
     RecycleBin,
     Thumbnails,
-    Caches,
     Coredumps,
     Flatpak,
+    Caches,
 }
 
 impl Part {
     pub const ALL: [Part; 5] = [
         Part::RecycleBin,
         Part::Thumbnails,
-        Part::Caches,
         Part::Coredumps,
         Part::Flatpak,
+        Part::Caches,
     ];
 
     /// Whether its box is checked when Clean Up opens.
@@ -52,7 +52,7 @@ impl Part {
 }
 
 /// What a part holds now.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
     /// Bytes on disk.
     pub size: u64,
@@ -63,17 +63,64 @@ pub struct Found {
     pub folder: Option<PathBuf>,
     /// The runtimes Flatpak calls unused.
     pub items: Vec<Runtime>,
+    /// The cache folder's entries, largest first.
+    pub caches: Vec<Cache>,
 }
 
 impl Found {
     fn nothing(removable: bool) -> Found {
         Found {
-            size: 0,
             removable,
-            folder: None,
-            items: Vec::new(),
+            ..Found::default()
         }
     }
+
+    /// The names of the cache folder's entries it holds.
+    fn names(&self) -> impl Iterator<Item = &OsStr> {
+        (self.caches.iter().flat_map(|c| &c.names)).map(OsString::as_os_str)
+    }
+}
+
+/// How many entries of the cache folder stand on their own; the rest are one [`Cache`].
+const CACHE_ROWS: usize = 10;
+
+/// An entry of the cache folder, or the many small ones after the largest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cache {
+    pub names: Vec<OsString>,
+    pub size: u64,
+}
+
+impl Cache {
+    /// The one entry's name; None for the small ones together.
+    pub fn name(&self) -> Option<&OsStr> {
+        match &self.names[..] {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+}
+
+/// `entries` largest first: the [`CACHE_ROWS`] largest that take space, then the rest as one.
+fn caches(mut entries: Vec<(OsString, u64)>) -> Vec<Cache> {
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let own = (entries.iter().take(CACHE_ROWS))
+        .take_while(|(_, size)| *size > 0)
+        .count();
+    let rest = entries.split_off(own);
+    let mut caches: Vec<Cache> = (entries.into_iter())
+        .map(|(name, size)| Cache {
+            names: vec![name],
+            size,
+        })
+        .collect();
+    if !rest.is_empty() {
+        caches.push(Cache {
+            size: rest.iter().map(|(_, size)| size).sum(),
+            names: rest.into_iter().map(|(name, _)| name).collect(),
+        });
+    }
+    caches
 }
 
 /// One runtime Flatpak calls unused.
@@ -213,7 +260,8 @@ impl Places {
         }
     }
 
-    /// Removes what `part` holds; for Flatpak only `confirmed`'s runtimes. One item that fails
+    /// Removes what `part` holds; for Flatpak only `confirmed`'s runtimes, and for the cache folder
+    /// only its entries. One item that fails
     /// does not stop the rest; the error is the first failure.
     pub fn clean(&self, part: Part, confirmed: &Found) -> io::Result<()> {
         match part {
@@ -223,11 +271,13 @@ impl Places {
             },
             Part::Thumbnails => {
                 let (fd, path) = self.thumbnails()?;
-                empty_folder(fd.as_fd(), &path, &[])
+                empty_folder(fd.as_fd(), &path, &[], &|_| true)
             }
             Part::Caches => {
                 let (fd, path) = self.cache()?;
-                empty_folder(fd.as_fd(), &path, &CACHES_KEEP.map(Path::new))
+                let names: HashSet<&OsStr> = confirmed.names().collect();
+                let keep = CACHES_KEEP.map(Path::new);
+                empty_folder(fd.as_fd(), &path, &keep, &|name| names.contains(name))
             }
             Part::Coredumps => Err(io::ErrorKind::PermissionDenied.into()),
             Part::Flatpak => match &self.flatpak {
@@ -235,6 +285,23 @@ impl Places {
                 None => Ok(()),
             },
         }
+    }
+
+    /// What is left of `confirmed` after a [`Places::clean`] of `part` that failed.
+    pub fn left(&self, part: Part, confirmed: &Found) -> u64 {
+        let stop = AtomicBool::new(false);
+        if part != Part::Caches {
+            return self.measure(part, &stop).size;
+        }
+        let names: HashSet<&OsStr> = confirmed.names().collect();
+        let Ok((_, path)) = self.cache() else {
+            return 0;
+        };
+        let keep = CACHES_KEEP.map(Path::new);
+        (entry_sizes(&path, &keep, &stop).iter())
+            .filter(|(name, _)| names.contains(name.as_os_str()))
+            .map(|(_, size)| size)
+            .sum()
     }
 
     fn cache(&self) -> io::Result<(OwnedFd, PathBuf)> {
@@ -296,9 +363,14 @@ impl Places {
                     true => &[][..],
                     false => &CACHES_KEEP.map(Path::new),
                 };
+                let entries = entry_sizes(&path, keep, stop);
                 Found {
-                    size: contents_size(&path, keep, stop),
+                    size: entries.iter().map(|(_, size)| size).sum(),
                     folder: Some(path),
+                    caches: match thumbnails {
+                        true => Vec::new(),
+                        false => caches(entries),
+                    },
                     ..Found::nothing(true)
                 }
             }
@@ -336,18 +408,19 @@ fn own_folder(uid: u32, at: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// The bytes on disk under folder `root`, `root`'s own entry and what [`empty_folder`] leaves for
-/// `keep` left out, a file with several links counted once. Links are not followed and drives
-/// mounted inside are not counted. Stops with what it has once `stop` is set.
-fn contents_size(root: &Path, keep: &[&Path], stop: &AtomicBool) -> u64 {
+/// The bytes on disk each entry of folder `root` takes, what [`empty_folder`] leaves for `keep`
+/// left out, a file with several links counted once. Links are not followed and drives mounted
+/// inside are not counted. Stops with what it has once `stop` is set.
+fn entry_sizes(root: &Path, keep: &[&Path], stop: &AtomicBool) -> Vec<(OsString, u64)> {
     let keep: Vec<PathBuf> = keep.iter().map(|k| root.join(k)).collect();
+    let mut sizes: Vec<(OsString, u64)> = Vec::new();
     let Ok(top) = std::fs::symlink_metadata(root) else {
-        return 0;
+        return sizes;
     };
-    let mut total = 0u64;
     let mut linked = HashSet::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
+    // Each folder with the index in `sizes` of the entry it is under; None for `root`.
+    let mut stack = vec![(root.to_path_buf(), None)];
+    while let Some((dir, under)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             break;
         }
@@ -363,29 +436,45 @@ fn contents_size(root: &Path, keep: &[&Path], stop: &AtomicBool) -> u64 {
             let Ok(m) = e.metadata() else {
                 continue;
             };
-            if m.dev() != top.dev() || (m.nlink() > 1 && !m.is_dir() && !linked.insert(m.ino())) {
+            if m.dev() != top.dev() {
+                continue;
+            }
+            let entry = under.unwrap_or_else(|| {
+                sizes.push((e.file_name(), 0));
+                sizes.len() - 1
+            });
+            if m.nlink() > 1 && !m.is_dir() && !linked.insert(m.ino()) {
                 continue;
             }
             if !holds_kept {
-                total = total.saturating_add(m.blocks() * 512);
+                let size = &mut sizes[entry].1;
+                *size = size.saturating_add(m.blocks() * 512);
             }
             if m.is_dir() {
-                stack.push(path);
+                stack.push((path, Some(entry)));
             }
         }
     }
-    total
+    sizes
 }
 
-/// Removes every entry of the folder open as `dir` (at `path`) but the paths `keep` in it and
-/// the folders above them, through [`erase_all_at`]: links go as links, mounted drives are
+/// Removes every entry `takes` picks by name of the folder open as `dir` (at `path`) but the paths
+/// `keep` in it and the folders above them, through [`erase_all_at`]: links go as links, mounted drives are
 /// refused, and a failure at any depth does not stop the rest. A link or a mounted drive where a
 /// folder above a kept path would be is left alone. Each entry that keeps something is logged
 /// once; the error is the first failure.
-fn empty_folder(dir: BorrowedFd, path: &Path, keep: &[&Path]) -> io::Result<()> {
+fn empty_folder(
+    dir: BorrowedFd,
+    path: &Path,
+    keep: &[&Path],
+    takes: &dyn Fn(&OsStr) -> bool,
+) -> io::Result<()> {
     let mut first = None;
     for (name, _) in entries_at(dir)? {
         let entry = OsStr::from_bytes(name.to_bytes());
+        if !takes(entry) {
+            continue;
+        }
         let at = path.join(entry);
         let below: Vec<&Path> = (keep.iter())
             .filter_map(|k| k.strip_prefix(entry).ok())
@@ -396,7 +485,7 @@ fn empty_folder(dir: BorrowedFd, path: &Path, keep: &[&Path]) -> io::Result<()> 
         if !below.is_empty() {
             if crate::ops::refuse_mount_point(&at).is_ok()
                 && let Ok(fd) = open_dir(dir, &name, false)
-                && let Err(e) = empty_folder(fd.as_fd(), &at, &below)
+                && let Err(e) = empty_folder(fd.as_fd(), &at, &below, &|_| true)
             {
                 first.get_or_insert(e);
             }

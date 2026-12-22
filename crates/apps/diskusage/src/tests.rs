@@ -481,15 +481,11 @@ fn the_box_after_a_removal_names_the_parts_that_failed() {
     let mut d = counted(&data);
     counted_cleanup(&mut d, cleanup_places(t.path()));
     let c = d.cleanup.as_ref().unwrap();
-    let mut parts: Vec<(Part, Found)> = (c.picked().into_iter())
-        .map(|(p, f)| (p, f.clone()))
-        .collect();
+    let mut parts = c.picked();
     let freed = parts.iter().map(|(_, f)| f.size).sum();
     let dumps = Found {
         size: 1 << 20,
-        removable: false,
-        folder: None,
-        items: Vec::new(),
+        ..Found::default()
     };
     parts.push((Part::Coredumps, dumps));
     d.clean_answered(parts, Some(0));
@@ -534,7 +530,7 @@ fn a_part_with_nothing_to_remove_greys_and_ok_waits_for_a_check() {
     assert!(!on(&c.form, cleanup::OK));
     assert!(c.picked().is_empty());
     let u = reprisekit::theme::TextUnits::new(26, 13);
-    let crash_row = u.len(68 + 2 + 3 * 17 + 8);
+    let crash_row = u.len(68 + 2 + 2 * 17 + 8);
     assert!(c.greyed(Part::Coredumps));
     assert!(
         c.point(u.len(40), crash_row, u),
@@ -587,6 +583,116 @@ fn the_parts_list_checks_rows_by_keyboard_and_describes_the_picked_one() {
     );
 }
 
+/// Clean Up over a cache folder of two programs, `browser` the larger.
+fn two_caches(root: &Path) -> (PathBuf, DiskUsage) {
+    let data = root.join("data");
+    fs::create_dir(&data).unwrap();
+    let mut d = counted(&data);
+    let places = cleanup_places(root);
+    let cache = root.join("cache");
+    fs::remove_file(cache.join("blob")).unwrap();
+    for (name, kib) in [("browser", 64), ("shaders", 16)] {
+        fs::create_dir(cache.join(name)).unwrap();
+        fs::write(cache.join(name).join("a"), vec![1u8; kib * 1024]).unwrap();
+    }
+    counted_cleanup(&mut d, places);
+    (cache, d)
+}
+
+#[test]
+fn a_cache_named_as_the_others_is_quoted_and_a_long_name_ends_in_an_ellipsis() {
+    use reprisefs::cleanup::Cache;
+    let t = tempfile::tempdir().unwrap();
+    let mut c = Cleanup::new(cleanup_places(t.path()), 1, false);
+    let cache = |names: &[&str]| Cache {
+        names: names.iter().map(|n| n.into()).collect(),
+        size: 2048,
+    };
+    let caches = vec![
+        cache(&["Other caches"]),
+        cache(&[&"x".repeat(60)]),
+        cache(&[&"y".repeat(61)]),
+        cache(&["a", "b"]),
+    ];
+    for part in [Part::RecycleBin, Part::Thumbnails] {
+        c.found(part, Found::default());
+    }
+    let found = Found {
+        size: 8192,
+        removable: true,
+        caches,
+        ..Found::default()
+    };
+    c.found(Part::Caches, found);
+    toggle(&mut c, "Program caches");
+    let text = c.confirm_text();
+    let lines: Vec<&str> = text.lines().skip(3).collect();
+    assert_eq!(
+        lines,
+        [
+            "- 'Other caches': 2.00 KB".to_string(),
+            format!("- '{}': 2.00 KB", "x".repeat(60)),
+            format!("- '{}\u{2026}': 2.00 KB", "y".repeat(59)),
+            "- Other caches: 2.00 KB".to_string(),
+        ]
+    );
+}
+
+/// Checks or unchecks Clean Up's row `label`, as Space does.
+fn toggle(c: &mut Cleanup, label: &str) {
+    let Some(form::Control::ListBox { list, .. }) =
+        c.form.item_mut("parts").map(|i| &mut i.control)
+    else {
+        panic!("the parts list");
+    };
+    let i = list.items.iter().position(|t| t == label).expect(label);
+    list.toggle(i);
+    c.sync();
+}
+
+#[test]
+fn one_programs_cache_goes_and_the_others_stay() {
+    let t = tempfile::tempdir().unwrap();
+    let (cache, mut d) = two_caches(t.path());
+    let c = d.cleanup.as_mut().unwrap();
+    for other in ["Recycle Bin", "Thumbnails", "Cache: shaders"] {
+        toggle(c, other);
+    }
+    let text = c.confirm_text();
+    let lines: Vec<&str> = text.lines().skip(2).collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].starts_with(&format!("Program caches ({}): ", cache.display())));
+    assert!(lines[1].starts_with("- 'shaders': "), "{text}");
+    d.ask_clean();
+    let parts = d.clean_ask.close().unwrap();
+    d.clean_answered(parts, Some(0));
+    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+    assert!(!cache.join("shaders").exists());
+    assert!(cache.join("browser/a").exists());
+}
+
+#[test]
+fn program_caches_check_sets_every_caches_and_tells_whether_all_are() {
+    let t = tempfile::tempdir().unwrap();
+    let (_, mut d) = two_caches(t.path());
+    let c = d.cleanup.as_mut().unwrap();
+    let on = |c: &Cleanup| {
+        c.picked()
+            .iter()
+            .map(|(_, f)| f.caches.len())
+            .sum::<usize>()
+    };
+    assert_eq!((c.checked(Part::Caches), on(c)), (false, 0));
+    toggle(c, "Program caches");
+    assert_eq!((c.checked(Part::Caches), on(c)), (true, 2));
+    toggle(c, "Cache: browser");
+    assert_eq!((c.checked(Part::Caches), on(c)), (false, 1));
+    toggle(c, "Cache: browser");
+    assert_eq!((c.checked(Part::Caches), on(c)), (true, 2));
+    toggle(c, "Program caches");
+    assert_eq!((c.checked(Part::Caches), on(c)), (false, 0));
+}
+
 #[test]
 fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
     use reprisefs::cleanup::Found;
@@ -600,10 +706,8 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         c.found(
             p,
             Found {
-                size: 0,
                 removable: true,
-                folder: None,
-                items: Vec::new(),
+                ..Found::default()
             },
         );
     }
@@ -618,8 +722,8 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         Found {
             size: 2048,
             removable: true,
-            folder: None,
             items: vec![runtime],
+            ..Found::default()
         },
     );
     assert!(!c.checked(Part::Flatpak), "runtimes wait for a check");
@@ -652,8 +756,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
     let found = |size: u64, removable: bool| Found {
         size,
         removable,
-        folder: None,
-        items: Vec::new(),
+        ..Found::default()
     };
     [Interface::Classic, Interface::Blue, Interface::Glass]
         .into_iter()
@@ -663,7 +766,20 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
             let mut box_ = Cleanup::new(places.clone(), 1, banded);
             box_.found(Part::RecycleBin, found(48 << 20, true));
             box_.found(Part::Thumbnails, found(12 << 20, true));
-            box_.found(Part::Caches, found(1536 << 20, true));
+            let cache = |name: &str, size| reprisefs::cleanup::Cache {
+                names: vec![name.into()],
+                size,
+            };
+            let caches = Found {
+                caches: vec![
+                    cache("mozilla", 1200 << 20),
+                    cache("mesa_shader_cache", 300 << 20),
+                    cache("fontconfig", 30 << 20),
+                    cache("pip", 6 << 20),
+                ],
+                ..found(1536 << 20, true)
+            };
+            box_.found(Part::Caches, caches);
             box_.found(Part::Coredumps, found(300 << 20, false));
             box_.found(Part::Flatpak, found(0, true));
             let size = cleanup::client(box_.parts.len(), banded);
