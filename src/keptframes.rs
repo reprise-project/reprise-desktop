@@ -10,6 +10,8 @@ use crate::windowrules::Remembered;
 pub const APPS_MAX: usize = 200;
 /// The most sets of screens kept; the one stored to least recently goes first.
 pub const SETS_MAX: usize = 16;
+/// The longest key kept, bytes: a file name's most, so any app id a `.desktop` file can carry fits.
+pub const KEY_MAX: usize = 255;
 /// The smallest size kept: under it is a placeholder a program maps for a moment before its main
 /// window (a 75x32 one), not a size anyone chose.
 pub const MIN_SIZE: (i32, i32) = (100, 50);
@@ -38,8 +40,8 @@ impl KeptFrames {
         }
     }
 
-    /// What `text` keeps; an entry that does not read or is under [`MIN_SIZE`] is dropped, the
-    /// rest stay.
+    /// What `text` keeps; an entry that does not read, is under [`MIN_SIZE`] or has a key past
+    /// [`KEY_MAX`] is dropped, the rest stay.
     pub fn parse(path: PathBuf, text: &str) -> KeptFrames {
         let mut k = KeptFrames::empty(path);
         let table: toml::Table = match toml::from_str(text) {
@@ -56,6 +58,7 @@ impl KeptFrames {
                 continue;
             };
             let apps: BTreeMap<String, Stamped> = (apps.into_iter())
+                .filter(|(app, _)| app.len() <= KEY_MAX)
                 .filter_map(|(app, v)| {
                     let toml::Value::Table(mut t) = v else {
                         return None;
@@ -79,9 +82,10 @@ impl KeptFrames {
     }
 
     /// Keeps `frame` for `app` under `set`, as the most recent; whether the file needs writing.
-    /// A frame under [`MIN_SIZE`] leaves the kept one as it is.
+    /// A frame under [`MIN_SIZE`] leaves the kept one as it is, and a key past [`KEY_MAX`] is not
+    /// kept.
     pub fn store(&mut self, set: &str, app: &str, frame: Remembered) -> bool {
-        if !worth_keeping(&frame) {
+        if !worth_keeping(&frame) || app.len() > KEY_MAX {
             return false;
         }
         let newest = self.newest_in(set);

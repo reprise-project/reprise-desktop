@@ -338,6 +338,7 @@ fn unpatch(path: &Path, name: &str) {
         if table.remove(name).is_none() {
             return Ok(text.to_string());
         }
+        drop_unread(&mut table);
         toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
     });
     if let Err(e) = edited {
@@ -544,11 +545,18 @@ fn patch(path: &Path, keys: toml::Table) {
     let edited = repriseconf::edit_or_reset(path, |text| {
         let mut table: toml::Table = toml::from_str(text).unwrap_or_default();
         table.extend(keys);
+        drop_unread(&mut table);
         toml::to_string(&table).map_err(|e| log::warn!("state: could not serialize: {e}"))
     });
     if let Err(e) = edited {
         log::warn!("state: could not write {}: {e}", path.display());
     }
+}
+
+/// Takes out an older build's window places, which nothing reads: `windows.toml` (`keptframes`)
+/// holds them. Every other key stays, also one this build does not know.
+fn drop_unread(table: &mut toml::Table) {
+    table.remove("window_geometry");
 }
 
 enum Job {
@@ -1044,6 +1052,35 @@ desktop = 2
             table["run_history"],
             toml::Value::Array(vec!["calc".into()])
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_next_write_drops_the_old_window_places_and_keeps_every_other_key() {
+        let dir = scratch("window-places");
+        let path = dir.join("state.toml");
+        let old = "run_history = [\"calc\"]\nnot_known_here = 7\nslideshow_picture = \"/p/a.png\"\n\
+                   [window_geometry.\"org.example.A\"]\nx = 1\ny = 2\n\
+                   [desktop_positions]\n\"Old\" = [9, 9]\n";
+        let read = || std::fs::read_to_string(&path).unwrap();
+        let mut want: toml::Table = toml::from_str(old).unwrap();
+        want.remove("window_geometry");
+
+        std::fs::write(&path, old).unwrap();
+        unpatch(&path, "absent");
+        assert_eq!(read(), old, "nothing to take out writes nothing");
+        patch(
+            &path,
+            toml::Table::from_iter([("screen_locked".to_string(), true.into())]),
+        );
+        want.insert("screen_locked".into(), true.into());
+        assert_eq!(toml::from_str::<toml::Table>(&read()).unwrap(), want);
+
+        std::fs::write(&path, old).unwrap();
+        unpatch(&path, "slideshow_picture");
+        want.remove("screen_locked");
+        want.remove("slideshow_picture");
+        assert_eq!(toml::from_str::<toml::Table>(&read()).unwrap(), want);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

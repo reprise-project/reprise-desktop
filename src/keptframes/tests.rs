@@ -58,6 +58,20 @@ fn the_least_recently_stored_app_goes_past_the_cap() {
 }
 
 #[test]
+fn a_key_longer_than_a_file_name_is_neither_kept_nor_read_back() {
+    let (most, over) = ("a".repeat(KEY_MAX), "a".repeat(KEY_MAX + 1));
+    let mut k = kept();
+    assert!(k.store("s", &most, frame(1)));
+    assert!(!k.store("s", &over, frame(1)), "nothing to write");
+    assert!(k.get("s", &most).is_some() && k.get("s", &over).is_none());
+    let older = k.text().replace(&most, &over);
+    let text = format!("{}{}", k.text(), older.replace("[s.", "[t."));
+    let k = KeptFrames::parse(PathBuf::from("/nowhere"), &text);
+    assert!(k.get("s", &most).is_some());
+    assert!(k.get("t", &over).is_none(), "an older build's entry goes");
+}
+
+#[test]
 fn the_set_stored_to_least_recently_goes_past_the_cap() {
     let mut k = kept();
     for i in 0..=SETS_MAX {
