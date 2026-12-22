@@ -39,6 +39,14 @@ fn a_folder_picker_labels_its_name_field_folder() {
 }
 
 #[test]
+fn only_a_save_labels_its_folder_list_save_in() {
+    let lookin = |mode| multi(mode, false).labels().lookin.into_owned();
+    assert_eq!(lookin(DlgMode::Save), "Save &in:");
+    assert_eq!(lookin(DlgMode::Open), "Look &in:");
+    assert_eq!(lookin(DlgMode::Folder), "Look &in:");
+}
+
+#[test]
 fn folder_mode_accepts_the_selected_subfolder_from_the_button() {
     let mut d = multi(DlgMode::Folder, false);
     d.click(R, entry_hit(0), Mods::default());

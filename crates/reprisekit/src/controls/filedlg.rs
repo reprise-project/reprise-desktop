@@ -152,8 +152,11 @@ pub struct Fields {
 pub const CLIENT: (i32, i32) = (555, 451);
 
 const MARGIN: i32 = 6;
-fn lookin_label() -> String {
-    tr!("filedlg-look-in")
+fn lookin_label(mode: DlgMode) -> String {
+    match mode {
+        DlgMode::Save => tr!("filedlg-save-in"),
+        DlgMode::Open | DlgMode::Folder => tr!("filedlg-look-in"),
+    }
 }
 
 /// The name field's label: a folder picker names a folder.
@@ -206,8 +209,10 @@ pub fn key_around<'a>(label: impl Into<Cow<'a, str>>, taken: &[char]) -> Cow<'a,
     out.into()
 }
 
-/// Label text x: "Look in:" at 55, "File name:" and "Files of type:" at 102.
+/// Label text x: "Look in:" at 55, the wider "Save in:" at 52, "File name:" and
+/// "Files of type:" at 102.
 const LOOKIN_LABEL_X: i32 = 55;
+const SAVEIN_LABEL_X: i32 = 52;
 pub const ROW_LABEL_X: i32 = 102;
 /// How far the File name label's text box sits below its field's top;
 /// the Look in and Files of type labels sit 1 and 2 px higher.

@@ -208,6 +208,7 @@ printpreview-drawing = Drawing the page...
 
 ## The file dialog
 filedlg-look-in = Look &in:
+filedlg-save-in = Save &in:
 filedlg-file-name = File &name:
 filedlg-folder = &Folder:
 filedlg-file-type = Files of &type:
