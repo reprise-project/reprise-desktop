@@ -42,7 +42,8 @@ use repriseapp::keys::{dialog_key, form_clipboard, form_input, sheet_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_LEFT, Child, Ctx, DropForm, Event, PointerInput, Reader, Reply, WinId};
 use reprisebus::airplane::Mode;
-use reprisefs::program::{Asked, Confirm};
+use reprisebus::instance::Handoff;
+use reprisefs::program::{Asked, Confirm, Question};
 use reprisefs::props::Opening;
 use reprisekit::access::Tree;
 use reprisekit::controls::msgbox::Fields;
@@ -61,6 +62,14 @@ const REMOVE: WinId = WinId::named("remove");
 const RUN: WinId = WinId::named("run");
 
 const OFFER: WinId = WinId::named("offer");
+
+/// A received file whose program runs it, and the question its box asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Received {
+    path: PathBuf,
+    open: Opening,
+    question: Question,
+}
 
 struct BtApp {
     tray: Option<reprisetray::TrayHandle>,
@@ -88,7 +97,9 @@ struct BtApp {
     /// Received files by their balloon's tag, for its Open and Show in Folder.
     received: HashMap<u32, PathBuf>,
     /// Run or Cancel before a received file opens in the program that runs it.
-    run: Asks<Opening>,
+    run: Asks<Received>,
+    /// The Run picks waiting for their launch tokens, oldest first.
+    running: VecDeque<Received>,
     next_tag: u32,
     icons: icons::Icons,
     /// Devices with an unfinished Connect not yet shown connected; no second Connect goes out.
@@ -133,6 +144,7 @@ impl BtApp {
             offer_queue: VecDeque::new(),
             received: HashMap::new(),
             run: Asks::new(RUN),
+            running: VecDeque::new(),
             next_tag: 0,
             icons: icons::Icons::new(),
             connecting: HashSet::new(),
@@ -1149,12 +1161,12 @@ impl BtApp {
     /// Asks Run or Cancel, Cancel the default, before the received file at `path` opens as
     /// `open` says.
     fn ask_run(&mut self, path: &std::path::Path, open: Opening, ctx: &mut Ctx) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let buttons = Asked::Typed.buttons();
+        let question = Question::new(path, Asked::Typed);
+        let buttons = question.asked.buttons();
         let b = MsgBox::new(
             reprisefs::program::ask_title(),
             Fields {
-                text: Asked::Typed.text(&name),
+                text: question.text(path),
                 icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
                 default: buttons.len() - 1,
                 buttons,
@@ -1162,7 +1174,15 @@ impl BtApp {
                 ..Default::default()
             },
         );
-        self.run.ask(b, open);
+        let path = path.to_path_buf();
+        self.run.ask(
+            b,
+            Received {
+                path,
+                open,
+                question,
+            },
+        );
     }
 
     fn run_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -1170,14 +1190,33 @@ impl BtApp {
         match self.run.event(win, &ev, &text, &forms) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
-            Answer::Closed(open, Some(0)) => Reply {
-                spawn: vec![open.argv],
-                spawn_app: open.app.map(|a| a.app_id()),
-                spawn_dir: open.dir,
-                ..Reply::redraw_all()
-            },
+            Answer::Closed(received, Some(0)) => {
+                self.running.push_back(received);
+                Reply {
+                    handoffs: 1,
+                    ..Reply::redraw_all()
+                }
+            }
             Answer::Closed(_, _) => Reply::redraw_all(),
         }
+    }
+
+    /// Starts the oldest Run pick with `handoff`, while the file is still the one its box showed.
+    fn run_received(&mut self, handoff: &Handoff) -> Reply {
+        let Some(received) = self.running.pop_front() else {
+            return Reply::none();
+        };
+        if let Err(e) = received.question.answered().holds(&received.path) {
+            log::warn!("run {}: {e}", received.path.display());
+            let name = received.path.file_name().unwrap_or_default();
+            let name = name.to_string_lossy();
+            let text = reprisefs::program::run_failed_text(&name, &e);
+            let title = reprisefs::program::ask_title();
+            self.error.show(&title, text, self.error_icon.clone());
+            return Reply::redraw_all();
+        }
+        repriseapp::spawn_opening(&received.open, handoff);
+        Reply::none()
     }
 
     fn error_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -1269,6 +1308,9 @@ impl App for BtApp {
             let reply = self.wake(ctx);
             self.withdraw_orphans();
             return reply;
+        }
+        if let Event::Handoff(handoff) = &ev {
+            return self.run_received(handoff);
         }
         let clip = form_clipboard(self.focused_edit(win), &ev);
         let mut reply = match win {
@@ -2595,16 +2637,26 @@ mod tests {
     }
 
     #[test]
-    fn the_run_question_starts_on_cancel_and_run_opens_the_file_in_its_program() {
+    fn the_run_question_starts_on_cancel_and_run_opens_only_the_file_it_showed() {
+        let dir = std::env::temp_dir().join(format!("reprise-bt-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("setup.exe");
+        std::fs::write(&path, "MZ").unwrap();
+        let ran = dir.join("ran");
         let mut ctx = test_ctx();
         let mut a = app();
-        let path = std::path::Path::new("/home/u/Downloads/setup.exe");
         let open = Opening {
-            argv: vec!["wine".into(), path.into()],
-            app: Some("winex.desktop".parse().unwrap()),
+            argv: vec!["touch".into(), ran.clone().into()],
+            app: None,
             dir: None,
         };
-        a.ask_run(path, open.clone(), &mut ctx);
+        let pick_run = |a: &mut BtApp, ctx: &mut Ctx| {
+            a.ask_run(&path, open.clone(), ctx);
+            let win = a.run.win().expect("its window");
+            a.event(win, key(u32::from('r'), true), ctx)
+        };
+        a.ask_run(&path, open.clone(), &mut ctx);
         let (b, _) = a.run.up().expect("the question is up");
         assert_eq!(b.title, "Open File");
         assert_eq!(b.fields.buttons, ["&Run", "Cancel"]);
@@ -2613,15 +2665,30 @@ mod tests {
         let win = a.run.win().expect("its window");
         assert!(a.children().iter().any(|c| c.id == win));
         let reply = a.event(win, key(keysym::RETURN, false), &mut ctx);
-        assert!(reply.spawn.is_empty(), "Enter cancels");
+        assert_eq!(reply.handoffs, 0, "Enter cancels");
         assert!(a.run.is_empty());
 
-        a.ask_run(path, open.clone(), &mut ctx);
-        let win = a.run.win().expect("its window");
-        let reply = a.event(win, key(u32::from('r'), true), &mut ctx);
-        assert_eq!(reply.spawn, [open.argv], "Alt+R runs it");
-        assert_eq!(reply.spawn_app, open.app.map(|id| id.app_id()));
+        let reply = pick_run(&mut a, &mut ctx);
+        assert_eq!(reply.handoffs, 1, "Alt+R asks for a token");
         assert!(a.run.is_empty());
+        // Past the change time's granularity.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, "MZ swapped").unwrap();
+        let handoff = || Event::Handoff(Handoff::default());
+        a.event(repriseapp::MAIN, handoff(), &mut ctx);
+        let refused = a.error.shown().expect("the box says so");
+        assert!(refused.fields.text.contains("setup.exe"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!ran.exists(), "a file swapped under the box does not start");
+
+        pick_run(&mut a, &mut ctx);
+        a.event(repriseapp::MAIN, handoff(), &mut ctx);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !ran.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(ran.exists(), "the file it showed starts");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
