@@ -2,17 +2,22 @@
 //! ([`orient::turned_jpeg`]), so nothing is coded again. Any other file is left as it is and named.
 
 use crate::orient::{self, Orient, Stuck};
+use crate::progress;
 use crate::undo::{Changed, Fnv, Replaced, Since, Stamp, Undoable};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
+use std::collections::HashSet;
 use std::fs::{File, Metadata};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 /// The largest JPEG read to turn it.
 const MAX_FILE: u64 = 512 << 20;
+
+/// How much of a picture is read or written between two steps of its job.
+const STEP: usize = 1 << 20;
 
 /// How much later than the picture it replaces a turned one is dated at least: caches tell the two
 /// apart by whole seconds, and FAT keeps every other one.
@@ -51,7 +56,7 @@ impl std::fmt::Display for NotTurned {
     }
 }
 
-/// What [`turn_all`] did: an undo entry per file it turned and the files that replaced, for
+/// What a Rotate did: an undo entry per file it turned and the files that replaced, for
 /// [`crate::undo::SharedUndo::push_turned`], and the files it left alone.
 #[derive(Debug, Default)]
 pub struct Turned {
@@ -60,45 +65,39 @@ pub struct Turned {
     pub left: Vec<(PathBuf, NotTurned)>,
 }
 
-/// Held over a whole batch: a second batch on the same files, or an Undo, starts from what the
-/// first one wrote, so the undo entries come off in the order they went on.
-fn one_at_a_time() -> MutexGuard<'static, ()> {
-    static TURNING: Mutex<()> = Mutex::new(());
-    TURNING.lock().unwrap_or_else(PoisonError::into_inner)
+/// The files one Rotate has turned or left, by their real paths, so two names of a file turn it
+/// once.
+pub type Seen = Arc<Mutex<HashSet<PathBuf>>>;
+
+/// Turns the picture `path` a quarter, clockwise when `cw`; a link turns its target. None when
+/// `seen` holds that file already.
+pub(crate) fn turn_once(
+    path: &Path,
+    cw: bool,
+    seen: &Seen,
+) -> Result<Option<(Undoable, Replaced)>, NotTurned> {
+    let real = std::fs::canonicalize(path)?;
+    // The name the folder shows it under, which older undo entries know it by.
+    let at = match path.is_symlink() {
+        true => real.clone(),
+        false => path.to_path_buf(),
+    };
+    let fresh = (seen.lock().unwrap_or_else(PoisonError::into_inner)).insert(real);
+    fresh.then(|| turn(&at, cw, None)).transpose()
 }
 
-/// Turns each picture in `paths` a quarter, clockwise when `cw`; a link turns its target, and a
-/// file named twice turns once. Blocks on the files.
-pub fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
-    let _held = one_at_a_time();
-    let mut out = Turned::default();
-    let mut seen = std::collections::HashSet::new();
-    for path in paths {
-        let done = (std::fs::canonicalize(path).map_err(NotTurned::Io)).and_then(|real| match seen
-            .insert(real.clone())
-        {
-            true => turn(&real, cw, None).map(Some),
-            false => Ok(None),
-        });
-        match done {
-            Ok(done) => {
-                let (undo, replaced) = done.unzip();
-                out.undos.extend(undo);
-                out.replaced.extend(replaced);
-            }
-            Err(why) => {
-                log::warn!("rotate {}: {why}", path.display());
-                out.left.push((path.clone(), why));
-            }
-        }
+impl Turned {
+    /// Adds a picture the job turned ([`turn_once`]).
+    pub fn turned(&mut self, done: Option<(Undoable, Replaced)>) {
+        let (undo, replaced) = done.unzip();
+        self.undos.extend(undo);
+        self.replaced.extend(replaced);
     }
-    out
 }
 
 /// Reverses a turn that left `path` holding bytes of the fingerprint `left`: what reverses it
 /// again. A file changed since is refused.
 pub(crate) fn turn_back(path: &Path, cw: bool, left: u64) -> io::Result<(Undoable, Replaced)> {
-    let _held = one_at_a_time();
     turn(path, !cw, Some(left)).map_err(|why| match why {
         NotTurned::Io(e) => e,
         NotTurned::Changed => Changed::error(path, Since::Turned, false),
@@ -109,7 +108,7 @@ pub(crate) fn turn_back(path: &Path, cw: bool, left: u64) -> io::Result<(Undoabl
 /// Turns the JPEG at `path`, only while its bytes have the fingerprint `was` when given.
 fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced), NotTurned> {
     let read = std::fs::metadata(path)?;
-    let bytes = crate::ops::read_regular(path, MAX_FILE)?;
+    let bytes = read_in_steps(path)?;
     if was.is_some_and(|was| was != fingerprint(&bytes)) {
         return Err(Changed::error(path, Since::Turned, false).into());
     }
@@ -130,17 +129,51 @@ fn turn(path: &Path, cw: bool, was: Option<u64>) -> Result<(Undoable, Replaced),
     Ok((undo, replaced))
 }
 
+/// The bytes of the file at `path`, holding while its job is paused; Interrupted once that is
+/// cancelled.
+fn read_in_steps(path: &Path) -> io::Result<Vec<u8>> {
+    let f = crate::ops::open_regular(path)?;
+    let too_large = || Err(io::ErrorKind::FileTooLarge.into());
+    let len = f.metadata()?.len();
+    if len > MAX_FILE {
+        return too_large();
+    }
+    // One byte past the bound tells a file that grew since.
+    let mut f = f.take(MAX_FILE + 1);
+    let mut bytes = Vec::with_capacity(len as usize);
+    loop {
+        hold()?;
+        if (&mut f).take(STEP as u64).read_to_end(&mut bytes)? == 0 {
+            break;
+        }
+    }
+    match bytes.len() as u64 > MAX_FILE {
+        true => too_large(),
+        false => Ok(bytes),
+    }
+}
+
+fn hold() -> io::Result<()> {
+    progress::current().map_or(Ok(()), |job| job.hold())
+}
+
 /// Writes `turned` over the picture at `path`, dated [`LATER`] than it at least, only while that is
-/// still the file `read` describes.
+/// still the file `read` describes and its job is not cancelled.
 fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, NotTurned> {
+    hold()?;
+    // After the hold, which lasts as long as a pause: a write in place checks nothing later.
     if !is_still(path, read) {
         return Err(NotTurned::Changed);
     }
     let mut changed = false;
     let was = Stamp::of(read);
     let mut left = was;
-    let written = crate::ops::write_document_with(path, |mut f: &File| {
-        f.write_all(turned)?;
+    let fill = |mut f: &File| {
+        // No pause from here on: a file written in place is half written meanwhile.
+        for part in turned.chunks(STEP) {
+            f.write_all(part)?;
+            progress::step();
+        }
         let least = read.modified()?.checked_add(LATER);
         if let Some(least) = least.filter(|least| SystemTime::now() < *least)
             && let Err(e) = f.set_modified(least)
@@ -148,16 +181,23 @@ fn write_over(path: &Path, read: &Metadata, turned: &[u8]) -> Result<Replaced, N
             log::debug!("date {}: {e}", path.display());
         }
         left = Stamp::of(&f.metadata()?);
+        f.sync_all()?;
         // Written in place, the file at `path` is `f` itself.
-        if left.id != was.id {
-            f.sync_all()?;
-            changed = !is_still(path, read);
+        if left.id == was.id {
+            return Ok(());
         }
-        match changed {
-            true => Err(io::Error::other("changed since it was read")),
+        changed = !is_still(path, read);
+        // A job that stood still past its deadline is cancelled and told as not responding: a call
+        // that returns after that replaces nothing.
+        let gone = progress::current().is_some_and(|job| job.cancelled());
+        match changed || gone {
+            true => Err(io::ErrorKind::Interrupted.into()),
             false => Ok(()),
         }
-    });
+    };
+    // A slow drive may hold any write, sync or rename longer than a file may stand still. The
+    // picture was read outside of this, so a read that hangs still ends the job at that deadline.
+    let written = progress::flushing(|| crate::ops::write_document_with(path, fill));
     match changed {
         true => Err(NotTurned::Changed),
         false => Ok(written.map(|()| Replaced {
@@ -190,6 +230,19 @@ pub fn left_box(left: &[(PathBuf, NotTurned)]) -> Option<(String, Message)> {
             .within(|items| tr!("not-turned", count = left.len(), items = items));
         (tr!("not-turned-title"), text)
     })
+}
+
+/// Turns each picture in `paths` as a Rotate job does.
+#[cfg(test)]
+fn turn_all(paths: &[PathBuf], cw: bool) -> Turned {
+    let (mut out, seen) = (Turned::default(), Seen::default());
+    for path in paths {
+        match turn_once(path, cw, &seen) {
+            Ok(done) => out.turned(done),
+            Err(why) => out.left.push((path.clone(), why)),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -563,6 +616,85 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"newer");
         let kept = std::fs::read_dir(t.path()).unwrap().count();
         assert_eq!(kept, 1, "no half-written copy stays");
+    }
+
+    #[test]
+    fn a_rotate_cancelled_while_it_writes_leaves_the_picture_and_no_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("a.jpg");
+        std::fs::write(&path, jpeg()).unwrap();
+        crate::ops::AFTER_STAT.set(Some(|_| progress::current().unwrap().cancel()));
+        let turned = progress::metered(&Default::default(), || {
+            turn_all(std::slice::from_ref(&path), true)
+        });
+        crate::ops::AFTER_STAT.set(None);
+        assert!(turned.undos.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), jpeg());
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_hard_linked_picture_cancelled_while_it_writes_is_written_to_the_end() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&a, jpeg()).unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        crate::ops::AFTER_STAT.set(Some(|_| progress::current().unwrap().cancel()));
+        let turned = progress::metered(&Default::default(), || {
+            turn_all(std::slice::from_ref(&a), true)
+        });
+        crate::ops::AFTER_STAT.set(None);
+        assert_eq!(turned.undos.len(), 1);
+        assert_eq!(
+            (facing(&a), facing(&b)),
+            (Some(Orient::CW), Some(Orient::CW))
+        );
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_hard_linked_picture_saved_while_its_rotate_is_paused_keeps_that_save() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.jpg", "b.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&a, jpeg()).unwrap();
+        std::fs::hard_link(&a, &b).unwrap();
+        let read = std::fs::metadata(&a).unwrap();
+        let meter = Arc::new(progress::Meter::default());
+        meter.set_paused(true);
+        let wrote = std::thread::scope(|s| {
+            let job = s.spawn(|| progress::metered(&meter, || write_over(&a, &read, b"turned")));
+            while !meter.parked() {
+                assert!(
+                    !job.is_finished(),
+                    "the write holds while its job is paused"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::fs::write(&b, "newer").unwrap();
+            meter.set_paused(false);
+            job.join().unwrap()
+        });
+        assert!(matches!(wrote, Err(NotTurned::Changed)), "{wrote:?}");
+        assert_eq!(std::fs::read(&a).unwrap(), b"newer");
+    }
+
+    #[test]
+    fn a_picture_is_written_under_the_longer_deadline_of_a_flush() {
+        let t = tempfile::tempdir().unwrap();
+        let [a, b, linked] = ["a.jpg", "b.jpg", "linked.jpg"].map(|n| t.path().join(n));
+        std::fs::write(&a, jpeg()).unwrap();
+        std::fs::write(&b, jpeg()).unwrap();
+        std::fs::hard_link(&b, &linked).unwrap();
+        let rest = || progress::current().unwrap().stirring().1;
+        crate::ops::AFTER_STAT.set(Some(|_| {
+            let rest = progress::current().unwrap().stirring().1;
+            assert_eq!(rest, progress::Rest::Flushing);
+        }));
+        progress::metered(&Default::default(), || {
+            assert_eq!(turn_all(&[a, b], true).undos.len(), 2);
+            assert_eq!(rest(), progress::Rest::No);
+        });
+        crate::ops::AFTER_STAT.set(None);
     }
 
     #[test]

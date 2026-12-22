@@ -562,6 +562,105 @@ fn rotate_turns_the_picked_jpegs_and_names_the_other_picture() {
     assert_eq!((facing("a.jpe"), facing("b.jpg")), (upright, upright));
 }
 
+/// Ctrl+Z before a Rotate ends takes that Rotate back, not the action before it; after one that
+/// turned nothing it takes back nothing.
+#[test]
+fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
+    let jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2];
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let [old, a] = ["old.jpg", "a.jpg"].map(|n| dir.path().join(n));
+    std::fs::write(&a, jpeg).expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.items[0].mime = Some("image/jpeg".into());
+    ex.sv.selection.set_only(Some(0));
+    ex.undos.push(reprisefs::undo::Undoable::Rename {
+        from: old.clone(),
+        to: a.clone(),
+        id: reprisefs::undo::file_id(&a),
+    });
+    ex.sync_undo();
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
+
+    ex.run(Command::Rotate(true), &mut ctx);
+    assert_eq!((ex.undo, ex.undo_entry), (None, None), "the row greys");
+    ex.run(Command::Undo, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::Rename)
+            && ex.redo == Some(reprisefs::undo::Label::Rotate)
+    });
+    let bytes = std::fs::read(&a).expect("still at its name");
+    assert_eq!(
+        reprisefs::orient::jpeg_exif(&bytes).and_then(reprisefs::orient::exif_facing),
+        Some(reprisefs::orient::Orient::UPRIGHT)
+    );
+
+    std::fs::write(&a, "no picture").expect("write");
+    ex.run(Command::Rotate(true), &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some() && !ex.busy());
+    assert!(a.exists() && !old.exists(), "the rename stays");
+}
+
+/// An explorer on a folder with a.jpg, renamed from old.jpg as its history's one entry, and b.jpg,
+/// no picture.
+fn renamed_picture(dir: &Path, ctx: &mut Ctx) -> Explorer {
+    let [old, a, b] = ["old.jpg", "a.jpg", "b.jpg"].map(|n| dir.join(n));
+    std::fs::write(&a, [0xff, 0xd8, 0xff, 0xda, 0, 2]).expect("write");
+    std::fs::write(&b, "no picture").expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.to_path_buf()), ctx);
+    for it in &mut ex.items {
+        it.mime = Some("image/jpeg".into());
+    }
+    ex.undos.push(reprisefs::undo::Undoable::Rename {
+        from: old,
+        id: reprisefs::undo::file_id(&a),
+        to: a,
+    });
+    ex.sync_undo();
+    ex
+}
+
+fn rotate_one(ex: &mut Explorer, name: &str, ctx: &mut Ctx) {
+    let i = (ex.items.iter().position(|it| it.name == name)).expect("listed");
+    ex.sv.selection.set_only(Some(i));
+    ex.run(Command::Rotate(true), ctx);
+}
+
+#[test]
+fn cancel_drops_the_undo_waiting_for_a_rotate() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = renamed_picture(dir.path(), &mut ctx);
+    let gone = dir.path().join("gone.txt");
+    std::fs::write(&gone, "text").expect("write");
+    let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+    let erase = crate::removing::PendingRemoval::delete(plan, None, String::new());
+    ex.remove(erase, &ctx);
+    rotate_one(&mut ex, "a.jpg", &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    assert_eq!(ex.after_rotate, Some(false));
+    ex.cancel_removals();
+    assert_eq!(ex.after_rotate, None);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
+    assert!(dir.path().join("a.jpg").exists(), "the rename stays");
+}
+
+#[test]
+fn undo_waits_past_a_rotate_that_turned_nothing_for_the_one_queued() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = renamed_picture(dir.path(), &mut ctx);
+    rotate_one(&mut ex, "b.jpg", &mut ctx);
+    rotate_one(&mut ex, "a.jpg", &mut ctx);
+    ex.run(Command::Undo, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo == Some(reprisefs::undo::Label::Rename)
+            && ex.redo == Some(reprisefs::undo::Label::Rotate)
+    });
+}
+
 /// Set as Desktop Background writes the picture into the config off the loop; a config it cannot
 /// write raises a box.
 #[test]

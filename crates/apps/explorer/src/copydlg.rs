@@ -319,10 +319,11 @@ impl Explorer {
         }
     }
 
-    /// Cancel: the running removal stops at its next file and the ones queued behind it never
-    /// start.
+    /// Cancel: the running removal stops at its next file, and the ones queued behind it and an
+    /// Undo or Redo waiting for a Rotate never start.
     pub(crate) fn cancel_removals(&mut self) {
         self.remove_queue.clear();
+        self.after_rotate = None;
         if let Some(r) = &self.removing {
             r.progress.meter.cancel();
         }
@@ -370,6 +371,7 @@ fn holds_off(kind: Kind) -> String {
         Kind::Extract => tr!("copy-holds-off-extracting-files"),
         Kind::Compress => tr!("copy-holds-off-compressing-files"),
         Kind::Shortcut => tr!("copy-holds-off-creating-shortcuts"),
+        Kind::Rotate => tr!("copy-holds-off-rotating-pictures"),
         Kind::Password(lock) => tr!("copy-holds-off-password", doing = lock.word()),
     }
 }
