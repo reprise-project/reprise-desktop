@@ -30,6 +30,8 @@ use crate::{
     waterview::Stepped,
 };
 
+use reprisescene::SurfacePass;
+
 use super::feedback;
 use super::gamma::{Gamma, flush_gamma};
 use super::links::retrain_link;
@@ -1131,13 +1133,25 @@ fn callbacks_done(state: &mut State, head: Head) {
     };
     s.pace.last_done = Some(std::time::Instant::now());
     let output = s.output.clone();
-    send_frame_callbacks(state, &output);
+    let off = s.hw.off;
+    let pass = state.scene.surface_pass(&output);
+    if !off
+        && let Some(b) = state.backend.as_mut()
+        && b.session.is_active()
+    {
+        (b.shm_textures).upload_shown(&mut b.renderer, |s| pass.draws(s));
+    }
+    send_pass_callbacks(state, &output, &pass);
 }
 
 pub(crate) fn send_frame_callbacks(state: &mut State, output: &Output) {
-    let now = state.now();
     let pass = state.scene.surface_pass(output);
-    (state.scene).send_frames(&pass, now, Some(Duration::from_secs(1)));
+    send_pass_callbacks(state, output, &pass);
+}
+
+fn send_pass_callbacks(state: &mut State, output: &Output, pass: &SurfacePass) {
+    let now = state.now();
+    (state.scene).send_frames(pass, now, Some(Duration::from_secs(1)));
     crate::surfaceproto::frame_done(state, output);
     if let smithay::input::pointer::CursorImageStatus::Surface(s) = &state.cursor {
         let at = state.pointer_location();
