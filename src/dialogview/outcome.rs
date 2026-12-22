@@ -1,6 +1,5 @@
 use crate::compositor::State;
 use crate::dialog::Outcome;
-use reprisefs::program::Confirm;
 
 impl State {
     pub(crate) fn apply_dialog(&mut self, outcome: Outcome) {
@@ -83,17 +82,31 @@ impl State {
                 self.close_dialog();
                 self.end_program(proc);
             }
-            Outcome::Script { path, run, program } => {
+            Outcome::Script {
+                path,
+                run,
+                program,
+                how,
+            } => {
                 self.close_dialog();
                 match run {
-                    Some(open) => self.run_program(&path, program, open, Confirm::Skip),
+                    Some(open) => self.run_program(&path, program, open, how),
                     None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
                 }
             }
-            Outcome::OpenRunnable { path, with, recent } => {
+            Outcome::OpenRunnable {
+                path,
+                with,
+                recent,
+                how,
+            } => {
                 self.close_dialog();
                 let with = with.and_then(|id| self.app_index.iter().find(|a| a.id == id).cloned());
-                self.open_document(&path, with, Confirm::Skip, recent);
+                self.open_document(&path, with, how, recent);
+            }
+            Outcome::AllowRun { path, open, shown } => {
+                self.close_dialog();
+                self.allow_and_run(path, open, shown);
             }
             Outcome::Launcher { path, allow } => {
                 self.close_dialog();

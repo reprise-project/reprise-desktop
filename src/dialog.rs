@@ -413,18 +413,27 @@ pub enum Outcome {
     PowerAnyway(crate::sessionend::Again),
     Notice(Box<Dialog>),
     /// The run question's answer for the `program` file at `path`: run it (a script as `run`
-    /// says), or (None) open it in Notepad.
+    /// says) while `how` holds, or (None) open it in Notepad.
     Script {
         path: std::path::PathBuf,
         run: Option<reprisefs::program::ScriptOpen>,
         program: reprisefs::program::Program,
+        how: reprisefs::program::Confirm,
     },
-    /// The run question's Run for a file its type's program runs: open it in `with` (a desktop
-    /// entry id), else its default program, into the recent files with `recent`.
+    /// The run question's Run for a file its type's program runs: open it, while `how` holds, in
+    /// `with` (a desktop entry id), else its default program, into the recent files with `recent`.
     OpenRunnable {
         path: std::path::PathBuf,
         with: Option<reprisefs::apps::DesktopId>,
         recent: bool,
+        how: reprisefs::program::Confirm,
+    },
+    /// Allow and Run on the program at `path`, which lacks the execute bit: set it and run the
+    /// file, a script as `open` says, while it is the file `shown`.
+    AllowRun {
+        path: std::path::PathBuf,
+        open: reprisefs::program::ScriptOpen,
+        shown: reprisefs::program::Shown,
     },
     /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),

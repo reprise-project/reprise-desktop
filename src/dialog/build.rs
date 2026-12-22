@@ -383,19 +383,20 @@ impl Dialog {
         self.title = tr!("dlg-end-program-title", program = program);
     }
 
-    /// The question before the `program` file at `path` runs (`confirm_scripts`); Run remembers
-    /// the pick and runs a script as `open` says.
+    /// The question `q` before the `program` file at `path` runs (`confirm_scripts`); Run runs a
+    /// script as `open` says.
     pub fn ask_run(
         path: std::path::PathBuf,
         open: reprisefs::program::ScriptOpen,
         program: reprisefs::program::Program,
+        q: &reprisefs::program::Question,
     ) -> Dialog {
-        use reprisefs::program::{Asked, Program};
-        let asked = Asked::of(program);
+        use reprisefs::program::Program;
         let script = |run| Outcome::Script {
             path: path.clone(),
             run,
             program,
+            how: q.answered(),
         };
         let is_script = program == Program::Script;
         let mut answers = vec![script(Some(open))];
@@ -404,23 +405,56 @@ impl Dialog {
         }
         answers.push(Outcome::Close);
         let default = if is_script { 0 } else { answers.len() - 1 };
-        Dialog::run_question(&path, asked, answers, default)
+        Dialog::run_question(&path, q, answers, default)
     }
 
-    /// The question before `path`, which its type's program runs, opens in `with` (a desktop
+    /// The question `q` before `path`, which its type's program runs, opens in `with` (a desktop
     /// entry id) or its default program; Run remembers the pick, Cancel is the default.
     pub fn ask_open(
         path: std::path::PathBuf,
         with: Option<reprisefs::apps::DesktopId>,
         recent: bool,
+        q: &reprisefs::program::Question,
     ) -> Dialog {
         let run = Outcome::OpenRunnable {
             path: path.clone(),
             with,
             recent,
+            how: q.answered(),
         };
-        let asked = reprisefs::program::Asked::Typed;
-        Dialog::run_question(&path, asked, vec![run, Outcome::Close], 1)
+        Dialog::run_question(&path, q, vec![run, Outcome::Close], 1)
+    }
+
+    /// The question `q` before the program at `path` gets the execute bit it lacks and runs, a
+    /// script as `open` says, on a consent form, as the permission lasts; Cancel is the default.
+    pub fn ask_allow(
+        path: std::path::PathBuf,
+        open: reprisefs::program::ScriptOpen,
+        q: &reprisefs::program::Question,
+    ) -> Dialog {
+        let text = q.text(&path);
+        let fields = reprisekit::controls::msgbox::Fields {
+            text: text.clone(),
+            // The column the dialog's own icon is drawn in.
+            icon: Some(crate::raster::Canvas::new(32, 32)),
+            buttons: q.asked.buttons(),
+            default: 1,
+            ..Default::default()
+        };
+        let shown = q.shown();
+        let answers = vec![Outcome::AllowRun { path, open, shown }, Outcome::Close];
+        Dialog {
+            icon: Some("dialog-warning".into()),
+            text,
+            ..Dialog::new(
+                reprisefs::program::ask_title(),
+                Style::Form(Box::new(FormDialog::unbuilt(
+                    Measured::Consent(fields),
+                    FormKind::Message(answers),
+                ))),
+                Placement::Center,
+            )
+        }
     }
 
     /// The box `ask` before the `.desktop` file at `path`, which is not allowed to launch yet,
@@ -489,15 +523,14 @@ impl Dialog {
     /// The run question `asked` about `path`, its buttons answering `answers`.
     fn run_question(
         path: &std::path::Path,
-        asked: reprisefs::program::Asked,
+        q: &reprisefs::program::Question,
         answers: Vec<Outcome>,
         default: usize,
     ) -> Dialog {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let t = TemplateBox::new(
             Template::MessageBox,
-            asked.text(&name),
-            asked.buttons(),
+            q.text(path),
+            q.asked.buttons(),
             default,
         );
         message(

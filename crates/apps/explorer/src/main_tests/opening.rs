@@ -110,12 +110,9 @@ fn the_script_question_fits_its_button_labels() {
     const FOCUS_INSET: i32 = 4;
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(std::env::temp_dir()), &mut ctx);
-    ex.ask_run(
-        std::path::Path::new("/tmp/a.sh"),
-        ScriptOpen::Run,
-        reprisefs::program::Asked::Script,
-        &mut ctx,
-    );
+    let path = std::path::Path::new("/tmp/a.sh");
+    let asked = reprisefs::program::Question::new(path, reprisefs::program::Asked::Script);
+    ex.ask_run(path, ScriptOpen::Run, asked, &mut ctx);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the script question is up");
     };
@@ -404,6 +401,15 @@ fn question(ex: &crate::Explorer) -> Option<Vec<String>> {
     }
 }
 
+/// An index of one program, opening `types`.
+fn handler_of(types: &str) -> AppIndex {
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=W\nExec=wine start /unix %f\nMimeType={types};\n"
+    );
+    vec![reprisefs::apps::parse_desktop(&text, &"w.desktop".parse().unwrap()).expect("an entry")]
+        .into()
+}
+
 /// Opening an executable ELF file asks Run / Cancel, whatever its name; Run runs it.
 #[test]
 fn opening_an_elf_file_asks_run_or_cancel() {
@@ -438,52 +444,151 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     }
 }
 
-/// Opening a type its program runs (a `.exe` under Wine), or a file with no type whose first
-/// bytes are `MZ`, asks Run / Cancel before the program opens it, with or without the execute bit.
+/// Opening a type its program runs (a `.exe` under Wine) asks Run / Cancel before the program opens
+/// it, with or without the execute bit.
 #[test]
 fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
-    for name in ["setup.exe", "invoice"] {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let exe = dir.path().join("setup.exe");
+    std::fs::write(&exe, b"MZ\x90\0").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/x-msdownload:*.exe\n",
+    ]));
+    ex.app_index = opener_index();
+    ex.sv.selection.set_only(Some(0));
+
+    let reply = ex.open_selected(&mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing opens before the answer");
+    assert_eq!(
+        question(&ex).expect("the question is up"),
+        ["&Run", "Cancel"]
+    );
+    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(
+        reply.spawn.is_empty() && ex.dialog().is_none(),
+        "Cancel, the default, opens nothing"
+    );
+
+    ex.open_selected(&mut ctx);
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    assert!(
+        opens(&reply, &exe),
+        "Run opens it in its program: {reply:?}"
+    );
+}
+
+/// Without a program for it, a file of a runnable type or an untyped one starting with `MZ` puts up Open With at
+/// once: a Run there could run nothing.
+#[test]
+fn opening_a_runnable_type_no_program_takes_asks_open_with() {
+    for name in ["setup.pif", "invoice"] {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let exe = dir.path().join(name);
-        std::fs::write(&exe, b"MZ\x90\0").expect("write");
+        std::fs::write(dir.path().join(name), b"MZ\x90\0").expect("write");
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-            "50:application/x-msdownload:*.exe\n",
+            "50:application/x-wine-extension-pif:*.pif\n",
         ]));
         ex.app_index = opener_index();
         ex.sv.selection.set_only(Some(0));
-
         let reply = ex.open_selected(&mut ctx);
+        assert!(reply.spawn.is_empty(), "{name}: nothing runs");
         assert!(
-            reply.spawn.is_empty(),
-            "{name}: nothing opens before the answer"
+            matches!(ex.dialog(), Some(crate::dialogs::Dialog::ChooseProgram(_))),
+            "{name}"
         );
-        assert_eq!(
-            question(&ex).expect("the question is up"),
-            ["&Run", "Cancel"]
-        );
-        let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-        assert!(
-            reply.spawn.is_empty() && ex.dialog().is_none(),
-            "Cancel, the default, opens nothing"
-        );
+    }
+}
 
+/// A file that changes while its question is up, or before its launch token is in, gets no execute
+/// bit and does not start.
+#[test]
+fn an_answer_starts_only_the_file_the_box_showed() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let tool = dir.path().join("tool");
+    let put = |bytes: &[u8], mode| {
+        let new = dir.path().join(".new");
+        std::fs::write(&new, bytes).expect("write");
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        std::fs::rename(&new, &tool).expect("rename");
+    };
+    let mut ctx = test_ctx();
+    for (mode, late) in [(0o644, false), (0o755, false), (0o755, true)] {
+        put(b"\x7fELF", mode);
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.app_index = opener_index();
+        ex.sv.selection.set_only(Some(0));
         ex.open_selected(&mut ctx);
-        let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
-        if name == "invoice" {
-            assert!(reply.spawn.is_empty(), "a file with no type has no program");
-            assert!(
-                matches!(ex.dialog(), Some(crate::dialogs::Dialog::ChooseProgram(_))),
-                "Run asks which program opens it"
-            );
-        } else {
-            assert!(
-                opens(&reply, &exe),
-                "Run opens it in its program: {reply:?}"
-            );
+        assert!(question(&ex).is_some(), "the question is up");
+        if !late {
+            put(b"\x7fELF", mode);
         }
+        let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+        assert_eq!(reply.handoffs, usize::from(late));
+        if late {
+            put(b"\x7fELF", mode);
+            hand(&mut ex, Some("run"), &mut ctx);
+        }
+        match ex.dialog() {
+            Some(crate::dialogs::Dialog::Message { text, .. }) => {
+                assert!(text.contains("changed"), "{text}")
+            }
+            other => panic!("no box: {:?}", other.is_some()),
+        }
+        let now = std::fs::metadata(&tool).expect("stat").permissions().mode();
+        assert_eq!(now & 0o777, mode);
+    }
+}
+
+#[test]
+fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let tool = dir.path().join("tool.AppImage");
+    std::fs::write(&tool, "#!/bin/sh\ntouch part && mv part ran\n").expect("write");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let mode = || std::fs::metadata(&tool).expect("stat").permissions().mode() & 0o777;
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "60:application/vnd.appimage:*.AppImage\n",
+    ]));
+    ex.app_index = opener_index();
+    ex.sv.selection.set_only(Some(0));
+
+    ex.open_selected(&mut ctx);
+    assert_eq!(
+        question(&ex).expect("the question is up"),
+        ["&Allow and Run", "Cancel"]
+    );
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the question is up");
+    };
+    assert!(c.text.contains("\"tool.AppImage\""), "{}", c.text);
+    let form = ex.box_form((400, 200)).expect("a form");
+    assert!(form.is_consent(), "the permission lasts");
+    let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+    assert!(
+        reply.handoffs == 0 && ex.dialog().is_none(),
+        "Enter cancels"
+    );
+    assert_eq!(mode(), 0o644, "Cancel leaves the file as it was");
+
+    ex.open_selected(&mut ctx);
+    let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+    assert_eq!(mode(), 0o744);
+    assert_eq!(reply.handoffs, 1, "it runs once its token is in");
+    hand(&mut ex, Some("run"), &mut ctx);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !dir.path().join("ran").exists() {
+        assert!(std::time::Instant::now() < end, "it ran in its folder");
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
@@ -503,7 +608,10 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
             reprisefs::program::PATCH_TYPE
         );
         ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([globs.as_str()]));
-        ex.app_index = opener_index();
+        ex.app_index = handler_of(&format!(
+            "{};text/x-ms-regedit;application/x-mswinurl;application/hta",
+            reprisefs::program::PATCH_TYPE
+        ));
         ex.sv.selection.set_only(Some(0));
 
         let reply = ex.open_selected(&mut ctx);
@@ -534,7 +642,7 @@ fn opening_a_file_of_a_type_wine_registers_asks_and_enter_cancels() {
     ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
         "50:application/x-wine-extension-pif:*.pif\n",
     ]));
-    ex.app_index = opener_index();
+    ex.app_index = handler_of("application/x-wine-extension-pif");
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);

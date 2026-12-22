@@ -21,6 +21,7 @@ run-failed = Cannot run { $name }: { $why }
 run-failed-not-found = The program that runs it was not found.
 run-failed-denied = Access is denied.
 run-failed-not-a-program = It is not a program this computer can run.
+run-failed-changed = The file changed after Reprise asked about it. Open it again.
 run-failed-timed-out = It did not start in time.
 
 ## Mounting a disk image
@@ -350,6 +351,17 @@ ask-program-text =
     "{ $name }" is a program. Running it can change or delete your files.
 
     Do you want to run it?
+ask-allow-and-run = &Allow and Run
+ask-allow-text =
+    "{ $name }" is a program that isn't allowed to run yet. Running it can change or delete your files. Allow it only if you know where it came from.
+
+    Do you want to allow it to run, and run it now?
+ask-cannot-run-text =
+    "{ $name }" is a program that isn't allowed to run, and { $why ->
+        [noexec] the drive it is on is set to run no programs.
+       *[other] the drive it is on can't keep the permission to run it.
+    } To run it, copy it to your home folder first.
+ask-link-target = It is a link to { $target }
 ask-allow-launching = Allow &Launching
 ask-open-as-text = Open as &Text
 ask-launcher-changed = This file changed after Reprise showed it. Read it again before you allow it.

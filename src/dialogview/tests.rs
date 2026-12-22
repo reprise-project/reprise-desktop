@@ -649,7 +649,7 @@ fn a_welcome_panel_closes_when_any_output_comes_goes_or_rescales() {
 
 /// One box from each constructor in `dialog/build.rs`, named after it.
 fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
-    use reprisefs::program::{Program, ScriptOpen};
+    use reprisefs::program::{Asked, Program, Question, ScriptOpen};
     use reprisekit::controls::traycustomize::{TrayCustomize, Wording};
     use reprisekit::controls::{endsession, locationprompt};
     let t = &h.state.config.theme;
@@ -722,9 +722,30 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         ),
         (
             "ask_run",
-            Dialog::ask_run(tool.clone(), ScriptOpen::Run, Program::Script),
+            Dialog::ask_run(
+                tool.clone(),
+                ScriptOpen::Run,
+                Program::Script,
+                &Question::new(&tool, Asked::Script),
+            ),
         ),
-        ("ask_open", Dialog::ask_open(tool.clone(), None, false)),
+        (
+            "ask_open",
+            Dialog::ask_open(
+                tool.clone(),
+                None,
+                false,
+                &Question::new(&tool, Asked::Typed),
+            ),
+        ),
+        (
+            "ask_allow",
+            Dialog::ask_allow(
+                tool.clone(),
+                ScriptOpen::Run,
+                &Question::new(&tool, Asked::Allow),
+            ),
+        ),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
         (
             "ask_launcher",
@@ -1241,6 +1262,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "end_program",
         "ask_run",
         "ask_open",
+        "ask_allow",
         "ask_mount",
         "ask_launcher",
         "ask_undo_erase",
