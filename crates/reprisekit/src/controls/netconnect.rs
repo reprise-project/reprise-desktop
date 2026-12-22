@@ -50,6 +50,30 @@ const GAP: i32 = 6;
 const BOTTOM: i32 = 12;
 
 pub const CONNECT_CLIENT: (i32, i32) = (WIDTH, 150);
+/// Connect to Server's status text wraps to this width, [`STATUS_LINES`] lines at most.
+pub const STATUS_W: i32 = WIDTH - LABEL_X - 16;
+pub const STATUS_LINES: usize = 4;
+
+/// Connect to Server's size: [`CONNECT_CLIENT`], taller by the lines its status has past the first.
+pub fn connect_client(form: &Form) -> (i32, i32) {
+    let more = form.item(STATUS).map_or(0, |i| i.rect.height - LINE_H);
+    (CONNECT_CLIENT.0, CONNECT_CLIENT.1 + more)
+}
+
+/// Shows `lines`, wrapped by the host, on Connect to Server's status, the buttons under them.
+pub fn set_status(form: &mut Form, lines: &[String]) {
+    let lines = &lines[..lines.len().min(STATUS_LINES)];
+    form.set_lines(STATUS, lines);
+    if let Some(i) = form.item_mut(STATUS) {
+        i.rect.height = LINE_H * lines.len().max(1) as i32;
+    }
+    let y = connect_client(form).1 - BOTTOM - BUTTON_H;
+    for id in [OK, CANCEL] {
+        if let Some(i) = form.item_mut(id) {
+            i.rect.y = y;
+        }
+    }
+}
 
 /// The password box's Remember check box and status line, from its field rows down.
 fn login_rows(domain: bool) -> (i32, i32) {
@@ -123,10 +147,10 @@ pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Fo
         FIRST_Y + 8,
     ));
     items.push(
-        Item::label(
+        Item::lines(
             STATUS,
-            Rect::new(LABEL_X, FIRST_Y + 8 + ROW + 4, WIDTH - LABEL_X - 16, LINE_H),
-            "",
+            Rect::new(LABEL_X, FIRST_Y + 8 + ROW + 4, STATUS_W, LINE_H),
+            &[""],
         )
         .live(),
     );
@@ -419,7 +443,17 @@ mod tests {
         set_busy(&mut busy, true, "Connecting to nas...");
         let mut retry = smb();
         retry.set_text(STATUS, &wrong());
+        let mut failed = connect();
+        set_status(
+            &mut failed,
+            &lines(
+                "Connecting to this kind of server needs gvfs and its\nbackend for it, which are not installed.",
+            ),
+        );
+        let taller = connect_client(&failed);
+        assert_eq!(taller.1 - CONNECT_CLIENT.1, LINE_H);
         let states = [
+            ("connect failed", failed, taller),
             ("connect", connect(), CONNECT_CLIENT),
             ("connecting", busy, CONNECT_CLIENT),
             ("smb retry", retry, login_client(true)),
