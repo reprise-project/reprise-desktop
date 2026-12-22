@@ -1101,7 +1101,26 @@ fn only_the_control_that_changed_is_read_back() {
 
     // Naming it is the user having worked it, and then the clamp is what they see and what gets written.
     read_one(&sheet, "lock_after", &mut got);
-    assert_eq!(got.lock_after, 99_999);
+    assert_eq!(got.lock_after, 1440 * 60);
+}
+
+#[test]
+fn lock_after_is_in_minutes_and_rounds_a_part_of_one_up() {
+    for (seconds, minutes) in [(0, 0), (45, 1), (600, 10), (601, 11)] {
+        let mut got = Settings {
+            lock_after: seconds,
+            ..Settings::default()
+        };
+        let mut sheet = with(&got);
+        let form = &mut sheet.pages[Page::ScreenSaverLock.index()];
+        let Some(Control::UpDown(u)) = form.item_mut("lock_after").map(|i| &mut i.control) else {
+            panic!("an up-down");
+        };
+        assert_eq!(u.value(), minutes, "{seconds} s");
+        u.set(5);
+        read_one(&sheet, "lock_after", &mut got);
+        assert_eq!(got.lock_after, 300);
+    }
 }
 
 /// Writes target/reprise-settings-<page>.png for each page.

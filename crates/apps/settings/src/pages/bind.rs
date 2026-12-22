@@ -54,6 +54,9 @@ use reprisekit::tr;
 pub(super) enum Bind {
     Text(&'static str, Lens<Settings, String>),
     Num(&'static str, Lens<Settings, i64>),
+    /// An up-down of minutes over a field in seconds, which shows a part of a minute as a whole
+    /// one, so only 0 reads as off.
+    Minutes(&'static str, Lens<Settings, i64>),
     /// A check box, or a two-row combo whose second row stands for true.
     Flag(&'static str, Lens<Settings, bool>),
     /// A combo whose picked row's value ([`combo::ListItem::stands_for`]) is the field's.
@@ -398,7 +401,7 @@ pub(super) fn binds() -> Vec<Bind> {
         Bind::Text("reboot", lens!(reboot)),
         Bind::Text("hibernate", lens!(hibernate)),
         Bind::Flag("lock_on_sleep", lens!(lock_on_sleep)),
-        Bind::Num("lock_after", lens!(lock_after)),
+        Bind::Minutes("lock_after", lens!(lock_after)),
         Bind::Num("lock_fade", lens!(lock_fade)),
         Bind::Num(crate::saverpage::AWAY_AFTER, lens!(away_after_s)),
         Bind::Named(
@@ -527,6 +530,7 @@ impl Bind {
         match self {
             Bind::Text(id, _)
             | Bind::Num(id, _)
+            | Bind::Minutes(id, _)
             | Bind::Flag(id, _)
             | Bind::Choice(id, _)
             | Bind::Named(id, _, _)
@@ -587,6 +591,7 @@ impl Bind {
             | Bind::Contrast(_, at)
             | Bind::Hex(_, at) => at.get_mut(s).push('\u{1}'),
             Bind::Num(_, at)
+            | Bind::Minutes(_, at)
             | Bind::NamedNum(_, at, _)
             | Bind::UseDesktops(_, at)
             | Bind::Desktops(_, at)
@@ -788,6 +793,10 @@ pub fn write_form(form: &mut Form, s: &Settings) {
             }
             (Bind::Num(_, at), Control::UpDown(u)) => {
                 u.set(*at.get(s) as i32);
+            }
+            (Bind::Minutes(_, at), Control::UpDown(u)) => {
+                let (minutes, over) = (*at.get(s) / 60, *at.get(s) % 60);
+                u.set((minutes + i64::from(over > 0)).min(i32::MAX.into()) as i32);
             }
             (Bind::Flag(_, at), Control::Check { checked, .. }) => *checked = *at.get(s),
             (Bind::Flag(_, at), Control::Combo(c)) => c.selected = usize::from(*at.get(s)),
@@ -1201,6 +1210,9 @@ pub fn read_one(sheet: &PropSheet, id: &str, s: &mut Settings) {
                     *at.get_mut(s) = b.list(edit.text())
                 }
                 (Bind::Num(_, at), Control::UpDown(u)) => *at.get_mut(s) = u.value() as i64,
+                (Bind::Minutes(_, at), Control::UpDown(u)) => {
+                    *at.get_mut(s) = i64::from(u.value()) * 60
+                }
                 (Bind::Flag(_, at), Control::Check { checked, .. }) => *at.get_mut(s) = *checked,
                 (Bind::Flag(_, at), Control::Combo(c)) => *at.get_mut(s) = c.selected == 1,
                 (Bind::Choice(_, at), Control::Combo(c)) => {
