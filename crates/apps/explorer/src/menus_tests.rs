@@ -72,6 +72,34 @@ fn copy_and_move_to_folder_take_the_selected_files_to_the_folder_picker() {
 }
 
 #[test]
+fn a_folder_of_photos_sorts_from_tools_and_organize_whatever_is_picked() {
+    let sorts = "Sort into Folders by Date Taken...";
+    let run = |m: &Menu| {
+        let at = m.items().iter().position(|i| label_of(i) == sorts)?;
+        Some((enabled(m.items(), at), m.command(&[at])))
+    };
+    let photos = MenuState {
+        sort_photos_here: true,
+        selection: 1,
+        ..MenuState::default()
+    };
+    let read_only = MenuState {
+        read_only: true,
+        ..photos.clone()
+    };
+    for (state, want) in [
+        (&photos, Some((true, Command::SortPhotosHere))),
+        (&read_only, Some((false, Command::SortPhotosHere))),
+        (&MenuState::default(), None),
+    ] {
+        let organize = organize_menu(state, &no_glyphs);
+        for menu in [&bar_menus(state)[4].1, &organize, &background_menu(state)] {
+            assert_eq!(run(menu), want);
+        }
+    }
+}
+
+#[test]
 fn the_tools_rows() {
     let tools = bar_rows(&MenuState::default(), 4);
     let labels: Vec<&str> = (0..tools.len()).map(|i| label(&tools, i)).collect();

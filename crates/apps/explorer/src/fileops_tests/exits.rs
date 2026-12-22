@@ -161,7 +161,7 @@ fn raise(i: usize) -> Option<Raised> {
         15 => drop(ex.open_organize()),
         16 => drop(ex.new_shortcut(&mut ctx)),
         17 => drop(ex.choose_details(&mut ctx)),
-        18 => drop(ex.begin_sort_photos(&mut ctx)),
+        18 => drop(ex.run(Command::SortPhotosHere, &mut ctx)),
         _ => return None,
     }
     ex.answered = false;

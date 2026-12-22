@@ -65,8 +65,10 @@ impl SortPhotos {
 }
 
 /// Which photos a sort is for.
-enum Photos {
-    Picked(Vec<PathBuf>),
+pub(crate) enum Photos {
+    /// These of a folder.
+    Picked(PathBuf, Vec<PathBuf>),
+    /// All of a folder.
     In(PathBuf),
 }
 
@@ -173,21 +175,28 @@ fn title() -> String {
 }
 
 impl Explorer {
-    /// Whether the selection is several pictures of the folder shown, or one folder of pictures.
+    /// Whether several items of the folder shown are picked with a picture among them, or one
+    /// folder of pictures.
     pub(crate) fn offers_sort_photos(&self) -> bool {
         self.photos_picked().is_some()
     }
 
     /// Whether the folder shown holds a picture to sort.
     pub(crate) fn offers_sort_photos_here(&self) -> bool {
-        matches!(&self.place, Place::Folder(dir)
-            if self.items.iter().any(|it| sorts(it, dir)))
+        (self.sorted_folder()).is_some_and(|dir| self.items.iter().any(|it| sorts(it, dir)))
     }
 
-    fn photos_picked(&self) -> Option<Photos> {
-        let Place::Folder(dir) = &self.place else {
-            return None;
-        };
+    /// The folder shown. None under a search's results: a sort would leave out those of its
+    /// subfolders.
+    fn sorted_folder(&self) -> Option<&Path> {
+        match &self.place {
+            Place::Folder(dir) if self.search.shown().is_none() => Some(dir),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn photos_picked(&self) -> Option<Photos> {
+        let dir = self.sorted_folder()?;
         let items = self.selected_local()?;
         match &items[..] {
             [it] if it.is_dir && !it.is_link => {
@@ -195,31 +204,35 @@ impl Explorer {
                 crate::pane::is_pictures(&self.roots, &place).then(|| Photos::In(it.path.clone()))
             }
             [] | [_] => None,
-            items => items
-                .iter()
-                .all(|it| sorts(it, dir))
-                .then(|| Photos::Picked(items.iter().map(|it| it.path.clone()).collect())),
+            items => {
+                let photos: Vec<_> = (items.iter())
+                    .filter(|it| sorts(it, dir))
+                    .map(|it| it.path.clone())
+                    .collect();
+                (!photos.is_empty()).then(|| Photos::Picked(dir.to_path_buf(), photos))
+            }
         }
     }
 
-    /// Opens the dialog on the picked photos, else on those of the folder shown, and starts
-    /// reading their dates.
-    pub(crate) fn begin_sort_photos(&mut self, ctx: &mut Ctx) -> Reply {
-        let Place::Folder(here) = self.place.clone() else {
+    /// The photos picked, else all of the folder shown, never those of a folder picked in it. With
+    /// the Folders tree focused its menus leave the selection out.
+    pub(crate) fn photos_here(&self) -> Option<Photos> {
+        let dir = self.sorted_folder()?;
+        let picked = (self.photos_picked())
+            .filter(|p| matches!(p, Photos::Picked(..)) && self.focus != crate::Focus::Tree);
+        Some(picked.unwrap_or_else(|| Photos::In(dir.to_path_buf())))
+    }
+
+    /// Opens the dialog on `photos` and starts reading their dates.
+    pub(crate) fn begin_sort_photos(&mut self, photos: Option<Photos>, ctx: &mut Ctx) -> Reply {
+        let Some(photos) = photos else {
             return Reply::none();
         };
         if !self.dialogs.is_empty() {
             return Reply::none();
         }
-        let photos = match self.picked().next() {
-            Some(_) => match self.photos_picked() {
-                Some(p) => p,
-                None => return Reply::none(),
-            },
-            None => Photos::In(here.clone()),
-        };
         let (dir, picked) = match photos {
-            Photos::Picked(paths) => (here, Some(paths)),
+            Photos::Picked(dir, paths) => (dir, Some(paths)),
             Photos::In(dir) => (dir, None),
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -362,7 +375,12 @@ pub(crate) mod tests {
         std::fs::write(at("undated.jpg"), [0xff, 0xd8, 0xff, 0xda, 0, 2]).unwrap();
         std::fs::write(at("notes.txt"), "notes").unwrap();
         std::os::unix::fs::symlink(at("a.jpg"), at("link.jpg")).unwrap();
-        let mut ex = test_explorer(Place::Folder(t.path().into()), ctx);
+        let ex = opened(t.path(), ctx);
+        (t, ex)
+    }
+
+    fn opened(dir: &Path, ctx: &mut Ctx) -> Explorer {
+        let mut ex = test_explorer(Place::Folder(dir.into()), ctx);
         ex.globs = Arc::new(MimeDb::parse([
             "50:image/jpeg:*.jpg\n50:text/plain:*.txt\n",
         ]));
@@ -374,7 +392,22 @@ pub(crate) mod tests {
             };
             it.mime = Some(mime.into());
         }
-        (t, ex)
+        ex
+    }
+
+    fn pick(ex: &mut Explorer, names: &[&str]) {
+        ex.sv.selection.set = (0..ex.items.len())
+            .filter(|&i| names.contains(&ex.items[i].name.as_str()))
+            .collect();
+    }
+
+    /// The dialog's rows once `cmd` has read the photos' dates; it is cancelled then.
+    fn sorted_by(ex: &mut Explorer, cmd: Command, ctx: &mut Ctx) -> Vec<String> {
+        ex.run(cmd, ctx);
+        wake_until(ex, ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
+        let rows = shown(ex).unwrap();
+        ex.dialog_outcome(form::Event::Cancel, ctx);
+        rows
     }
 
     fn shown(ex: &Explorer) -> Option<Vec<String>> {
@@ -411,7 +444,7 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
         assert!(ex.offers_sort_photos_here());
-        ex.run(Command::SortPhotos, &mut ctx);
+        ex.run(Command::SortPhotosHere, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
@@ -457,11 +490,7 @@ pub(crate) mod tests {
         let (t, mut ex) = folder(&mut ctx);
         std::fs::create_dir(t.path().join("2024")).unwrap();
         std::fs::write(t.path().join("2024/b.jpg"), "other").unwrap();
-        for i in 0..ex.items.len() {
-            if ["a.jpg", "b.jpg"].contains(&ex.items[i].name.as_str()) {
-                ex.sv.selection.set.insert(i);
-            }
-        }
+        pick(&mut ex, &["a.jpg", "b.jpg"]);
         assert!(ex.offers_sort_photos());
         ex.run(Command::SortPhotos, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
@@ -498,12 +527,77 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn photos_picked_with_other_files_sort_and_a_lone_pick_leaves_the_sort_to_the_folder() {
+        let mut ctx = test_ctx();
+        let (_t, mut ex) = folder(&mut ctx);
+        let mut sorted = |names: &[&str], focus| {
+            ex.focus = focus;
+            pick(&mut ex, names);
+            let offered = ex.offers_sort_photos();
+            (
+                offered,
+                sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
+            )
+        };
+        let all = vec!["2023: 1 photo".to_string(), "2024: 2 photos".to_string()];
+        let (view, tree) = (crate::Focus::View, crate::Focus::Tree);
+        let mixed = ["b.jpg", "link.jpg", "notes.txt"];
+        assert_eq!(sorted(&mixed, view), (true, vec!["2024: 1 photo".into()]));
+        assert_eq!(sorted(&mixed, tree).1, all, "the tree has the keyboard");
+        assert_eq!(
+            sorted(&["link.jpg", "notes.txt"], view),
+            (false, all.clone())
+        );
+        assert_eq!(sorted(&["b.jpg"], view), (false, all));
+    }
+
+    #[test]
+    fn with_a_folder_picked_its_own_menu_sorts_it_and_the_others_the_folder_shown() {
+        let mut ctx = test_ctx();
+        let (t, _) = folder(&mut ctx);
+        let holiday = t.path().join("Holiday");
+        std::fs::create_dir(&holiday).unwrap();
+        std::fs::write(holiday.join("d.jpg"), photo("2022:08:01 12:00:00")).unwrap();
+        let mut ex = opened(t.path(), &mut ctx);
+        ex.roots.pictures = vec![t.path().into()];
+        pick(&mut ex, &["Holiday"]);
+        assert!(ex.offers_sort_photos() && ex.offers_sort_photos_here());
+        assert_eq!(
+            sorted_by(&mut ex, Command::SortPhotos, &mut ctx),
+            ["2022: 1 photo"]
+        );
+        assert_eq!(
+            sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
+            ["2023: 1 photo", "2024: 2 photos"]
+        );
+    }
+
+    #[test]
+    fn a_searchs_results_offer_no_sort() {
+        let mut ctx = test_ctx();
+        let (_t, mut ex) = folder(&mut ctx);
+        ex.search_run = |q, _| Some(vec![q.root.join("a.jpg"), q.root.join("b.jpg")]);
+        ex.search_in_place("jpg".into(), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+        assert_eq!(ex.items.len(), 2);
+        for it in &mut ex.items {
+            it.mime = Some("image/jpeg".into());
+        }
+        pick(&mut ex, &["a.jpg", "b.jpg"]);
+        assert!(!ex.offers_sort_photos() && !ex.offers_sort_photos_here());
+        for cmd in [Command::SortPhotos, Command::SortPhotosHere] {
+            ex.run(cmd, &mut ctx);
+            assert!(ex.dialog().is_none());
+        }
+    }
+
+    #[test]
     fn a_file_with_a_folders_name_keeps_its_photos_here_and_the_dialog_says_so() {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
         std::fs::write(t.path().join("2024"), "a file").unwrap();
         std::fs::write(t.path().join("c.xmp"), "edits").unwrap();
-        ex.run(Command::SortPhotos, &mut ctx);
+        ex.run(Command::SortPhotosHere, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
@@ -561,7 +655,7 @@ pub(crate) mod tests {
     fn a_close_waits_for_the_sorts_check() {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
-        ex.run(Command::SortPhotos, &mut ctx);
+        ex.run(Command::SortPhotosHere, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
