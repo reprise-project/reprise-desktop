@@ -13,7 +13,8 @@ use reprisekit::controls::importsheet::{Line, Source};
 use reprisekit::controls::welcome::TEXT_SIZES;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
@@ -570,19 +571,28 @@ enum Unread {
     Failed,
 }
 
+/// How long `dconf dump /` may take: its database lies under home, which may not answer.
+const DUMP_WAIT: Duration = Duration::from_secs(10);
+
 /// `dconf dump /`'s output.
 fn dconf_dump() -> Result<String, Unread> {
-    let out = std::process::Command::new("dconf")
-        .args(["dump", "/"])
-        .stderr(std::process::Stdio::null())
-        .output();
-    match out {
-        Ok(o) if o.status.success() => String::from_utf8(o.stdout).map_err(|_| Unread::Failed),
-        Ok(o) => {
-            log::warn!("dconf dump / exited with {}", o.status);
+    let mut dump = Command::new("dconf");
+    dumped(dump.args(["dump", "/"]), DUMP_WAIT)
+}
+
+/// What `dump` prints within `wait`.
+fn dumped(dump: &mut Command, wait: Duration) -> Result<String, Unread> {
+    use reprisefs::subprocess::{self, Error};
+    dump.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    match subprocess::run(dump, wait) {
+        Ok(ran) if ran.status.success() => Ok(ran.stdout),
+        Ok(ran) => {
+            log::warn!("dconf dump / exited with {}", ran.status);
             Err(Unread::Failed)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(Error::Spawn(e)) if e.kind() == std::io::ErrorKind::NotFound => {
             log::info!("no GNOME settings read: dconf is not installed");
             Err(Unread::NoProgram)
         }

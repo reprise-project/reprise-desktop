@@ -195,7 +195,7 @@ impl Sheet {
         else {
             return String::new();
         };
-        match (l.greyed, l.now.is_empty()) {
+        match (l.greyed, l.now.is_empty() || l.now == l.new) {
             (true, _) => tr!(
                 "importsheet-found",
                 what = l.what.as_str(),
@@ -297,11 +297,15 @@ impl Sheet {
     }
 
     /// The import ended, or with no source could not begin: `line` says how, and only Close is
-    /// left. When it `wrote`, the list keeps just the rows written.
+    /// left. When it `wrote`, the list keeps just the rows written, each now as it was imported.
     pub fn done(&mut self, line: String, wrote: bool, text: &TextRenderer, forms: &Theme) {
         if wrote {
             let rows: Vec<Line> = (self.checked().into_iter())
                 .filter_map(|i| self.list.rows.get(i).cloned())
+                .map(|l| Line {
+                    now: l.new.clone(),
+                    ..l
+                })
                 .collect();
             self.list.groups = vec![Group {
                 title: tr!("importsheet-imported"),

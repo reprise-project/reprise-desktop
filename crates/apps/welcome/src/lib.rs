@@ -7,7 +7,9 @@
 //! picks until config.toml's read lands, a pick shows on the pages and is written once home
 //! answers, and the links start nothing until the entries land. The account's picture is read
 //! and set on the worker too; a browsed picture is read on the loop, as User Accounts reads it,
-//! since the dialog has just listed it. The background's thumbnails and monitor are drawn on
+//! since the dialog has just listed it. What Import would find is read on a worker of its own, as a
+//! picture on a dead mount would hold the home worker's writes and Welcome's end; Import is offered
+//! once that read lands. The background's thumbnails and monitor are drawn on
 //! threads of their own.
 
 #[cfg(test)]
@@ -78,6 +80,8 @@ struct Landed {
     config: Option<String>,
     pick: Option<Written>,
     entries: Option<Entries>,
+    /// The desktop Import finds settings of.
+    import: Option<Option<&'static str>>,
     face: Option<Option<OwnFace>>,
     /// Setting the account's picture: Err holds why it failed, None for a dismissed prompt.
     picture: Option<Result<(), Option<String>>>,
@@ -93,6 +97,7 @@ impl Landed {
         self.config.is_some()
             || self.pick.is_some()
             || self.entries.is_some()
+            || self.import.is_some()
             || self.face.is_some()
             || self.picture.is_some()
             || self.thumbs.is_some()
@@ -118,6 +123,9 @@ enum Login {
     Waiting(Flag),
 }
 
+/// The link to Import from Another Desktop.
+const IMPORT: &str = "import";
+
 /// The last page's buttons and the desktop entries they start; a button shows only while its
 /// entry is installed and shown.
 fn links() -> [(Link, &'static str); 2] {
@@ -131,7 +139,7 @@ fn links() -> [(Link, &'static str); 2] {
         ),
         (
             Link {
-                id: "import",
+                id: IMPORT,
                 label: reprisekit::tr!("link-import"),
             },
             "reprise-import.desktop",
@@ -161,6 +169,11 @@ struct WelcomeApp {
     pick_gate: Option<std::sync::mpsc::Receiver<()>>,
     /// None until the read lands; until then every link shows and starts nothing.
     entries: Option<Entries>,
+    /// The desktop whose settings the first page offers to import, once that is known and until it
+    /// is offered.
+    import: Option<&'static str>,
+    /// The import program was started: the file is read again when Welcome has the keyboard back.
+    importing: bool,
     /// Built at the first event, with the window's text renderer.
     welcome: Option<Welcome>,
     /// The box telling why a pick was not written.
@@ -174,7 +187,9 @@ struct WelcomeApp {
     /// Clears the first login's flag, reads the links' entries and reads and writes the config
     /// file, in order, off the loop.
     home: Worker,
-    /// The loop's waker for `home`'s jobs, once the loop runs.
+    /// Reads what Import would find; nothing waits for it at Close.
+    finder: Worker,
+    /// The loop's waker for the workers' jobs, once the loop runs.
     home_wake: Arc<OnceLock<Waker>>,
     late: Arc<Mutex<Landed>>,
     /// Close came while `home` was still out: the window is hidden and Welcome ends once it is
@@ -221,13 +236,17 @@ struct WelcomeApp {
 /// A worker for the files under home, with the cell it takes the loop's waker from.
 fn home() -> (Worker, Arc<OnceLock<Waker>>) {
     let wake: Arc<OnceLock<Waker>> = Arc::default();
-    let waker = wake.clone();
-    let worker = Worker::waking("welcome-home", move || {
-        if let Some(w) = waker.get() {
+    (waking("welcome-home", &wake), wake)
+}
+
+/// A worker that wakes the loop through `wake` after each job.
+fn waking(name: &'static str, wake: &Arc<OnceLock<Waker>>) -> Worker {
+    let wake = wake.clone();
+    Worker::waking(name, move || {
+        if let Some(w) = wake.get() {
             w.wake();
         }
-    });
-    (worker, wake)
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -267,12 +286,15 @@ impl WelcomeApp {
             #[cfg(test)]
             pick_gate: None,
             entries: None,
+            import: None,
+            importing: false,
             welcome: None,
             error: NoticeBox::default(),
             dialog: None,
             asked: welcome::CLIENT,
             session_dark: repriseapp::session_dark(),
             home,
+            finder: waking("welcome-import", &home_wake),
             home_wake,
             late: Arc::default(),
             closing: false,
@@ -337,6 +359,15 @@ impl WelcomeApp {
         self.follow_background(ctx);
     }
 
+    /// Shows what the import program wrote into the config file.
+    fn read_imported(&mut self, ctx: &Ctx) {
+        if let Some(Some(text)) = self.read_config(|| None)
+            && text != self.text
+        {
+            self.took_config(text, ctx);
+        }
+    }
+
     /// Looks up the links' desktop entries with `find` on `home`; past [`HOME_WAIT`] they land
     /// on a wake.
     fn find_entries(&mut self, find: fn(&str) -> Option<AppEntry>) {
@@ -353,6 +384,32 @@ impl WelcomeApp {
         match self.home.ask_or_leave("entries", HOME_WAIT, read, land) {
             Some(found) => self.entries = Some(found),
             None => log::warn!("the desktop entries do not answer; the links start once they do"),
+        }
+    }
+
+    /// Asks `find` for a desktop with settings to import ([`settings::importable`]) on `finder`;
+    /// past [`HOME_WAIT`] it lands on a wake.
+    fn find_import(&mut self, find: fn(&Path) -> Option<&'static str>) {
+        let config = self.config.clone();
+        let late = self.late.clone();
+        let land = move |found| lock(&late).import = Some(found);
+        self.import = (self.finder)
+            .ask_or_leave("import", HOME_WAIT, move || find(&config), land)
+            .flatten();
+    }
+
+    /// Puts the import page first in `w` when there are settings to import and the entry that
+    /// does; it shows at once while the user has not turned a page or picked anything.
+    fn offer_import(&mut self, w: &mut Welcome, ctx: &Ctx) {
+        let link = (links().into_iter())
+            .map(|(link, _)| link)
+            .find(|l| l.id == IMPORT);
+        let known = (self.entries.iter().flatten()).any(|(id, _)| *id == IMPORT);
+        if let (true, Some(link)) = (known, link)
+            && let Some(desktop) = self.import.take()
+        {
+            let open = w.page == Page::Interface && self.touched == settings::Touched::default();
+            w.offer_import(link, desktop.into(), open, &ctx.text, &ctx.forms());
         }
     }
 
@@ -412,6 +469,13 @@ impl WelcomeApp {
             if let Some(w) = &mut self.welcome {
                 w.set_links(links, &ctx.text, &ctx.forms());
             }
+        }
+        if let Some(found) = landed.import {
+            self.import = found;
+        }
+        if let Some(mut w) = self.welcome.take() {
+            self.offer_import(&mut w, ctx);
+            self.welcome = Some(w);
         }
         if let Some(face) = landed.face {
             self.took_face(face, ctx);
@@ -492,6 +556,7 @@ impl WelcomeApp {
             let sample = settings::sample(&self.text, &self.wanted);
             let mut w = Welcome::new(self.wanted.clone(), sample, links, &ctx.text, &forms);
             w.keys = settings::ready_keys(&self.text);
+            self.offer_import(&mut w, ctx);
             w
         });
         let units = w.wizard.form.units();
@@ -517,7 +582,12 @@ impl WelcomeApp {
                 self.follow_background(ctx);
                 return Reply::redraw();
             }
-            Event::Focus(_) => return Reply::redraw(),
+            Event::Focus(on) => {
+                if on && self.importing {
+                    self.read_imported(ctx);
+                }
+                return Reply::redraw();
+            }
             ev => {
                 let (fit, form) = (&mut w.wizard.fit, &mut w.wizard.form);
                 if let Some(r) = formscroll::bar_input(fit, form, &ev) {
@@ -944,17 +1014,20 @@ impl WelcomeApp {
     }
 
     /// Starts link `id`'s program; nothing before the entries land.
-    fn open(&self, id: &str) -> Reply {
+    fn open(&mut self, id: &str) -> Reply {
         let Some((_, e)) = self.entries.iter().flatten().find(|(l, _)| *l == id) else {
             return Reply::none();
         };
         match reprisefs::apps::program_argv(e, &repriseconf::current().terminal) {
-            Ok(argv) => Reply {
-                spawn: vec![argv],
-                spawn_app: Some(e.id.app_id()),
-                spawn_dir: e.path.clone(),
-                ..Reply::redraw()
-            },
+            Ok(argv) => {
+                self.importing |= id == IMPORT;
+                Reply {
+                    spawn: vec![argv],
+                    spawn_app: Some(e.id.app_id()),
+                    spawn_dir: e.path.clone(),
+                    ..Reply::redraw()
+                }
+            }
             Err(refused) => {
                 log::warn!("{refused}");
                 Reply::none()
@@ -1185,6 +1258,7 @@ pub fn main(args: Vec<OsString>) {
         .then_some(settings::first_login_interface as fn() -> _);
     app.login = waiting;
     app.find_entries(settings::entry);
+    app.find_import(settings::importable);
     repriseapp::run(Box::new(app)).unwrap_or_else(|e| e.exit());
 }
 
@@ -1984,6 +2058,76 @@ mod tests {
         assert_eq!(
             app.open("settings").spawn,
             [vec![OsString::from("reprise-settings")]]
+        );
+    }
+
+    fn import_entry(desktop: &str) -> Option<AppEntry> {
+        let text = "[Desktop Entry]\nType=Application\nName=Import\nExec=reprise-import\n";
+        reprisefs::apps::parse_desktop(text, &desktop.parse().ok()?)
+    }
+
+    #[test]
+    fn found_settings_open_on_the_import_page_and_what_it_wrote_shows_on_the_next() {
+        let config = scratch("import").join("config.toml");
+        let mut ctx = test_ctx(100);
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
+        app.find_entries(import_entry);
+        app.find_import(|_| Some("GNOME"));
+        assert_eq!(app.welcome(&ctx).page, Page::Import);
+        assert_eq!(app.open(IMPORT).spawn, [["reprise-import"]]);
+
+        std::fs::write(&config, "[appearance]\nmode = \"dark\"\n").unwrap();
+        assert!(!app.welcome(&ctx).picks.dark);
+        app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        assert!(app.welcome(&ctx).picks.dark, "the imported mode shows");
+        assert!(app.touched == settings::Touched::default(), "it is no pick");
+    }
+
+    #[test]
+    fn an_import_read_that_never_returns_offers_nothing_and_holds_neither_a_pick_nor_the_close() {
+        let config = scratch("import-hung").join("config.toml");
+        let ctx = test_ctx(100);
+        let mut app = WelcomeApp::new(config.clone(), home(), None);
+        let _go = stop(&app.finder);
+        app.find_entries(import_entry);
+        app.find_import(|_| Some("GNOME"));
+        assert_eq!(app.welcome(&ctx).page, Page::Interface);
+        app.welcome(&ctx).picks.dark = true;
+        app.picked(&ctx);
+        assert!(settings::read(&std::fs::read_to_string(&config).unwrap()).dark);
+        assert!(app.close().quit);
+    }
+
+    #[test]
+    fn an_import_read_that_lands_late_offers_import() {
+        let mut app = WelcomeApp::new(scratch("import-late").join("config.toml"), home(), None);
+        let (tx, woke) = std::sync::mpsc::channel();
+        app.finder = Worker::waking("welcome-import", move || {
+            let _ = tx.send(());
+        });
+        let go = stop(&app.finder);
+        app.find_entries(import_entry);
+        app.find_import(|_| Some("GNOME"));
+        assert_eq!(app.welcome(&test_ctx(100)).page, Page::Interface);
+        go.send(()).unwrap();
+        wake_until(&mut app, &woke, "the read never landed", |app, _| {
+            app.welcome.as_ref().is_some_and(|w| w.page == Page::Import)
+        });
+    }
+
+    #[test]
+    fn welcome_opens_on_its_first_page_with_nothing_to_import_or_nothing_to_import_with() {
+        let ctx = test_ctx(100);
+        let page = |tag: &str, entries: fn(&str) -> Option<AppEntry>, found| {
+            let mut app = WelcomeApp::new(scratch(tag).join("config.toml"), home(), None);
+            app.find_entries(entries);
+            app.find_import(found);
+            app.welcome(&ctx).page
+        };
+        assert_eq!(page("none", import_entry, |_| None), Page::Interface);
+        assert_eq!(
+            page("no-entry", settings_entry, |_| Some("GNOME")),
+            Page::Interface
         );
     }
 

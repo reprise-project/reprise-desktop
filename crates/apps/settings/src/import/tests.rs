@@ -656,6 +656,17 @@ fn a_plasma_file_that_is_a_fifo_reads_as_none() {
 }
 
 #[test]
+fn a_dump_that_does_not_end_is_given_up() {
+    let start = std::time::Instant::now();
+    let limit = Duration::from_millis(100);
+    let hung = dumped(Command::new("sleep").arg("60"), limit);
+    assert_eq!(hung, Err(Unread::Failed));
+    assert!(start.elapsed() < Duration::from_secs(30));
+    let read = dumped(Command::new("echo").arg("[a]"), Duration::from_secs(30));
+    assert_eq!(read, Ok("[a]\n".into()));
+}
+
+#[test]
 fn gnome_settings_without_the_dconf_program_name_its_package() {
     let dir = scratch("nodconf");
     let found = |dump| read(&dir, "/home/sam", dump, "dconf-cli");
