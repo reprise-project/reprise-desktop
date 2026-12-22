@@ -163,9 +163,14 @@ impl FileDlg {
                 .map(|n| format!("\"{n}\""))
                 .collect::<Vec<_>>()
                 .join(" "),
+            [first, ..] if !first.contains('/') => {
+                self.set_file_name(first);
+                self.focus = Focus::FileName;
+                return true;
+            }
             [first, ..] => first.clone(),
         };
-        self.set_file_name(&text);
+        self.type_file_name(&text);
         self.focus = Focus::FileName;
         true
     }

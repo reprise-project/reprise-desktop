@@ -481,8 +481,9 @@ pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
 }
 
 /// The mounted shares on a thread of its own: `post` gets every share at once and again after
-/// each burst of mounts and unmounts. Nothing is started when gvfs is not running.
-pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
+/// each burst of mounts and unmounts, until it says false. Nothing is started when gvfs is not
+/// running.
+pub fn follow(post: impl FnMut(Snapshot) -> bool + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("gvfs-mounts".into())
         .spawn(move || zbus::block_on(run(post)))
@@ -491,7 +492,7 @@ pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
     }
 }
 
-async fn run(mut post: impl FnMut(Snapshot)) {
+async fn run(mut post: impl FnMut(Snapshot) -> bool) {
     use futures_util::FutureExt;
     use futures_util::stream::StreamExt;
 
@@ -522,10 +523,10 @@ async fn run(mut post: impl FnMut(Snapshot)) {
     }
     let mut signals = reprisebus::signals(&conn, DAEMON, rules).await;
     loop {
-        post(Snapshot {
-            gio,
-            shares: read(&conn).await,
-        });
+        let shares = read(&conn).await;
+        if !post(Snapshot { gio, shares }) {
+            return;
+        }
         if signals.next().await.is_none() {
             log::warn!("the gvfs signal streams all ended");
             return;

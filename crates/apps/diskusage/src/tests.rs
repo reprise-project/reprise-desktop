@@ -1243,7 +1243,7 @@ fn browse_shows_the_folder_its_dialog_picks() {
     assert_eq!(dlg.mode(), DlgMode::Folder);
     assert!(d.children().iter().any(|c| c.id == PICK && c.modal));
     let dlg = d.pick.as_mut().unwrap();
-    dlg.set_file_name(&r.join("elsewhere").display().to_string());
+    dlg.type_file_name(&r.join("elsewhere").display().to_string());
     let enter = Event::Key(KeyInput {
         sym: keysym::RETURN,
         utf8: None,

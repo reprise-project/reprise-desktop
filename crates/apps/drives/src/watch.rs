@@ -167,7 +167,10 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<Msg>, Calls) {
         poster: poster.clone(),
     };
     let shares = poster.clone();
-    netshare::follow(move |s| shares.post(Msg::Shares(s.shares)));
+    netshare::follow(move |s| {
+        shares.post(Msg::Shares(s.shares));
+        true
+    });
     let devices = poster.clone();
     reprisefs::portable::follow(move |d| devices.post(Msg::Devices(d)));
     udisks::follow(move |s| poster.post(Msg::Snapshot(s)));

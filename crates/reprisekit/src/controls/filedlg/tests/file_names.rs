@@ -395,3 +395,59 @@ fn a_new_folder_in_save_leaves_the_typed_name() {
     );
     assert_eq!(d.file_name(), "report.pdf");
 }
+
+/// A name the host gave stays one name under another Files of type row, after a listed file was
+/// lit in its place and once edited and undone; typed text is one name only while it names a
+/// listed file.
+#[test]
+fn a_given_name_is_one_name_till_edited_and_typed_text_is_split() {
+    use crate::textedit::EditKey;
+    let mut d = multi(DlgMode::Save, false);
+    let one = |d: &FileDlg| d.one_name(d.file_name());
+    let edit = |d: &mut FileDlg, k| d.key(R, form::Key::Edit(k), None, Mods::default());
+    let given = r#""a" "b".txt"#;
+    d.set_file_name(given);
+    assert!(one(&d) && !d.name_quoted());
+    assert_eq!(d.names(), [given]);
+
+    d.click(R, entry_hit(3), Mods::default());
+    assert_eq!(d.file_name(), "c.txt");
+    assert!(one(&d), "a listed file");
+    d.click(R, entry_hit(0), Mods::default());
+    assert_eq!(d.file_name(), given);
+    assert!(one(&d), "back once a folder is lit");
+    d.set_file_name(given);
+
+    d.focus = Focus::FileName;
+    edit(&mut d, EditKey::Insert("\"x".into()));
+    assert!(!one(&d) && d.name_quoted());
+    edit(&mut d, EditKey::Undo);
+    assert!(one(&d));
+
+    d.type_file_name(r#""a" "b""#);
+    assert!(!one(&d));
+    assert_eq!(d.names(), ["a", "b"]);
+    d.set_file_name("/srv/x.txt");
+    assert_eq!(d.file_name(), "x.txt", "a host names a file, not a path");
+}
+
+#[test]
+fn two_selected_files_are_two_names_beside_a_file_named_as_both() {
+    let both = r#""a.txt" "b.txt""#;
+    let mut d = multi(DlgMode::Open, true);
+    d.set_listing(folder(
+        1,
+        None,
+        vec![file("a.txt"), file("b.txt"), file(both)],
+    ));
+    let at = |d: &FileDlg, name| {
+        let i = d.shell.entries.iter().position(|e| e.name == name);
+        entry_hit(i.unwrap())
+    };
+    d.click(R, at(&d, "b.txt"), Mods::default());
+    d.click(R, at(&d, "a.txt"), CTRL);
+    assert_eq!(d.file_name(), both);
+    assert_eq!(d.names(), ["a.txt", "b.txt"]);
+    d.click(R, at(&d, both), Mods::default());
+    assert_eq!(d.names(), [both]);
+}

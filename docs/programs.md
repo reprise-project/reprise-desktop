@@ -20,7 +20,7 @@ Right-click a folder for `Open in Terminal` (`terminal`), `Pin to Places` or [Di
 
 Places lists Desktop, Documents, Home, Computer, Network and Recycle Bin. Computer shows drives, `gvfs` mounts and USB phones or cameras. Open a drive to mount it, press `F2` to relabel via `UDisks2`, or choose `Eject` (blocked for system, swap, LVM and RAID volumes). Opening `.iso` or `.img` files prompts to mount them read-only.
 
-Use `File > Connect to Server` or the address bar for `smb://`, `sftp://`, `ftp://`, `ftps://`, `dav://`, `davs://`, `nfs://`, `afp://` or `\\server\share` via `gvfs`. Network lists SMB and SFTP servers discovered via `gvfs` and Avahi.
+Use `File > Connect to Server` or the address bar for `smb://`, `sftp://`, `ftp://`, `ftps://`, `dav://`, `davs://`, `nfs://`, `afp://` or `\\server\share` via `gvfs`. Network lists SMB and SFTP servers discovered via `gvfs` and Avahi. File dialogs list connected shares under Computer and open their typed addresses.
 
 ### Manage files and archives
 
