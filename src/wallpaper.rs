@@ -38,8 +38,25 @@ pub fn limited<R: std::io::BufRead + std::io::Seek>(
     max_side: u32,
     max_alloc: Option<u64>,
 ) -> image::ImageResult<image::DynamicImage> {
+    let reader = reader.with_guessed_format()?;
+    if reader.format() != Some(image::ImageFormat::Ico) {
+        return upright(reader, max_side, max_alloc);
+    }
+    let (mut ico, mut file) = (reader.into_inner(), Vec::new());
+    ico.rewind()?;
+    ico.take(max_alloc.unwrap_or(u64::MAX))
+        .read_to_end(&mut file)?;
+    let picture = std::io::Cursor::new(reprisefs::ico::picture(&file));
+    let reader = image::ImageReader::new(picture).with_guessed_format()?;
+    upright(reader, max_side, max_alloc)
+}
+
+fn upright<R: std::io::BufRead + std::io::Seek>(
+    mut reader: image::ImageReader<R>,
+    max_side: u32,
+    max_alloc: Option<u64>,
+) -> image::ImageResult<image::DynamicImage> {
     use image::ImageDecoder as _;
-    let mut reader = reader.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(max_side);
     limits.max_image_height = Some(max_side);
@@ -901,6 +918,27 @@ mod tests {
             "the turned copy passes 150 bytes"
         );
         assert_eq!(decode(&turned, 200).ok(), Some((4, 8)));
+    }
+
+    /// Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
+    #[test]
+    fn an_icos_picture_is_read_by_the_png_decoder() {
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let head = [0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+        let len = (png.len() as u32).to_le_bytes();
+        let ico = [&head[..], &len, &22u32.to_le_bytes(), &png].concat();
+        let read = |bytes: &[u8]| {
+            let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+            limited(reader, 64, Some(4096)).map(|i| i.into_rgb8())
+        };
+        assert_eq!(read(&ico).unwrap().get_pixel(1, 1).0, [1, 2, 3]);
+        let mut honest = std::io::Cursor::new(Vec::new());
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([4, 5, 6, 255]));
+        img.write_to(&mut honest, image::ImageFormat::Ico).unwrap();
+        assert_eq!(read(honest.get_ref()).unwrap().get_pixel(1, 1).0, [4, 5, 6]);
     }
 
     #[test]

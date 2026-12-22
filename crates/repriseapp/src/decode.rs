@@ -222,6 +222,7 @@ impl ImageDecoder for ImageCrateDecoder {
 /// The color profile a picture of [`ImageCrateDecoder`]'s states, read from its header.
 pub fn profile(bytes: &[u8]) -> Embedded {
     use image::ImageDecoder as _;
+    let bytes = reprisefs::ico::picture(bytes);
     if pngturn::is_png(bytes) {
         return pngturn::profile(bytes);
     }
@@ -481,6 +482,7 @@ fn animation_capped<D: image::ImageDecoder>(mut d: D, pixels: u64) -> Option<D> 
 /// format is unknown or the decoded pixels would pass `pixels` bytes.
 fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
     use image::ImageDecoder as _;
+    let bytes = reprisefs::ico::picture(bytes);
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| Unread::Unreadable)?;
@@ -886,6 +888,48 @@ mod tests {
             assert_eq!((decoded.width, decoded.height), (4, 2), "{format:?}");
             assert_eq!(decoded.canvas.get(3, 0), 0xffb4_0000, "{format:?}");
         }
+    }
+
+    /// An ICO of one 32-bit entry of `side` holding `png`.
+    fn ico(side: u8, png: &[u8]) -> Vec<u8> {
+        let head = [0, 0, 1, 0, 1, 0, side, side, 0, 0, 1, 0, 32, 0];
+        let len = (png.len() as u32).to_le_bytes();
+        [&head[..], &len, &22u32.to_le_bytes(), png].concat()
+    }
+
+    /// Names the ICO the test reads in a process of its own, whose peak memory is then the read's.
+    const BOMB: &str = "REPRISE_TEST_ICO_BOMB";
+
+    #[test]
+    fn an_icon_whose_png_has_a_profile_that_inflates_past_the_budget_stays_small_in_memory() {
+        if let Some(path) = std::env::var_os(BOMB) {
+            let path = Path::new(&path);
+            let seen = Decoders::built_in().decode_file(path, (96, 96)).unwrap();
+            assert_eq!((seen.width, seen.canvas.get(0, 0)), (1, 0xff09_0909));
+            assert_eq!(profile(&std::fs::read(path).unwrap()), Embedded::Unfit);
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let peak = status.lines().find_map(|l| l.strip_prefix("VmHWM:"));
+            let peak = peak.unwrap().trim().trim_end_matches(" kB");
+            assert!(peak.parse::<u64>().unwrap() < 256 << 10, "{peak} kB");
+            return;
+        }
+        use image::ImageEncoder as _;
+        let mut png = Vec::new();
+        let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+        enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bomb.ico");
+        std::fs::write(&path, ico(1, &png)).unwrap();
+        let name = std::thread::current().name().unwrap().to_string();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(BOMB, &path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     /// A JPEG tagged Exif orientation 6 (turn 90 degrees clockwise to
