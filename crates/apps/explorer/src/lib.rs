@@ -3951,8 +3951,7 @@ impl Explorer {
                     reprisefs::apps::Launchable::No => {}
                 }
                 let mime = reprisefs::apps::mime_of_file(&globs, &path);
-                let app =
-                    (mime.as_deref()).and_then(|m| reprisefs::props::default_app_entry(m, &apps));
+                let app = reprisefs::props::opener(&path, mime.as_deref(), &apps);
                 if let Some(asked) = Asked::opening(&path, mime.as_deref(), app, how) {
                     return Opened::Ask(open, Question::new(&path, asked));
                 }

@@ -254,9 +254,9 @@ pub fn glance_in(
     // A type no program opens still gets its row, so Change... can pick one.
     let typed = !is_dir && !program && mime.is_some();
     let opens_with_entry = match defaults {
-        Some(d) if !is_dir && !program => (mime.or(target_mime).as_deref())
-            .and_then(|m| d.default_app(m, apps))
-            .map(|i| &apps[i]),
+        Some(d) if !is_dir && !program => {
+            (mime.or(target_mime).as_deref()).and_then(|m| d.opener(path, Some(m), apps))
+        }
         _ => None,
     };
     let opens_with = match (opens_with_entry, defaults) {
@@ -1101,6 +1101,12 @@ pub fn default_app_entry<'a>(mime: &str, apps: &'a [AppEntry]) -> Option<&'a App
     default_app(mime, apps).map(|i| &apps[i])
 }
 
+/// The program that opens the file at `path` of type `mime` ([`Defaults::opener`]). Reads the lists
+/// and the file.
+pub fn opener<'a>(path: &Path, mime: Option<&str>, apps: &'a [AppEntry]) -> Option<&'a AppEntry> {
+    Defaults::read().opener(path, mime, apps)
+}
+
 /// How a `path` the caller knows is a file opens in `app`, with no stat.
 pub fn open_file(
     path: &Path,
@@ -1163,8 +1169,7 @@ pub fn open_in(
         }));
     }
     let mime = apps::mime_of_in(globs, path);
-    let default = mime.as_deref().and_then(|m| default_app_entry(m, apps));
-    default
+    opener(path, mime.as_deref(), apps)
         .map(|app| open_file(path, app, terminal))
         .transpose()
 }
@@ -1202,22 +1207,33 @@ pub fn default_app(mime: &str, apps: &[AppEntry]) -> Option<usize> {
 #[derive(Clone, Debug, Default)]
 pub struct Defaults {
     lists: Vec<MimeList>,
+    /// How many of `lists`, which come first, are the user's own.
+    own: usize,
 }
 
 impl Defaults {
     /// The lists; a list that cannot be read counts as none.
     pub fn read() -> Defaults {
         MimeTree::shared();
-        let lists = (mimeapps_paths().iter())
-            .filter_map(|p| std::fs::read_to_string(p).ok())
-            .map(|t| MimeList::parse(&t))
-            .collect();
-        Defaults { lists }
+        let read = |p: PathBuf| Some((std::fs::read_to_string(&p).ok()?, p));
+        let lists = mimeapps_paths().into_iter().filter_map(read).collect();
+        Defaults::of(lists, reprisexdg::config_home().as_deref())
     }
 
-    /// Defaults over `lists`, in lookup order.
+    /// Defaults over the user's own `lists`, in lookup order.
     pub fn from_lists(lists: Vec<MimeList>) -> Defaults {
-        Defaults { lists }
+        let own = lists.len();
+        Defaults { lists, own }
+    }
+
+    /// Defaults over `lists`, each a text and its file; those in the folder `config` are the
+    /// user's own.
+    fn of(lists: Vec<(String, PathBuf)>, config: Option<&Path>) -> Defaults {
+        let own = |(_, p): &&(String, PathBuf)| p.parent() == config;
+        Defaults {
+            own: lists.iter().take_while(own).count(),
+            lists: lists.iter().map(|(t, _)| MimeList::parse(t)).collect(),
+        }
     }
 
     /// [`Defaults::read`], or None when a list lies on a broken mount, for a host to keep its last
@@ -1225,13 +1241,34 @@ impl Defaults {
     pub fn try_read() -> Option<Defaults> {
         MimeTree::shared();
         let lists = lists_unless_broken(&mimeapps_paths(), |p| std::fs::read_to_string(p))?;
-        let lists = lists.iter().map(|t| MimeList::parse(t)).collect();
-        Some(Defaults { lists })
+        Some(Defaults::of(lists, reprisexdg::config_home().as_deref()))
     }
 
     /// [`default_app`] in these lists and tree.
     pub fn default_app(&self, mime: &str, apps: &[AppEntry]) -> Option<usize> {
         default_in_lists(&self.lists, &self.tree(), mime, apps)
+    }
+
+    /// The program that opens the file at `path` of type `mime`: for a script that may not run
+    /// ([`crate::program::is_script_to_read`]) whose type has no [`Defaults::chosen_default`], the
+    /// text editor the user's own lists name, else Notepad, so its text shows whatever program
+    /// declares the type; else [`Defaults::default_app`]. Reads the file's first bytes.
+    pub fn opener<'a>(
+        &self,
+        path: &Path,
+        mime: Option<&str>,
+        apps: &'a [AppEntry],
+    ) -> Option<&'a AppEntry> {
+        let chosen = || mime.is_some_and(|m| self.chosen_default(m, apps).is_some());
+        if crate::program::is_script_to_read(path, mime) && !chosen() {
+            let own = &self.lists[..self.own];
+            let editor = chosen_in_lists(own, &self.tree(), "text/plain", apps).map(|i| &apps[i]);
+            let notepad = || apps.iter().find(|a| a.id.stem() == "reprise-notepad");
+            if let Some(app) = editor.or_else(notepad) {
+                return Some(app);
+            }
+        }
+        self.default_app(mime?, apps).map(|i| &apps[i])
     }
 
     /// [`Defaults::default_app`] for `mime` itself, never a parent type's: a type with no program
@@ -1295,17 +1332,17 @@ pub fn mimeapps_paths() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The text of each of `paths` that `read` reads, or None when one fails as a broken network mount
+/// The text of each of `paths` that `read` reads, with its path, or None when one fails as a broken network mount
 /// does (`ENOTCONN`, `EIO`, `ESTALE`, `ETIMEDOUT`, and CIFS's `EHOSTDOWN` and `ECONNABORTED`). Any
 /// other error counts as no list there.
 fn lists_unless_broken(
     paths: &[PathBuf],
     read: impl Fn(&Path) -> std::io::Result<String>,
-) -> Option<Vec<String>> {
+) -> Option<Vec<(String, PathBuf)>> {
     let mut lists = Vec::new();
     for p in paths {
         match read(p) {
-            Ok(text) => lists.push(text),
+            Ok(text) => lists.push((text, p.clone())),
             Err(e)
                 if matches!(
                     e.raw_os_error(),
