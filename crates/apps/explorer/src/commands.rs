@@ -26,9 +26,9 @@ pub enum Command {
     SetBackground,
     /// The Image Viewer's slideshow of the place's pictures, from the first shown.
     SlideShow,
-    /// A music folder's songs in the default player, by name ([`Explorer::play_all`]).
+    /// A music or videos folder's files in the default player, by name ([`Explorer::play_all`]).
     PlayAll,
-    /// The picked songs of a music folder in the default player, by name
+    /// The picked files of a music or videos folder in the default player
     /// ([`Explorer::play_selection`]).
     PlaySelection,
     Explore,

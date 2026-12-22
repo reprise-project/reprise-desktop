@@ -1835,7 +1835,11 @@ fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
 
 #[test]
 fn arrange_icons_by_gives_each_row_its_own_access_key() {
-    for (songs, rows) in [(false, 7), (true, 10)] {
+    for (songs, rows) in [
+        (&[][..], 7),
+        (&[Field::Length], 8),
+        (&crate::settings::SONG_FIELDS, 10),
+    ] {
         let arrange = arrange_menu(&MenuState {
             songs,
             ..MenuState::default()
@@ -1853,14 +1857,14 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
         assert_eq!(keys.len(), rows);
         keys.sort_unstable();
         keys.dedup();
-        assert_eq!(keys.len(), rows, "songs {songs}");
+        assert_eq!(keys.len(), rows, "{songs:?}");
     }
 }
 
 #[test]
 fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified() {
     let s = MenuState {
-        songs: true,
+        songs: &crate::settings::SONG_FIELDS,
         sort: (2, true),
         sort_cols: vec![
             Some(0),
@@ -1894,6 +1898,18 @@ fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified
         panic!("Album's row")
     };
     assert!(checked, "sorted by Album, its row carries the bullet");
+}
+
+#[test]
+fn a_videos_folders_arrange_icons_by_adds_length_alone() {
+    let arrange = arrange_menu(&MenuState {
+        songs: &[Field::Length],
+        sort_cols: vec![Some(0), Some(2), Some(3), Some(4), Some(1)],
+        ..MenuState::default()
+    });
+    assert_eq!(label(arrange.items(), 4).replace('&', ""), "Length");
+    assert_eq!(arrange.command(&[4]), Command::Sort(1));
+    assert_eq!(arrange.items()[5], MenuItem::Separator);
 }
 
 /// Every row of `m` and its submenus that shows a shortcut, as (label, shortcut).
