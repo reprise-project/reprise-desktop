@@ -124,9 +124,12 @@ fn load_or_create_with(
 pub fn regenerate(dir: &Path) -> io::Result<Identity> {
     let key =
         rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).map_err(io::Error::other)?;
-    let cert = rcgen::CertificateParams::new(vec![hostname()])
-        .and_then(|p| p.self_signed(&key))
-        .map_err(io::Error::other)?;
+    let host = hostname();
+    let mut params = rcgen::CertificateParams::new(vec![host.clone()]).map_err(io::Error::other)?;
+    // A client shows the subject name when it asks to trust the certificate.
+    params.distinguished_name = rcgen::DistinguishedName::new();
+    (params.distinguished_name).push(rcgen::DnType::CommonName, host);
+    let cert = params.self_signed(&key).map_err(io::Error::other)?;
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -368,6 +371,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         regenerate(dir.path()).unwrap();
         assert_eq!(stored_algorithm(dir.path()), &rcgen::PKCS_ECDSA_P384_SHA384);
+    }
+
+    #[test]
+    fn a_new_certificate_is_named_after_the_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        regenerate(dir.path()).unwrap();
+        let cert = CertificateDer::from_pem_file(dir.path().join(CERT)).unwrap();
+        // DER of the commonName attribute: its OID, then a UTF8String of the name.
+        let host = hostname();
+        let mut name = vec![0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, host.len() as u8];
+        name.extend(host.as_bytes());
+        let found = cert.windows(name.len()).filter(|w| *w == name).count();
+        assert_eq!(found, 2, "issuer and subject");
     }
 
     #[test]
