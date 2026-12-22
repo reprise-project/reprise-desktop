@@ -2399,7 +2399,7 @@ impl Explorer {
                     tr!(
                         "fileops-item-made-cannot-create-name-e",
                         name = name,
-                        e = e.to_string()
+                        e = reprisekit::ioerr::why(&e)
                     ),
                     ctx,
                 );
@@ -3237,7 +3237,7 @@ mod tests;
 
 /// The title and text of the box an Undo, or a Redo when `redoing`, that `e` stopped shows.
 pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String) {
-    let e = e.to_string();
+    let e = reprisekit::ioerr::why(e);
     let e = e.trim_end_matches('.');
     match redoing {
         true => (tr!("redo-failed-title"), tr!("redo-failed", e = e)),

@@ -56,7 +56,7 @@ impl std::fmt::Display for PutError {
             }
             PutError::SameFile => f.write_str("The source and destination are the same file."),
             PutError::NotResponding => f.write_str("The location is not responding."),
-            PutError::Io(e) => e.fmt(f),
+            PutError::Io(e) => f.write_str(&reprisekit::ioerr::why(e)),
         }
     }
 }
@@ -1683,7 +1683,7 @@ fn merge_held(
     // merge that happened.
     if moving && !kept {
         let removed = match gone {
-            Some(gone) => remove_gone(gone).map_err(|e| e.to_string()),
+            Some(gone) => remove_gone(gone).map_err(|e| reprisekit::ioerr::why(&e)),
             None => Err("its folder could not be held".to_string()),
         };
         if let Err(why) = removed {
@@ -1839,7 +1839,7 @@ fn merge_entry(
         if run.merged && stop.load(Ordering::Relaxed) {
             return Entry::Stopped(PutError::Io(in_tree(name, e)));
         }
-        let why = e.to_string();
+        let why = reprisekit::ioerr::why(&e);
         match crate::progress::entry_failed(from, e) {
             Err(e) => return Entry::Stopped(PutError::Io(in_tree(name, e))),
             Ok(Decision::Retry) => {}
@@ -1920,7 +1920,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
         return Err(e);
     }
     Ok(Unmerged {
-        stopped: Some(e.to_string()),
+        stopped: Some(reprisekit::ioerr::why(&e)),
         ..after
     })
 }
@@ -2097,7 +2097,7 @@ fn kept_whole(src: &Path, e: io::Error) -> LeftOut {
         "reprisefs: moved {}, but the original stays: {e}",
         src.display()
     );
-    LeftOut::whole(Why::Stuck(e.to_string()))
+    LeftOut::whole(Why::Stuck(reprisekit::ioerr::why(&e)))
 }
 
 /// Whether putting `src` in `dir` would land it inside its own tree, which [`put_in`] refuses

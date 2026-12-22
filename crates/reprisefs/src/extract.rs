@@ -3210,7 +3210,7 @@ mod tests {
             [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished] => text.clone(),
             got => panic!("{}: {got:?}", archive.display()),
         };
-        let denied = "Permission denied (os error 13)";
+        let denied = "Access is denied";
 
         shut(&d.join("sub"), 0o555);
         let got = failed(&one);
@@ -3228,7 +3228,8 @@ mod tests {
         shut(&d, 0o555);
         let got = failed(&one);
         shut(&d, 0o755);
-        assert_eq!(got, format!("Cannot extract one.tar: {denied}"));
+        let whole = "Permission denied (os error 13)";
+        assert_eq!(got, format!("Cannot extract one.tar: {whole}"));
         assert_eq!(names_in(&d), ["one.tar", "sub", "two.tar"]);
     }
 

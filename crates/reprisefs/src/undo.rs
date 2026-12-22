@@ -1103,7 +1103,7 @@ fn mount_point_away(dir: &Path, points: &[PathBuf], table: impl FnOnce() -> Vec<
 /// `e` as [`Lost`] when it is a NotFound and the place that held the item is `there`.
 fn lost_if(e: io::Error, there: bool) -> io::Error {
     if e.kind() == io::ErrorKind::NotFound && there {
-        io::Error::new(io::ErrorKind::NotFound, Lost(e.to_string()))
+        io::Error::new(io::ErrorKind::NotFound, Lost(reprisekit::ioerr::why(&e)))
     } else {
         e
     }

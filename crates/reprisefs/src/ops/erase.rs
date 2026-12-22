@@ -71,7 +71,7 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
                 path.display()
             );
             let mut left = LeftOut::default();
-            left.add(PathBuf::new(), Why::Stuck(e.to_string()));
+            left.add(PathBuf::new(), Why::Stuck(reprisekit::ioerr::why(&e)));
             left.absorb(Path::new(""), failed.left);
             if crate::undo::file_id(path) == Some(id) {
                 left.stayed = Stayed::Part(id);
@@ -109,7 +109,8 @@ impl Failures {
 
     /// `e`, met at `path` under the folder removed.
     fn add_at(&mut self, path: PathBuf, e: io::Error) {
-        self.left.add(path.clone(), Why::Stuck(e.to_string()));
+        self.left
+            .add(path.clone(), Why::Stuck(reprisekit::ioerr::why(&e)));
         self.add(in_tree(&path, e));
     }
 }

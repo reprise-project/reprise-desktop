@@ -1018,11 +1018,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
         ex.answer_failed(Decision::Abort, &mut ctx)
             .map(|(_, text)| text)
     };
-    let failed = |under: &str| {
-        Some(format!(
-            "Cannot delete src: {under}Permission denied (os error 13)"
-        ))
-    };
+    let failed = |under: &str| Some(format!("Cannot delete src: {under}Access is denied"));
 
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::write(src.join("f200000"), "x").expect("write");

@@ -881,7 +881,7 @@ fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     };
     assert_eq!(
         text,
-        "Cannot empty the Recycle Bin: 1 item could not be deleted: src/sub/locked: Permission denied (os error 13)"
+        "Cannot empty the Recycle Bin: 1 item could not be deleted: src/sub/locked: Access is denied"
     );
 }
 
@@ -967,10 +967,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     ex.erase_from_bin(vec![ex.bin_item(at(&ex)).expect("d.2")], &mut ctx);
     ex.finish_puts(&mut ctx);
     let (_, text) = ex.answer_failed(Decision::Abort, &mut ctx).expect("a box");
-    assert_eq!(
-        text,
-        "Cannot delete d: sub/locked: Permission denied (os error 13)"
-    );
+    assert_eq!(text, "Cannot delete d: sub/locked: Access is denied");
 
     let first = ex
         .items
@@ -993,7 +990,7 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     };
     assert_eq!(
         text,
-        "Cannot empty the Recycle Bin: 1 item could not be deleted: d/sub/locked: Permission denied (os error 13)"
+        "Cannot empty the Recycle Bin: 1 item could not be deleted: d/sub/locked: Access is denied"
     );
 }
 

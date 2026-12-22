@@ -404,14 +404,14 @@ impl Explorer {
                             tr!(
                                 "removing-poll-removal-cannot-restore-name-error",
                                 name = name,
-                                error = error.to_string()
+                                error = reprisekit::ioerr::why(&error)
                             ),
                         ),
                         Purpose::Empty => (
                             tr!("removing-poll-removal-error-deleting-file-or-folder"),
                             tr!(
                                 "removing-poll-removal-cannot-empty-the-recycle-bin-error",
-                                error = error.to_string()
+                                error = reprisekit::ioerr::why(&error)
                             ),
                         ),
                         _ => (
@@ -419,7 +419,7 @@ impl Explorer {
                             tr!(
                                 "removing-poll-removal-cannot-delete-name-error",
                                 name = name,
-                                error = error.to_string()
+                                error = reprisekit::ioerr::why(&error)
                             ),
                         ),
                     };
