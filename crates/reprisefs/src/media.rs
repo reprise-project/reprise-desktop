@@ -43,6 +43,8 @@ pub struct Media {
     pub track: Option<u32>,
     /// When a picture was taken, in seconds since the epoch.
     pub taken: Option<i64>,
+    /// The camera that took a picture ([`crate::orient::exif_camera`]).
+    pub camera: Option<String>,
     /// A picture's width and height as it is shown.
     pub dimensions: Option<(u32, u32)>,
 }
@@ -55,13 +57,16 @@ impl Media {
 }
 
 /// The [`Media`] of the picture `head` starts, the first
-/// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states neither a size
-/// nor a date taken.
+/// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states no size, date
+/// taken or camera.
 pub fn picture(head: &[u8]) -> Option<Media> {
-    let taken = crate::orient::jpeg_exif(head).and_then(crate::orient::exif_taken);
+    let exif = crate::orient::jpeg_exif(head);
+    let taken = exif.and_then(crate::orient::exif_taken);
+    let camera = exif.and_then(crate::orient::exif_camera);
     let dimensions = crate::imagesize::dimensions(head);
-    (taken.is_some() || dimensions.is_some()).then(|| Media {
+    (taken.is_some() || camera.is_some() || dimensions.is_some()).then(|| Media {
         taken,
+        camera,
         dimensions,
         ..Media::default()
     })

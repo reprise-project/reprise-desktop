@@ -112,6 +112,8 @@ impl Explorer {
             rows.extend(track.map(|n| (tr!("details-pane-track"), n)));
             let length = m.length.map(reprisefs::media::clock);
             rows.extend(length.map(|l| (tr!("details-pane-length"), l)));
+            rows.extend((m.taken).map(|t| (tr!("details-pane-date-taken"), when(t))));
+            rows.extend((m.camera.clone()).map(|c| (tr!("details-pane-camera"), c)));
         }
         if let Some(t) = &it.trashed {
             if let Some(dir) = t.original.parent() {
@@ -321,6 +323,41 @@ mod tests {
             ]
         );
         assert_eq!(rows.len(), 7, "then the date and size: {rows:?}");
+    }
+
+    #[test]
+    fn a_photo_shows_when_it_was_taken_and_its_camera_in_both_details_panes() {
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder("/tmp".into()), &mut ctx);
+        let photo = item("a.jpg", false, 4300, Some(1_790_000_000));
+        ex.media.put(
+            &photo,
+            reprisefs::media::Media {
+                taken: Some(1_780_000_000),
+                camera: Some("Canon EOS 5D".into()),
+                ..Default::default()
+            },
+        );
+        ex.items = vec![photo];
+        ex.sv.selection.set_only(Some(0));
+        let when = |t| reprisefs::props::format_pane_time(t, reprisefs::locale::is_12h());
+        let f = ex.facts_for(&mut ctx.icons, ctx.theme.text);
+        assert_eq!(
+            f.rows[..3],
+            [
+                ("Date taken:".to_string(), when(1_780_000_000)),
+                ("Camera:".to_string(), "Canon EOS 5D".to_string()),
+                ("Date modified:".to_string(), when(1_790_000_000)),
+            ]
+        );
+        ex.build_taskpane(&mut ctx);
+        let shown = format!("{:?}", ex.taskpane.sections.last());
+        for line in [
+            format!("Date Taken: {}", when(1_780_000_000)),
+            "Camera: Canon EOS 5D".to_string(),
+        ] {
+            assert!(shown.contains(&line), "{line}: {shown}");
+        }
     }
 
     #[test]

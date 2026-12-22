@@ -55,6 +55,9 @@ pub struct FileInfo {
     /// The type only home's mime database could describe: the Type line, or a symlink's Target
     /// type, is blank until the host reads it ([`MimeDb::description`]).
     pub describing: Option<String>,
+    /// When a photo was taken and its camera, for a host that asks [`crate::media::picture`].
+    pub taken: Option<i64>,
+    pub camera: Option<String>,
 }
 
 /// Entries a folder walk visits before giving up on an exact count.
@@ -330,6 +333,8 @@ pub fn glance_in(
             .flatten(),
         own_icon,
         own_picture,
+        taken: None,
+        camera: None,
         launcher,
         description,
         describing,

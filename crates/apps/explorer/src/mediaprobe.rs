@@ -139,6 +139,18 @@ impl MediaProbes {
         (self.known).insert(it.path.clone(), (stamp(it), Some(media)));
     }
 
+    /// Keeps what [`read_picture`] read of `it`, unless it ran out of time, and gives its facts.
+    pub(crate) fn picture_read(&mut self, it: &Item, read: Probe) -> Option<Media> {
+        let media = match read {
+            Probe::Read(m) => Some(m),
+            Probe::Nothing => None,
+            Probe::Later => return None,
+        };
+        self.stale.remove(&it.path);
+        (self.known).insert(it.path.clone(), (stamp(it), media.clone()));
+        media
+    }
+
     /// Whether `it` is a sound or video file with no answer at its size and date that this
     /// listing still means to read.
     pub(crate) fn unread(&self, it: &Item) -> bool {
@@ -460,15 +472,18 @@ fn picture_of(it: &Item) -> Option<Want> {
 fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
     (wants.iter())
         .take_while(|_| !halt.load(Ordering::Relaxed))
-        .map(|w| {
-            let path = w.path.clone();
-            match named_read(&w.path, move || Ok(reprisefs::imagesize::read_head(&path))) {
-                Ok(head) => (head.and_then(|h| reprisefs::media::picture(&h)))
-                    .map_or(Probe::Nothing, Probe::Read),
-                Err(_) => Probe::Later,
-            }
-        })
+        .map(|w| read_picture(&w.path))
         .collect()
+}
+
+pub(crate) fn read_picture(path: &Path) -> Probe {
+    let at = path.to_path_buf();
+    match named_read(path, move || Ok(reprisefs::imagesize::read_head(&at))) {
+        Ok(head) => {
+            (head.and_then(|h| reprisefs::media::picture(&h))).map_or(Probe::Nothing, Probe::Read)
+        }
+        Err(_) => Probe::Later,
+    }
 }
 
 /// Fills `e`'s Artist, Album and Length cells from `media`, blank where it has none.

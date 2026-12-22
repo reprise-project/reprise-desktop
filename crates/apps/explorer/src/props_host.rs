@@ -12,6 +12,7 @@ use crate::props_dialog::{
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Child, Ctx, Event, Reply, WinId};
 use reprisefs::deadline::Gate;
+use reprisefs::media::Probe;
 use reprisefs::props::{AttrMoves, Defaults, FileInfo, SetInfo};
 use reprisekit::controls::form::{self, Control};
 use reprisekit::controls::propsheet::{self, PropSheet};
@@ -686,7 +687,11 @@ impl Explorer {
                     };
                     filesheet::web_page(&facts, icon.clone())
                 }
-                _ => filesheet::summary_page(info.summary.as_ref()),
+                _ => {
+                    let photo =
+                        crate::props_dialog::photo_facts(&info, reprisefs::locale::is_12h());
+                    filesheet::summary_page(info.summary.as_ref(), &photo)
+                }
             }
         });
         if info.is_dir {
@@ -825,7 +830,7 @@ impl Explorer {
             folder: set.has_dir,
         };
         let mut sheet = self.tabbed_sheet(page, height, over, waits, ctx, |_| {
-            filesheet::summary_page(None)
+            filesheet::summary_page(None, &Default::default())
         });
         wear_folder_icon(&mut sheet, filesheet::STANDARD_FOLDER_ICON, waits, ctx);
         Some(Props {
@@ -1826,7 +1831,7 @@ fn glance(
     scale: i32,
     u: TextUnits,
 ) -> std::io::Result<Glanced> {
-    let info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
+    let mut info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
     let meta = std::fs::metadata(&info.path).ok();
     let icon = if info.path.is_dir() {
         SheetIcon::Folder(reprisefs::meta::folder_icon(&info.path))
@@ -1867,6 +1872,12 @@ fn glance(
             let art = reprisekit::icontheme::decode_file(Path::new(f), px, scale);
             files.push((f.to_string(), px, art));
         }
+    }
+    if let SheetIcon::File(Some(mime)) = &icon
+        && mime.starts_with("image/")
+        && let Probe::Read(m) = crate::mediaprobe::read_picture(&info.path)
+    {
+        (info.taken, info.camera) = (m.taken, m.camera);
     }
     let drive = info.is_dir.then(|| drive_at(&info.path)).flatten();
     Ok(Glanced {

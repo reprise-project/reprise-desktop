@@ -939,6 +939,9 @@ filesheet-summary-subject = &Subject:
 filesheet-summary-category = &Category:
 filesheet-summary-keywords = &Keywords:
 filesheet-summary-comments = Co&mments:
+# When a photo was taken and with what, below the fields of the Summary page.
+filesheet-summary-taken = Taken:
+filesheet-summary-camera = Camera:
 filesheet-summary-advanced = Ad&vanced >>
 filesheet-summary-there-are-no-summary-properties-in = There are no summary properties in common among the selected
 filesheet-summary-simple = << &Simple

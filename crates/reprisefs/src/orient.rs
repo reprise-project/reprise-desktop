@@ -194,6 +194,21 @@ impl Tiff<'_> {
             .find(|&at| self.u16_at(at) == Some(tag))
     }
 
+    /// The bytes of the ASCII (2) value of `tag` in the IFD at `ifd`, stored in its entry when it
+    /// is 4 bytes or fewer.
+    fn ascii(&self, ifd: usize, count: usize, tag: u16) -> Option<&[u8]> {
+        let at = self.find(ifd, count, tag)?;
+        if self.u16_at(at + 2)? != 2 {
+            return None;
+        }
+        let len = usize::try_from(self.u32_at(at + 4)?).ok()?;
+        let from = match len {
+            0..=4 => at + 8,
+            _ => usize::try_from(self.u32_at(at + 8)?).ok()?,
+        };
+        self.bytes.get(from..from.checked_add(len)?)
+    }
+
     /// The entry at `at`'s single value of type SHORT (3) or LONG (4): its type and offset.
     fn single(&self, at: usize) -> Option<(u16, usize)> {
         let kind = self.u16_at(at + 2)?;
@@ -660,12 +675,7 @@ pub fn exif_facing(tiff: &[u8]) -> Option<Orient> {
 pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
     let t = Tiff::of(tiff)?;
     let (ifd, count) = t.sub_ifd(t.ifd, t.count, 0x8769)?;
-    let at = t.find(ifd, count, 0x9003)?;
-    if t.u16_at(at + 2)? != 2 || t.u32_at(at + 4)? < 19 {
-        return None;
-    }
-    let from = usize::try_from(t.u32_at(at + 8)?).ok()?;
-    let text = std::str::from_utf8(tiff.get(from..from.checked_add(19)?)?).ok()?;
+    let text = std::str::from_utf8(t.ascii(ifd, count, 0x9003)?.get(..19)?).ok()?;
     let (date, time) = text.split_once(' ')?;
     let three = |s: &str| -> Option<[i32; 3]> {
         let n: Vec<i32> = s
@@ -683,6 +693,32 @@ pub fn exif_taken(tiff: &[u8]) -> Option<i64> {
         && (0..=60).contains(&s);
     (real.then(|| crate::locale::mktime(y, mo, d, h, mi, s))).filter(|&secs| secs != -1)
 }
+
+/// The camera Exif `tiff` names: its Model, led by its Make unless the model starts with the same
+/// word. None when it names neither; control characters are left out.
+pub fn exif_camera(tiff: &[u8]) -> Option<String> {
+    let t = Tiff::of(tiff)?;
+    let text = |tag| {
+        let value = t.ascii(t.ifd, t.count, tag)?;
+        let value = value.split(|&b| b == 0).next()?;
+        let shown = crate::names::shown_line(&String::from_utf8_lossy(value), CAMERA_MAX);
+        Some(shown.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let word = |s: &str| {
+        s.split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    Some(match (text(0x10f), text(0x110)) {
+        (Some(make), Some(model)) if word(&make) != word(&model) => format!("{make} {model}"),
+        (_, Some(model)) => model,
+        (make, None) => make?,
+    })
+}
+
+/// The most of a camera's make or model kept, in characters.
+const CAMERA_MAX: usize = 60;
 
 /// The TIFF of `jpeg`'s first Exif segment, though `jpeg` may be cut short anywhere after it.
 pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
@@ -1367,6 +1403,55 @@ mod tests {
             assert_eq!(exif_taken(&tiff[..150]), None, "cut short");
         }
         assert_eq!(exif_taken(&tiff(true, Some(1))), None);
+    }
+
+    #[test]
+    fn the_camera_is_its_model_led_by_a_make_the_model_does_not_repeat() {
+        let named = |make: &[u8], model: &[u8]| {
+            let mut t = b"MM\0*\0\0\0\x08\0\x02".to_vec();
+            let mut data = t.len() + 24 + 4;
+            for (tag, value) in [(0x10fu16, make), (0x110, model)] {
+                t.extend(tag.to_be_bytes());
+                t.extend(2u16.to_be_bytes());
+                t.extend((value.len() as u32).to_be_bytes());
+                match value.len() {
+                    0..=4 => t.extend(value.iter().chain(&[0; 4]).take(4)),
+                    len => {
+                        t.extend((data as u32).to_be_bytes());
+                        data += len;
+                    }
+                }
+            }
+            t.extend([0; 4]);
+            for value in [make, model].iter().filter(|v| v.len() > 4) {
+                t.extend(*value);
+            }
+            t
+        };
+        for (make, model, camera) in [
+            (
+                &b"Canon\0"[..],
+                &b"Canon EOS 5D\0"[..],
+                Some("Canon EOS 5D"),
+            ),
+            (b"NIKON CORPORATION\0", b"Nikon D70\0", Some("Nikon D70")),
+            (b"SONY\0", b"ILCE-7M3 \0junk", Some("SONY ILCE-7M3")),
+            (b"HP\0", b"C5\0", Some("HP C5")),
+            (b"\0", b"X100\0", Some("X100")),
+            (b"FUJIFILM\0", b"   \0", Some("FUJIFILM")),
+            (b"\0", b"\0", None),
+        ] {
+            assert_eq!(exif_camera(&named(make, model)).as_deref(), camera);
+        }
+        let mut cut = named(b"Canon\0", b"Canon EOS 5D\0");
+        cut.truncate(cut.len() - 4);
+        assert_eq!(
+            exif_camera(&cut).as_deref(),
+            Some("Canon"),
+            "the model is cut short"
+        );
+        let long = exif_camera(&named(b"\0", &[b'a'; 4000])).expect("a model");
+        assert!(long.chars().count() <= CAMERA_MAX, "{}", long.len());
     }
 
     #[test]
