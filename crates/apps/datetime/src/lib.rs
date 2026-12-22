@@ -29,9 +29,13 @@ use reprisekit::tr;
 
 use sheet::{Local, Outcome, Sheet, System};
 
+/// What an Apply left: the settings, or why it stopped with the settings read back after it,
+/// which may be half changed (None when they could not be read).
+type Applied = Result<System, (timedate::Failure, Option<System>)>;
+
 /// An Apply under way on the worker thread.
 struct Applying {
-    result: Receiver<Result<System, timedate::Failure>>,
+    result: Receiver<Applied>,
     then: Then,
 }
 
@@ -206,7 +210,8 @@ impl DateTimeApp {
         let (tx, rx) = channel();
         let waker = self.waker.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(timedate::apply(&change));
+            let left = || timedate::read().ok().map(|(system, _)| system);
+            let _ = tx.send(timedate::apply(&change).map_err(|e| (e, left())));
             if let Some(w) = waker {
                 w.wake();
             }
@@ -251,17 +256,12 @@ impl DateTimeApp {
                         self.quit = true;
                     }
                 }
-                Err(failure) => {
-                    // The settings may be half changed: read what stuck.
-                    if let Ok((system, _)) = timedate::read() {
+                Err((failure, left)) => {
+                    if let Some(system) = left {
                         self.system = system;
                     }
                     if let Some(s) = &mut self.sheet {
-                        if failure.refused() {
-                            s.refused(&self.system, now());
-                        } else {
-                            s.unapplied(&self.system);
-                        }
+                        s.unapplied(&self.system);
                     }
                     match failure.message() {
                         Some(text) => {
@@ -459,6 +459,8 @@ mod tests {
     use std::sync::mpsc::Sender;
 
     use repriseapp::MAIN;
+    use reprisekit::controls::form;
+    use sheet::{TAB_DATE, TAB_ZONE};
 
     fn test_ctx() -> Ctx {
         let theme = Theme::default();
@@ -476,9 +478,16 @@ mod tests {
     }
 
     /// The app with an Apply under way, as Apply leaves it, and the sender its result lands on.
-    fn applying() -> (DateTimeApp, Sender<Result<System, timedate::Failure>>) {
-        let mut app = DateTimeApp::default();
-        app.ensure();
+    fn applying() -> (DateTimeApp, Sender<Applied>) {
+        applying_on(DateTimeApp::default(), |_| {})
+    }
+
+    /// [`applying`] on `app`, its sheet picked over by `pick`.
+    fn applying_on(
+        mut app: DateTimeApp,
+        pick: impl FnOnce(&mut Sheet),
+    ) -> (DateTimeApp, Sender<Applied>) {
+        pick(app.ensure());
         let (tx, rx) = channel();
         app.applying = Some(Applying {
             result: rx,
@@ -561,10 +570,115 @@ mod tests {
     fn ok_pressed_while_an_apply_waits_stays_with_the_error_when_it_fails() {
         let (mut app, tx) = applying();
         let _ = app.answer(ok());
-        tx.send(Err(timedate::Failure::Text("no timedated".into())))
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
             .unwrap();
         assert!(!app.wake().quit);
         assert!(app.error.is_shown());
+    }
+
+    const ZONES: [&str; 3] = ["Asia/Tokyo", "Europe/Budapest", "Europe/London"];
+
+    fn budapest(ntp: bool) -> System {
+        System {
+            zone: "Europe/Budapest".into(),
+            ntp,
+            can_ntp: true,
+            ..System::default()
+        }
+    }
+
+    fn on(system: System) -> DateTimeApp {
+        DateTimeApp {
+            system,
+            zones: ZONES.map(String::from).to_vec(),
+            ..DateTimeApp::default()
+        }
+    }
+
+    fn changed(s: &mut Sheet, tab: usize, id: &'static str) {
+        s.event(propsheet::Event::Page(tab, form::Event::Changed(id)));
+    }
+
+    fn pick_tokyo(s: &mut Sheet) {
+        s.sheet.pages[TAB_ZONE].set_combo("zone", 0);
+        changed(s, TAB_ZONE, "zone");
+    }
+
+    fn untick_ntp(s: &mut Sheet) {
+        s.sheet.pages[TAB_DATE].set_check("ntp", false);
+        changed(s, TAB_DATE, "ntp");
+    }
+
+    #[test]
+    fn a_dismissed_prompt_keeps_every_pick_to_apply() {
+        let (mut app, tx) = applying_on(on(budapest(true)), |s| {
+            pick_tokyo(s);
+            untick_ntp(s);
+            let page = &mut s.sheet.pages[TAB_DATE];
+            page.focus_id("time");
+            let ev = page.key(form::Key::Up);
+            s.event(propsheet::Event::Page(TAB_DATE, ev));
+        });
+        let picked = app.ensure().change();
+        assert_eq!(picked.zone.as_deref(), Some("Asia/Tokyo"));
+        assert_eq!(picked.ntp, Some(false));
+        assert!(picked.time.is_some());
+        let _ = app.answer(Outcome::Apply(picked.clone()));
+        tx.send(Err((timedate::Failure::Dismissed, Some(budapest(true)))))
+            .unwrap();
+        assert!(!app.wake().quit);
+        assert!(!app.error.is_shown(), "a dismissal tells nothing");
+        let s = app.ensure();
+        assert_eq!(s.change(), picked, "the zone, the box and the time stay");
+        assert_eq!(
+            s.event(propsheet::Event::Ok),
+            Outcome::ApplyAndClose(picked)
+        );
+    }
+
+    #[test]
+    fn a_stopped_apply_takes_up_changes_made_elsewhere_to_what_was_not_picked() {
+        let stops = [
+            timedate::Failure::Dismissed,
+            timedate::Failure::TimedOut,
+            timedate::Failure::Denied("no".into()),
+            timedate::Failure::Text("no timedated".into()),
+        ];
+        for stop in stops {
+            let (mut app, tx) = applying_on(on(budapest(true)), pick_tokyo);
+            tx.send(Err((stop, Some(budapest(false))))).unwrap();
+            let _ = app.wake();
+            let s = app.ensure();
+            assert_eq!(s.sheet.pages[TAB_DATE].checked("ntp"), Some(false));
+            assert_eq!(
+                s.change(),
+                sheet::Change {
+                    zone: Some("Asia/Tokyo".into()),
+                    ..Default::default()
+                },
+                "network time turned off elsewhere is no pick"
+            );
+        }
+
+        let (mut app, tx) = applying_on(on(budapest(true)), untick_ntp);
+        let outside = System {
+            zone: "Europe/London".into(),
+            auto_zone: true,
+            ..budapest(true)
+        };
+        tx.send(Err((timedate::Failure::Dismissed, Some(outside))))
+            .unwrap();
+        let _ = app.wake();
+        let s = app.ensure();
+        assert_eq!(s.pending_zone(), "Europe/London");
+        assert_eq!(s.sheet.pages[TAB_ZONE].checked("auto"), Some(true));
+        assert_eq!(
+            s.change(),
+            sheet::Change {
+                ntp: Some(false),
+                ..Default::default()
+            }
+        );
     }
 
     #[test]
@@ -572,7 +686,7 @@ mod tests {
         let (mut app, tx) = applying();
         app.event(MAIN, Event::Focus(true), &mut test_ctx());
         let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
-        tx.send(Err(timedate::Failure::Text("no timedated".into())))
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
             .unwrap();
         let _ = app.wake();
         assert_eq!(
@@ -587,7 +701,7 @@ mod tests {
         let (mut app, tx) = applying();
         assert!(!app.event(MAIN, Event::CloseRequest, &mut ctx).quit);
         assert!(!app.wake().quit, "nothing landed yet");
-        tx.send(Err(timedate::Failure::Text("no timedated".into())))
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
             .unwrap();
         assert!(!app.wake().quit, "a failure is told");
         assert!(app.error.is_shown());

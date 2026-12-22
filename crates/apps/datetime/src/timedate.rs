@@ -280,11 +280,6 @@ impl Failure {
             }
         }
     }
-
-    /// The call that stopped was never authorized, so it changed nothing.
-    pub fn refused(&self) -> bool {
-        !matches!(self, Failure::Text(_))
-    }
 }
 
 fn text(e: zbus::Error) -> Failure {
@@ -375,7 +370,6 @@ mod tests {
         assert_eq!(describe("SetNTP", denied(), || true), Failure::Dismissed);
         let refused = describe("SetNTP", denied(), || false);
         assert_eq!(refused, Failure::Denied("Permission denied".into()));
-        assert!(refused.refused());
         let other = describe(
             "SetTime",
             error(
@@ -385,10 +379,6 @@ mod tests {
             || panic!("only a refusal asks whether the prompt was dismissed"),
         );
         assert_eq!(other, Failure::Text("NTP is on".into()));
-        assert!(
-            !other.refused(),
-            "timedated's own error may follow a half-done change"
-        );
     }
 
     #[test]
