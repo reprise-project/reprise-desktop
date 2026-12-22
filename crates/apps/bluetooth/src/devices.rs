@@ -435,7 +435,7 @@ impl Devices {
         if let Some(form::Key::Char(c)) = crate::typed(key)
             && reprisekit::selection::types_ahead(c)
         {
-            if self.list.jump(c, self.list_rect(), cm) {
+            if self.list.jump(c, self.list_rect(), cm) == Some(true) {
                 self.write();
             }
             return Some(Outcome::Redraw);

@@ -112,9 +112,11 @@ impl Combo {
             Key::Home | Key::PageUp => self.jump(false),
             Key::End | Key::PageDown => self.jump(true),
             Key::Char(ch) if ch.is_alphanumeric() && self.enabled => {
+                let later = self.typed.under_way();
                 let names = live_names(&self.items);
                 let Some(i) = self.typed.find_any(names, Some(self.selected), ch) else {
-                    return Act::None;
+                    // A typo in a name is no access key.
+                    return if later { Act::Redraw } else { Act::None };
                 };
                 if !self.pick(i) {
                     return Act::Redraw;

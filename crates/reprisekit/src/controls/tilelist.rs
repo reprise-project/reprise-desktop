@@ -205,7 +205,8 @@ impl TileList {
     }
 
     /// A key on the focused list: the arrows, Home / End and the Page keys move the selection,
-    /// and a typed character jumps ([`TileList::jump`]).
+    /// and a typed character jumps ([`TileList::jump`]), a Space only after a first letter. False
+    /// leaves the key to the host, whose access key a first letter no row starts with may be.
     pub fn key(&mut self, key: &form::Key, rect: Rect, cm: &ControlMetrics) -> bool {
         let key = match key {
             form::Key::Edit(e) => match form::flat_key(e) {
@@ -214,10 +215,13 @@ impl TileList {
             },
             k => k.clone(),
         };
-        if let form::Key::Char(c) = key
-            && types_ahead(c)
-        {
-            return self.jump(c, rect, cm);
+        let typed = match key {
+            form::Key::Char(c) if types_ahead(c) => Some(c),
+            form::Key::Space if self.typed.under_way() => Some(' '),
+            _ => None,
+        };
+        if let Some(c) = typed {
+            return self.jump(c, rect, cm).is_some();
         }
         let page = layout(self, rect, cm).page.max(1) as i32;
         let delta = match key {
@@ -233,8 +237,10 @@ impl TileList {
     }
 
     /// Type-ahead: selects the row whose [`TileList::labels`] entry starts with the letters typed
-    /// so far ([`TypeAhead`]) and scrolls it in.
-    pub fn jump(&mut self, ch: char, rect: Rect, cm: &ControlMetrics) -> bool {
+    /// so far ([`TypeAhead`]) and scrolls it in. Whether the selection changed, or None when `ch`
+    /// is a first letter no row starts with.
+    pub fn jump(&mut self, ch: char, rect: Rect, cm: &ControlMetrics) -> Option<bool> {
+        let later = self.typed.under_way();
         let rows: Vec<(usize, usize)> = (self.entries.iter().enumerate())
             .filter_map(|(e, entry)| match entry {
                 Entry::Row(r) => Some((e, *r)),
@@ -251,9 +257,10 @@ impl TileList {
             Some(k) if Some(k) != from => {
                 self.selected = Some(rows[k].0);
                 self.reveal(rows[k].0, rect, cm);
-                true
+                Some(true)
             }
-            _ => false,
+            Some(_) => Some(false),
+            None => later.then_some(false),
         }
     }
 
@@ -954,7 +961,11 @@ mod tests {
             list.key(&form::Key::Char(c), short, cm);
         }
         assert_eq!(list.selected_row(), Some(1), "\"heads\" is Headset");
+        for key in [form::Key::Char('z'), form::Key::Space] {
+            assert!(list.key(&key, short, cm), "{key:?} in a name");
+        }
         list.typed = TypeAhead::default();
+        assert!(!list.key(&form::Key::Space, short, cm));
         assert!(
             !list.key(&form::Key::Char('z'), short, cm),
             "no title starts with z"

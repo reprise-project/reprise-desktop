@@ -498,12 +498,14 @@ mod tests {
             };
             let mut f = form(&f, &text, px, TextUnits::ONE);
             assert!(f.is_consent());
+            let focus = f.focus();
             for ch in ['n', 'N', 'e'] {
-                assert_eq!(
-                    f.key(Key::Char(ch)),
-                    Event::None,
-                    "{ch:?}, critical {critical}"
+                let ev = f.key(Key::Char(ch));
+                assert!(
+                    matches!(ev, Event::None | Event::Redraw),
+                    "{ch:?}, critical {critical}: {ev:?}"
                 );
+                assert_eq!(f.focus(), focus, "{ch:?}, critical {critical}");
             }
             let enter = if critical {
                 Event::Default
