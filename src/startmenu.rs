@@ -58,7 +58,10 @@ impl State {
         let entry = self.app_index.get(app)?;
         let pinned_start = self.launches.is_pinned(&entry.id);
         let pinned_taskbar = self.quick_file_of(&entry.id).is_some();
-        let uninstall = (self.app_uninstall.get(&entry.id).copied()).unwrap_or(Uninstall::Absent);
+        let uninstall = match reprisefs::appimage::of_entry(entry) {
+            Some(_) => Uninstall::Entry,
+            None => (self.app_uninstall.get(&entry.id).copied()).unwrap_or(Uninstall::Absent),
+        };
         let on_desktop = (self.desktop.as_ref()).is_some_and(|d| {
             let name = copied_name(&entry.id, self.app_file(&entry.id).as_deref());
             d.entries.iter().any(|e| e.name == name)
@@ -254,6 +257,8 @@ pub enum StartRow {
     Uninstall(String),
     /// A greyed Uninstall: its infotip says why.
     CannotUninstall,
+    /// Take the entry of an AppImage out of the Start menu; the file stays.
+    RemoveEntry(String),
     Properties(String),
     /// Open or Explore on a place: what a click on it does.
     OpenPlace(MenuEntry),
@@ -424,6 +429,8 @@ pub enum Uninstall {
     Offered,
     /// Shown greyed, with an infotip saying why.
     Greyed,
+    /// Remove from Start Menu instead, for an entry Add to Start Menu wrote for an AppImage.
+    Entry,
     Absent,
 }
 
@@ -550,6 +557,10 @@ pub fn program_menu(
         Uninstall::Greyed => v.push((
             MenuItem::item(&tr!("start-uninstall")).enabled(false),
             Some(StartRow::CannotUninstall),
+        )),
+        Uninstall::Entry => v.push((
+            MenuItem::item(&tr!("start-remove-entry")),
+            Some(StartRow::RemoveEntry(app.into())),
         )),
         Uninstall::Absent => {}
     }
@@ -1171,6 +1182,13 @@ mod tests {
         let (items, rows) = program_menu("c", false, false, false, false, Uninstall::Greyed);
         assert!(!items[items.len() - 2].selectable(), "greyed");
         assert_eq!(rows[items.len() - 2], Some(StartRow::CannotUninstall));
+
+        let (items, rows) = program_menu("c", false, false, false, false, Uninstall::Entry);
+        assert_eq!(labels(&items)[items.len() - 2], "Re&move from Start Menu");
+        assert_eq!(
+            rows[items.len() - 2],
+            Some(StartRow::RemoveEntry("c".into()))
+        );
     }
 
     #[test]

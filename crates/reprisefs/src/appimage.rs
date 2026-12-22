@@ -226,14 +226,26 @@ fn found<T>(ran: Result<T, RunError>, file: &Path) -> io::Result<Option<T>> {
 /// A Start menu entry's files under the data folder `data`: the entry and its icon, named after the
 /// AppImage's path.
 fn files(data: &Path, file: &Path) -> (PathBuf, PathBuf) {
-    let id = format!(
-        "reprise-appimage-{:x}",
-        md5::compute(file.as_os_str().as_bytes())
-    );
+    let id = entry_stem(file);
     (
         data.join("applications").join(format!("{id}.desktop")),
         data.join("icons").join(format!("{id}.png")),
     )
+}
+
+fn entry_stem(file: &Path) -> String {
+    let path = md5::compute(file.as_os_str().as_bytes());
+    format!("reprise-appimage-{path:x}")
+}
+
+/// The AppImage whose Start menu entry [`add`] wrote as `entry`, which opens it still. Reads no
+/// file.
+pub fn of_entry(entry: &apps::AppEntry) -> Option<PathBuf> {
+    let argv = apps::exec_argv(&entry.exec_line);
+    let [_, file] = argv.as_slice() else {
+        return None;
+    };
+    (entry.id.stem() == entry_stem(Path::new(file))).then(|| file.into())
 }
 
 /// The Start menu entry [`add`] writes for the AppImage `file`.
@@ -495,6 +507,10 @@ mod tests {
         std::fs::set_permissions(bin.join("xdg-open"), runs).unwrap();
         let plan = apps::LaunchPlan::with_path(&app, "", bin.as_os_str()).expect("a plan");
         assert_eq!(plan.opens().map(|doc| &doc.file), Some(&file));
+        let listed = |name: &str| apps::parse_desktop(&text, &name.parse().unwrap()).unwrap();
+        let name = entry.file_name().unwrap().to_str().unwrap();
+        assert_eq!(of_entry(&listed(name)), Some(file.clone()));
+        assert_eq!(of_entry(&listed("mine.desktop")), None, "a person's own");
 
         add_in(t.path(), &file, &inside, &["hu".into()]).unwrap();
         let text = std::fs::read_to_string(&entry).unwrap();
