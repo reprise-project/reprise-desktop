@@ -273,8 +273,10 @@ pub struct IconMenu {
     pub paste: Pastable,
     /// The zip Compress to makes of the icons aimed at; `None` leaves the row out.
     pub compress: Option<String>,
-    /// `bsdtar` is not installed: Compress to and the Extract rows grey.
+    /// `bsdtar` is not installed: Compress to greys.
     pub no_bsdtar: bool,
+    /// A program that extracts the icons aimed at is not installed: the Extract rows grey.
+    pub cannot_extract: bool,
     /// A lone disk image: Mount is its default row and Open opens it in its program.
     pub disk_image: bool,
     /// A lone picture the desktop shows: Set as Desktop Background.
@@ -320,6 +322,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         allow_launching: m.allow_launching,
         compress: m.compress,
         no_bsdtar: m.no_bsdtar,
+        cannot_extract: m.cannot_extract,
         paste,
         ..itemmenu::Facts::new(kind)
     };
@@ -505,6 +508,7 @@ impl State {
                     .then(|| view.mime.mime_of_name(&entry.name))
                     .flatten();
                 let lone = self.selection_around(index).len() <= 1;
+                let extract = self.extract_label(index);
                 icon_menu(IconMenu {
                     is_dir,
                     print: reprisefs::props::prints(mime.as_deref(), reprisefs::props::has_lp()),
@@ -522,7 +526,8 @@ impl State {
                     zip_password: (entry.zip)
                         .filter(|z| z.writes && self.selection_around(index).len() <= 1)
                         .map(|z| z.locked),
-                    extract: self.extract_label(index),
+                    cannot_extract: extract.as_ref().is_some_and(|(_, can)| !can),
+                    extract: extract.map(|(label, _)| label),
                     paste: self.clip_pastable(),
                     compress: self.compress_label(index),
                     no_bsdtar: !reprisefs::archive::has_bsdtar(),
@@ -564,8 +569,8 @@ impl State {
     }
 
     /// The folder the icon menu's Extract to names, when every icon a command at `index` takes
-    /// is an archive file.
-    fn extract_label(&self, index: usize) -> Option<String> {
+    /// is an archive file, and whether the programs that extract them are installed.
+    fn extract_label(&self, index: usize) -> Option<(String, bool)> {
         let view = self.desktop.as_ref()?;
         let aimed =
             super::select::aimed_in(&view.entries, &self.selection_around(index), index, true);
@@ -575,15 +580,17 @@ impl State {
             e.kind == desktop::Kind::File
                 && !e.is_dir
                 && matches!(e.target, Target::Open(_))
-                && mime.as_deref().is_some_and(reprisefs::extract::is_archive)
+                && reprisefs::extract::extractable(e.name.as_ref(), mime.as_deref())
         };
         if !aimed.iter().all(|&i| archive(i)) {
             return None;
         }
-        match aimed.as_slice() {
-            [one] => Some(reprisefs::extract::folder_label(&view.entries[*one].path)),
-            _ => Some(tr!("desk-extract-folders")),
-        }
+        let label = match aimed.as_slice() {
+            [one] => reprisefs::extract::folder_label(&view.entries[*one].path),
+            _ => tr!("desk-extract-folders"),
+        };
+        let names = aimed.iter().map(|&i| view.entries[i].name.as_ref());
+        Some((label, reprisefs::extract::can_extract(names)))
     }
 
     pub(crate) fn open_with_apps(&mut self, target: &IconId) -> Vec<(apps::DesktopId, String)> {

@@ -237,6 +237,7 @@ Missing packages disable only their feature.
 - **Colour emoji font:** Noto Color Emoji (or similar) for colour emoji in text and the emoji picker.
 - **shared-mime-info:** File types and icons.
 - **xdg-utils and libarchive** (`libarchive-tools` on Ubuntu): Web links, Explorer archives and compressed folders, network sign-in pages, and Send To > Mail Recipient (`xdg-email`). Also handles Send by Email attachments outside Thunderbird and Evolution. Ubuntu's `.deb` recommends both.
+- **gzip, xz, zstd and bzip2** (`xz-utils` for xz on Ubuntu): Extract on a lone `.gz`, `.xz`, `.zst` or `.bz2` file. Ubuntu's `.deb` recommends them.
 - **plocate or fd (8.7 or later):** File search in the launcher and Explorer. With both, `fd` adds files changed since the last `updatedb`.
 - **localsearch:** Full-text search in the launcher and Start menu (enable in Settings > Search).
 - **evolution-data-server:** Calendar events under the clock from GNOME Calendar, Evolution, or GNOME Online Accounts.

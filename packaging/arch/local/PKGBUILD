@@ -25,6 +25,7 @@ optdepends=('ttf-tahoma: Wine'\''s Tahoma, the UI font the layouts are tuned for
             'gnome-font-viewer: font thumbnails in Explorer and the file dialogs'
             'libgsf: OpenDocument and Office document thumbnails in Explorer and the file dialogs'
             'libarchive: bsdtar, which compressed folders, Send To > Compressed (zipped) Folder and the Extract rows shell out to'
+            'gzip: Extract on a lone .gz file (xz, zstd and bzip2 come with libarchive)'
             'wireplumber: picks the default devices, and its wpctl sets volume and mute for reprise-sound, reprise-volume and the volume keys'
             'upower: the battery behind the reprise-power tray icon and the on-battery idle timeouts'
             'power-profiles-daemon: the power profile in Power Options and the battery icon menu'

@@ -729,6 +729,7 @@ impl Explorer {
             extract: self.extract_label(),
             compress: self.compress_label(),
             no_bsdtar: !reprisefs::archive::has_bsdtar(),
+            cannot_extract: !self.can_extract(),
             disk_image: self.selected_disk_image().is_some(),
             play: self.picked_plays().is_some(),
             enqueue: self.enqueuer(ctx).is_some(),
