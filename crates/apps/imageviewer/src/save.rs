@@ -18,7 +18,7 @@ use reprisefs::imagesize::JXL_CONTAINER;
 use reprisefs::stillfile::{self, Pixels, PngLevel, Still};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
-use reprisekit::controls::msgbox;
+use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::kit_tr;
 use std::sync::Arc;
 
@@ -965,8 +965,8 @@ impl Viewer {
             .map(reprisefs::bincap::label)
             .unwrap_or_default();
         let over = self.over();
-        let text = match over {
-            Over::Whole => tr!("save-turn-over", name = name),
+        let Message { text, lists } = match over {
+            Over::Whole => tr!("save-turn-over", name = name).into(),
             Over::Loses(l) => {
                 let lines = [
                     (l.deep, "deep"),
@@ -979,17 +979,15 @@ impl Viewer {
                     .filter(|(lost, _)| *lost)
                     .map(|(_, what)| tr!("turn-loss", what = what))
                     .collect();
-                [
-                    tr!("save-turn-loses", name = name),
-                    lost.join("\n"),
-                    tr!("save-turn-copy"),
-                ]
-                .join("\n\n")
+                Message::from(tr!("save-turn-loses", name = name))
+                    .then(Message::list(&lost, 0))
+                    .then(tr!("save-turn-copy"))
             }
-            Over::Never => tr!("save-turn", name = name),
+            Over::Never => tr!("save-turn", name = name).into(),
         };
         let fields = msgbox::Fields {
             text,
+            lists,
             icon: self.warn_icon.clone(),
             buttons: vec![dlgtemplate::yes(), dlgtemplate::no(), kit_tr!("cancel")],
             default: 0,

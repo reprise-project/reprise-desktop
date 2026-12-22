@@ -11,7 +11,7 @@ use repriseaudio::sounds::Event as SoundEvent;
 use reprisekit::access::{Tree, accesskit::NodeId};
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::msgbox::{self, Fields};
+use reprisekit::controls::msgbox::{self, Fields, Message};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
@@ -184,7 +184,7 @@ fn button_is(i: usize, id: &str) -> bool {
 }
 
 /// A box's client size at 100% and its form, for text at `theme`'s size: a message box, or one
-/// laid out on `template`.
+/// laid out on `template`. Its lists are cut to the height [`crate::dialog_max_h`] leaves now.
 fn built(
     f: &Fields,
     template: Option<Template>,
@@ -192,23 +192,32 @@ fn built(
     theme: &Theme,
 ) -> ((i32, i32), Form) {
     let (px, u) = (theme.fonts.size_px, theme.text);
+    let max_h = crate::dialog_max_h();
     let Some(template) = template else {
+        let f = &Fields { max_h, ..f.clone() };
         return (msgbox::client(f, text, px, u), msgbox::form(f, text, px, u));
     };
-    let lay = dlgtemplate::layout(
-        template,
-        text,
-        px,
-        &dlgtemplate::Fields {
-            text: &f.text,
-            icon: true,
-            field: false,
-            buttons: &f.buttons,
-            text_h: f.min_text_h,
-        },
-        u,
-    )
-    .client();
+    let layout = |body: &str| {
+        dlgtemplate::layout(
+            template,
+            text,
+            px,
+            &dlgtemplate::Fields {
+                text: body,
+                icon: true,
+                field: false,
+                buttons: &f.buttons,
+                text_h: f.min_text_h,
+            },
+            u,
+        )
+        .client()
+    };
+    let fits = |body: &str| max_h == 0 || u.len(layout(body).size.1) <= max_h;
+    let lay = match msgbox::cut(&f.text, &f.lists, fits) {
+        Some(fewer) => layout(&fewer),
+        None => layout(&f.text),
+    };
     let form = dlgtemplate::form(&lay, f.icon.clone(), &f.buttons, f.default);
     (lay.size, form)
 }
@@ -385,25 +394,36 @@ impl NoticeBox {
     /// Shows `text` under `title`, with `icon` beside it, once the boxes before it are answered.
     /// A box equal in title and text to one up or waiting is shown once.
     pub fn show(&mut self, title: &str, text: String, icon: Option<Canvas>) {
-        self.raise(None, title, text, icon, Some(SoundEvent::Error));
+        self.raise(None, title, text.into(), icon, Some(SoundEvent::Error));
     }
 
     /// [`NoticeBox::show`] over `parent`, such as the sheet the error is about, in place of the
     /// boxes' own parent ([`Asks::ask_over`]). [`NoticeBox::withdraw`] takes it when `parent` closes.
     pub fn show_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
+        self.raise(
+            Some(parent),
+            title,
+            text.into(),
+            icon,
+            Some(SoundEvent::Error),
+        );
+    }
+
+    /// [`NoticeBox::show_over`] for a text with a list in it.
+    pub fn list_over(&mut self, parent: WinId, title: &str, text: Message, icon: Option<Canvas>) {
         self.raise(Some(parent), title, text, icon, Some(SoundEvent::Error));
     }
 
     /// [`NoticeBox::show_over`] for word that something went right, such as a job sent: no sound.
     pub fn inform_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
-        self.raise(Some(parent), title, text, icon, None);
+        self.raise(Some(parent), title, text.into(), icon, None);
     }
 
     fn raise(
         &mut self,
         over: Option<WinId>,
         title: &str,
-        text: String,
+        Message { text, lists }: Message,
         icon: Option<Canvas>,
         sound: Option<SoundEvent>,
     ) {
@@ -412,6 +432,7 @@ impl NoticeBox {
         }
         let fields = Fields {
             text,
+            lists,
             icon,
             buttons: vec![reprisekit::kit_tr!("ok")],
             default: 0,
@@ -718,6 +739,44 @@ mod tests {
             glass.min(180 - 2 * 8),
             "capped to a 180 px output less the Glass dialog border"
         );
+    }
+
+    #[test]
+    fn a_box_and_a_template_box_cut_their_list_to_the_room_their_window_hears() {
+        const ROOM: i32 = 400;
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default();
+        let names: Vec<String> = (0..100).map(|i| format!("#{i}")).collect();
+        let said = Message::list(&names, 0).within(|items| format!("Not copied:\n\n{items}"));
+        let fields = Fields {
+            text: said.text,
+            lists: said.lists,
+            icon: Some(Canvas::new(32, 32)),
+            ..short()
+        };
+        for b in [
+            MsgBox::new("Copy", fields.clone()),
+            MsgBox::on_template("Copy", Template::MessageBox, fields),
+        ] {
+            let height = || b.child(WinId::named("box"), &text, &theme).size.1;
+            crate::set_dialog_max_h(None);
+            assert!(height() > ROOM, "no limit heard yet");
+            crate::set_dialog_max_h(Some(ROOM));
+            assert!(height() <= ROOM, "{}", height());
+            let mut tree = Tree::window("Copy", (1, 1));
+            b.access(&mut tree, &text, &theme);
+            let all: Vec<_> = (tree.nodes())
+                .filter_map(|(_, n)| tree.name_of(n))
+                .collect();
+            let all = all.join(" ");
+            let shown = all.matches('#').count();
+            assert!(shown > 10, "{all}");
+            assert!(
+                all.contains(&format!("and {} more items", 100 - shown)),
+                "{all}"
+            );
+        }
+        crate::set_dialog_max_h(None);
     }
 
     #[test]

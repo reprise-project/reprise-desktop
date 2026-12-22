@@ -60,7 +60,7 @@ fn paste_to_its_end(
     answer(ex, ctx);
     let mut ended = ex.finish_puts(ctx);
     if ex.holds_a_job() {
-        let cancel = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
+        let cancel = reprisekit::controls::dlgtemplate::BUTTON_IDS[3];
         ended =
             ended.and(ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(cancel), ctx));
         ended = ended.and(ex.finish_puts(ctx));
@@ -493,6 +493,100 @@ fn skipping_a_failed_file_pastes_the_rest() {
     assert!(ex.dialog().is_none(), "and no error box follows");
 }
 
+/// Skip All goes on past every later failure of its paste, an unreadable file inside a folder too,
+/// and one box at the end names them; the next paste asks again.
+#[test]
+fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (from, dir) = (home.path().join("from"), home.path().join("to"));
+    std::fs::create_dir_all(from.join("Docs")).expect("mkdir");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for name in ["Docs/a.txt", "Docs/locked.txt", "last.txt"] {
+        std::fs::write(from.join(name), "x").expect("write");
+    }
+    let shut = std::fs::Permissions::from_mode(0o000);
+    std::fs::set_permissions(from.join("Docs/locked.txt"), shut).expect("chmod");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    let paste = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx, names: &[&str]| {
+        ex.run(Command::Paste, ctx);
+        let paths = names.iter().map(|n| from.join(n)).collect();
+        ex.pasted(FileClip { cut: false, paths }, ctx);
+        ex.finish_puts(ctx);
+    };
+
+    paste(
+        &mut ex,
+        &mut ctx,
+        &["gone1", "gone2", "Docs", "gone3", "last.txt"],
+    );
+    assert!(ex.holds_a_job(), "the first failure asks");
+    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(dir.join("last.txt").is_file() && dir.join("Docs/a.txt").is_file());
+    assert!(!dir.join("Docs/locked.txt").exists());
+    let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("one box names what was passed over");
+    };
+    assert_eq!(title, "Error Copying File or Folder");
+    assert!(!text.contains("gone1"), "its own box named it: {text}");
+    for line in [
+        "Cannot copy gone2: The file or folder no longer exists",
+        "Docs/locked.txt: Access is denied",
+        "Cannot copy gone3: The file or folder no longer exists",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
+    ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
+    assert!(ex.dialog().is_none(), "Escape closes it");
+
+    paste(&mut ex, &mut ctx, &["gone4", "gone5"]);
+    assert!(ex.holds_a_job(), "another paste asks again");
+}
+
+#[test]
+fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().expect("a temp dir");
+    let (from, dir) = (home.path().join("from"), home.path().join("to"));
+    let _writable = super::Mode0700(dir.clone());
+    for d in [&from, &dir] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    for n in 0..12 {
+        std::fs::write(from.join(format!("f{n:02}")), "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    ex.run(Command::Paste, &mut ctx);
+    let paths = (std::iter::once(from.join("gone")))
+        .chain((0..12).map(|n| from.join(format!("f{n:02}"))))
+        .collect();
+    ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.holds_a_job(), "the missing file asks");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(
+        ex.holds_a_job(),
+        "the read-only folder asks despite Skip All"
+    );
+    ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("one box names what was passed over");
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines.len(),
+        11,
+        "one for each, the two asked about aside: {text}"
+    );
+    assert_eq!(lines[0], "Cannot copy f01: Access is denied");
+}
+
 /// The failure box's close box is its Cancel: the held paste ends at the failed file.
 #[test]
 fn closing_the_failure_box_ends_its_paste() {
@@ -539,7 +633,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
             let mut ctx = test_ctx();
             let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
             if waiting {
-                ex.message_box("Explorer", "Up first".into(), &mut ctx);
+                ex.message_box("Explorer", "Up first", &mut ctx);
             }
             ex.run(Command::Paste, &mut ctx);
             ex.pasted(
@@ -1652,7 +1746,7 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     ex.poll_put(&mut ctx);
     assert!(ex.put.is_none(), "the put ended");
     match ex.dialog() {
-        Some(Dialog::Message { title, text, .. }) => Some((title.clone(), text.clone())),
+        Some(Dialog::Message { title, text, .. }) => Some((title.clone(), text.to_string())),
         _ => None,
     }
 }

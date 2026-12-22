@@ -1568,7 +1568,7 @@ pub fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
         true => Ok(()),
         false => {
             let name = from.file_name().unwrap_or_default().to_string_lossy();
-            Err(io::Error::other(left.text(&name, true)))
+            Err(io::Error::other(left.text(&name, true).text))
         }
     }
 }
@@ -4528,7 +4528,7 @@ mod tests {
                 move |_, _| {
                     asked.set(asked.get() + 1);
                     fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
-                    crate::progress::Decision::Retry
+                    (crate::progress::Decision::Retry, Why::Skipped)
                 }
             });
 

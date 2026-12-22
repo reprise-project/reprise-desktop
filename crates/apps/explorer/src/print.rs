@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::{Explorer, Launch};
 use repriseapp::print::{Doc, Step, cups, http::Server, login_name};
 use repriseapp::{Ctx, Event, Reply, WinId};
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 
 impl Explorer {
@@ -133,20 +134,24 @@ fn nowhere(paths: &[PathBuf], why: Nowhere) -> Failed {
 }
 
 /// The box's title and text: one sentence per file that did not print, then what was sent.
-pub(crate) fn failed_box(failed: &Failed) -> (String, String) {
+pub(crate) fn failed_box(failed: &Failed) -> (String, Message) {
     let (files, text) = match failed {
         Failed::Nowhere { files, why } => (
             files.len(),
             match why {
-                Nowhere::Target(cups::NoTarget::NoPrinter) => tr!("print-no-printer"),
-                Nowhere::Target(cups::NoTarget::NoDefault) => tr!("print-no-default"),
-                Nowhere::Cups(e) => e.text(),
+                Nowhere::Target(cups::NoTarget::NoPrinter) => tr!("print-no-printer").into(),
+                Nowhere::Target(cups::NoTarget::NoDefault) => tr!("print-no-default").into(),
+                Nowhere::Cups(e) => e.text().into(),
             },
         ),
         Failed::Files { failed, sent } => {
-            let mut lines: Vec<String> = failed.iter().map(|(p, why)| sentence(p, why)).collect();
-            lines.extend(sent.as_ref().map(|s| cups::sent_text(&s.files, &s.printer)));
-            (failed.len(), lines.join("\n"))
+            let lines: Vec<String> = failed.iter().map(|(p, why)| sentence(p, why)).collect();
+            let sent = sent.as_ref().map(|s| cups::sent_text(&s.files, &s.printer));
+            let text = Message::list(&lines, 0).within(|lines| match sent {
+                Some(sent) => format!("{lines}\n{sent}"),
+                None => lines.to_string(),
+            });
+            (failed.len(), text)
         }
     };
     let first = match failed {
@@ -178,13 +183,9 @@ mod tests {
             failed: vec![("/home/ann/sub".into(), Why::Refused(cups::Refused::Folder))],
             sent: None,
         };
-        assert_eq!(
-            failed_box(&one),
-            (
-                "Could not print sub".to_string(),
-                "sub is a folder, and only files print.".to_string()
-            )
-        );
+        let (title, text) = failed_box(&one);
+        assert_eq!(title, "Could not print sub");
+        assert_eq!(text, "sub is a folder, and only files print.");
         let two = Failed::Files {
             failed: vec![
                 ("/a/pipe".into(), Why::Refused(cups::Refused::NotFile)),
@@ -213,7 +214,7 @@ mod tests {
             failed_box(&nowhere(cups::NoTarget::NoDefault)),
             (
                 "Could not print 2 files".to_string(),
-                "There is no default printer. Set one in Printers.".to_string()
+                "There is no default printer. Set one in Printers.".into()
             )
         );
         assert_eq!(
@@ -298,13 +299,11 @@ mod tests {
         );
         assert_eq!(jobs, ["PDF hello.txt"]);
         let failed = r.expect_err("the pipe did not print");
+        let (title, text) = failed_box(&failed);
+        assert_eq!(title, "Could not print pipe");
         assert_eq!(
-            failed_box(&failed),
-            (
-                "Could not print pipe".to_string(),
-                "pipe is not a regular file, and only files print.\nhello.txt was sent to PDF."
-                    .to_string()
-            )
+            text,
+            "pipe is not a regular file, and only files print.\nhello.txt was sent to PDF."
         );
     }
 

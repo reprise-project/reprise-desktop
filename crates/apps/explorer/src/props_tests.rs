@@ -1815,7 +1815,7 @@ fn closing_the_sheet_takes_its_change_chooser_and_leaves_the_other_boxes() {
     ex.open_properties(&path, "notes.txt", "notes.txt", &mut ctx);
     let sheet = ex.props.as_ref().map(|p| p.id());
     ex.choose_program_for(&path, sheet, &mut ctx);
-    ex.message_box("Explorer", "x".into(), &mut ctx);
+    ex.message_box("Explorer", "x", &mut ctx);
     assert!(matches!(ex.dialog(), Some(Dialog::ChooseProgram(_))));
 
     ex.event(PROPS, repriseapp::Event::CloseRequest, &mut ctx);
@@ -1836,7 +1836,7 @@ fn the_sheets_cancel_takes_a_sheet_box_waiting_behind_another() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&f, "a.txt", "a.txt", &mut ctx);
-    ex.message_box("Explorer", "x".into(), &mut ctx);
+    ex.message_box("Explorer", "x", &mut ctx);
     ex.advanced_attributes(FOLDER, None, &mut ctx);
     assert_eq!(ex.dialogs.len(), 2);
 
@@ -1924,7 +1924,7 @@ fn a_sheets_box_covers_the_sheet_and_a_plain_box_the_folder_window() {
     assert_eq!(ex.parent_of(PROPS), MAIN);
 
     ex.dismiss_up(&mut ctx);
-    ex.message_box("Explorer", "x".into(), &mut ctx);
+    ex.message_box("Explorer", "x", &mut ctx);
     assert_eq!(ex.parent_of(crate::DIALOG), MAIN);
 }
 
@@ -1996,7 +1996,7 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
         matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if *text == reprisefs::names::taken_text("a.txt"))
     );
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
-    ex.message_box("Explorer", "about the folder".into(), &mut ctx);
+    ex.message_box("Explorer", "about the folder", &mut ctx);
 
     ex.open_properties(&b, "b", "b", &mut ctx);
     ex.finish_puts(&mut ctx);

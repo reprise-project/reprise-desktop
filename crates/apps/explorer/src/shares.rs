@@ -736,7 +736,7 @@ pub(crate) mod tests {
         let (mut ex, tx) = connecting("smb://nas/private", &mut ctx);
         tx.send(Step::Login(login(false))).unwrap();
         ex.poll_connection(&mut ctx);
-        ex.message_box("Error Compressing", "The disk is full.".into(), &mut ctx);
+        ex.message_box("Error Compressing", "The disk is full.", &mut ctx);
         assert!(
             matches!(ex.dialog(), Some(Dialog::Login(_))),
             "the password box stays up"
@@ -853,7 +853,7 @@ pub(crate) mod tests {
         tx.send(Step::Done(Ok(Some(dir.path().to_path_buf()))))
             .unwrap();
         ex.poll_connection(&mut ctx);
-        ex.message_box("Explorer", "x".into(), &mut ctx);
+        ex.message_box("Explorer", "x", &mut ctx);
         assert!(ex.holds_a_job(), "the failure box is up");
     }
 

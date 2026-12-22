@@ -268,11 +268,6 @@ left-out-linked = { $path } (it was moved, but it also stays where it was)
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
 left-out-kept-linked = { $name } was moved, but it also stays where it was. Both are the same file, so a change to one shows in the other.
-left-out-more =
-    { $count ->
-        [one] and 1 more item
-       *[other] and { $count } more items
-    }
 
 ## Delete prompts
 delete-file-title = Confirm File Delete

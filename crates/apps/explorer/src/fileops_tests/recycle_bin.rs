@@ -279,7 +279,7 @@ fn a_failed_restore_keeps_the_bin_item_cut() {
         matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.job.is_some()),
         "the failure asks"
     );
-    let abort = reprisekit::controls::dlgtemplate::BUTTON_IDS[2];
+    let abort = reprisekit::controls::dlgtemplate::BUTTON_IDS[3];
     let end = ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(abort), &mut ctx);
     let end = end.and(ex.finish_puts(&mut ctx));
     std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o755)).expect("chmod back");
@@ -323,7 +323,7 @@ fn a_put_move_of_a_bin_item_restores_it() {
     );
     ex.finish_puts(&mut ctx);
     let text = match ex.dialog() {
-        Some(Dialog::Message { text, .. }) => text.clone(),
+        Some(Dialog::Message { text, .. }) => text.to_string(),
         _ => String::new(),
     };
     assert!(
@@ -420,7 +420,7 @@ fn a_bin_item_pastes_only_onto_its_drive_and_never_into_a_bin() {
         ex.pasted(clip, ctx);
         ex.finish_puts(ctx);
         match ex.dialog() {
-            Some(Dialog::Message { text, .. }) => text.clone(),
+            Some(Dialog::Message { text, .. }) => text.to_string(),
             _ => String::new(),
         }
     };

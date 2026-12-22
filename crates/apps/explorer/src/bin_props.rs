@@ -436,7 +436,7 @@ mod tests {
         ex.save_bin_settings(&settings_of(&Policy::default()), false, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert_eq!(ex.parent_of(ex.dialog_win()), BIN_PROPS);
-        ex.message_box("Explorer", "about the folder".into(), &mut ctx);
+        ex.message_box("Explorer", "about the folder", &mut ctx);
 
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
         assert!(ex.bin_props.is_none(), "the sheet closes");
@@ -516,7 +516,7 @@ mod tests {
         drop(held_first);
         wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());
         let up = ex.bin_props.as_ref().expect("the sheet").id();
-        ex.message_over(Some(up), &title(), "about the sheet".into(), &mut ctx);
+        ex.message_over(Some(up), &title(), "about the sheet", &mut ctx);
         drop(held_second);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(ex.sheet_up(up), "the first sheet stays up");

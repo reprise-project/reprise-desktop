@@ -42,7 +42,7 @@ use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::ScrollHit;
 use reprisekit::controls::hosted::Hosted;
-use reprisekit::controls::msgbox::Fields;
+use reprisekit::controls::msgbox::{Fields, Message};
 use reprisekit::controls::scrollbar::RowBar;
 use reprisekit::controls::termgrid::{self, CursorShape, Metrics, Scrollback, Snapshot};
 use reprisekit::controls::{finddlg, fontdlg, form, propsheet, tabstrip, toolbar};
@@ -267,13 +267,13 @@ fn default_face() -> String {
 }
 
 /// The question a multi-line paste asks, with its first lines as they would arrive.
-fn paste_question(text: &str) -> String {
+fn paste_question(text: &str) -> Message {
     let clean = keys::pasteable(text)
         .replace("\r\n", "\n")
         .replace('\r', "\n");
     let lines: Vec<&str> = clean.lines().collect();
     let (rows, width) = PASTE_SHOWN;
-    let mut shown: Vec<String> = lines
+    let shown: Vec<String> = lines
         .iter()
         .take(rows)
         .map(|l| match l.char_indices().nth(width) {
@@ -281,10 +281,8 @@ fn paste_question(text: &str) -> String {
             None => (*l).to_owned(),
         })
         .collect();
-    if lines.len() > rows {
-        shown.push("...".into());
-    }
-    tr!("paste-question", lines = shown.join("\n"))
+    Message::list_counted(&shown, lines.len().saturating_sub(rows), "...")
+        .within(|lines| tr!("paste-question", lines = lines))
 }
 
 /// `s` with its text size inside [`SIZE_PT`].
@@ -781,7 +779,7 @@ impl Terminal {
         };
         if t.busy() {
             let text = tr!("close-tab-text");
-            self.ask(Asking::Tab(t.pid()), &text, &tr!("close"), ctx);
+            self.ask(Asking::Tab(t.pid()), text.into(), &tr!("close"), ctx);
             return Reply::redraw();
         }
         self.close_tab(i)
@@ -805,7 +803,7 @@ impl Terminal {
         let busy = self.w.tabs.list.iter().filter(|t| t.busy()).count();
         if busy > 0 {
             let text = tr!("close-window-text", count = busy as i64);
-            self.ask(Asking::Window(self.cur), &text, &tr!("close"), ctx);
+            self.ask(Asking::Window(self.cur), text.into(), &tr!("close"), ctx);
             return Reply::redraw();
         }
         self.close_pane()
@@ -823,12 +821,13 @@ impl Terminal {
 
     /// Ask about `what` with `yes` beside Cancel, over the window at hand. A question equal to
     /// one up or waiting there is asked once.
-    fn ask(&mut self, what: Asking, text: &str, yes: &str, ctx: &mut Ctx) {
+    fn ask(&mut self, what: Asking, text: Message, yes: &str, ctx: &mut Ctx) {
         if self.w.asks.iter().any(|(_, k)| *k == what) {
             return;
         }
         let fields = Fields {
-            text: text.into(),
+            text: text.text,
+            lists: text.lists,
             icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![yes.into(), reprisekit::kit_tr!("cancel")],
             default: 0,
@@ -1017,7 +1016,7 @@ impl Terminal {
             let (pid, question) = (tab.pid(), paste_question(&text));
             self.ask(
                 Asking::Paste { pid, text },
-                &question,
+                question,
                 &tr!("paste-yes"),
                 ctx,
             );

@@ -5,7 +5,7 @@
 
 use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
-use crate::progress::{self, Clock, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use crate::replace::Replacing;
 use crate::trash::{self, Bins, Trashed};
 use crate::undo::{Since, Undoable};
@@ -340,13 +340,14 @@ impl RemoveJob {
                     m.set_current(it.name());
                     let r = progress::metered(&m, || it.run(bins.as_ref(), &m));
                     let stop = r.is_err() && !matches!(it, Removal::Empty(_));
+                    let cause = r.as_ref().err().map_or(Cause::Item, Cause::of);
                     let ev = match r {
                         Ok(removed) => RemoveEvent::Done { index, removed },
                         Err(_) if m.cancelled() => break,
                         Err(error) => RemoveEvent::Failed { index, error },
                     };
                     if stop {
-                        m.ask();
+                        m.ask(cause);
                     }
                     if tx.send(ev).is_err() {
                         ended.store(true, Ordering::Release);

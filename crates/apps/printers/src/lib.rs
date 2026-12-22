@@ -517,7 +517,8 @@ impl PrintersApp {
                     self.inform(&p, &tr!("balloon-test-page-title"), body);
                 }
                 Msg::DropRefused { title, body } => {
-                    self.notify(None, &title, body);
+                    let (over, icon) = (self.notice_over(None), self.warn_icon.clone());
+                    self.note.list_over(over, &title, body, icon);
                     drop_box = self.note.win();
                 }
             }

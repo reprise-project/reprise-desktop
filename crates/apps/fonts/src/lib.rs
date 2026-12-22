@@ -14,7 +14,7 @@ use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::fontview::{self, Install};
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::msgbox::Fields;
+use reprisekit::controls::msgbox::{Fields, Message};
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
@@ -171,8 +171,10 @@ impl Viewer {
         if files.len() < 2 && others.is_empty() {
             return self.remove(files, ctx);
         }
+        let Message { text, lists } = ask_text(&files, &others);
         let fields = Fields {
-            text: ask_text(&files, &others),
+            text,
+            lists,
             icon: Some(ctx.box_icon(repriseapp::WARNING_ICON)),
             buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
             max_w: repriseapp::dialog_max_w(),
@@ -292,23 +294,18 @@ impl Viewer {
 const MOST_NAMED: usize = 8;
 
 /// What the box Remove asks in says: the files `files` go, and the fonts `others` in them.
-fn ask_text(files: &[PathBuf], others: &[String]) -> String {
+fn ask_text(files: &[PathBuf], others: &[String]) -> Message {
     let named = |all: &[String]| {
-        let more = all.len().saturating_sub(MOST_NAMED);
-        let mut lines: Vec<String> = all.iter().take(MOST_NAMED).cloned().collect();
-        lines.extend((more > 0).then(|| tr!("remove-more", count = more)));
-        lines.join("\n")
+        let (shown, rest) = all.split_at(all.len().min(MOST_NAMED));
+        Message::list_counted(shown, rest.len(), &tr!("remove-more", count = rest.len()))
     };
     let paths: Vec<String> = files.iter().map(|f| shown_path(f)).collect();
-    let mut text = tr!("remove-ask", count = files.len()) + "\n\n" + &named(&paths);
-    if !others.is_empty() {
-        let others = named(others);
-        text += &format!(
-            "\n\n{}\n{others}",
-            tr!("remove-others", count = files.len())
-        );
+    let text = Message::from(tr!("remove-ask", count = files.len())).then(named(&paths));
+    if others.is_empty() {
+        return text;
     }
-    text
+    let head = tr!("remove-others", count = files.len());
+    text.then(named(others).within(|others| format!("{head}\n{others}")))
 }
 
 /// `path` with the home folder as `~`.

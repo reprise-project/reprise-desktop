@@ -13,8 +13,8 @@ fn a_box_up_after_an_answer_is_in_the_other_window_and_a_late_event_misses_it() 
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.message_box("Explorer", "first".into(), &mut ctx);
-    ex.message_box("Explorer", "second".into(), &mut ctx);
+    ex.message_box("Explorer", "first", &mut ctx);
+    ex.message_box("Explorer", "second", &mut ctx);
     let first = box_win(&ex).expect("a box window");
 
     ex.event(first, enter(), &mut ctx);
@@ -160,7 +160,7 @@ fn a_jobs_question_raised_while_an_address_is_typed_comes_up_when_connect_is_pre
 fn a_message_raised_while_an_address_is_typed_waits_behind_the_busy_connect_to_server() {
     let mut ctx = test_ctx();
     let (ex, _) = press_connect_with(
-        |ex, ctx| drop(ex.message_box("Explorer", "plain".into(), ctx)),
+        |ex, ctx| drop(ex.message_box("Explorer", "plain", ctx)),
         &mut ctx,
     );
     assert!(ex.connecting_up(), "Connect to Server stays up, connecting");

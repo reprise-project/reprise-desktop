@@ -111,8 +111,8 @@ impl Walk<'_> {
                     left.absorb(&name, out);
                     kept |= stays;
                 }
-                Entry::Skipped => {
-                    left.add(name, Why::Skipped);
+                Entry::Skipped(why) => {
+                    left.add(name, why);
                     kept = true;
                 }
                 Entry::Stopped(e) => return stopped_part(run, self.stop, left, rest(i), e),

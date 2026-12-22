@@ -10,6 +10,7 @@ use crate::{
     quickpage, startmenu, take,
 };
 use repriseconf::Key;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::propsheet;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -40,7 +41,7 @@ impl Restorable {
 
 /// The question Restore Defaults asks on page `p` before taking `r` out of `config.toml`,
 /// naming each setting by its control's label; a monitor's own picture reads "Pictures (DP-1)".
-pub(crate) fn restore_question(p: Page, r: &Restorable) -> String {
+pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
     let mut names = pages::key_labels(p, &r.keys);
     for (monitor, key) in &r.outputs {
         let label = p.control_label(key.control()).unwrap_or(key.key());
@@ -52,11 +53,13 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> String {
     }
     names.extend((r.kinds.iter()).map(|id| p.control_label(id).unwrap_or(id).to_string()));
     let lines: Vec<String> = names.iter().map(|n| format!("    {n}")).collect();
-    tr!(
-        "apply-restore-question",
-        page = p.label(),
-        settings = lines.join("\n")
-    )
+    Message::list(&lines, 0).within(|settings| {
+        tr!(
+            "apply-restore-question",
+            page = p.label(),
+            settings = settings
+        )
+    })
 }
 
 /// The autostart entries under `config_dirs` and `home` that Startup lists. One a unit of the
@@ -157,7 +160,7 @@ impl SettingsApp {
             return;
         }
         self.list.toggle(row);
-        self.ask(run_as_question(), Then::StopAutostart(row));
+        self.ask(run_as_question().into(), Then::StopAutostart(row));
     }
 
     fn checks(&self) -> Vec<bool> {
@@ -498,16 +501,16 @@ impl SettingsApp {
 
     /// Show `reason` in an error box, behind the boxes already up or waiting.
     pub(crate) fn fail(&mut self, reason: &str) {
+        self.fail_with(reason.into());
+    }
+
+    /// [`Self::fail`] for a reason with a list in it.
+    pub(crate) fn fail_with(&mut self, reason: Message) {
         // `dialog-error` is the theme's, so it is `None` until the
         // first event primed it and the box draws without a column.
         let icon = self.err_icon.clone();
         let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
-        self.error.show_over(
-            over,
-            &tr!("apply-reprise-settings"),
-            reason.to_string(),
-            icon,
-        );
+        (self.error).list_over(over, &tr!("apply-reprise-settings"), reason, icon);
     }
 
     pub(crate) fn error_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {

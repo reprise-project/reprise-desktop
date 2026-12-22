@@ -7,7 +7,7 @@
 
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
-use crate::progress::{self, Clock, Decision, Meter, Phase, Snapshot, Totals};
+use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -270,6 +270,7 @@ impl PutJob {
                 };
                 m.set_phase(Phase::Copying);
                 let flush_dir = open_for_flush(&dir);
+                let drive = drive_of(&dir);
                 let mut existing = existing_names(&dir);
                 existing.extend(taken);
                 let mut ours = std::collections::HashSet::new();
@@ -289,7 +290,7 @@ impl PutJob {
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
                     wrote |= writes(it, &dir);
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
-                    let ask = entry_ask(it, index, &m, &failures, &wake, &declined);
+                    let ask = entry_ask(it, index, (&dir, drive), &m, &failures, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
                             ops::put_in_until(
@@ -309,6 +310,10 @@ impl PutJob {
                             )
                         })
                     });
+                    let why = match &r {
+                        Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &dir, drive),
+                        Ok(_) => Cause::Item,
+                    };
                     let ev = match r {
                         Ok(ops::Landing {
                             name: landed,
@@ -355,7 +360,7 @@ impl PutJob {
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
                     let sent = match failed {
-                        true => failures.send(ev, &m),
+                        true => failures.send(ev, why, &m),
                         false => tx.send(ev).is_ok(),
                     };
                     if !sent {
@@ -522,12 +527,12 @@ struct GiveUp {
 }
 
 impl Failures {
-    /// Puts `m` in its asking state and sends `failed`; false when the job ended or its host let
+    /// Puts `m` in its asking state for `cause` and sends `failed`; false when the job ended or its host let
     /// go of it.
-    fn send(&self, failed: PutEvent, m: &Meter) -> bool {
+    fn send(&self, failed: PutEvent, cause: Cause, m: &Meter) -> bool {
         let mut give_up = self.give_up.lock().unwrap_or_else(PoisonError::into_inner);
         if !self.ended.load(Ordering::Acquire) {
-            m.ask();
+            m.ask(cause);
             return self.tx.send(failed).is_ok();
         }
         if let PutEvent::Failed { merged: true, .. } = failed {
@@ -546,6 +551,7 @@ impl Failures {
 fn entry_ask<W: Fn() + Send + Sync + 'static>(
     it: &PutItem,
     index: usize,
+    (dir, drive): (&Path, Option<u64>),
     m: &Arc<Meter>,
     failures: &Arc<Failures>,
     wake: &Arc<W>,
@@ -555,16 +561,22 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         return None;
     }
     let (src, m, failures, wake) = (it.src.clone(), m.clone(), failures.clone(), wake.clone());
-    let declined = declined.clone();
+    let (declined, dir) = (declined.clone(), dir.to_path_buf());
     Some(Box::new(move |from: &Path, e| {
+        let why = reprisekit::ioerr::why(&e);
+        let error = ops::PutError::Io(e);
+        let cause = cause(&error, &src, &dir, drive);
+        if m.skips(cause) {
+            return (Decision::Skip, ops::Why::Failed(why));
+        }
         let under = from.strip_prefix(&src).unwrap_or(from);
-        let error = ops::PutError::Io(ops::in_tree(under, e));
+        let error = error.in_tree(under);
         let failed = PutEvent::Failed {
             index,
             error,
             merged: false,
         };
-        let d = match failures.send(failed, &m) {
+        let d = match failures.send(failed, cause, &m) {
             true => {
                 (*wake)();
                 m.decision()
@@ -574,8 +586,29 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
         if matches!(d, Decision::Abort | Decision::Pending) {
             declined.set(true);
         }
-        d
+        (d, ops::Why::Skipped)
     }))
+}
+
+fn drive_of(dir: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(dir).ok().map(|m| m.dev())
+}
+
+/// [`Cause::of`] for putting `src` in `dir`, which was on `drive` when the job began: a folder that
+/// takes no files is read-only, and one whose drive was unmounted is gone.
+fn cause(e: &ops::PutError, src: &Path, dir: &Path, drive: Option<u64>) -> Cause {
+    use std::io::ErrorKind as K;
+    let ops::PutError::Io(e) = e else {
+        return Cause::Item;
+    };
+    let away = |p: &Path| std::fs::symlink_metadata(p).is_err();
+    match Cause::of(e) {
+        Cause::Item if drive_of(dir) != drive => Cause::Gone,
+        Cause::Item if e.kind() == K::NotFound && src.parent().is_some_and(away) => Cause::Gone,
+        Cause::Item if e.kind() == K::PermissionDenied && !ops::can_write(dir) => Cause::ReadOnly,
+        cause => cause,
+    }
 }
 
 /// What `it` adds to the totals: a move within one drive is a rename, one item of no bytes.
@@ -649,6 +682,24 @@ mod tests {
             all.extend(job.poll());
         }
         all
+    }
+
+    #[test]
+    fn a_target_or_source_folder_that_went_away_counts_as_a_gone_drive() {
+        let t = tempfile::tempdir().unwrap();
+        let (dir, src) = (t.path().join("to"), t.path().join("from/x"));
+        std::fs::create_dir(&dir).unwrap();
+        let missing = || ops::PutError::Io(std::io::Error::from_raw_os_error(libc::ENOENT));
+        let drive = drive_of(&dir);
+        assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Gone);
+        std::fs::create_dir(t.path().join("from")).unwrap();
+        assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Item);
+        assert_eq!(
+            cause(&ops::PutError::SameFile, &src, &dir, drive),
+            Cause::Item
+        );
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(cause(&missing(), &src, &dir, drive), Cause::Gone);
     }
 
     #[test]
@@ -988,9 +1039,10 @@ mod tests {
         m.ask_on_failure();
         let wake = Arc::new(|| {});
         let no = std::rc::Rc::default();
-        assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, &m, &tx, &wake, &no).is_some());
-        assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, &m, &tx, &wake, &no).is_some());
-        assert!(entry_ask(&item(src, DropOp::Shortcut), 0, &m, &tx, &wake, &no).is_none());
+        let to = (Path::new("/"), None);
+        assert!(entry_ask(&item(src.clone(), DropOp::Copy), 0, to, &m, &tx, &wake, &no).is_some());
+        assert!(entry_ask(&item(src.clone(), DropOp::Move), 0, to, &m, &tx, &wake, &no).is_some());
+        assert!(entry_ask(&item(src, DropOp::Shortcut), 0, to, &m, &tx, &wake, &no).is_none());
     }
 
     /// A folder `src` on one drive holding `a.txt`, `sub/b.txt` (mode 000), `sub/c.txt` and a link

@@ -3,7 +3,7 @@
 
 use crate::archive::Key;
 use crate::names;
-use crate::progress::{Asked, Decision, Meter, Phase, Totals};
+use crate::progress::{Asked, Cause, Decision, Meter, Phase, Totals};
 use crate::undo::Undoable;
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
@@ -524,6 +524,10 @@ fn run(
             },
             Err(e) => Err(e.clone()),
         };
+        let why = match &r {
+            Err(e) => cause(e, a, lists[index].as_ref().ok(), limits),
+            Ok(_) => Cause::Item,
+        };
         let ev = match r {
             Ok((into, made)) => ArchiveEvent::Landed {
                 undo: match made {
@@ -543,7 +547,7 @@ fn run(
         };
         let failed = matches!(ev, ArchiveEvent::Failed { .. });
         if failed {
-            m.ask();
+            m.ask(why);
         }
         if !send(ev) {
             return;
@@ -568,6 +572,29 @@ fn run(
         index += 1;
     }
     send(ArchiveEvent::Finished);
+}
+
+/// The [`Cause`] of extracting `a` failing with `e`: by the folder it goes to, and by the text of
+/// a tool's error, which is all there is of one.
+fn cause(e: &Failure, a: &Archive, listed: Option<&Listed>, limits: fn(&Path) -> Limits) -> Cause {
+    let (Failure::Tool(why) | Failure::Refused(why)) = e else {
+        return Cause::Item;
+    };
+    let Some(dir) = a.to.as_deref().or(a.src.parent()) else {
+        return Cause::Item;
+    };
+    let full = ["No space left on device", "Disk quota exceeded"];
+    if std::fs::symlink_metadata(dir).is_err() {
+        Cause::Gone
+    } else if !crate::ops::can_write(dir) {
+        Cause::ReadOnly
+    } else if full.iter().any(|f| why.contains(f))
+        || listed.is_some_and(|l| l.bytes > limits(dir).bytes)
+    {
+        Cause::Full
+    } else {
+        Cause::Item
+    }
 }
 
 /// An encrypted entry of a zip extracted in a run of its own: its raw name, and the index of the
@@ -623,7 +650,7 @@ fn ask_key(
     m: &Meter,
     send: &dyn Fn(ArchiveEvent) -> bool,
 ) -> Result<Key, Failure> {
-    m.ask();
+    m.ask(Cause::Item);
     if !send(ArchiveEvent::Locked { index, ask }) {
         return Err(Failure::Cancelled);
     }
@@ -1914,6 +1941,33 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_archive_refused_by_its_drive_is_told_from_a_broken_one() {
+        let t = tempfile::tempdir().unwrap();
+        let a = Archive {
+            src: t.path().join("a.zip"),
+            here: false,
+            to: Some(t.path().join("to")),
+        };
+        let tool = |why: &str| Failure::Tool(why.into());
+        let of = |e: &Failure, listed: Option<&Listed>| {
+            cause(e, &a, listed, |_| Limits::from_free(1000, None))
+        };
+        assert_eq!(of(&tool("broken"), None), Cause::Gone);
+        std::fs::create_dir(t.path().join("to")).unwrap();
+        assert_eq!(of(&tool("broken"), None), Cause::Item);
+        let big = Listed {
+            bytes: 2000,
+            ..Listed::default()
+        };
+        assert_eq!(
+            of(&Failure::Refused("no room".into()), Some(&big)),
+            Cause::Full
+        );
+        let write = "a.txt: Write failed: No space left on device";
+        assert_eq!(of(&tool(write), None), Cause::Full);
+    }
 
     #[test]
     fn the_walk_after_a_lost_write_count_passes_over_a_folder_it_may_not_list_or_look_into() {

@@ -78,9 +78,8 @@ pub(crate) struct Removing {
     cleared: bool,
     done: usize,
     failed: Option<(String, String)>,
-    /// The box naming what restores from another drive left in the bin: its title and each
-    /// item's text ([`reprisefs::ops::DropOp::left_out`]).
-    left_out: Option<(String, Vec<String>)>,
+    /// What restores from another drive left in the bin and the failures Skip All passed over.
+    left_out: reprisefs::ops::Told,
     undo: Option<Undoing>,
     after_close: bool,
     /// The paste's cut and the bin paths restored so far.
@@ -336,7 +335,7 @@ impl Explorer {
             cleared: false,
             done: 0,
             failed: None,
-            left_out: None,
+            left_out: Default::default(),
             undo: p.undo,
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
@@ -377,9 +376,7 @@ impl Explorer {
                                 r.gone.push(path);
                             }
                             if !back.left.is_empty() {
-                                let (title, text) =
-                                    DropOp::Move.left_out(&r.names[index], &back.left);
-                                r.left_out.get_or_insert((title, Vec::new())).1.push(text);
+                                (r.left_out).left_out(DropOp::Move, &r.names[index], &back.left);
                             }
                         }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
@@ -425,6 +422,9 @@ impl Explorer {
                     };
                     if r.progress.meter.cancelled() || r.purpose == Purpose::Empty {
                         r.failed.get_or_insert(failure);
+                    } else if r.progress.meter.skips_all() {
+                        r.left_out.failed(failure.0, failure.1);
+                        (r.progress.meter).decide(reprisefs::progress::Decision::Skip);
                     } else {
                         ask = Some(failure);
                     }
@@ -464,7 +464,8 @@ impl Explorer {
         let redoing = r.undo.as_ref().is_some_and(|u| u.undo.redoing());
         let failed = (r.failed.as_ref().cloned())
             .or_else(|| undo_failed.map(|e| crate::fileops::undo_failure(e, redoing)));
-        r.progress.ended(r.done, failed.as_ref());
+        r.progress
+            .ended(r.done, failed.as_ref().map(|(t, x)| (&**t, &**x)));
         self.publish_task_progress();
         let emptied =
             r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled();
@@ -540,9 +541,10 @@ impl Explorer {
         if !restored.is_empty() {
             self.select_once_listed(self.place.clone(), restored, ctx);
         }
-        let left_out = (r.left_out.take())
-            .map(|(title, texts)| (title, reprisefs::ops::LeftOut::join_texts(&texts)));
-        let warned = left_out.map(|(title, text)| self.warning_over(None, &title, text, ctx));
+        let warned = r
+            .left_out
+            .into_box()
+            .map(|(title, text)| self.warning_over(None, &title, text, ctx));
         let failed = (r.failed).map(|(title, text)| self.message_box(&title, text, ctx));
         if let Some(shown) = warned.or(failed) {
             reply = shown;

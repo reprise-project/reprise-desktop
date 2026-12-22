@@ -913,6 +913,7 @@ impl Explorer {
             default: 0,
             min_w: repriseapp::caption_fit(&r.title),
             max_w: repriseapp::dialog_max_w(),
+            max_h: repriseapp::dialog_max_h(),
             ..Default::default()
         })
     }

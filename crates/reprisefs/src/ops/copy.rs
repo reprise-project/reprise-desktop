@@ -359,12 +359,12 @@ fn copy_entries(
             };
             match crate::progress::entry_failed(&from_path, e) {
                 Err(e) => return Err(in_tree(os.as_ref(), e)),
-                Ok(Decision::Retry) => {}
-                Ok(Decision::Skip) => {
-                    made.left.push((os.to_os_string(), Why::Skipped));
+                Ok((Decision::Retry, _)) => {}
+                Ok((Decision::Skip, why)) => {
+                    made.left.push((os.to_os_string(), why));
                     break;
                 }
-                Ok(Decision::Abort | Decision::Pending) => {
+                Ok((Decision::Abort | Decision::Pending, _)) => {
                     return Err(io::Error::new(io::ErrorKind::Interrupted, Declined));
                 }
             }

@@ -17,7 +17,7 @@ use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
 use reprisekit::controls::favorites;
 use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::form::{self, Form};
-use reprisekit::controls::msgbox;
+use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::replacebox;
 use reprisekit::look::Paint;
@@ -72,8 +72,8 @@ pub struct Confirm {
     pub script: Option<(reprisefs::program::ScriptOpen, reprisefs::program::Question)>,
     /// The question before mounting the disk image `paths[0]`: Mount mounts it.
     pub mount: bool,
-    /// An item of a job failed and the job holds for the answer: Skip, Retry or Cancel
-    /// ([`reprisefs::progress::Decision`]).
+    /// An item of a job failed and the job holds for the answer: Skip, Skip All, Retry or
+    /// Cancel ([`reprisefs::progress::Decision`]).
     pub job: Option<reprisefs::progress::Asked>,
     /// Raised in a compressed folder of this zip: Yes deletes `paths`, the entries' paths in it,
     /// for good when the bool is set.
@@ -87,9 +87,10 @@ pub struct Confirm {
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
-pub(crate) fn failed_buttons() -> [String; 3] {
+pub(crate) fn failed_buttons() -> [String; 4] {
     [
         tr!("dialogs-failed-buttons-skip"),
+        tr!("dialogs-failed-buttons-skip-all"),
         tr!("dialogs-failed-buttons-retry"),
         reprisekit::kit_tr!("cancel"),
     ]
@@ -243,7 +244,7 @@ pub struct SheetId {
 pub enum Dialog {
     Message {
         title: String,
-        text: String,
+        text: Message,
         /// The Properties sheet that raised it ([`Dialog::sheet`]); `None` for the folder window.
         sheet: Option<SheetId>,
         /// Up when another file's sheet was asked for, so read: it leaves with the sheet the new
@@ -639,7 +640,7 @@ impl Explorer {
     }
 
     /// Raise a box titled `title` over `text` with the theme's error icon.
-    pub fn message_box(&mut self, title: &str, text: String, ctx: &mut Ctx) -> Reply {
+    pub fn message_box(&mut self, title: &str, text: impl Into<Message>, ctx: &mut Ctx) -> Reply {
         self.message_over(None, title, text, ctx)
     }
 
@@ -649,12 +650,12 @@ impl Explorer {
         &mut self,
         sheet: Option<SheetId>,
         title: &str,
-        text: String,
+        text: impl Into<Message>,
         ctx: &mut Ctx,
     ) -> Reply {
         self.wear_error_icon(ctx);
         repriseapp::sound::event(repriseapp::sound::Event::Error);
-        self.raise_message(sheet, title, text, false)
+        self.raise_message(sheet, title, text.into(), false)
     }
 
     /// [`Explorer::message_over`] with the warning icon, for a request refused as asked.
@@ -662,21 +663,21 @@ impl Explorer {
         &mut self,
         sheet: Option<SheetId>,
         title: &str,
-        text: String,
+        text: impl Into<Message>,
         ctx: &mut Ctx,
     ) -> Reply {
         if self.warning_icon.is_none() {
             self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
         }
         repriseapp::sound::event(repriseapp::sound::Event::Warning);
-        self.raise_message(sheet, title, text, true)
+        self.raise_message(sheet, title, text.into(), true)
     }
 
     fn raise_message(
         &mut self,
         sheet: Option<SheetId>,
         title: &str,
-        text: String,
+        text: Message,
         warning: bool,
     ) -> Reply {
         self.raise(Dialog::Message {
@@ -808,8 +809,15 @@ impl Explorer {
         matches!(self.dialogs.up(), Some(Dialog::Confirm(c)) if c.job.is_some())
     }
 
-    /// Ask what the job held on a failed item does next: Skip goes on with the rest, Retry runs
-    /// the item again, Cancel ends the job.
+    /// Whether [`Explorer::ask_failed`]'s box waits behind another one.
+    #[cfg(test)]
+    pub(crate) fn job_waits_behind(&self) -> bool {
+        (self.dialogs.iter().skip(1)).any(|d| matches!(d, Dialog::Confirm(c) if c.job.is_some()))
+    }
+
+    /// Ask what the job held on a failed item does next: Skip goes on with the rest, Skip All
+    /// does so for every later failure of this job too, Retry runs the item again, Cancel ends the
+    /// job.
     pub(crate) fn ask_failed(
         &mut self,
         asked: reprisefs::progress::Asked,
@@ -847,20 +855,24 @@ impl Explorer {
     /// The answer to [`Explorer::ask_failed`], by the button `out` pressed.
     fn failed_answered(&mut self, out: form::Event) -> Reply {
         use reprisefs::progress::Decision;
-        let decision = match out {
-            form::Event::Default => Decision::Skip,
+        let (decision, all) = match out {
+            form::Event::Default => (Decision::Skip, false),
             form::Event::Pressed(id) => match dlgtemplate::BUTTON_IDS.iter().position(|&b| b == id)
             {
-                Some(0) => Decision::Skip,
-                Some(1) => Decision::Retry,
-                Some(_) => Decision::Abort,
+                Some(0) => (Decision::Skip, false),
+                Some(1) => (Decision::Skip, true),
+                Some(2) => (Decision::Retry, false),
+                Some(_) => (Decision::Abort, false),
                 None => return Reply::redraw(),
             },
             form::Event::None => return Reply::none(),
             _ => return Reply::redraw(),
         };
         if let Some(Dialog::Confirm(Confirm { job: Some(m), .. })) = self.take_up() {
-            m.answer(decision);
+            match all {
+                true => m.skip_all(),
+                false => m.answer(decision),
+            }
         }
         if decision != Decision::Abort {
             self.show_progress_dialogs();
@@ -1032,7 +1044,8 @@ impl Explorer {
                 warning,
                 ..
             } => Some(msgbox::Fields {
-                text: text.clone(),
+                text: text.text.clone(),
+                lists: text.lists.clone(),
                 icon: match warning {
                     true => self.warning_icon(),
                     false => self.error_icon(),
@@ -1041,6 +1054,7 @@ impl Explorer {
                 default: 0,
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
+                max_h: repriseapp::dialog_max_h(),
                 ..Default::default()
             }),
             Dialog::Question {
@@ -1056,6 +1070,7 @@ impl Explorer {
                 default: about.default_choice(choices.len()),
                 min_w: repriseapp::caption_fit(title),
                 max_w: repriseapp::dialog_max_w(),
+                max_h: repriseapp::dialog_max_h(),
                 ..Default::default()
             }),
             Dialog::Confirm(_)

@@ -1423,7 +1423,7 @@ fn the_error_box_and_the_delete_prompt_are_alert_dialogs() {
         ex.access_dialog(&mut tree, ctx);
         tree.get(reprisekit::access::ROOT).unwrap().role()
     };
-    ex.message_box("Error", "Cannot read a.txt.".into(), &mut ctx);
+    ex.message_box("Error", "Cannot read a.txt.", &mut ctx);
     assert_eq!(role(&ex, &ctx), Role::AlertDialog, "the error box");
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     assert!(ex.dialog().is_none());

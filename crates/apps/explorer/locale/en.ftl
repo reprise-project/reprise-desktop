@@ -298,6 +298,7 @@ gio-problem-other = Something went wrong with '{ $name }' ({ $detail }).
 
 ## dialogs
 dialogs-failed-buttons-skip = &Skip
+dialogs-failed-buttons-skip-all = Skip &All
 dialogs-failed-buttons-retry = &Retry
 dialogs-title-open-with = Open With
 dialogs-title-confirm-attribute-changes = Confirm Attribute Changes
