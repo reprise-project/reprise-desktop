@@ -144,5 +144,10 @@ pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form 
         let rect = Rect::new(EJECT_X, y, BUTTON_W, BUTTON_H);
         items.push(button(EJECT, rect, &tr!("filesheet-drive-eject"), true));
     }
-    Form::new(items)
+    let mut page = Form::new(items);
+    // Enter closes the sheet, so it never starts on Eject.
+    if page.focus() == page.index_of(EJECT) {
+        page.set_focus(None);
+    }
+    page
 }

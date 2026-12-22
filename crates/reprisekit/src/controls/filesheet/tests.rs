@@ -1861,6 +1861,7 @@ fn a_drives_page_holds_its_space_and_nothing_to_change() {
         Some(Control::Label { .. })
     ));
     let eject = page.item(EJECT).expect("a removable drive has Eject");
+    assert_eq!(page.focus(), None, "the sheet starts on OK, not on Eject");
     assert_eq!(
         eject.rect,
         Rect::new(265, 275, 75, 23),
