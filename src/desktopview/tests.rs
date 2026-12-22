@@ -2291,8 +2291,9 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
     h.state
         .desktop_command(CopyAsPath, Some(desktop::IconId::File(path.clone())));
     h.run_for(20);
-    let copied: Vec<String> = (h.state.panels.history.history.entries())
-        .map(|e| e.kind.label())
+    let copied: Vec<String> = (h.state.panels.history.history.labelled(|_| true))
+        .into_iter()
+        .map(|(_, label)| label)
         .collect();
     assert_eq!(copied, [reprisefs::ops::shell_paths([path.as_path()])]);
 }

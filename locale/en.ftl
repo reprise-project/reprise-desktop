@@ -521,6 +521,20 @@ dlg-edit-error = Error
 dlg-clip-title = Clipboard History
 # The size of an image in the clipboard history, in plain digits.
 dlg-clip-image = Image, { $width }x{ $height }
+# Copied files in the clipboard history. $names is one or more file names, $more how many
+# others there are, $twin yes when another row has the same names, else no, and $folder the
+# folder they were in.
+dlg-clip-files =
+    { $twin ->
+        [yes] { $more ->
+            [0] { $names } in { $folder }
+           *[other] { $names } and { NUMBER($more, useGrouping: "false") } more in { $folder }
+        }
+       *[no] { $more ->
+            [0] { $names }
+           *[other] { $names } and { NUMBER($more, useGrouping: "false") } more
+        }
+    }
 dlg-emoji-title = Emoji
 dlg-colour-title = Color picker
 dlg-colour-copied-title = Color copied

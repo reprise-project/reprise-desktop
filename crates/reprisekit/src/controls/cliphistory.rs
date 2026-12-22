@@ -38,6 +38,8 @@ pub struct Row {
     /// The host's name for the entry; events carry it back.
     pub id: u64,
     pub label: String,
+    /// Texts the filter searches beside the label, each alone; the host bounds them.
+    pub searched: Vec<String>,
     /// [`listbox::icon_px`] at the drawing scale, an image's fitting [`picture_px`], or None.
     pub icon: Option<Canvas>,
     /// An image's row, [`IMAGE_SPAN`] rows high.
@@ -130,7 +132,9 @@ impl ClipHistory {
         self.shown = if query.is_empty() {
             (0..self.rows.len()).collect()
         } else {
-            crate::fuzzy::rank(query, self.rows.iter().map(|r| r.label.as_str()))
+            let texts = (self.rows.iter())
+                .map(|r| (std::iter::once(&r.label).chain(&r.searched)).map(String::as_str));
+            crate::fuzzy::rank_any(query, texts)
         };
         let items = self
             .shown
@@ -298,6 +302,13 @@ pub struct Layout {
 /// flyout border's extra on each side.
 pub fn width(cm: &ControlMetrics) -> i32 {
     cm.text.len(W) + 2 * (cm.flyout_border - flyout::EDGE)
+}
+
+/// The least room a one-line row has for its label, beside the icon column and the scroll bar.
+pub fn label_w(cm: &ControlMetrics) -> i32 {
+    let list = width(cm) - 2 * (PAD + cm.flyout_border - flyout::EDGE);
+    let icons = listbox::TEXT_X + listbox::icon_px(cm) - crate::icon::ICON_SIZE;
+    list - 4 - cm.scroll - icons - 2
 }
 
 /// The list box is as tall as the whole history (one text row at least, at most
@@ -528,6 +539,7 @@ mod tests {
             .map(|(i, l)| Row {
                 id: 100 + i as u64,
                 label: l.to_string(),
+                searched: Vec::new(),
                 icon: None,
                 image: false,
             })
@@ -566,6 +578,17 @@ mod tests {
         typed(&mut m, "zzz");
         assert!(m.list.items.is_empty());
         assert_eq!(m.key(Key::Enter), Event::Close);
+    }
+
+    #[test]
+    fn the_filter_searches_the_whole_names_of_a_cut_label_each_alone() {
+        let mut cut = rows(&["a ve\u{2026}.pdf and 1 more", "hello"]);
+        cut[0].searched = vec!["a very long report.pdf".into(), "notes.txt".into()];
+        for (query, shown) in [("report", 1), ("notes", 1), ("more", 1), ("reportnotes", 0)] {
+            let mut m = ClipHistory::new(cut.clone());
+            typed(&mut m, query);
+            assert_eq!(m.list.items.len(), shown, "{query}");
+        }
     }
 
     #[test]

@@ -3,6 +3,8 @@
 //! A newer selection abandons the read in flight. Nothing is recorded while locked or with `[clipboard] history = false`.
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +21,7 @@ use smithay::wayland::selection::data_device::data_device_selection_alive;
 use crate::clipboard::{Offer, TEXT_MIMES};
 use crate::compositor::State;
 use reprisefs::dropdata::{Mark, is_mark};
+use reprisefs::names::shown_line;
 
 pub const MAX_ENTRIES: usize = 25;
 pub const MAX_BYTES: usize = 10 << 20;
@@ -34,12 +37,28 @@ const THUMB_MAX_SIDE: u32 = 8192;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Text(String),
-    Image { width: u32, height: u32 },
+    Image {
+        width: u32,
+        height: u32,
+    },
+    /// Copied files, at least one.
+    Files(Vec<PathBuf>),
 }
 
 impl Kind {
-    pub fn label(&self) -> String {
+    /// What the popup's filter searches beside the row's text, which can cut the names.
+    pub fn searched(&self) -> Vec<String> {
         match self {
+            Kind::Files(paths) => paths.iter().take(SEARCHED).map(|p| shown_name(p)).collect(),
+            Kind::Text(_) | Kind::Image { .. } => Vec::new(),
+        }
+    }
+
+    /// The row's text, its files' names kept to what `fits`; `twin` when another entry has files
+    /// of the same names.
+    fn label(&self, twin: bool, fits: impl Fn(&str) -> bool) -> String {
+        match self {
+            Kind::Files(paths) => files_label(paths, twin, fits),
             Kind::Text(preview) => preview.clone(),
             Kind::Image { width, height } => tr!(
                 "dlg-clip-image",
@@ -95,6 +114,27 @@ pub struct History {
 impl History {
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter()
+    }
+
+    /// The entries newest first, each with its row's text, which `fits` tells of the names of
+    /// copied files.
+    pub fn labelled(&self, fits: impl Fn(&str) -> bool) -> Vec<(&Entry, String)> {
+        let names = |e: &Entry| match &e.kind {
+            Kind::Files(paths) => Some(
+                paths
+                    .iter()
+                    .map(|p| p.file_name().map(OsString::from))
+                    .collect(),
+            ),
+            _ => None,
+        };
+        let all: Vec<Option<Vec<Option<OsString>>>> = self.entries.iter().map(names).collect();
+        (self.entries.iter().zip(&all))
+            .map(|(e, own)| {
+                let twin = own.is_some() && all.iter().filter(|o| *o == own).count() > 1;
+                (e, e.kind.label(twin, &fits))
+            })
+            .collect()
     }
 
     pub fn get(&self, id: u64) -> Option<&Entry> {
@@ -167,6 +207,65 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let be = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
     let (w, h) = (be(16), be(20));
     (w > 0 && h > 0).then_some((w, h))
+}
+
+/// The most names a row of copied files lists.
+const NAMES: usize = 3;
+/// The most names of copied files the filter searches.
+const SEARCHED: usize = 32;
+/// The most characters of a name a row takes; a program can offer one of any length.
+const NAME_MAX: usize = 255;
+
+fn shown_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    shown_line(&name.to_string_lossy(), NAME_MAX)
+}
+
+fn files_label(paths: &[PathBuf], twin: bool, fits: impl Fn(&str) -> bool) -> String {
+    let names: Vec<String> = paths.iter().take(NAMES).map(|p| shown_name(p)).collect();
+    let folder = match twin {
+        true => shown_line(&reprisefs::launcher::folder_name(&paths[0]), NAME_MAX),
+        false => String::new(),
+    };
+    let label = |names: &str, listed: usize, folder: &str| {
+        tr!(
+            "dlg-clip-files",
+            names = names,
+            more = paths.len() - listed,
+            twin = if twin { "yes" } else { "no" },
+            folder = folder
+        )
+    };
+    for listed in (1..=names.len()).rev() {
+        let whole = label(&names[..listed].join(", "), listed, &folder);
+        if fits(&whole) {
+            return whole;
+        }
+    }
+    // One name, its middle and the folder's cut to the most characters the row holds.
+    let cut = |n: usize| label(&cut_middle(&names[0], n), 1, &cut_middle(&folder, n));
+    let (mut kept, mut over) = (1, names[0].chars().count().max(folder.chars().count()));
+    while kept + 1 < over {
+        let n = kept.midpoint(over);
+        if fits(&cut(n)) {
+            kept = n;
+        } else {
+            over = n;
+        }
+    }
+    cut(kept)
+}
+
+/// `name` in at most `most` characters, an ellipsis in its middle.
+fn cut_middle(name: &str, most: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= most {
+        return name.to_string();
+    }
+    let kept = most.saturating_sub(1);
+    let (head, tail) = (kept.div_ceil(2), kept / 2);
+    let ends = [&chars[..head], &['\u{2026}'], &chars[chars.len() - tail..]];
+    ends.concat().into_iter().collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,7 +348,17 @@ impl Got {
         got
     }
 
+    /// The files among the extras, none for a list past [`EXTRA_MAX`].
+    fn files(&self) -> Vec<PathBuf> {
+        use reprisefs::fileclip;
+        let mimes: Vec<&str> = self.extras.iter().map(|(m, _)| m.as_str()).collect();
+        (fileclip::source(&mimes))
+            .and_then(|s| self.extras.iter().find(|(m, _)| m == s.files))
+            .map_or_else(Vec::new, |(m, b)| fileclip::decode(m, b).paths)
+    }
+
     fn into_entry(self) -> Option<(Kind, Arc<[u8]>, Vec<Offer>)> {
+        let files = self.files();
         let text = self.text.and_then(|t| {
             let preview = preview(&String::from_utf8_lossy(&t))?;
             Some((t, preview))
@@ -259,7 +368,10 @@ impl Got {
         let (kind, primary) = match (text, png.as_ref()) {
             (Some((t, preview)), _) => {
                 offers.extend(crate::clipboard::text_offers(&t));
-                (Kind::Text(preview), t)
+                match files.is_empty() {
+                    true => (Kind::Text(preview), t),
+                    false => (Kind::Files(files), t),
+                }
             }
             (None, Some(((width, height), p))) => (
                 Kind::Image {
@@ -688,7 +800,7 @@ mod tests {
     }
 
     fn labels(h: &History) -> Vec<String> {
-        h.entries().map(|e| e.kind.label()).collect()
+        h.labelled(|_| true).into_iter().map(|(_, l)| l).collect()
     }
 
     fn png_offer(p: Arc<[u8]>) -> Vec<Offer> {
@@ -843,6 +955,104 @@ mod tests {
                 .as_ref()
                 .is_some_and(|t| (t.width, t.height) == want)
         });
+    }
+
+    fn copied(uris: &str) -> Kind {
+        let offers = [
+            ("text/uri-list".to_string(), Arc::from(uris.as_bytes())),
+            ("text/plain".to_string(), Arc::from(&b"/paths"[..])),
+        ];
+        Got::from_offers(&offers).into_entry().expect("an entry").0
+    }
+
+    #[test]
+    fn copied_files_show_their_names_and_a_count_and_the_folder_only_beside_a_twin() {
+        let mut h = History::default();
+        let mut copy = |uris: &str| {
+            h.push(
+                copied(uris),
+                Arc::from(uris.as_bytes()),
+                Vec::new(),
+                Mark::Host,
+            );
+        };
+        copy("file:///home/u/Photos/one.jpg\r\n");
+        copy("file:///home/u/b%20c.txt\r\nfile:///home/u/d\r\n");
+        copy("file:///d/1\r\nfile:///d/2\r\nfile:///d/3\r\nfile:///d/4\r\nfile:///d/5\r\n");
+        copy("file:///home/u/Backup/one.jpg\r\n");
+        copy("https://example.org/\r\n");
+        assert_eq!(
+            labels(&h),
+            [
+                "/paths",
+                "one.jpg in Backup",
+                "1, 2, 3 and 2 more",
+                "b c.txt, d",
+                "one.jpg in Photos"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_of_files_never_passes_its_room_and_keeps_the_count() {
+        let kind =
+            copied("file:///d/a%20very%20long%20name%20of%20a%20report.pdf\r\nfile:///d/x\r\n");
+        let within = |n: usize| kind.label(false, |l| l.chars().count() <= n);
+        assert_eq!(within(60), "a very long name of a report.pdf, x");
+        assert_eq!(within(35), "a very long name of a report.pdf, x");
+        assert_eq!(within(34), "a very long\u{2026} report.pdf and 1 more");
+        assert_eq!(within(20), "a ve\u{2026}.pdf and 1 more");
+        let twin = kind.label(true, |l| l.chars().count() <= 30);
+        assert!(twin.ends_with("pdf and 1 more in d"), "{twin}");
+        assert_eq!(
+            within(5),
+            "\u{2026} and 1 more",
+            "the shortest where none fits"
+        );
+    }
+
+    #[test]
+    fn a_name_of_any_length_is_cut_with_a_few_measurements() {
+        let long = "x".repeat(32_000);
+        let measured = std::cell::Cell::new(0);
+        for uris in [
+            format!("file:///{long}{long}\r\n"),
+            format!("file:///{long}/{long}\r\n"),
+        ] {
+            let kind = copied(&uris);
+            for room in [0, 40, 200, 1000] {
+                measured.set(0);
+                let label = kind.label(true, |l| {
+                    measured.set(measured.get() + 1);
+                    l.chars().count() <= room
+                });
+                assert!(measured.get() <= 9, "{} for {room}", measured.get());
+                assert!(label.chars().count() <= room.max(6), "{label}");
+            }
+            assert_eq!(kind.searched(), ["x".repeat(NAME_MAX)]);
+        }
+    }
+
+    #[test]
+    fn a_folder_shows_without_characters_that_reorder_or_break_the_row() {
+        let kind = copied("file:///home/u/a%E2%80%AEb%0Ac/one.jpg\r\n");
+        assert_eq!(kind.label(true, |_| true), "one.jpg in abc");
+    }
+
+    #[test]
+    fn the_filter_gets_the_whole_names_of_a_cut_row() {
+        let kind = copied(
+            "file:///d/a%20very%20long%20name%20of%20a%20report.pdf\r\nfile:///d/notes.txt\r\n",
+        );
+        assert_eq!(
+            kind.label(false, |l| l.chars().count() <= 20),
+            "a ve\u{2026}.pdf and 1 more"
+        );
+        assert_eq!(
+            kind.searched(),
+            ["a very long name of a report.pdf", "notes.txt"]
+        );
+        assert!(Kind::Text("a".into()).searched().is_empty());
     }
 
     #[test]

@@ -96,18 +96,18 @@ impl State {
         }
         let out = self.picker_output(anchor);
         let target = self.target_at(out.as_ref());
-        let rows = self
-            .panels
-            .history
-            .history
-            .entries()
-            .map(|e| Row {
+        let theme = &self.config.theme;
+        let (room, px) = (cliphistory::label_w(&theme.controls()), theme.fonts.size_px);
+        let fits = |label: &str| self.text.measure(label, false, px) <= room;
+        let rows = (self.panels.history.history.labelled(fits).into_iter())
+            .map(|(e, label)| Row {
                 id: e.id,
-                label: e.kind.label(),
+                label,
+                searched: e.kind.searched(),
                 icon: e
                     .thumb
                     .as_ref()
-                    .map(|t| row_picture(t, &self.config.theme, target.scale())),
+                    .map(|t| row_picture(t, theme, target.scale())),
                 image: matches!(e.kind, crate::cliphistory::Kind::Image { .. }),
             })
             .collect();
