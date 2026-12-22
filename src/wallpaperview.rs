@@ -3774,6 +3774,7 @@ mod tests {
             seen.sort();
             assert_eq!(seen, p, "round {round} shows each once");
         }
+        crate::state::flush();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
