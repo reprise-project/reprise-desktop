@@ -352,6 +352,18 @@ pub fn opaque_bar(s: &Settings) -> Settings {
     }
 }
 
+/// The settings a Start menu of `style`'s shape is drawn with under `s`, where it can be glass.
+pub(crate) fn start_menu(s: &Settings, style: Style) -> Settings {
+    Settings {
+        style,
+        mode: match style {
+            Style::Onyx => s.onyx_menu.unwrap_or(s.mode),
+            Style::Glass => s.mode,
+        },
+        ..*s
+    }
+}
+
 /// Reprise Glass's style for `s`, built on first use and shared while among the
 /// last few asked for (`cached`).
 pub fn style(s: &Settings) -> Arc<crate::style::Style> {
@@ -382,8 +394,8 @@ pub(crate) fn forget() {
     startparts::forget();
 }
 
-/// Drops the styles nothing holds, but for the ones `s` and its opaque bars draw with: a bar asks
-/// for its style at each draw.
+/// Drops the styles nothing holds, but for the ones `s`, its opaque bars and its Start menu draw
+/// with: a bar asks for its style at each draw, the menu at each open.
 pub(crate) fn forget_unused(s: &Settings) {
     lock(&STYLES).drop_unused(s);
 }
@@ -581,9 +593,10 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
 
 impl<V> Kept<(Settings, bool), Arc<V>> {
     fn drop_unused(&mut self, s: &Settings) {
-        let live = [style_key(s), style_key(&opaque_bar(s))];
+        let live = [*s, start_menu(s, Style::Glass), start_menu(s, Style::Onyx)]
+            .map(|s| [style_key(&s), style_key(&opaque_bar(&s))]);
         self.entries
-            .retain(|((k, _), v)| Arc::strong_count(v) > 1 || live.contains(k));
+            .retain(|((k, _), v)| Arc::strong_count(v) > 1 || live.as_flattened().contains(k));
     }
 }
 
@@ -1938,6 +1951,26 @@ mod tests {
         let left: Vec<_> = kept.entries.iter().map(|(_, v)| **v).collect();
         let ours = [(3, false), (3, false), (3, true), (3, true)];
         assert_eq!(left, [&[*held], &ours[..]].concat());
+    }
+
+    #[test]
+    fn a_change_keeps_the_start_menus_style_while_it_is_still_drawn() {
+        let of = |mode, onyx_menu| Settings {
+            style: Style::Onyx,
+            mode,
+            onyx_menu,
+            ..Settings::default()
+        };
+        let worn = of(Mode::Light, Some(Mode::Dark));
+        let mut kept = Kept::new(STYLES_KEPT);
+        for menu in [Style::Onyx, Style::Glass] {
+            let key = style_key(&start_menu(&worn, menu));
+            kept.get_or_insert_with((key, false), || Arc::new(()));
+        }
+        kept.drop_unused(&worn);
+        assert_eq!(kept.entries.len(), 2, "the menu in either shape");
+        kept.drop_unused(&of(Mode::Light, None));
+        assert_eq!(kept.entries.len(), 1, "the dark menu is not drawn now");
     }
 
     #[test]
