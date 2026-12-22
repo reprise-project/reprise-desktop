@@ -704,7 +704,8 @@ impl PrintersApp {
     }
 
     /// The folder's tasks, commands and menus, each queue's menus, the wizard's Finish and Search
-    /// Again and every sheet's Apply wear the administrator shield where `on` says they ask.
+    /// Again, every sheet's Apply and the Yes of a question already asked wear the administrator
+    /// shield where `on` says they ask.
     fn shield(&mut self, on: cups::Prompts) {
         self.admin_prompts = on;
         self.folder.shield(on, &self.snapshot);
@@ -716,6 +717,9 @@ impl PrintersApp {
         }
         for q in self.queues.values_mut() {
             q.shield(on, &self.snapshot);
+        }
+        for (b, _) in self.confirm.iter_mut() {
+            b.fields.shield = [on.any, false, false];
         }
     }
 
@@ -958,6 +962,7 @@ impl PrintersApp {
         let Some(q) = self.queues.get_mut(win) else {
             return Reply::none();
         };
+        q.freshen(s);
         let out = match ev {
             Event::CloseRequest => queue::Outcome::Close,
             Event::Resized => {
@@ -2221,6 +2226,20 @@ mod tests {
         assert!(shielded(&app, "Inkjet"), "a sheet opened after");
         worker_says(&mut app, [Msg::AdminPrompts(Default::default())]);
         assert!(!shielded(&app, "Laser") && !shielded(&app, "Inkjet"));
+    }
+
+    #[test]
+    fn a_question_up_when_the_prompts_arrive_takes_the_shield() {
+        let mut app = two_printers();
+        app.ask_delete("Laser".into());
+        let yes = |app: &PrintersApp| app.confirm.up().expect("the question").0.fields.shield[0];
+        assert!(!yes(&app));
+        let any = cups::Prompts {
+            any: true,
+            ..Default::default()
+        };
+        worker_says(&mut app, [Msg::AdminPrompts(any)]);
+        assert!(yes(&app));
     }
 
     #[test]

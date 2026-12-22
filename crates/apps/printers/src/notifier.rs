@@ -305,9 +305,7 @@ fn on_bus(dbus: &zbus::fdo::DBusProxy<'_>, name: &str) -> bool {
 
 /// cupsd's signals, and the bus's own when the services it can start changed: dbus-daemon sends
 /// that, dbus-broker does not.
-fn signals(
-    conn: &zbus::Connection,
-) -> zbus::Result<impl Stream<Item = zbus::Result<zbus::Message>> + Unpin + use<>> {
+fn rules() -> zbus::Result<[zbus::MatchRule<'static>; 2]> {
     let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal);
     let cupsd = signal().path(PATH).interface(IFACE).build()?;
     let services = signal()
@@ -315,6 +313,18 @@ fn signals(
         .interface("org.freedesktop.DBus")
         .member("ActivatableServicesChanged")
         .build()?;
+    Ok([cupsd, services])
+}
+
+/// Whether a signal [`rules`] let through is cupsd's, and not the bus's own.
+fn from_cupsd(header: &zbus::message::Header<'_>) -> bool {
+    header.interface().is_some_and(|i| i.as_str() == IFACE)
+}
+
+fn signals(
+    conn: &zbus::Connection,
+) -> zbus::Result<impl Stream<Item = zbus::Result<zbus::Message>> + Unpin + use<>> {
+    let [cupsd, services] = rules()?;
     let follow = |rule| reprisebus::wait(zbus::MessageStream::for_match_rule(rule, conn, None));
     Ok(futures_util::stream::select(
         follow(cupsd)?,
@@ -359,7 +369,7 @@ pub fn listen(
             let mut origins: HashMap<String, Origin> = HashMap::new();
             for m in reprisebus::blocking_iter(signals).flatten() {
                 let header = m.header();
-                if header.interface().is_none_or(|i| i.as_str() != IFACE) {
+                if !from_cupsd(&header) {
                     services();
                     continue;
                 }
@@ -393,6 +403,26 @@ mod tests {
             name: name.into(),
             values,
         }
+    }
+
+    #[test]
+    fn cupsd_signals_and_a_change_of_the_startable_services_are_told_apart() {
+        let heard = |sender: &str, path: &str, iface: &str, member: &str| {
+            let m = zbus::Message::signal(path, iface, member)
+                .sender(sender)
+                .build(&())
+                .expect("a signal");
+            let let_in = (rules().expect("rules").iter()).any(|r| r.matches(&m).expect("matches"));
+            let_in.then(|| from_cupsd(&m.header()))
+        };
+        assert_eq!(heard(":1.5", PATH, IFACE, "JobCreated"), Some(true));
+        let bus = "org.freedesktop.DBus";
+        let bus_path = "/org/freedesktop/DBus";
+        assert_eq!(
+            heard(bus, bus_path, bus, "ActivatableServicesChanged"),
+            Some(false)
+        );
+        assert_eq!(heard(bus, bus_path, bus, "NameOwnerChanged"), None);
     }
 
     #[test]
