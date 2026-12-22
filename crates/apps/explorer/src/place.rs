@@ -398,6 +398,25 @@ impl Place {
         }
     }
 
+    /// Whether it is a folder on a server by its address, which opening connects to rather than
+    /// lists.
+    pub fn connects(&self) -> bool {
+        matches!(self, Place::Network(uri) if Address::parse(uri).is_some_and(|a| !a.is_server()))
+    }
+
+    /// Where a pinned folder or favorite goes: a folder, one on a server among the connected
+    /// `shares`, or else its address, which opening connects to.
+    pub fn of_target(target: &reprisefs::pins::Target, shares: &[Share]) -> Place {
+        use reprisefs::pins::Target;
+        match target {
+            Target::Folder(dir) => Place::from_path(dir),
+            Target::Uri(uri) => match reprisefs::netshare::folder_of(uri, shares) {
+                Some(dir) => Place::Folder(dir),
+                None => Place::Network(uri.clone()),
+            },
+        }
+    }
+
     /// Where Up goes, given the mount points Computer lists. A drive's root (and
     /// `/`) goes up to Computer, not the directory it is mounted in. Shell places go
     /// up to the Desktop. A compressed folder opened from inside another goes up to where it lies in

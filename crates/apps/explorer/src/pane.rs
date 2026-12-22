@@ -3,7 +3,7 @@ use crate::commands::Command;
 use crate::place::Place;
 use repriseapp::Ctx;
 use reprisefs::netshare::Share;
-use reprisefs::pins::Pin;
+use reprisefs::pins::{Pin, Target};
 use reprisefs::props::Editor;
 use reprisekit::controls::shellview::Mode;
 use reprisekit::controls::taskpane::{Row, Section};
@@ -493,15 +493,20 @@ pub fn other_places(place: &Place, parent: Option<Place>, shares: &[Share]) -> P
     }
 }
 
-/// The pinned folders, each going to its folder; one that is not there is greyed.
-pub fn pinned(pins: &[Pin]) -> PaneSection {
+/// The pinned folders, each going to its folder, or connecting to its server when it is on none of
+/// the mounted `shares`; one that is not there is greyed.
+pub fn pinned(pins: &[Pin], shares: &[Share]) -> PaneSection {
     let rows = pins
         .iter()
         .map(|p| {
-            let go = Command::GoTo(Place::from_path(&p.path));
+            let go = Command::GoTo(Place::of_target(&p.target, shares));
+            let icon = match p.target {
+                Target::Folder(_) => FOLDER,
+                Target::Uri(_) => SHARE,
+            };
             match p.present {
-                true => row(&p.label, FOLDER, go, true),
-                false => dead(&p.label, FOLDER),
+                true => row(&p.label, icon, go, true),
+                false => dead(&p.label, icon),
             }
         })
         .collect();
@@ -526,7 +531,7 @@ pub fn sections(
 ) -> Vec<PaneSection> {
     let mut out = Vec::new();
     if !pins.is_empty() {
-        out.push(pinned(pins));
+        out.push(pinned(pins, shares));
     }
     out.extend(pictures.map(picture_tasks));
     out.extend(play.map(play_tasks));
@@ -988,7 +993,7 @@ mod tests {
     #[test]
     fn pinned_folders_lead_the_pane_and_a_missing_one_greys() {
         let pin = |path: &str, present| Pin {
-            path: PathBuf::from(path),
+            target: Path::new(path).into(),
             label: PathBuf::from(path)
                 .file_name()
                 .unwrap()
