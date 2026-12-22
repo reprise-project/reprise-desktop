@@ -12,7 +12,7 @@ mod tray;
 
 use std::sync::mpsc::Receiver;
 
-use repriseapp::{App, Ctx, Event, Reply, WinId};
+use repriseapp::{App, Ctx, Event, Poster, Reply, WinId};
 use reprisebus::kdeconnect::{self, Device};
 use reprisekit::raster::Canvas;
 
@@ -23,11 +23,16 @@ const SETTINGS_ARGV: &str = "kdeconnect-app";
 const SETTINGS_APP: reprisefs::apps::AppId =
     reprisefs::apps::AppId::from_static("org.kde.kdeconnect.app");
 
+/// A balloon's title and body.
+type Balloon = (String, String);
+
 #[derive(Default)]
 struct PhoneApp {
     tray: Option<reprisetray::TrayHandle>,
     msgs: Option<Receiver<reprisetray::Msg>>,
     lists: Option<Receiver<Option<Vec<Device>>>>,
+    /// The balloons of the sends that ended, as their threads post them.
+    sends: Option<(Poster<Balloon>, Receiver<Balloon>)>,
     /// None while kdeconnectd is not on the bus.
     devices: Option<Vec<Device>>,
     tray_state: Option<reprisetray::Shown>,
@@ -59,6 +64,7 @@ impl PhoneApp {
                 let name = (self.devices().iter())
                     .find(|d| d.id == id)
                     .map_or_else(|| id.clone(), |d| d.name.clone());
+                let said = self.sends.as_ref().map(|(poster, _)| poster.clone());
                 on_bus("send", move |conn| {
                     let title = reprisekit::tr!("send-title", name = name.as_str());
                     let urls = reprisebus::wait(pick::files(
@@ -69,7 +75,11 @@ impl PhoneApp {
                     if urls.is_empty() {
                         return Ok(());
                     }
-                    reprisebus::wait(kdeconnect::share(conn, &id, &urls))
+                    let sent = reprisebus::wait(kdeconnect::share(conn, &id, &urls));
+                    if let Some(said) = said {
+                        said.post(tray::send_balloon(&name, &urls, sent.is_ok()));
+                    }
+                    sent
                 });
             }
             TrayMsg::Status(_) | TrayMsg::NoDevices => {}
@@ -110,6 +120,11 @@ impl PhoneApp {
         }
         if changed {
             self.push_state();
+        }
+        while let Some((title, body)) = self.sends.as_ref().and_then(|(_, rx)| rx.try_recv().ok()) {
+            if let Some(t) = &self.tray {
+                t.notify(&title, &body);
+            }
         }
         while let Some(raw) = self.msgs.as_ref().and_then(|rx| rx.try_recv().ok()) {
             if let Some(m) = tray::translate(raw, self.devices()) {
@@ -160,7 +175,8 @@ impl App for PhoneApp {
             Ok(None) => {}
             Err(code) => return repriseapp::Start::Exit(code),
         }
-        let (poster, rx) = repriseapp::Poster::channel(waker);
+        self.sends = Some(Poster::channel(waker.clone()));
+        let (poster, rx) = Poster::channel(waker);
         kdeconnect::follow(move |list| poster.post(list));
         self.lists = Some(rx);
         repriseapp::Start::Continue

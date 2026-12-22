@@ -87,6 +87,21 @@ pub fn tooltip(devices: &[Device]) -> String {
     lines.join("\n")
 }
 
+/// The balloon for `urls` (file URIs) handed to KDE Connect for the device called `name`, `taken`
+/// or not: its title and body. KDE Connect never says when they arrived.
+pub fn send_balloon(name: &str, urls: &[String], taken: bool) -> (String, String) {
+    let title = match taken {
+        true => tr!("sending-title", name = name),
+        false => tr!("send-failed-title", name = name),
+    };
+    let first = urls.first().map_or("", String::as_str);
+    let file = reprisefs::dropdata::file_uri_path(first)
+        .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| first.to_string());
+    let body = tr!("send-files", count = urls.len(), file = file);
+    (title, body)
+}
+
 /// `devices` is None while kdeconnectd is not running, which hides the icon.
 pub fn shown(devices: Option<&[Device]>) -> Shown {
     let list = devices.unwrap_or_default();
@@ -198,6 +213,19 @@ mod tests {
         assert_eq!(translate(Msg::Scroll(1), &devices), None);
         let settings = rows(&devices).into_nodes().into_iter().last().unwrap();
         assert!(settings.default, "a left click opens the settings");
+    }
+
+    #[test]
+    fn the_balloon_names_a_lone_file_and_counts_several() {
+        let one = ["file:///home/u/My%20cat.jpg".to_string()];
+        let said = |urls: &[String], taken| {
+            let (title, body) = send_balloon("Pixel", urls, taken);
+            format!("{title}|{body}")
+        };
+        assert_eq!(said(&one, true), "Sending to Pixel|My cat.jpg");
+        assert_eq!(said(&one, false), "Could not send to Pixel|My cat.jpg");
+        let three = [one[0].clone(), one[0].clone(), one[0].clone()];
+        assert_eq!(said(&three, true), "Sending to Pixel|3 files");
     }
 
     #[test]
