@@ -767,8 +767,9 @@ type Heard = Mutex<Vec<(String, String)>>;
 /// Serve items on `conn` from `calls`, its message stream: a `Title` read on `/answering` or
 /// `/changing` gets "B" and counts in `titles`, any other property read there an error, any other
 /// method call there an empty reply, noted in `heard`, and calls on any other path no reply at
-/// all. `/changing` sends `NewTitle` right after its first `Title` read. The stream must exist
-/// before the calls arrive, or it never sees them.
+/// all. `/changing` sends `NewTitle` right after its first `Title` read; `/menu_only` answers as
+/// `/answering` does, but has a `Menu` and no `Activate`. The stream must exist before the calls
+/// arrive, or it never sees them.
 async fn serve_items(
     conn: Connection,
     mut calls: zbus::MessageStream,
@@ -780,7 +781,7 @@ async fn serve_items(
         let Some(path) = hdr.path().map(|p| p.as_str().to_string()) else {
             continue;
         };
-        if path != "/answering" && path != "/changing" {
+        if !["/answering", "/changing", "/menu_only"].contains(&path.as_str()) {
             continue;
         }
         if hdr
@@ -801,7 +802,13 @@ async fn serve_items(
                     }),
                 _ => body.deserialize::<(i32, i32)>().map(|a| format!("{a:?}")),
             };
+            let missing = path == "/menu_only" && member == "Activate";
             lock(heard).push((member, args.unwrap_or_default()));
+            if missing {
+                let err = "org.freedesktop.DBus.Error.UnknownMethod";
+                let _ = conn.reply_error(&hdr, err, &"no Activate").await;
+                continue;
+            }
             let _ = conn.reply(&hdr, &()).await;
             continue;
         }
@@ -818,6 +825,9 @@ async fn serve_items(
                     .unwrap();
                 let _ = conn.send(&changed).await;
             }
+        } else if name == "Menu" && path == "/menu_only" {
+            let menu = zbus::ObjectPath::try_from("/MenuBar").unwrap();
+            let _ = conn.reply(&hdr, &Variant::from(menu)).await;
         } else {
             let err = "org.freedesktop.DBus.Error.UnknownProperty";
             let _ = conn.reply_error(&hdr, err, &name).await;
@@ -954,6 +964,33 @@ fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
             ("Activate".into(), "(3, 4)".into()),
         ]
     );
+}
+
+#[test]
+fn an_item_with_a_menu_and_no_activate_says_so_on_a_click() {
+    let told = |path: &'static str, kind| {
+        drive(async move |h| {
+            register(&h.wakes, path).await;
+            let Some(TrayEvent::Added(item)) = next_event(&h.events, CEILING).await else {
+                panic!("the item is added");
+            };
+            let click = TrayCommand::Click {
+                id: item.id.clone(),
+                x: 3,
+                y: 4,
+                kind,
+                token: None,
+                by_key: false,
+            };
+            h.wakes.send(Wake::Command(click)).await.unwrap();
+            until("the click", || !lock(&h.heard).is_empty()).await;
+            let event = next_event(&h.events, Duration::from_millis(300)).await;
+            matches!(event, Some(TrayEvent::NoActivate(id)) if id == item.id)
+        })
+    };
+    assert!(told("/menu_only", ClickKind::Activate));
+    assert!(!told("/menu_only", ClickKind::SecondaryActivate));
+    assert!(!told("/answering", ClickKind::Activate));
 }
 
 /// zbus stops reading the socket while any match queue (64 deep) is full, and `add_match`

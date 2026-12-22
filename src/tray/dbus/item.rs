@@ -169,6 +169,7 @@ async fn read_item(
         theme_path,
         pixmaps,
         menu,
+        is_menu,
         status,
         tip,
         pid,
@@ -185,6 +186,7 @@ async fn read_item(
         prop::<String>(&proxy, "IconThemePath"),
         prop_body(&proxy, "IconPixmap"),
         prop::<OwnedObjectPath>(&proxy, "Menu"),
+        prop::<bool>(&proxy, "ItemIsMenu"),
         prop::<String>(&proxy, "Status"),
         prop_body(&proxy, "ToolTip"),
         owner_pid(conn, bus),
@@ -268,6 +270,7 @@ async fn read_item(
         pixmaps,
         named: Arc::from([]),
         menu_path: menu.map(|p| p.as_str().to_string()).filter(|p| p != "/"),
+        is_menu: is_menu == Some(true),
         passive: status
             .as_deref()
             .is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
@@ -363,21 +366,26 @@ pub(super) async fn owner_pid(conn: &Connection, bus: &str) -> Option<i32> {
     i32::try_from(pid).ok()
 }
 
-pub(super) async fn call_item<B>(conn: &Connection, item: &TrayItem, method: &str, body: &B)
+/// Calls `method` on the item; a failure is logged and handed back.
+pub(super) async fn call_item<B>(
+    conn: &Connection,
+    item: &TrayItem,
+    method: &str,
+    body: &B,
+) -> zbus::Result<()>
 where
     B: serde::Serialize + DynamicType,
 {
-    if let Ok(proxy) = uncached_proxy(conn, &item.service, &item.path, ITEM_IFACE).await
-        && let Err(e) = proxy.call_method(method, body).await
-    {
-        log::debug!("tray: {method} on {} failed: {e}", item.id);
-    }
+    let proxy = uncached_proxy(conn, &item.service, &item.path, ITEM_IFACE).await?;
+    (proxy.call_method(method, body).await)
+        .inspect_err(|e| log::debug!("tray: {method} on {} failed: {e}", item.id))
+        .map(drop)
 }
 
 /// Hand the item an xdg-activation token so the window its next `Activate`
 /// or menu row shows or raises can take focus. Items without the method ignore it.
 pub(super) async fn provide_token(conn: &Connection, item: &TrayItem, token: &str) {
-    call_item(conn, item, "ProvideXdgActivationToken", &(token,)).await;
+    let _ = call_item(conn, item, "ProvideXdgActivationToken", &(token,)).await;
 }
 
 /// Tell a Reprise item its next `Activate` came from a key, so what it opens shows its keyboard

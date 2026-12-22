@@ -7,7 +7,7 @@ use super::place::{Change, Order, Place, arrange, merge_item, muted, placement, 
 use super::pointer::click_command;
 use crate::icontheme::IconCache;
 use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
-use crate::raster::Canvas;
+use crate::raster::{Canvas, Rect};
 use reprisekit::controls::shellview;
 use reprisekit::controls::traycustomize::{self, Behaviour, Entry, TrayCustomize};
 use reprisekit::icon::IconSource;
@@ -1747,4 +1747,93 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
         "a recording does not start behind the lock, and the caller is told"
     );
     assert!(h.state.recording.is_none());
+}
+
+/// A click with `button` on an item that answers late, and whether its menu opens then. The user
+/// typed a letter into the window that holds the keyboard while the button was down, and
+/// `meanwhile` comes before each answer.
+fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harness, usize)) -> bool {
+    let mut h = crate::harness::Harness::new();
+    let output = h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let window = h.map_toplevel(&mut c, "test.app", 300, 200);
+    assert_eq!(h.state.focused, Some(window.id));
+    let (_tx, _wake, heard) = headless(&mut h.state);
+    let mut chat = item("chat", false);
+    chat.menu_path = Some("/Menu".into());
+    handle_event(&mut h.state, TrayEvent::Added(chat));
+    let asks_menu = || {
+        std::iter::from_fn(|| heard.try_recv().ok())
+            .any(|c| matches!(c, TrayCommand::GetLayout { parent: 0, .. }))
+    };
+
+    h.state.input_to_reprise();
+    type_a(&mut h);
+    let icon = Rect::new(900, 740, 16, 16);
+    click_item(
+        &mut h.state,
+        output,
+        "chat".into(),
+        icon,
+        (908, 740),
+        button,
+    );
+    if button == BTN_LEFT {
+        assert!(!asks_menu(), "the item activates first");
+        meanwhile(&mut h, 0);
+        handle_event(&mut h.state, TrayEvent::NoActivate("chat".into()));
+        if !asks_menu() {
+            return false;
+        }
+    } else {
+        assert!(asks_menu());
+    }
+    meanwhile(&mut h, 1);
+    let row = MenuNode {
+        id: 1,
+        label: "Quit".into(),
+        separator: false,
+        enabled: true,
+        visible: true,
+        checked: None,
+        radio: false,
+        has_children: false,
+        default: false,
+    };
+    let layout = TrayEvent::MenuLayout {
+        id: "chat".into(),
+        parent: 0,
+        items: vec![row],
+    };
+    handle_event(&mut h.state, layout);
+    let tray = h.state.tray.as_ref().expect("the tray");
+    assert!(tray.pending_menu.is_none(), "the request is over");
+    !h.state.menus.is_empty()
+}
+
+fn type_a(h: &mut crate::harness::Harness) {
+    const KEY_A: u32 = 30;
+    h.key(KEY_A, true);
+    h.key(KEY_A, false);
+}
+
+#[test]
+fn a_late_tray_menu_stays_shut_once_the_user_typed_or_pressed_on() {
+    let at = |step: usize, act: fn(&mut crate::harness::Harness)| {
+        move |h: &mut crate::harness::Harness, now: usize| {
+            if now == step {
+                act(h);
+            }
+        }
+    };
+    for button in [BTN_LEFT, BTN_RIGHT] {
+        assert!(opens_late(button, |_, _| {}), "{button:#x}: left alone");
+        assert!(!opens_late(button, at(1, type_a)), "{button:#x}: typed on");
+        let press = |h: &mut crate::harness::Harness| h.state.pressed_into(None);
+        assert!(!opens_late(button, at(1, press)), "{button:#x}: pressed");
+    }
+    assert!(
+        !opens_late(BTN_LEFT, at(0, type_a)),
+        "typed before the item said it has no Activate"
+    );
 }

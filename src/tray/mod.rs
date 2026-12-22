@@ -28,14 +28,13 @@ pub use menu::{
 };
 pub use place::{Order, behaviour_of, chevron_shown, mutes, overflow_enabled, place, replace_all};
 pub(crate) use pointer::bar_cell;
-pub use pointer::{bell_cell, click_item, is_displays_cell, press, scroll_item};
+pub use pointer::{Clicked, bell_cell, click_item, is_displays_cell, press, scroll_item};
 
 use icons::drawn_sizes;
 use menu::{menu_open_for, open_layout};
 use place::{Change, merge_item};
 
 use crate::compositor::State;
-use crate::raster::Rect;
 use builtin::Builtin;
 use reprisekit::icon::IconSource;
 use reprisekit::trayart::TrayArt;
@@ -74,6 +73,8 @@ pub struct TrayItem {
     pub pixmaps: Arc<[IconSource]>,
     pub named: Arc<[IconSource]>,
     pub menu_path: Option<String>,
+    /// `ItemIsMenu`: a click opens its menu, as it has nothing to activate.
+    pub is_menu: bool,
     /// `Status` is `Passive`: the item asks not to be shown. It waits in
     /// `Tray::hidden`, shown only in the flyout behind the ^ cell when tray
     /// overflow is on.
@@ -138,6 +139,8 @@ pub enum TrayEvent {
         parent: i32,
         items: Vec<MenuNode>,
     },
+    /// This item, which has a menu, has no `Activate` method for the click it was sent.
+    NoActivate(String),
     Unavailable(String),
     Notify(Notification),
     /// Programs whose notifications came before the first app index named them: (key, name).
@@ -517,10 +520,11 @@ pub struct Tray {
     pub commands: async_channel::Sender<TrayCommand>,
     source: RegistrationToken,
     thread: Option<JoinHandle<()>>,
-    /// A root menu requested by a right click, waiting for its layout:
-    /// (item id, output, the icon's cell in layout coordinates, the click
-    /// point the item hears).
-    pub pending_menu: Option<(String, Output, Rect, (i32, i32))>,
+    /// The click whose root menu was requested, waiting for its layout.
+    pub pending_menu: Option<Clicked>,
+    /// The last `Activate` sent, as `pending_menu` holds a menu's request: an item without the
+    /// method opens its menu there ([`pointer::no_activate`]).
+    activated: Option<Clicked>,
     pub submenus: Submenus,
     /// Set once the D-Bus thread is known to be gone, so the warning is
     /// logged once instead of on every command.
@@ -882,6 +886,7 @@ fn install(
         source,
         thread,
         pending_menu: None,
+        activated: None,
         submenus: Submenus::default(),
         gone: false,
         held: None,
@@ -1050,9 +1055,7 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 l.retain(|i| i.id != id);
             }
             // Also each item's end when the bus connection drops, which takes its menu request.
-            let dropped = (tray.pending_menu)
-                .take_if(|(pid, ..)| *pid == id)
-                .is_some();
+            let dropped = (tray.pending_menu).take_if(|c| c.id == id).is_some();
             tray.submenus.forget_item(&id);
             if dropped {
                 crate::autohideview::poke(state);
@@ -1064,6 +1067,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::MenuLayout { id, parent, items } => {
             open_layout(state, id, parent, items);
+            false
+        }
+        TrayEvent::NoActivate(id) => {
+            pointer::no_activate(state, &id);
             false
         }
         TrayEvent::Unavailable(reason) => {
