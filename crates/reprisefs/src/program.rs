@@ -677,11 +677,30 @@ fn runs_in(tree: &MimeTree, mime: &str) -> bool {
             .any(|(i, m)| named(m) && (i == 0 || m != EXECUTABLE))
 }
 
-/// Whether opening `path` (of type `mime`) in `app` runs it: a runnable type or a Wine association.
-/// A name with no type counts when its head starts with an `.exe`'s `MZ`, as `xdg-open` sniffs.
+/// Android packages (`.apk`, `.aab`), Java archives by their parent type: an archive manager lists
+/// one, and any other program they open in installs or runs it.
+const ANDROID_PACKAGES: [&str; 2] = [
+    "application/vnd.android.package-archive",
+    "application/vnd.android.app-bundle",
+];
+
+/// Whether `app` is an archive manager, which lists an Android package of type `mime`: it opens
+/// `.zip` files and is filed under Archiving. An installer may claim `.zip` alone.
+fn lists_a_package(mime: &str, app: &AppEntry) -> bool {
+    ANDROID_PACKAGES.contains(&&*MimeTree::shared().canonical(mime))
+        && app.categories.iter().any(|c| c == "Archiving")
+        && (app.mime_types.iter()).any(|m| m.eq_ignore_ascii_case("application/zip"))
+}
+
+/// Whether opening `path` (of type `mime`) in `app` runs it: a runnable type or a Wine association,
+/// but for an Android package in an archive manager. A name with no type counts when its head
+/// starts with an `.exe`'s `MZ`, as `xdg-open` sniffs.
 pub fn opens_as_a_program(path: &Path, mime: Option<&str>, app: Option<&AppEntry>) -> bool {
     match mime {
-        Some(mime) => runs_in_its_program(mime) || app.is_some_and(is_wine_association),
+        Some(mime) => {
+            app.is_some_and(is_wine_association)
+                || runs_in_its_program(mime) && !app.is_some_and(|a| lists_a_package(mime, a))
+        }
         None => head(path, 2).is_ok_and(|h| h == b"MZ"),
     }
 }
@@ -1420,6 +1439,29 @@ mod tests {
             assert!(!opens_as_a_program(js.0, js.1, Some(&app)), "{id}: {exec}");
         }
         assert!(!opens_as_a_program(js.0, js.1, None));
+    }
+
+    #[test]
+    fn an_android_package_asks_unless_an_archive_manager_opens_it() {
+        let archives = |types: &str, category: &str| {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=A\nExec=a %f\nMimeType={types};\n\
+                 Categories=Utility;{category};\n"
+            );
+            crate::apps::parse_desktop_any(&text, &"a.desktop".parse().unwrap()).unwrap()
+        };
+        let both = "application/zip;application/java-archive";
+        let manager = archives(both, "Archiving");
+        let java = archives("application/java-archive", "Archiving");
+        let installer = archives(both, "Emulator");
+        for mime in ANDROID_PACKAGES {
+            let asks = |app| opens_as_a_program(Path::new("a.apk"), Some(mime), app);
+            assert!(asks(Some(&java)), "{mime}");
+            assert!(asks(Some(&installer)), "{mime}: claiming .zip");
+            assert!(!asks(Some(&manager)), "{mime}");
+        }
+        let jar = Some("application/java-archive");
+        assert!(opens_as_a_program(Path::new("a.jar"), jar, Some(&manager)));
     }
 
     #[test]
