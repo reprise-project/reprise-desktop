@@ -692,9 +692,7 @@ impl DiskUsage {
         let Some(c) = &self.cleanup else {
             return Reply::none();
         };
-        let parts: Vec<(Part, Found)> = (c.picked().into_iter())
-            .map(|(p, f)| (p, f.clone()))
-            .collect();
+        let parts = c.picked();
         if parts.is_empty() || !self.clean_ask.is_empty() {
             return Reply::none();
         }
@@ -1141,7 +1139,8 @@ impl App for DiskUsage {
                 reply
             }
         };
-        self.list.view.rows.name_types(&mut ctx.icons);
+        // Rows the event added: the scan's, and Clean Up's caches.
+        self.load_icons(ctx);
         reply
     }
 
