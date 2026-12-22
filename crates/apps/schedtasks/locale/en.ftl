@@ -54,6 +54,8 @@ status-ended = Ended
 
 ## A schedule in words; $time is a clock time, $days weekday names
 schedule-daily = Every day at { $time }
+# Monday to Friday.
+schedule-weekdays = Weekdays at { $time }
 schedule-days = Every { $days } at { $time }
 schedule-monthly = Day { $day } of every month at { $time }
 schedule-month-end = Last day of every month at { $time }
@@ -149,6 +151,8 @@ new-cancel = Cancel
 kind-minutes = Every { $n } minutes
 kind-hourly = Hourly
 kind-daily = Daily
+# Monday to Friday.
+kind-weekdays = Weekdays
 kind-weekly = Weekly
 kind-monthly = Monthly
 kind-once = Once

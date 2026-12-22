@@ -138,6 +138,10 @@ fn each_schedule_maps_to_one_timer_setting() {
         "OnCalendar=*-*-* 09:05:00"
     );
     assert_eq!(
+        Schedule::Weekdays { at }.setting(),
+        "OnCalendar=Mon..Fri *-*-* 09:05:00"
+    );
+    assert_eq!(
         Schedule::Weekly { day: 4, at }.setting(),
         "OnCalendar=Fri *-*-* 09:05:00"
     );
@@ -633,6 +637,7 @@ fn a_pair_new_task_wrote_reads_back_as_its_task() {
         Schedule::Hourly,
         Schedule::Daily { at: (0, 0) },
         Schedule::Daily { at: (23, 59) },
+        Schedule::Weekdays { at: (9, 5) },
         Schedule::Weekly { day: 6, at: (9, 5) },
         Schedule::Monthly {
             day: 31,
