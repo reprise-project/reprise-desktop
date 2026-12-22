@@ -23,6 +23,10 @@ pub struct Line {
     pub share: f64,
     /// It and everything under it is counted.
     pub done: bool,
+    /// A folder that cannot be listed.
+    pub unreadable: bool,
+    /// A folder over one that cannot be listed: its size and files are the least it holds.
+    pub at_least: bool,
 }
 
 impl Line {
@@ -30,8 +34,10 @@ impl Line {
         match col {
             NAME => self.name.clone(),
             SIZE if self.kind == Kind::Mount => tr!("another-drive"),
+            SIZE if self.unreadable => tr!("cannot-be-read"),
+            SIZE if self.at_least => tr!("size-at-least", size = short_size(self.size)),
             SIZE => short_size(self.size),
-            FILES if self.kind == Kind::Dir => count(self.files),
+            FILES if self.kind == Kind::Dir && !self.unreadable => count(self.files),
             _ => String::new(),
         }
     }
@@ -63,6 +69,8 @@ pub fn lines(t: &Tree, at: NodeId, sort: Sort, flipped: bool) -> Vec<Line> {
                 files: n.files,
                 share: share(n.size, total),
                 done: n.done(),
+                unreadable: n.unreadable,
+                at_least: n.missed > 0,
             }
         })
         .collect()
@@ -96,6 +104,7 @@ pub fn status(t: &Tree, at: NodeId, answered: bool, waited_out: bool) -> String 
     match () {
         _ if !answered && waited_out => tr!("not-responding"),
         _ if n.unreadable => tr!("unreadable"),
+        _ if n.done() && n.missed > 0 => tr!("status-at-least", sized = sized, missed = n.missed),
         _ if n.done() => sized,
         _ => tr!("status-counting", sized = sized),
     }
@@ -159,6 +168,41 @@ mod tests {
             status(&t, 0, false, true),
             "The location is not responding."
         );
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_says_so_and_its_parents_say_at_least() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let locked = d.path().join("homes/anna");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(d.path().join("homes/a"), vec![1u8; 4096]).unwrap();
+        let mode = |m| std::fs::set_permissions(&locked, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o000);
+        if std::fs::read_dir(&locked).is_ok() {
+            return; // root reads every folder
+        }
+        let s = counted(d.path());
+        mode(0o700);
+        let mut t = s.tree();
+        let homes = t.find(&d.path().join("homes")).unwrap();
+        let anna = t.find(&locked).unwrap();
+        let rows = |t: &Tree, at| lines(t, at, Sort::Name, false);
+        let cells = |l: &Line| (l.cell(SIZE), l.cell(FILES));
+        let row = &rows(&t, homes)[1];
+        assert_eq!(cells(row), ("Cannot be read".into(), String::new()));
+        let size = short_size(t.node(homes).size);
+        let row = &rows(&t, 0)[0];
+        assert_eq!(cells(row), (format!("At least {size}"), "1".into()));
+        for at in [0, homes] {
+            let said = status(&t, at, true, false);
+            assert!(
+                said.starts_with("At least ") && said.ends_with(". 1 folder cannot be read."),
+                "{said}"
+            );
+        }
+        t.remove(anna);
+        assert!(!rows(&t, 0)[0].at_least, "nothing is missed any more");
     }
 
     #[test]

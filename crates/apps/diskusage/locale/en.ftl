@@ -29,6 +29,10 @@ menu-trash = Move to &Recycle Bin
 ## The list and the status line
 # The Size cell of a folder that is another drive's mount point.
 another-drive = Another drive
+# The Size cell of a folder that cannot be read.
+cannot-be-read = Cannot be read
+# The Size cell of a folder holding one that cannot be read.
+size-at-least = At least { $size }
 # $size is a file size such as "4.0 KB".
 status-sized =
     { $count ->
@@ -36,6 +40,12 @@ status-sized =
        *[other] { $size } in { $count } files
     }
 status-counting = Counting... { $sized } so far
+# $sized is the text of status-sized, for the folders that could be read.
+status-at-least =
+    At least { $sized }. { $missed ->
+        [one] { $missed } folder
+       *[other] { $missed } folders
+    } cannot be read.
 not-responding = The location is not responding.
 unreadable = The folder cannot be read.
 

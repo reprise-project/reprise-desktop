@@ -8,6 +8,7 @@
 use reprisebus::mutex::lock;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +48,11 @@ pub struct Node {
     open: u32,
     /// A folder whose listing failed (no permission).
     pub unreadable: bool,
+    /// Unreadable folders at any depth under a folder, itself left out: its size misses what
+    /// they hold.
+    pub missed: u64,
+    /// Taken out of its folder ([`Tree::remove`]): what is still found under it counts nowhere.
+    removed: bool,
 }
 
 impl Node {
@@ -60,6 +66,8 @@ impl Node {
             children: Vec::new(),
             open: u32::from(kind == Kind::Dir),
             unreadable: false,
+            missed: 0,
+            removed: false,
         }
     }
 
@@ -141,14 +149,26 @@ impl Tree {
         let Some(parent) = self.nodes[id].parent else {
             return;
         };
-        let (size, files) = (self.nodes[id].size, self.nodes[id].files);
+        let gone = &self.nodes[id];
+        let (size, files) = (gone.size, gone.files);
+        let missed = gone.missed + u64::from(gone.unreadable);
         self.nodes[parent].children.retain(|&c| c != id);
-        let mut at = Some(parent);
-        while let Some(a) = at {
-            let n = &mut self.nodes[a];
+        self.over(id, |n| {
             n.size = n.size.saturating_sub(size);
             n.files = n.files.saturating_sub(files);
-            at = n.parent;
+            n.missed = n.missed.saturating_sub(missed);
+        });
+        self.nodes[id].removed = true;
+    }
+
+    /// Runs `f` on each folder over `id`, up to the root or a removed folder.
+    fn over(&mut self, id: NodeId, f: impl Fn(&mut Node)) {
+        let mut at = id;
+        while !self.nodes[at].removed
+            && let Some(up) = self.nodes[at].parent
+        {
+            f(&mut self.nodes[up]);
+            at = up;
         }
     }
 
@@ -157,14 +177,17 @@ impl Tree {
         let id = self.nodes.len();
         self.nodes.push(node);
         self.nodes[parent].children.push(id);
-        let mut at = Some(parent);
-        while let Some(a) = at {
-            let n = &mut self.nodes[a];
+        self.over(id, |n| {
             n.size += size;
             n.files += files;
-            at = n.parent;
-        }
+        });
         id
+    }
+
+    /// Folder `id` cannot be listed: the folders above it miss what it holds.
+    fn unreadable(&mut self, id: NodeId) {
+        self.nodes[id].unreadable = true;
+        self.over(id, |n| n.missed += 1);
     }
 
     /// `id`'s own listing is in, `subdirs` of its entries still to list.
@@ -194,6 +217,26 @@ struct Work {
     root: Mutex<Option<Root>>,
     notified: Mutex<Instant>,
     notify: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Work {
+    fn new(root: &Path, mounts: Mounts, probe: Probe, notify: Box<dyn Fn() + Send + Sync>) -> Work {
+        Work {
+            tree: Mutex::new(Tree::new(root.to_path_buf())),
+            queue: Mutex::new(Queue {
+                jobs: VecDeque::from([(ROOT, root.to_path_buf(), 0)]),
+                busy: 0,
+            }),
+            more: Condvar::new(),
+            cancel: AtomicBool::new(false),
+            seen: Mutex::new(HashSet::new()),
+            mounts,
+            probe,
+            root: Mutex::new(None),
+            notified: Mutex::new(Instant::now()),
+            notify,
+        }
+    }
 }
 
 /// A folder to list, with its `st_dev`.
@@ -284,21 +327,7 @@ impl Scan {
         probe: Probe,
         notify: Box<dyn Fn() + Send + Sync>,
     ) -> Scan {
-        let work = Arc::new(Work {
-            tree: Mutex::new(Tree::new(root.to_path_buf())),
-            queue: Mutex::new(Queue {
-                jobs: VecDeque::from([(ROOT, root.to_path_buf(), 0)]),
-                busy: 0,
-            }),
-            more: Condvar::new(),
-            cancel: AtomicBool::new(false),
-            seen: Mutex::new(HashSet::new()),
-            mounts,
-            probe,
-            root: Mutex::new(None),
-            notified: Mutex::new(Instant::now()),
-            notify,
-        });
+        let work = Arc::new(Work::new(root, mounts, probe, notify));
         for _ in 0..threads.max(1) {
             let w = work.clone();
             let spawned = std::thread::Builder::new()
@@ -385,7 +414,7 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
             }
             Err(_) => {
                 let mut t = lock(&w.tree);
-                t.nodes[ROOT].unreadable = true;
+                t.unreadable(ROOT);
                 t.listed(ROOT, 0);
                 return Vec::new();
             }
@@ -399,13 +428,25 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
                 if w.cancel.load(Ordering::Acquire) {
                     break;
                 }
-                found.push(entry(w, &e.path(), e.file_name(), dev));
+                let name = e.file_name();
+                match entry(w, &e.path(), name.clone(), dev) {
+                    Ok(e) => found.push(e),
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    // A folder that may be listed but not searched names its entries and no more.
+                    Err(e) => {
+                        unreadable |= e.kind() == ErrorKind::PermissionDenied;
+                        found.push((name, Kind::Other, 0, None));
+                    }
+                }
             }
         }
-        Err(_) => unreadable = true,
+        // One deleted since its folder was listed holds nothing.
+        Err(e) => unreadable = id == ROOT || e.kind() != ErrorKind::NotFound,
     }
     let mut t = lock(&w.tree);
-    t.nodes[id].unreadable = unreadable;
+    if unreadable {
+        t.unreadable(id);
+    }
     let mut subdirs = Vec::new();
     for (name, kind, size, sub) in found {
         let child = t.add(id, Node::new(name, Some(id), kind, size));
@@ -420,21 +461,19 @@ fn list(w: &Work, id: NodeId, path: &Path, mut dev: u64) -> Vec<Job> {
 type Found = (OsString, Kind, u64, Option<(PathBuf, u64)>);
 
 /// An entry of a folder on device `dev`.
-fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> Found {
+fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> std::io::Result<Found> {
     if w.mounts.other.contains(path) {
-        return (name, Kind::Mount, 0, None);
+        return Ok((name, Kind::Mount, 0, None));
     }
-    let Ok(m) = std::fs::symlink_metadata(path) else {
-        return (name, Kind::Other, 0, None);
-    };
+    let m = std::fs::symlink_metadata(path)?;
     let ft = m.file_type();
     let size = m.blocks() * 512;
     if ft.is_dir() {
         let own = w.mounts.own.get(path).copied();
         if (own.is_some() || m.dev() != dev) && !joins(w, path, &m, own) {
-            return (name, Kind::Mount, 0, None);
+            return Ok((name, Kind::Mount, 0, None));
         }
-        return (name, Kind::Dir, size, Some((path.to_path_buf(), m.dev())));
+        return Ok((name, Kind::Dir, size, Some((path.to_path_buf(), m.dev()))));
     }
     let size = match m.nlink() > 1 && !lock(&w.seen).insert((m.dev(), m.ino())) {
         true => 0,
@@ -445,7 +484,7 @@ fn entry(w: &Work, path: &Path, name: OsString, dev: u64) -> Found {
         _ if ft.is_file() => Kind::File,
         _ => Kind::Other,
     };
-    (name, kind, size, None)
+    Ok((name, kind, size, None))
 }
 
 /// Whether folder `path`, a mount point of the root's device (`mount` holds whether it mounts
@@ -583,6 +622,56 @@ mod tests {
         assert_eq!(t.node(a).size + t.node(b).size, t.node(ROOT).size);
         assert!(t.node(ROOT).done() && t.node(a).done());
         assert_eq!(t.path(named(&t, "a/deep")), r.join("a/deep"));
+    }
+
+    #[test]
+    fn what_is_found_under_a_folder_taken_out_counts_nowhere() {
+        let dir = |parent| Node::new("d".into(), Some(parent), Kind::Dir, 10);
+        let mut t = Tree::new("/r".into());
+        let a = t.add(ROOT, dir(ROOT));
+        t.listed(ROOT, 1);
+        t.remove(a);
+        // The count of `a` was under way.
+        let sub = t.add(a, dir(a));
+        t.listed(a, 1);
+        t.add(sub, Node::new("f".into(), Some(sub), Kind::File, 5));
+        t.unreadable(sub);
+        assert_eq!((t.node(a).size, t.node(a).missed), (25, 1));
+        let root = t.node(ROOT);
+        assert_eq!((root.size, root.files, root.missed), (0, 0, 0));
+        assert!(!root.done(), "its count still ends the scan's");
+        t.listed(sub, 0);
+        assert!(t.node(ROOT).done());
+        t.unreadable(a);
+        assert_eq!(t.node(ROOT).missed, 0);
+    }
+
+    #[test]
+    fn a_folder_that_vanished_holds_nothing_and_one_that_cannot_be_searched_is_unreadable() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let work = Work::new(r, Mounts::default(), no_subvolumes, Box::new(|| {}));
+        let gone = lock(&work.tree).add(ROOT, Node::new("gone".into(), Some(ROOT), Kind::Dir, 0));
+        assert!(list(&work, gone, &r.join("gone"), 0).is_empty());
+        let t = lock(&work.tree);
+        assert!(!t.node(gone).unreadable);
+        assert_eq!(t.node(ROOT).missed, 0);
+        assert!(scan(&r.join("gone"), &[]).node(ROOT).unreadable);
+
+        use std::os::unix::fs::PermissionsExt;
+        let shut = r.join("shut");
+        fs::create_dir(&shut).unwrap();
+        fs::write(shut.join("f"), vec![1u8; 9000]).unwrap();
+        let mode = |m| fs::set_permissions(&shut, PermissionsExt::from_mode(m)).unwrap();
+        mode(0o644);
+        if fs::symlink_metadata(shut.join("f")).is_ok() {
+            mode(0o755);
+            return; // root searches every folder
+        }
+        let t = scan(r, &[]);
+        mode(0o755);
+        assert!(t.node(named(&t, "shut")).unreadable);
+        assert_eq!(t.node(ROOT).missed, 1);
     }
 
     #[test]
