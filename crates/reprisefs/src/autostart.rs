@@ -34,6 +34,7 @@ pub struct Entry {
     /// back by `override_text` (re-serialising `exec` would turn `%%` into a
     /// field code and lose spacing inside quoted arguments).
     pub exec_line: String,
+    /// Turned off, by `Hidden=true` or by GNOME's `X-GNOME-Autostart-enabled=false`.
     pub hidden: bool,
     pub only_show_in: Vec<String>,
     pub not_show_in: Vec<String>,
@@ -213,7 +214,7 @@ fn parse_in(id: &str, text: &str, user: bool, locales: &[String]) -> Option<Entr
     {
         return None;
     }
-    let hidden = get("Hidden") == Some("true");
+    let hidden = get("Hidden") == Some("true") || get(GNOME_ENABLED) == Some("false");
     let exec_line = match get("Exec") {
         Some(e) => e.to_string(),
         None if hidden => String::new(),
@@ -353,11 +354,20 @@ pub fn is_override(text: &str) -> bool {
         .is_some_and(|v| v == "true")
 }
 
+/// The key GNOME's startup settings turn an entry off with, `false` for off.
+const GNOME_ENABLED: &str = "X-GNOME-Autostart-enabled";
+
 /// Rewrite `text`'s `[Desktop Entry]` `Hidden` line to `hidden`, or
-/// insert one right after the header when absent. Idempotent, and
-/// leaves every other line (other groups, comments, key order) untouched.
+/// insert one right after the header when absent. Showing also sets a
+/// [`GNOME_ENABLED`] line that is there to `true`, so both desktops start the
+/// entry. Idempotent, and leaves every other line (other groups, comments,
+/// key order) untouched.
 pub fn set_hidden(text: &str, hidden: bool) -> String {
-    set_key(text, "Hidden", Some(if hidden { "true" } else { "false" }))
+    let text = set_key(text, "Hidden", Some(if hidden { "true" } else { "false" }));
+    if hidden || !desktop_entry_kv(&text).contains_key(GNOME_ENABLED) {
+        return text;
+    }
+    set_key(&text, GNOME_ENABLED, Some("true"))
 }
 
 /// [`set_hidden`] for the `OnlyShowIn` / `NotShowIn` lines, written from `e`'s lists; an empty list drops its line.
@@ -582,6 +592,21 @@ mod tests {
         assert_eq!(e.not_show_in, vec!["XFCE"]);
         assert_eq!(e.try_exec.as_deref(), Some("applet"));
         assert!(!e.user);
+    }
+
+    #[test]
+    fn an_entry_turned_off_in_gnome_is_off_and_turning_it_on_shows_it_to_both() {
+        let text = "[Desktop Entry]\nExec=a\nX-GNOME-Autostart-enabled=false\nComment=x\n";
+        let off = |text: &str| parse("a", text, true).unwrap().hidden;
+        assert!(off(text));
+        assert!(!off(&text.replace("false", "true")));
+        let on = set_hidden(text, false);
+        assert_eq!(
+            on,
+            "[Desktop Entry]\nHidden=false\nExec=a\nX-GNOME-Autostart-enabled=true\nComment=x\n"
+        );
+        assert!(!off(&on));
+        assert!(off(&set_hidden(&on, true)));
     }
 
     #[test]
