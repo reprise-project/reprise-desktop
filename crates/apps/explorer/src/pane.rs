@@ -451,12 +451,20 @@ fn folder_tasks(sel: Sel) -> Vec<PaneRow> {
     }
 }
 
-pub fn other_places(place: &Place, parent: Option<Place>, shares: &[Share]) -> PaneSection {
+/// The names of the icons a place wears, best first.
+pub type PlaceIcons<'a> = &'a dyn Fn(&Place) -> Vec<&'static str>;
+
+pub fn other_places(
+    place: &Place,
+    parent: Option<Place>,
+    shares: &[Share],
+    icons: PlaceIcons,
+) -> PaneSection {
     let link = |p: &Place| PaneRow {
         tip: p.shell().map(|s| s.tip()),
         ..row(
             &p.title_in(shares),
-            &[p.icon_name()],
+            &icons(p),
             Command::GoTo(p.clone()),
             true,
         )
@@ -528,6 +536,7 @@ pub fn sections(
     play: Option<PlayTasks>,
     pins: &[Pin],
     shares: &[Share],
+    icons: PlaceIcons,
 ) -> Vec<PaneSection> {
     let mut out = Vec::new();
     if !pins.is_empty() {
@@ -537,7 +546,7 @@ pub fn sections(
     out.extend(play.map(play_tasks));
     out.extend([
         tasks(place, sel, count),
-        other_places(place, parent, shares),
+        other_places(place, parent, shares, icons),
     ]);
     out
 }
@@ -590,6 +599,7 @@ impl Explorer {
             play,
             &self.pinned(),
             &self.shares.shares,
+            &|p| self.place_icon_names(p),
         );
         let mut out = Vec::new();
         let mut cmds = Vec::new();
@@ -700,6 +710,8 @@ impl Explorer {
 mod tests {
     use super::*;
 
+    const PLAIN: PlaceIcons = &|p| vec![p.icon_name()];
+
     fn table(s: &PaneSection) -> (String, Vec<(String, bool)>) {
         (
             s.title.clone(),
@@ -802,6 +814,7 @@ mod tests {
             None,
             &[],
             &[],
+            PLAIN,
         );
         assert_eq!(s[0].rows[0].cmd, Command::SystemInformation);
         assert_eq!(s[0].rows[2].cmd, Command::Settings);
@@ -858,7 +871,12 @@ mod tests {
         assert_eq!(many.rows[1].cmd, Command::Restore);
         let home = Place::Home.title();
         assert_eq!(
-            texts(&other_places(&Place::RecycleBin, Some(Place::Desktop), &[])),
+            texts(&other_places(
+                &Place::RecycleBin,
+                Some(Place::Desktop),
+                &[],
+                PLAIN
+            )),
             ["Desktop", "Documents", home.as_str(), "Computer"]
         );
     }
@@ -869,28 +887,41 @@ mod tests {
     fn other_places_leads_with_the_parent_and_drops_the_current_place() {
         let home = Place::Home.title();
         let parent = Place::Folder(PathBuf::from("/tmp/work"));
-        let s = other_places(&folder(), Some(parent), &[]);
+        let s = other_places(&folder(), Some(parent), &[], PLAIN);
         assert_eq!(
             texts(&s),
             ["work", "Desktop", "Documents", home.as_str(), "Computer"]
         );
         assert!(s.rows.iter().all(|r| r.enabled));
 
-        let s = other_places(&Place::Documents, Some(Place::Home), &[]);
+        let s = other_places(&Place::Documents, Some(Place::Home), &[], PLAIN);
         assert_eq!(texts(&s), [home.as_str(), "Desktop", "Computer"]);
         let s = other_places(
             &Place::Folder(PathBuf::from("/home/u/Reports")),
             Some(Place::Home),
             &[],
+            PLAIN,
         );
         assert_eq!(
             texts(&s),
             [home.as_str(), "Desktop", "Documents", "Computer"]
         );
         assert_eq!(
-            texts(&other_places(&Place::Desktop, None, &[])),
+            texts(&other_places(&Place::Desktop, None, &[], PLAIN)),
             ["Documents", home.as_str(), "Computer"]
         );
+    }
+
+    #[test]
+    fn other_places_wear_the_icons_named_for_them() {
+        let icons: PlaceIcons = &|p| match p {
+            Place::Folder(_) => vec!["folder-pictures", "folder"],
+            p => vec![p.icon_name()],
+        };
+        let pictures = Place::Folder(PathBuf::from("/home/u/Pictures"));
+        let s = other_places(&folder(), Some(pictures), &[], icons);
+        assert_eq!(s.rows[0].icons, ["folder-pictures", "folder"]);
+        assert_eq!(s.rows[1].icons, ["user-desktop"]);
     }
 
     #[test]
@@ -1002,7 +1033,7 @@ mod tests {
             present,
         };
         let pins = [pin("/home/u/Work", true), pin("/run/media/u/Stick", false)];
-        let s = sections(&folder(), None, Sel::None, 0, None, None, &pins, &[]);
+        let s = sections(&folder(), None, Sel::None, 0, None, None, &pins, &[], PLAIN);
         assert_eq!(
             table(&s[0]),
             (
@@ -1017,7 +1048,7 @@ mod tests {
         assert_eq!(s[0].rows[1].cmd, Command::Nothing);
         assert_eq!(s[1].title, "File and Folder Tasks");
         assert_eq!(
-            sections(&folder(), None, Sel::None, 0, None, None, &[], &[]).len(),
+            sections(&folder(), None, Sel::None, 0, None, None, &[], &[], PLAIN).len(),
             2
         );
     }

@@ -467,6 +467,8 @@ pub struct Explorer {
     /// The icons the toolbar, address bar, status bar and task pane wear stand-ins for
     /// ([`Explorer::rewear_chrome`]).
     chrome_waits: repriseapp::iconjobs::IconWaits,
+    /// The first of [`Explorer::place_icon_names`] the icon theme has, for the main window.
+    place_icon: &'static str,
     /// The Favorites menu's folder and server icons, at the menu's icon size.
     favorite_icons: [Option<Canvas>; 2],
     /// The special folders' icons by name, for their Favorites rows.
@@ -1490,6 +1492,7 @@ impl Explorer {
             pane_key: None,
             bar_state: None,
             chrome_waits: Default::default(),
+            place_icon: Place::Computer.icon_name(),
             favorite_icons: [None, None],
             special_icons: Vec::new(),
             new_icons: Vec::new(),
@@ -2888,13 +2891,7 @@ impl Explorer {
         self.read_folder_free(ctx);
         self.read_playable_below(ctx);
 
-        let icon = chrome::address_icon(
-            &mut self.chrome_waits,
-            &mut ctx.icons,
-            &place,
-            &self.drives,
-            ctx.theme.text,
-        );
+        let icon = self.address_icon(ctx);
         // A relist of the place shown (the folder watch fires them unasked) leaves the field
         // alone while it has the keyboard: its caret, selection and typing stay.
         let text = place.address_in(&self.shares.shares);
@@ -3440,6 +3437,7 @@ impl Explorer {
         }
         self.build_address(ctx, true);
         self.wear_tab_icons(ctx);
+        self.pane_key = None;
     }
 
     /// The place's own mount arrived with this scan (a drive opened as it mounted), so the Folders
@@ -4800,11 +4798,10 @@ impl repriseapp::Extended for Lazy {
     /// The main window shows the icon of the place it shows, as the address bar does.
     fn window_icon(&self, win: WinId) -> Option<&'static str> {
         if win == MAIN {
-            let place = self
-                .inner
-                .as_ref()
-                .map_or(&self.start.place, |ex| &ex.place);
-            return Some(place.icon_name());
+            return Some(match &self.inner {
+                Some(ex) => ex.place_icon,
+                None => self.start.place.icon_name(),
+            });
         }
         let b = self.inner.as_ref()?.bin_props.as_ref()?;
         (win == bin_props::BIN_PROPS).then(|| b.icon())

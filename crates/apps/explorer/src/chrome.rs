@@ -24,28 +24,26 @@ use reprisekit::controls::statusbar;
 use reprisekit::controls::toolbar;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::path::PathBuf;
 
 /// A selected shortcut's path and its status text, or the read of it still out.
 pub(crate) type LinkStatus = (PathBuf, Result<Option<String>, Job<Option<String>>>);
 
-/// `place`'s address bar icon at text `u`, a blank stand-in noted in `waits` while it decodes. The
-/// root of one of `drives` wears the drive's icon.
-pub(crate) fn address_icon(
-    waits: &mut IconWaits,
-    icons: &mut IconCache,
+/// The icon names `place` wears, best first: a folder that is the root of one of `drives` by the
+/// drive's kind, one among `specials` by its own, then the place's.
+pub(crate) fn place_icons(
     place: &Place,
     drives: &[Drive],
-    u: TextUnits,
-) -> Option<Canvas> {
-    let drive = match place {
-        Place::Folder(at) => (drives.iter().find(|d| d.mount == *at)).map(|d| d.kind().icon()),
-        _ => None,
-    };
-    let names: Vec<&str> = drive.into_iter().chain([place.icon_name()]).collect();
-    waits.first(icons, &names, addressbar::field_icon_px(u))
+    specials: &[(PathBuf, &'static str)],
+) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    if let Place::Folder(at) = place {
+        names.extend((drives.iter().find(|d| d.mount == *at)).map(|d| d.kind().icon()));
+        names.extend((specials.iter().find(|(d, _)| d == at)).map(|(_, n)| *n));
+    }
+    names.push(place.icon_name());
+    names
 }
 
 impl Explorer {
@@ -115,13 +113,7 @@ impl Explorer {
         let old = std::mem::replace(&mut self.address, AddressBar::new(rows, here, go));
         self.address_places = places;
         self.address_rows_for = Some(self.place.clone());
-        let icon = address_icon(
-            &mut self.chrome_waits,
-            &mut ctx.icons,
-            &self.place,
-            &self.drives,
-            ctx.theme.text,
-        );
+        let icon = self.address_icon(ctx);
         let text = self.place.address_in(&self.shares.shares);
         let typed = self.address_edited(&old);
         if keep_typed && typed && self.focus == crate::Focus::Address {
@@ -163,19 +155,24 @@ impl Explorer {
     /// The address drop's rows, their places and the row of the place shown. The folders from the
     /// deepest place the list holds down to the place shown hang under that place's row.
     fn address_rows(&mut self, ctx: &mut Ctx) -> (Vec<ListItem>, Vec<Place>, usize) {
-        let mut shell: Vec<(String, Place, i32, &'static str)> = vec![(
+        let mut shell: Vec<(String, Place, i32, Vec<&'static str>)> = vec![(
             tr!("chrome-address-rows-desktop"),
             Place::Desktop,
             0,
-            Place::Desktop.icon_name(),
+            vec![Place::Desktop.icon_name()],
         )];
         for p in crate::place::desktop_places() {
             let computer = p == Place::Computer;
             let icon = p.icon_name();
-            shell.push((p.title(), p, 1, icon));
+            shell.push((p.title(), p, 1, vec![icon]));
             if computer {
                 for d in &self.drives {
-                    shell.push((d.name(), Place::Folder(d.mount.clone()), 2, d.kind().icon()));
+                    shell.push((
+                        d.name(),
+                        Place::Folder(d.mount.clone()),
+                        2,
+                        vec![d.kind().icon()],
+                    ));
                 }
                 for sh in &self.shares.shares {
                     let kind = match sh.is_portable() {
@@ -183,7 +180,7 @@ impl Explorer {
                         false => DriveKind::Network,
                     };
                     let place = Place::Folder(sh.path.clone());
-                    shell.push((sh.name.clone(), place, 2, kind.icon()));
+                    shell.push((sh.name.clone(), place, 2, vec![kind.icon()]));
                 }
             }
         }
@@ -194,7 +191,7 @@ impl Explorer {
             Some((k, at)) => {
                 let indent = shell[at].2;
                 let below: Vec<_> = (chain[k + 1..].iter().zip(1..))
-                    .map(|(p, i)| (p.title(), p.clone(), indent + i, p.icon_name()))
+                    .map(|(p, i)| (p.title(), p.clone(), indent + i, self.place_icon_names(p)))
                     .collect();
                 let n = below.len();
                 shell.splice(at + 1..at + 1, below);
@@ -205,8 +202,8 @@ impl Explorer {
         let mut rows = Vec::new();
         let mut places = Vec::new();
         let px = combo::row_icon_px(ctx.theme.text);
-        for (text, place, indent, icon) in shell {
-            let icon = self.chrome_waits.first(&mut ctx.icons, &[icon], px);
+        for (text, place, indent, icons) in shell {
+            let icon = self.chrome_waits.first(&mut ctx.icons, &icons, px);
             rows.push(ListItem::shell(text, icon, indent));
             places.push(place);
         }
@@ -255,13 +252,7 @@ impl Explorer {
                 item.icon = row.icon;
             }
         }
-        self.address.combo.icon = address_icon(
-            &mut self.chrome_waits,
-            &mut ctx.icons,
-            &self.place,
-            &self.drives,
-            ctx.theme.text,
-        );
+        self.address.combo.icon = self.address_icon(ctx);
         self.navrow.crumbs.edit.combo.icon = self.address.combo.icon.clone();
         self.address.go_icon = self.go_icon(ctx);
         let px = crate::fileops::menu_icon_px(&ctx.theme);
@@ -687,10 +678,11 @@ impl Worn {
         &mut self,
         item: MenuItem,
         cmd: Command,
-        (file, names): (Option<&Canvas>, Vec<String>),
+        (file, names): (Option<&Canvas>, Vec<impl Into<String>>),
         icons: &mut IconCache,
         px: i32,
     ) {
+        let names: Vec<String> = names.into_iter().map(Into::into).collect();
         let icon = match file {
             Some(c) => Some(c.clone()),
             None => {
@@ -710,24 +702,20 @@ impl Worn {
 }
 
 impl Explorer {
-    /// The icon names `place` wears in a place menu, best first: a drive by its kind, a special
-    /// folder by its own, else the place's.
-    pub(crate) fn place_icon_names(&self, place: &Place) -> Vec<String> {
-        let drive = match place {
-            Place::Folder(at) => {
-                (self.drives.iter().find(|d| d.mount == *at)).map(|d| d.kind().icon().to_string())
-            }
-            _ => None,
-        };
-        let special = match place {
-            Place::Folder(at) => {
-                (self.specials.iter().find(|(d, _)| d == at)).map(|(_, n)| n.to_string())
-            }
-            _ => None,
-        };
-        (drive.into_iter().chain(special))
-            .chain([place.icon_name().to_string()])
-            .collect()
+    /// [`place_icons`] by the drives and special folders read.
+    pub(crate) fn place_icon_names(&self, place: &Place) -> Vec<&'static str> {
+        place_icons(place, &self.drives, &self.specials)
+    }
+
+    /// The address bar's icon for the place shown, a blank stand-in noted in
+    /// [`Explorer::chrome_waits`] while it decodes.
+    pub(crate) fn address_icon(&mut self, ctx: &mut Ctx) -> Option<Canvas> {
+        let names = self.place_icon_names(&self.place);
+        self.place_icon = (names.iter().copied())
+            .find(|n| ctx.icons.has_unread(n))
+            .unwrap_or(self.place.icon_name());
+        let px = addressbar::field_icon_px(ctx.theme.text);
+        self.chrome_waits.first(&mut ctx.icons, &names, px)
     }
 
     /// The chevron menu: a row per subfolder wearing its own icon, `current` bold; one greyed row
@@ -742,7 +730,8 @@ impl Explorer {
         let mut m = Worn::new();
         for (name, place, own) in rows {
             let item = MenuItem::entry(name.clone()).bold(current == Some(place));
-            let mut names = self.place_icon_names(place);
+            let mut names: Vec<String> =
+                (self.place_icon_names(place).into_iter().map(str::to_string)).collect();
             let file = match own {
                 foldertree::Own::File(art) => art.as_ref(),
                 foldertree::Own::Named(own) => {

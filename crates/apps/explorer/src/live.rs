@@ -400,7 +400,7 @@ impl Explorer {
         let organize_relisted = repinned && self.favorites_changed();
         let specials = self.land_specials();
         if specials {
-            self.wear_tab_icons(ctx);
+            self.rewear_chrome(ctx);
             self.read_song_cells(ctx);
         }
         let mut dirty = repinned
