@@ -376,6 +376,10 @@ impl Viewer {
                 false => Reply::none(),
             },
             Event::CloseRequest => self.leave(save::Leave::Quit),
+            Event::Focus(true) => {
+                self.stale = true;
+                Reply::redraw()
+            }
             Event::Focus(false) => {
                 self.alt_arm.interrupt();
                 self.bar.close();
@@ -385,7 +389,7 @@ impl Viewer {
                 Reply::redraw()
             }
             Event::Tick => self.toolbar_tick(),
-            Event::Resized | Event::Focus(_) => Reply::redraw(),
+            Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }
     }

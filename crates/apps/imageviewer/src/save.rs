@@ -545,23 +545,17 @@ impl Viewer {
 
     /// `path` was written turned: its picture shows as it now is, at the zoom it had.
     fn turned(&mut self, path: &Path, canvas: Canvas, bytes: u64, fingerprint: u64) {
-        let Some(p) = self.picture.as_mut() else {
-            return;
-        };
         if self.folder.current() != Some(path) {
             return;
         }
-        let size = (canvas.width, canvas.height);
-        p.frames = vec![(Arc::new(canvas), 0)];
-        p.bytes = bytes;
-        p.fingerprint = fingerprint;
-        self.generation += 1;
-        self.rendered = None;
-        self.asked = None;
-        let zoom = self.view.zoom;
-        self.view.reset(size);
-        self.view.zoom = zoom;
-        self.note = None;
+        if let Some(p) = self.picture.take() {
+            self.reshow(Picture {
+                frames: vec![(Arc::new(canvas), 0)],
+                bytes,
+                fingerprint,
+                ..p
+            });
+        }
     }
 
     /// Whether a dialog or question is up, which holds a slideshow on its picture.

@@ -652,6 +652,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             over: save::Over::Never,
             exif: save::ExifFate::None,
             fingerprint: 0,
+            stamp: None,
             animated_file: false,
         }),
     });
@@ -672,6 +673,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             over: save::Over::Never,
             exif: save::ExifFate::None,
             fingerprint: 0,
+            stamp: None,
             animated_file: false,
         }),
     });
@@ -899,6 +901,7 @@ fn a_format_the_desktop_cannot_show_greys_set_as_background() {
         over: save::Over::Never,
         exif: save::ExifFate::None,
         fingerprint: 0,
+        stamp: None,
         animated_file: false,
     });
     v.sync_menus();
@@ -1023,7 +1026,12 @@ fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
         assert!(lay[0].width >= need, "{name}: {} < {need}", lay[0].width);
     }
     let (bar, _) = missing.status(&ctx).unwrap();
-    assert_eq!(bar.panels.len(), 1, "no empty panels beside a missing file");
+    let texts: Vec<&str> = bar.panels.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(
+        texts[1..],
+        ["1 of 2"],
+        "no empty panels beside a missing file"
+    );
 
     ctx.theme = blue;
     let (bar, _) = shown.status(&ctx).unwrap();
@@ -3790,4 +3798,68 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_of_their_rows() {
     );
     v.event(MAIN, Event::Focus(false), &mut ctx);
     assert!(!v.tools.bar.more_held, "closed, the » is up again");
+}
+
+/// A PNG of `size` in one colour, written over `path` as another program's save leaves it.
+fn replace_png(path: &Path, size: (u32, u32)) {
+    let new = path.with_extension("new");
+    image::RgbaImage::from_pixel(size.0, size.1, image::Rgba([9, 9, 9, 255]))
+        .save_with_format(&new, image::ImageFormat::Png)
+        .unwrap();
+    std::fs::rename(new, path).unwrap();
+}
+
+#[test]
+fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.png");
+    replace_png(&path, (40, 30));
+    let mut ctx = test_ctx();
+    let mut v = opened(path.clone());
+    let size = |v: &Viewer| v.picture.as_ref().map(Picture::size);
+    v.view.zoom = reprisekit::controls::imageview::Zoom::Scale(2.0);
+    replace_png(&path, (20, 10));
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(size(&v), Some((20, 10)));
+    assert_eq!(
+        v.view.zoom,
+        reprisekit::controls::imageview::Zoom::Scale(2.0)
+    );
+    let shown = v.generation;
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(v.generation, shown, "the same file is not shown again");
+
+    std::fs::remove_file(&path).unwrap();
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(size(&v), Some((20, 10)), "a file that went stays on screen");
+
+    std::fs::write(&path, b"half").unwrap();
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(size(&v), Some((20, 10)), "one that no longer reads too");
+    let job = |was| load::Job::Reread {
+        generation: v.generation,
+        path: path.clone(),
+        was,
+    };
+    assert!(matches!(load::run(job(None)), load::Msg::Unread { .. }));
+    let again = load::run(job(v.read));
+    assert!(matches!(again, load::Msg::Unchanged), "it is read once");
+
+    replace_png(&path, (5, 6));
+    v.view.turn(true);
+    v.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(size(&v), Some((20, 10)), "a turn not saved is kept");
+    v.view.turn(false);
+    v.event(MAIN, Event::Wake, &mut ctx);
+    assert_eq!(size(&v), Some((5, 6)));
+}
+
+#[test]
+fn a_picture_that_cannot_be_shown_keeps_its_place_in_the_folder_on_the_status_bar() {
+    let dir = tempfile::tempdir().unwrap();
+    replace_png(&dir.path().join("a.png"), (4, 4));
+    std::fs::write(dir.path().join("b.jpg"), b"").unwrap();
+    let ctx = test_ctx();
+    let v = opened(dir.path().join("b.jpg"));
+    assert_eq!(v.status_texts(&ctx)[..3], ["b.jpg", "2 of 2", ""]);
 }
