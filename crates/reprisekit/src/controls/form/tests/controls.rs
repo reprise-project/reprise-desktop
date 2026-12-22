@@ -528,12 +528,85 @@ fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
         _ => unreachable!(),
     };
     assert_eq!(list(&f), Some(2));
-    assert_eq!(f.key(Key::Char('z')), Event::None);
+    assert_eq!(f.key(Key::Char('z')), Event::Redraw);
     assert_eq!(f.key(Key::Enter), Event::Default);
     let row = f.hit(30, 12 + 17, &tr(), PX).unwrap();
     assert_eq!(row.part, Part::List(listbox::Hit::Row(1)));
     assert_eq!(f.double_click(Some(row)), Event::Default);
     assert_eq!(list(&f), Some(1));
+}
+
+/// Pictures over two check boxes whose access keys are o and l, the list holding the keyboard.
+fn pictures(checks: &[bool]) -> Form {
+    let names = ["Dunes", "Blue Hour", "Blue Hills"].map(String::from);
+    let list = ListBox {
+        checks: checks.to_vec(),
+        ..ListBox::new(names.to_vec(), Some(0))
+    };
+    let mut f = Form::new(vec![
+        Item::new(
+            "pictures",
+            Rect::new(10, 10, 100, 60),
+            Control::ListBox {
+                list,
+                icons: vec![None; 3],
+            },
+        ),
+        Item::check("clock", 10, 80, "Cl&ock"),
+        Item::check("lock", 10, 100, "&Lock"),
+    ]);
+    f.focus_id("pictures");
+    f
+}
+
+fn picture(f: &Form) -> &str {
+    match &f.item("pictures").unwrap().control {
+        Control::ListBox { list, .. } => &list.items[list.selected.unwrap()],
+        _ => unreachable!(),
+    }
+}
+
+/// `typed` into the list as a keyboard sends it, and whether each check box is ticked after.
+fn typed_on_pictures(f: &mut Form, typed: &str) -> [bool; 2] {
+    for ch in typed.chars() {
+        f.key(Key::Edit(EditKey::Insert(ch.to_string())));
+    }
+    ["clock", "lock"].map(|id| f.checked(id).unwrap())
+}
+
+#[test]
+fn a_name_typed_on_a_list_picks_its_row_and_fires_no_access_key() {
+    let mut f = pictures(&[]);
+    assert_eq!(typed_on_pictures(&mut f, "blue hills"), [false; 2]);
+    assert_eq!(picture(&f), "Blue Hills");
+    assert_eq!(f.focus(), f.index_of("pictures"));
+}
+
+#[test]
+fn a_typo_in_a_name_typed_on_a_list_fires_no_access_key() {
+    let mut f = pictures(&[]);
+    assert_eq!(typed_on_pictures(&mut f, "bol hol"), [false; 2]);
+    assert_eq!(picture(&f), "Blue Hour");
+    assert_eq!(f.focus(), f.index_of("pictures"));
+}
+
+#[test]
+fn a_first_letter_no_row_starts_with_is_an_access_key_and_alt_always_is() {
+    let mut f = pictures(&[]);
+    assert_eq!(f.key(Key::Char('o')), Event::Changed("clock"));
+    let mut f = pictures(&[]);
+    f.key(Key::Char('b'));
+    assert_eq!(f.key(Key::Access('l')), Event::Changed("lock"));
+}
+
+#[test]
+fn space_in_a_name_typed_on_a_check_box_list_ticks_the_row() {
+    let mut f = pictures(&[false; 3]);
+    assert_eq!(typed_on_pictures(&mut f, "blue hol"), [false; 2]);
+    let Control::ListBox { list, .. } = &f.item("pictures").unwrap().control else {
+        unreachable!()
+    };
+    assert_eq!(list.checks, [false, true, false]);
 }
 
 /// A list box given the keyboard with nothing picked marks its first row, in every look, and the

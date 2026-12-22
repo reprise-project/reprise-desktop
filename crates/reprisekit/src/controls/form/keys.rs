@@ -513,6 +513,16 @@ impl Form {
                     (Control::Button { .. }, Key::Right | Key::Down) if plain => {
                         self.next_button(i, false)
                     }
+                    (Control::ListBox { list, .. }, Key::Space)
+                        if list.checks.is_empty() && list.typed.under_way() =>
+                    {
+                        let cm = self.rendered.controls.get();
+                        let visible = listbox::layout(list, rect, &cm).visible;
+                        match list.jump(' ', visible) {
+                            Some(true) => Event::Changed(id),
+                            _ => Event::Redraw,
+                        }
+                    }
                     (Control::ListBox { list, .. }, Key::Space) => {
                         // With nothing picked, Space acts on the first row, where the mark sits.
                         let row = list.selected.unwrap_or(0);
@@ -729,11 +739,14 @@ impl Form {
                     Act::Redraw => return Event::Redraw,
                     Act::None => {}
                 },
-                Control::ListBox { list, .. } if ch.is_alphanumeric() => {
+                Control::ListBox { list, .. } if ch.is_alphanumeric() || list.typed.under_way() => {
                     let visible =
                         listbox::layout(list, rect, &self.rendered.controls.get()).visible;
-                    if list.jump(ch, visible) {
-                        return Event::Changed(id);
+                    match list.jump(ch, visible) {
+                        Some(true) => return Event::Changed(id),
+                        // The letter belongs to a row's name: it is no access key.
+                        Some(false) => return Event::Redraw,
+                        None => {}
                     }
                 }
                 _ => {}

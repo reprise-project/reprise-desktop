@@ -1222,6 +1222,8 @@ fn a_letter_finds_the_next_row_it_starts_skipping_greyed_rows() {
         Act::Redraw,
         "the only H row stays picked"
     );
+    assert_eq!(c.key(Key::Char('x')), Act::Redraw, "a typo in a name");
+    apart(&mut c);
     assert_eq!(c.key(Key::Char('x')), Act::None, "no row: the host's key");
     c.toggle();
     apart(&mut c);

@@ -539,7 +539,7 @@ impl AddWizard {
         if let Some(form::Key::Char(c)) = crate::typed(key)
             && reprisekit::selection::types_ahead(c)
         {
-            if self.list.jump(c, rect, cm) {
+            if self.list.jump(c, rect, cm) == Some(true) {
                 self.sync_search();
                 self.reveal_selected(cm);
             }

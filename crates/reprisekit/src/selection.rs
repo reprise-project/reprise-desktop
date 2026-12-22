@@ -260,6 +260,16 @@ pub struct TypeAhead {
 }
 
 impl TypeAhead {
+    /// Whether a letter typed now adds to the ones before it.
+    pub fn under_way(&self) -> bool {
+        !self.typed.is_empty() && self.adds_at(Instant::now())
+    }
+
+    fn adds_at(&self, now: Instant) -> bool {
+        self.last
+            .is_some_and(|t| now.saturating_duration_since(t) <= TYPE_AHEAD_GAP)
+    }
+
     /// [`TypeAhead::find_at`] for a letter typed now.
     pub fn find<S: AsRef<str>>(
         &mut self,
@@ -350,10 +360,7 @@ impl TypeAhead {
         now: Instant,
         matches: impl Fn(usize, &str) -> bool,
     ) -> Option<usize> {
-        if self
-            .last
-            .is_none_or(|t| now.saturating_duration_since(t) > TYPE_AHEAD_GAP)
-        {
+        if !self.adds_at(now) {
             self.typed.clear();
         }
         self.last = Some(now);

@@ -180,15 +180,19 @@ impl ListBox {
         self.go(to, delta >= 0, visible)
     }
 
-    pub fn jump(&mut self, ch: char, visible: usize) -> bool {
+    /// Select the row type-ahead finds for `ch`: whether the selection changed, or None when `ch`
+    /// is a first letter no row starts with. A later letter is part of a name even when it is a
+    /// typo.
+    pub fn jump(&mut self, ch: char, visible: usize) -> Option<bool> {
+        let later = self.typed.under_way();
         let headings = &self.headings;
         let names = (self.items.iter().enumerate()).map(|(i, name)| match headings.get(i) {
             Some(true) => "",
             _ => name.as_str(),
         });
         match self.typed.find(names, self.selected, ch) {
-            Some(k) => self.select(k, visible),
-            None => false,
+            Some(row) => Some(self.select(row, visible)),
+            None => later.then_some(false),
         }
     }
 
@@ -1089,12 +1093,12 @@ mod tests {
         ];
 
         let mut lb = ListBox::new(rows.iter().map(|s| s.to_string()).collect(), Some(1));
-        assert!(lb.jump('w', 3));
+        assert_eq!(lb.jump('w', 3), Some(true));
         assert_eq!((lb.selected, lb.top), (Some(5), 3), "scrolled into view");
         lb.typed = TypeAhead::default();
-        assert!(!lb.jump('z', 3));
+        assert_eq!(lb.jump('z', 3), None);
         lb.typed = TypeAhead::default();
-        assert!(lb.jump('w', 3));
+        assert_eq!(lb.jump('w', 3), Some(true));
         assert_eq!(lb.selected, Some(0));
     }
 
@@ -1106,7 +1110,7 @@ mod tests {
             lb.jump(c, 4);
         }
         assert_eq!(lb.selected, Some(2));
-        assert!(lb.jump('s', 4));
+        assert_eq!(lb.jump('s', 4), Some(true));
         assert_eq!(lb.selected, Some(3), "\"notes\"");
     }
 
@@ -2068,7 +2072,7 @@ mod tests {
         assert_eq!(lb.selected, Some(6));
         lb.step(-1, 4);
         assert_eq!(lb.selected, Some(4));
-        assert!(!lb.jump('b', 4), "Blues is a heading");
+        assert_eq!(lb.jump('b', 4), None, "Blues is a heading");
         lb.typed = TypeAhead::default();
         lb.jump('r', 4);
         assert_eq!(lb.selected, Some(6), "from the row after it, past Blues");
