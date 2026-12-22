@@ -11,6 +11,10 @@
 //! an entry removed or hidden since login stays gone. The crash restart re-execs in place, so a
 //! helper that outlived the crash is still a child: one still alive after the grace, in an app
 //! scope of its entry and running its command, is watched unless its entry was started again.
+//!
+//! Bluetooth, Power and Printers start only once there is something for them ([`needed`]).
+
+pub(crate) mod needed;
 
 use crate::compositor::State;
 use crate::spawn::Ended;
@@ -67,9 +71,11 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
     let terminal = state.config.terminal.clone();
     let mut env = state.env.clone();
     let token = state.helpers.begin_start();
+    let root = state.helpers.root.clone();
+    let power_icon = state.config.power.always_show_icon;
     state.spawn_job(move || {
         let _ = session_begun.join();
-        let run = find(&desktops);
+        let (run, waiting) = needed::split(find(&desktops), &root, power_icon);
         crate::proxywatch::read_owed(&mut env);
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
@@ -88,6 +94,7 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
         Box::new(move |state: &mut State| {
             let early = state.helpers.started(token, started, Instant::now());
             helpers_ended(state, &early);
+            needed::wait_for(state, waiting);
             crate::session::restore(state, &run)
         })
     });
@@ -119,6 +126,10 @@ pub struct Helpers {
     /// While a start job is in flight: the ends of children not watched yet, which may be
     /// helpers it started, with when each came, for [`EARLY_AGE`].
     early: Vec<(Ended, Instant)>,
+    /// The ones with nothing to do yet ([`needed`]).
+    waiting: Vec<Entry>,
+    /// Where [`needed`] finds `/sys` and `/etc`.
+    root: PathBuf,
     /// Reads the entries again for a restart, on a job thread ([`find`]).
     reread: fn(&[String]) -> Vec<Entry>,
     /// Starts a helper again, on a folder-start thread ([`launch`]).
@@ -132,6 +143,8 @@ impl Default for Helpers {
             restarts: HashMap::new(),
             starts: Arc::new(()),
             early: Vec::new(),
+            waiting: Vec::new(),
+            root: PathBuf::from("/"),
             reread: find,
             start: launch,
         }

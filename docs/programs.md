@@ -133,13 +133,17 @@ Reprise doesn't run nm-applet's autostart entry (`nm-applet.desktop`, a copy in 
 
 Pair, connect, rename and monitor devices through BlueZ, with low-battery balloons at `[bluetooth] battery_warning` (default 15%, `0` off). Enable `[bluetooth] receive_files` (off by default, requires `bluez-obex`) on `Options` to accept Object Push transfers into `Downloads` after confirmation.
 
+The tray icon comes with a Bluetooth adapter: at login, or when one is plugged in during the session. Without one, Bluetooth Devices still opens from Start and Settings.
+
 ## Power Options
 
 Configure power profiles, AC/battery timeouts, battery alarms, charge limits, lid/button actions and `Keep Awake` (blocks screen saver, lock, screen off and idle suspend while checked). The battery tray menu switches profiles and toggles `Keep Awake`.
 
+The tray icon comes with a battery of the computer (one in a mouse or headset does not count). Without one, `Always show icon on the taskbar` (`[power] always_show_icon`) brings it, at once and at every login, and Power Options opens from Start and Settings either way, with the profiles and `Keep Awake` in it.
+
 ## Printers
 
-View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. Deleting the default printer when one other printer is left makes that one the default. A tray icon tracks active print jobs. A document printed on a cups-pdf queue (a PDF printer) ends with a balloon naming the PDF it wrote, with `Open` and `Show in Folder`: the folder is the one cups-pdf's `Out` setting names (`/etc/cups/cups-pdf.conf`, by default `/var/spool/cups-pdf/<user>`), and the PDF the oldest one there written while the document printed that no earlier balloon named. A click on the balloon opens the PDF. When none fits (a post-processing script moved it), or other users may write to the folder, the balloon names the folder and offers `Show in Folder` alone, and a click opens the queue.
+View printers and queues, add USB or network printers with the Add Printer Wizard, and configure sharing, ports, paper size, duplex and colour under `Properties`. Deleting the default printer when one other printer is left makes that one the default. A tray icon tracks active print jobs; its program starts once a printer is set up, or during the session within about half a minute of the first one. A document printed on a cups-pdf queue (a PDF printer) ends with a balloon naming the PDF it wrote, with `Open` and `Show in Folder`: the folder is the one cups-pdf's `Out` setting names (`/etc/cups/cups-pdf.conf`, by default `/var/spool/cups-pdf/<user>`), and the PDF the oldest one there written while the document printed that no earlier balloon named. A click on the balloon opens the PDF. When none fits (a post-processing script moved it), or other users may write to the folder, the balloon names the folder and offers `Show in Folder` alone, and a click opens the queue.
 
 Scanners SANE finds (`scanimage`, with `sane-airscan` for network scanners) are listed after the printers under a Scanners group; `Properties` names a scanner's maker, model, type and SANE device. `Refresh` (`F5`) looks for them again.
 
