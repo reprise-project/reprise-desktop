@@ -50,7 +50,7 @@ pub(super) fn draw_list_row(
     let Paint { cs, s, .. } = *p;
     let slot = row.slot;
     let label_full = label_area(cell_s, s, slot);
-    let shown = text.ellipsize(row.name, label_full.width, false, px);
+    let shown = text.ellipsize_name(row.name, label_full.width, false, px);
     // A look that boxes its items boxes the icon and name, 3 px past its ink, under both; the text stays.
     let ink_w = text.pinned(shown.lang).measure(&shown.text, false, px);
     let item_box = Rect::new(
