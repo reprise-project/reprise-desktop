@@ -1043,6 +1043,9 @@ mod tests {
         assert_eq!(u[1].name, "Mesa (Extra)");
         assert_eq!(u[2].version_cell(), "26.08");
         assert_eq!(u[2].name, "Freedesktop Platform");
+        let again = UPDATES.replace("26.1.9", "26.1.8");
+        let u = parse_updates(&again, Install::System, &parse_list(LIST));
+        assert_eq!(u[1].version_cell(), "26.1.8 (new build)");
     }
 
     #[test]

@@ -129,10 +129,14 @@ impl Update {
         format!("{:?}:{}", self.origin, self.id)
     }
 
-    /// "1.2.2 → 1.2.4" when the installed version is known and differs, else the new one.
+    /// "1.2.2 → 1.2.4" when the installed version is known and differs, else the new one; a
+    /// Flatpak ref built again under its version says so.
     pub fn version_cell(&self) -> String {
-        if self.current.is_empty() || self.current == self.version {
+        let flatpak = matches!(self.origin, Origin::App(_) | Origin::Runtime(_));
+        if self.current.is_empty() || (self.current == self.version && !flatpak) {
             self.version.clone()
+        } else if self.current == self.version {
+            tr!("version-new-build", version = self.version.as_str())
         } else {
             format!("{} → {}", self.current, self.version)
         }

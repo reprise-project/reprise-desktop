@@ -575,8 +575,8 @@ impl App for UpdatesApp {
 }
 
 impl repriseapp::Extended for UpdatesApp {
-    fn fixed(&self) -> bool {
-        true
+    fn min_size(&self, _win: WinId) -> Option<(i32, i32)> {
+        Some(self.units.size(window::LEAST))
     }
 
     fn hidden(&self) -> bool {
@@ -680,6 +680,19 @@ mod tests {
 
     fn found(r: Result<Vec<Update>, &str>) -> worker::Msg {
         worker::Msg::Checked(vec![(Group::Packages, r.map_err(String::from))])
+    }
+
+    #[test]
+    fn the_window_resizes_and_its_least_size_follows_the_text() {
+        use repriseapp::{Extended, MAIN};
+        let mut app = UpdatesApp::new(true);
+        assert!(!app.fixed(), "its border drags and it maximizes");
+        assert_eq!(app.min_size(MAIN), Some(window::LEAST));
+        assert!(window::LEAST.0 < window::CLIENT.0 && window::LEAST.1 < window::CLIENT.1);
+        let classic = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+        app.units = classic.with_text_size(150).text;
+        assert_eq!(app.min_size(MAIN), Some(app.units.size(window::LEAST)));
+        assert!(app.min_size(MAIN).unwrap().0 > window::LEAST.0);
     }
 
     #[test]

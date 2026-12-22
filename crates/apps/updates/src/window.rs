@@ -30,17 +30,24 @@ const MSG_X: i32 = 56;
 const MSG_W: i32 = CLIENT.0 - MSG_X - MARGIN;
 const MSG_LINES: usize = 3;
 pub const LIST: Rect = Rect::new(MARGIN, 60, CLIENT.0 - 2 * MARGIN, 228);
-/// Name, Version and Type in the full list; Version widens into Name to show its widest cell.
+/// Name, Version and Type in a [`LIST`] wide list; Version widens into Name to show its widest
+/// cell, and in a wider list into what the client adds, Name taking the rest.
 const COLUMN_W: [i32; 3] = [178, 176, 120];
 /// The least Name keeps in the full list when Version widens.
 const NAME_MIN: i32 = 120;
-/// The columns' widths in a list `cut` px narrower than [`LIST`], each giving up its share of
-/// `full`.
-fn column_widths(full: [i32; 3], cut: i32) -> [i32; 3] {
-    let total: i32 = full.iter().sum();
-    full.map(|w| w - (cut * w + total - 1) / total)
+/// The columns' widths in a list `cut` px narrower than [`LIST`] (wider below 0) for a Version
+/// column whose widest cell is `version` px at 100%. In a narrower one each gives up its share.
+fn column_widths(version: i32, cut: i32) -> [i32; 3] {
+    let full = full_widths(version);
+    if cut > 0 {
+        let total: i32 = full.iter().sum();
+        return full.map(|w| w - (cut * w + total - 1) / total);
+    }
+    let [name, shown, kind] = full;
+    let more = (version - shown).clamp(0, -cut);
+    [name - cut - more, shown + more, kind]
 }
-/// The full list's widths for a Version column whose widest cell is `version` px at 100%.
+/// The widths in a [`LIST`] wide list for a Version column whose widest cell is `version` px.
 fn full_widths(version: i32) -> [i32; 3] {
     let [name, floor, kind] = COLUMN_W;
     let v = version.clamp(floor, name + floor - NAME_MIN);
@@ -64,13 +71,15 @@ const ACT_X: i32 = CLOSE_X - BUTTON_GAP - ACT_W;
 const RESTART_X: i32 = ACT_X - BUTTON_GAP - ACT_W;
 /// The most a narrow client takes off the width: Restart Now then sits a gap from Check Now.
 const NARROWEST: i32 = RESTART_X - (MARGIN + CHECK_W + BUTTON_GAP);
+/// The smallest client the window can be dragged to, at 100%.
+pub const LEAST: (i32, i32) = (CLIENT.0 - NARROWEST, 260);
 
 /// The most the gaps above and below the progress line close up: to 2 px and 1 px.
 const CLOSE_ABOVE: i32 = 6;
 const CLOSE: i32 = CLOSE_ABOVE + 4;
 
-/// The 100% px [`Window::fit`] takes off the layout for a client smaller than [`CLIENT`]. A
-/// short client takes height off the list down to its header and three rows, then the about
+/// The 100% px [`Window::fit`] takes off the layout for a client smaller than [`CLIENT`]; `list`
+/// and `width` below 0 are what a larger one adds to the list. A short client takes height off the list down to its header and three rows, then the about
 /// line, the message's last line and the gaps around the progress line; a narrow one narrows the
 /// list, its columns and the lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -87,12 +96,12 @@ impl Cut {
     fn of((w, h): (i32, i32), units: TextUnits, cm: &ControlMetrics) -> Cut {
         // One px over, as the list's rect rounds each edge on its own.
         let least = units.design(4 + cm.list_header + 3 * cm.list_row) + 1;
-        let short = (CLIENT.1 - units.within(h)).max(0);
-        let list = short.min(LIST.height - least).max(0);
+        let short = CLIENT.1 - units.within(h);
+        let list = short.min((LIST.height - least).max(0));
         let about = (short - list).min(PROGRESS_Y - ABOUT_Y);
         let line = if short > list + about { LINE_H } else { 0 };
         let close = (short - list - about - line).clamp(0, CLOSE);
-        let width = (CLIENT.0 - units.within(w)).clamp(0, NARROWEST);
+        let width = (CLIENT.0 - units.within(w)).min(NARROWEST);
         Cut {
             list,
             about,
@@ -102,7 +111,7 @@ impl Cut {
         }
     }
 
-    /// How far the bar and the buttons move up.
+    /// How far the bar and the buttons move up, below 0 down.
     fn under(self) -> i32 {
         self.list + self.about + self.line + self.close
     }
@@ -164,8 +173,8 @@ pub struct Window {
     /// leaves Install greyed.
     pub brought: BTreeSet<String>,
     cut: Cut,
-    /// The columns' widths in the full list, from [`full_widths`].
-    full: [i32; 3],
+    /// The widest version's width at 100%, which [`column_widths`] fits the columns to.
+    version: i32,
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
@@ -219,7 +228,7 @@ impl Window {
             skipped: model::Skipped::default(),
             rights: model::Rights::ALL,
             cut: Cut::default(),
-            full: COLUMN_W,
+            version: 0,
         };
         w.place();
         w
@@ -298,9 +307,9 @@ impl Window {
     /// cut's shares, and widths the user dragged scale with the list.
     fn refit_columns(&mut self, was: i32) {
         let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
-        let fresh = column_widths(self.full, self.cut.width);
+        let fresh = column_widths(self.version, self.cut.width);
         let (old_w, new_w) = (LIST.width - was, LIST.width - self.cut.width);
-        let dragged = widths != column_widths(self.full, was);
+        let dragged = widths != column_widths(self.version, was);
         for (i, col) in self.list.columns.iter_mut().enumerate() {
             col.width = match dragged {
                 true => (col.width * new_w + old_w / 2) / old_w,
@@ -309,20 +318,20 @@ impl Window {
         }
     }
 
-    /// Take `full` as the full list's widths; columns the user has not dragged follow it. Waits
-    /// while a divider is held, so the drag keeps the widths it started from.
-    fn widen_version(&mut self, full: [i32; 3]) {
-        if full == self.full || self.list.resizing.is_some() {
+    /// Take `version` as the widest version's width; columns the user has not dragged follow it.
+    /// Waits while a divider is held, so the drag keeps the widths it started from.
+    fn widen_version(&mut self, version: i32) {
+        if version == self.version || self.list.resizing.is_some() {
             return;
         }
         let widths: Vec<i32> = self.list.columns.iter().map(|c| c.width).collect();
-        if widths == column_widths(self.full, self.cut.width) {
-            let fresh = column_widths(full, self.cut.width);
+        if widths == column_widths(self.version, self.cut.width) {
+            let fresh = column_widths(version, self.cut.width);
             for (col, w) in self.list.columns.iter_mut().zip(fresh) {
                 col.width = w;
             }
         }
-        self.full = full;
+        self.version = version;
     }
 
     pub fn set_icon(&mut self, icon: Canvas) {
@@ -434,7 +443,7 @@ impl Window {
         }
         let px = forms.fonts.size_px;
         let version = listview::cells_width(&self.list.rows, 1, text, px, forms.text);
-        self.widen_version(full_widths(version));
+        self.widen_version(version);
         let picked = self.rows.iter().filter(|u| self.wanted(u)).count();
         let headline = match phase {
             Phase::Ready
@@ -1205,12 +1214,13 @@ mod tests {
         let env = Env::new();
         for (i, pct) in [Interface::Classic, Interface::Blue, Interface::Glass]
             .into_iter()
-            .flat_map(|i| [125, 150, 175, 200].map(|pct| (i, pct)))
+            .flat_map(|i| [100, 125, 150, 175, 200].map(|pct| (i, pct)))
         {
             let forms = reprisekit::interfaces::theme_for(i).with_text_size(pct);
             let cm = forms.controls();
             let asked = forms.text.size(CLIENT);
-            for (width, height) in [(asked.0.min(944), 466), (asked.0.min(944), 420)] {
+            let short = [466, 420].map(|h| (asked.0.min(944), h));
+            for (width, height) in short.into_iter().chain([forms.text.size(LEAST)]) {
                 let at = format!("{i:?} at {pct}% in {width}x{height}");
                 let mut w = Window::new(None);
                 w.fit((width, height), forms.text, &cm);
@@ -1264,6 +1274,42 @@ mod tests {
                 assert_eq!(widths, COLUMN_W, "{at}: and its columns");
             }
         }
+    }
+
+    #[test]
+    fn a_larger_client_gives_its_room_to_the_list_the_version_and_then_the_name() {
+        let env = Env::new();
+        let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
+        let cm = forms.controls();
+        let mut w = Window::new(None);
+        let ups = [Update {
+            current: "freedesktop-sdk-26.08.5".into(),
+            version: "freedesktop-sdk-26.08.6".into(),
+            ..update("Codecs Extra Extension")
+        }];
+        let widths = |w: &Window| -> Vec<i32> { w.list.columns.iter().map(|c| c.width).collect() };
+        let mut fit = |dw: i32, dh: i32| {
+            w.fit((CLIENT.0 + dw, CLIENT.1 + dh), forms.text, &cm);
+            w.sync(&Phase::Ready, &ups, false, &env.text, &forms);
+            (
+                w.list_rect(),
+                widths(&w),
+                w.form.rect("close").unwrap(),
+                w.version,
+            )
+        };
+        let (_, small, at, version) = fit(0, 0);
+        assert!(small[1] < version, "the version is cut at first");
+        let (list, wide, close, _) = fit(400, 200);
+        assert_eq!(
+            (list.width, list.height),
+            (LIST.width + 400, LIST.height + 200)
+        );
+        assert_eq!(wide[1], version, "the version shows whole");
+        assert_eq!(wide[0], small[0] + 400 - (version - small[1]));
+        assert_eq!(wide[2], small[2]);
+        assert_eq!((close.x, close.y), (at.x + 400, at.y + 200));
+        assert_eq!(fit(0, 0).1, small, "and back");
     }
 
     #[test]
