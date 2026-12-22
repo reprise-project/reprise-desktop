@@ -2424,6 +2424,78 @@ fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
+#[test]
+fn a_shortcut_to_a_file_that_is_gone_says_so() {
+    use reprisefs::program::Confirm;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let file = crate::harness::scratch().join("gone-without-entry.AppImage");
+    h.state.open_document(&file, None, Confirm::Ask, false);
+    assert!(last_box(&h).contains("the file is not there"));
+    assert_eq!(asked(&h), [crate::dialog::Outcome::Close]);
+    assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+}
+
+/// Quick Launch buttons and desktop icons outlive the program they start.
+#[test]
+fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
+    use crate::dialog::{Outcome, Pin};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("gone-pins");
+    let quick = dir.join("quick");
+    std::fs::create_dir_all(&quick).unwrap();
+    let (program, file) = (dir.join("zilla"), dir.join("Tool.AppImage"));
+    let text = |name: &str, exec: &str| {
+        format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n")
+    };
+    let zilla = text("Zilla", &format!("{} --go", program.display()));
+    std::fs::write(quick.join("a.desktop"), zilla).unwrap();
+    let tool = text("Tool", &format!("xdg-open {}", file.display()));
+    std::fs::write(quick.join("b.desktop"), tool).unwrap();
+    h.state.quicklaunch = crate::quicklaunch::scan(&quick, "foot").items;
+
+    for (button, name, says) in [
+        (0, "a", "the program is not there"),
+        (1, "b", "Tool.AppImage"),
+    ] {
+        h.state.run_quick(button);
+        assert!(last_box(&h).contains(says), "{}", last_box(&h));
+        assert!(last_box(&h).ends_with("remove this button?"));
+        let pin = Pin::Button(format!("{name}.desktop"));
+        assert_eq!(asked(&h), [Outcome::RemovePin(pin), Outcome::Close]);
+        let d = &h.state.dialogs.views.last().unwrap().dialog;
+        assert!(d.message_buttons()[1].2, "Enter cancels");
+        h.state.dismiss_dialog();
+    }
+    assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+
+    std::fs::write(&program, "").unwrap();
+    h.state.run_quick(0);
+    assert!(h.state.dialogs.views.is_empty());
+    assert_eq!(crate::spawn::recorded().len(), 1, "back after an update");
+
+    crate::fsjobs::setup(&mut h.state);
+    h.state.fsjobs.hold_start_threads(true);
+    h.state.run_quick(0);
+    assert_eq!(crate::spawn::recorded().len(), 2, "every thread is busy");
+    h.state.fsjobs.hold_start_threads(false);
+    h.state.fsjobs.refuse_threads = true;
+    h.state.run_quick(0);
+    assert_eq!(crate::spawn::recorded().len(), 3, "no thread starts");
+}
+
+#[test]
+fn a_box_about_a_program_shows_its_name_as_one_short_line() {
+    let name = format!("Zilla\n\u{202e}{}", "x".repeat(200));
+    let pin = crate::dialog::Pin::Button("a.desktop".into());
+    let d = crate::dialog::Dialog::ask_remove_pin(&name, &reprisefs::apps::Gone::Program, pin);
+    assert_eq!(d.title, format!("Zilla{}", "x".repeat(75)));
+    assert!(d.text.contains(&d.title) && !d.text.contains(&"x".repeat(76)));
+}
+
 /// A `.desktop` symlink to a program entry is refused with a box that says why, and Allow
 /// Launching on it changes neither the link nor its target.
 #[test]

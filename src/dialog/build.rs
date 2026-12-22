@@ -38,6 +38,14 @@ impl TemplateBox {
     }
 }
 
+/// The most characters of a program's name a box shows.
+const PROGRAM_NAME_MAX: usize = 80;
+
+/// A program's `name`, its entry's `Name=`, as a box shows it.
+pub fn shown_program(name: &str) -> String {
+    reprisefs::names::shown_line(name, PROGRAM_NAME_MAX)
+}
+
 /// A message box titled `title` with the theme icon `icon`: `t` with its buttons answering
 /// `answers`, left to right.
 pub(super) fn message(
@@ -533,6 +541,43 @@ impl Dialog {
             t,
             answers,
         )
+    }
+
+    /// The error for the file at `path`, which was to be opened and is gone.
+    pub fn file_gone(path: &std::path::Path) -> Dialog {
+        let file = path.file_name().unwrap_or(path.as_os_str());
+        let file = reprisefs::names::shown_line(&file.to_string_lossy(), usize::MAX);
+        let text = tr!("dlg-file-gone", file = file.as_str());
+        Dialog::error(&reprisefs::program::ask_title(), text)
+    }
+
+    /// The question on a click on `pin`, shown as `name`, which has nothing left to start: Remove
+    /// takes it away, Cancel, the default, leaves it.
+    pub fn ask_remove_pin(name: &str, gone: &reprisefs::apps::Gone, pin: Pin) -> Dialog {
+        let name = shown_program(name);
+        let pinned = match pin {
+            Pin::Button(_) => "button",
+            Pin::Icon(_) => "icon",
+        };
+        let text = match gone {
+            reprisefs::apps::Gone::Program => {
+                tr!("dlg-pin-program-gone", name = name.as_str(), pin = pinned)
+            }
+            reprisefs::apps::Gone::File(file) => {
+                let file = file.file_name().unwrap_or_default().to_string_lossy();
+                let file = reprisefs::names::shown_line(&file, usize::MAX);
+                tr!(
+                    "dlg-pin-file-gone",
+                    name = name.as_str(),
+                    file = file,
+                    pin = pinned
+                )
+            }
+        };
+        let buttons = vec![tr!("dlg-pin-remove"), kit_tr!("cancel")];
+        let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
+        let answers = vec![Outcome::RemovePin(pin), Outcome::Close];
+        message(name, Some("dialog-warning"), t, answers)
     }
 
     /// The run question `asked` about `path`, its buttons answering `answers`.

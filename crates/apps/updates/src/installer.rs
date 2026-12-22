@@ -952,6 +952,10 @@ fn copy_parent(file: &Path) -> PathBuf {
 /// by a dismissed password prompt or a source to name first.
 fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
     let conn = zbus::block_on(Connection::system()).ok();
+    let removes = match &target {
+        Target::Uninstall(file) => Some(file.clone()),
+        Target::Install(_) => None,
+    };
     // `_copy` lives until the job ends: the plan installs it.
     let (found, mut plan, verb, _copy) = match &target {
         Target::Uninstall(file) => {
@@ -987,7 +991,11 @@ fn work(target: Target, go: Receiver<()>, poster: Poster, stop: Arc<Mutex<Stoppe
         if plan.adds_sources(verb) && before.is_none() {
             before = flatpak::sources().ok();
         }
+        let copies = removes.as_deref().and_then(reprisefs::apps::Copies::of);
         let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
+        if let (Ok(_), Some(copies)) = (&ended, copies) {
+            copies.remove();
+        }
         if let (Err(_), Some(before)) = (&ended, &before) {
             let now = flatpak::sources().unwrap_or_default();
             poster.post(Msg::Added(added_hosts(before, &now)));

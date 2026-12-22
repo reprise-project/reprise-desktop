@@ -42,7 +42,8 @@ pub struct FsJobs {
     files: Pool,
     /// Actions asked for by hand, apart from `files` so neither starves the other.
     actions: Pool,
-    /// Starts Explorer asked for, which wait on the program's and its folder's mount.
+    /// Starts Explorer asked for and checks of a pin's program, which wait on the program's and its
+    /// folder's mount.
     starts: Pool,
     /// Starts in a working folder ([`State::spawn_in_folder`]) and autostart's restarts, apart
     /// from `starts` so a folder on a mount that does not answer leaves Explorer's starts their
@@ -115,6 +116,11 @@ impl FsJobs {
 
     pub fn start_wait(&self) -> Duration {
         self.start_wait.unwrap_or(START_WAIT)
+    }
+
+    /// Whether a start job would run at once.
+    pub fn has_start_thread(&self) -> bool {
+        self.starts.running.load(Ordering::Acquire) < MAX_THREADS
     }
 
     pub fn drop_wait(&self) -> Duration {

@@ -752,6 +752,15 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::ask_remove_from_start(tool.clone()),
         ),
         (
+            "ask_remove_pin",
+            Dialog::ask_remove_pin(
+                "Tool",
+                &reprisefs::apps::Gone::Program,
+                crate::dialog::Pin::Button("tool.desktop".into()),
+            ),
+        ),
+        ("file_gone", Dialog::file_gone(&tool)),
+        (
             "ask_launcher",
             Dialog::ask_launcher(tool.clone(), &calc_launcher(), text, px, u),
         ),
@@ -1269,6 +1278,8 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_allow",
         "ask_mount",
         "ask_remove_from_start",
+        "ask_remove_pin",
+        "file_gone",
         "ask_launcher",
         "ask_undo_erase",
         "error",
