@@ -1,5 +1,5 @@
 //! The snap side: refreshes snapd has waiting, read from and run through its REST API on
-//! `/run/snapd.socket`. snapd asks polkit for the refresh itself.
+//! `/run/snapd.socket`, and the removal of a snap. snapd asks polkit for either itself.
 //!
 //! Each request is one HTTP/1.0 exchange (the reply runs to the connection's end, never
 //! chunked) with a timeout on every read and write. A refresh is an async change, followed by
@@ -424,6 +424,73 @@ fn install_on(
             .and_then(|label| snaps.iter().find(|u| u.id == label))
             .map(|u| tr!("install-updating", name = u.name.as_str()));
         progress(change.fraction(), line);
+    })
+}
+
+/// An installed snap as snapd describes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    pub version: String,
+    /// Its size on disk, in bytes.
+    pub size: Option<u64>,
+    pub publisher: String,
+}
+
+#[derive(Deserialize)]
+struct Details {
+    #[serde(default)]
+    version: String,
+    #[serde(default, rename = "installed-size")]
+    size: Option<u64>,
+    #[serde(default)]
+    publisher: Publisher,
+}
+
+fn parse_info(body: &[u8]) -> Result<Info, Error> {
+    let d: Details = result(envelope(body)?)?;
+    Ok(Info {
+        version: d.version,
+        size: d.size,
+        publisher: match d.publisher.display_name.is_empty() {
+            true => d.publisher.username,
+            false => d.publisher.display_name,
+        },
+    })
+}
+
+/// What is installed of snap `name` ([`reprisefs::software::snap_name`]).
+pub fn info(name: &str) -> Result<Info, Error> {
+    let path = format!("/v2/snaps/{name}");
+    let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Error::Failed)?;
+    parse_info(&body)
+}
+
+/// Remove snap `name`; snapd asks for a password through polkit. An answer after this gave up
+/// waiting still removes it, so it waits as long as a prompt may stand.
+pub fn remove(name: &str, progress: crate::packagekit::Progress<'_>) -> Result<(), Error> {
+    remove_on(Path::new(SOCKET), LATE_ASK, name, progress)
+}
+
+fn remove_on(
+    socket: &Path,
+    ask_timeout: Duration,
+    name: &str,
+    progress: crate::packagekit::Progress<'_>,
+) -> Result<(), Error> {
+    let path = format!("/v2/snaps/{name}");
+    progress(None, Some(tr!("snap-remove-asking")));
+    let ask = Some(br#"{"action":"remove"}"#.as_slice());
+    let body = send(socket, "POST", &path, ask, ask_timeout).map_err(|e| {
+        Error::Failed(match timed_out(&e) {
+            true => tr!("snap-remove-unanswered"),
+            false => unreachable(e),
+        })
+    })?;
+    let Some(id) = parse_started(&body)? else {
+        return Ok(());
+    };
+    follow(socket, &id, &mut |change| {
+        progress(change.fraction(), Some(tr!("step-remove", name = name)));
     })
 }
 
