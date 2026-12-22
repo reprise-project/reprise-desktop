@@ -6094,6 +6094,7 @@ dependencies = [
  "repriseconfine",
  "reprisekit",
  "reprisexdg",
+ "roxmltree",
  "rustc-hash",
  "serde",
  "serde_json",

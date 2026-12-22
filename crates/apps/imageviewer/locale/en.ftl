@@ -75,18 +75,23 @@ title-save-as = Save As
 save-button = &Save
 replace = { $path } already exists.
     Do you want to replace it?
-# Save As onto the picture it was opened on, saying what is lost: $why by coding it again, $lost of
-# what the file says about the picture.
+# Save As onto the picture it was opened on, saying what is lost: $why by coding it again, $lost and
+# $text of what the file says about the picture. $text is a title, keywords and the like that
+# programs keep in the file.
 replace-shown =
     { $name } is the picture shown. { $why ->
         [animated] Saving over it keeps only the frame shown.
         [jpeg] Saving it again as a JPEG lowers its quality.
         [white] Saving over it as a BMP draws its transparency on white.
-       *[other] Saving over it keeps 8 bits a channel and drops details such as text.
+       *[other] Saving over it keeps 8 bits a channel and drops details such as its print size.
     }{ $lost ->
         [profile] { " " }Its color profile is dropped.
         [exif] { " " }Its Exif is dropped.
         [both] { " " }Its color profile and its Exif are dropped.
+       *[none] { "" }
+    }{ $text ->
+        [part] { " " }Some of its text is dropped.
+        [all] { " " }Its text, such as a title or keywords, is dropped.
        *[none] { "" }
     }
     Do you want to replace it?

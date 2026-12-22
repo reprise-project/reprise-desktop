@@ -4,7 +4,10 @@
 use crate::bitmap::{Bitmap, TRANSPARENT, over};
 use crate::history::History;
 use crate::shapes::{self, BoxShape, Brush, Pts, Spray, Tip};
+use reprisefs::exif::{Fate, Lost};
 use reprisefs::icc::Embedded;
+use reprisefs::phototext::PhotoText;
+use reprisefs::stillfile::Still;
 use reprisekit::raster::Rect;
 
 pub type P = (i32, i32);
@@ -166,11 +169,24 @@ struct Curve {
     ink: Ink,
 }
 
+/// What the file a picture was opened from says about it that a save may lose, besides
+/// [`Doc::text`].
+#[derive(Clone, Copy, Debug)]
+pub struct Untold {
+    pub exif: Fate,
+    /// It states a color profile no save carries.
+    pub profile: bool,
+}
+
 #[derive(Debug)]
 pub struct Doc {
     pub img: Bitmap,
     /// The Exif TIFF of the file the picture was opened from, without what can hold a picture.
     pub exif: Option<Vec<u8>>,
+    /// What that file says about the picture in words.
+    pub text: PhotoText,
+    /// What a save over that file loses, until the person was told; None from then on.
+    pub untold: Option<Untold>,
     /// The color profile of the file the picture was opened from, which what is drawn or pasted
     /// takes on.
     pub profile: Embedded,
@@ -203,10 +219,24 @@ pub struct Doc {
 const CLOSE_PX: i32 = 3;
 
 impl Doc {
+    /// What a save coded `how` over the file the picture was opened from loses of what it says
+    /// about the picture, while the person was not told.
+    pub fn untold_loss(&self, how: &Still) -> Option<Lost> {
+        let untold = self.untold?;
+        let lost = Lost {
+            profile: untold.profile || *how == Still::Bmp && self.profile.rgb().is_some(),
+            exif: untold.exif.lost_in(how),
+            text: self.text.lost_in(how),
+        };
+        (lost != Lost::default()).then_some(lost)
+    }
+
     pub fn new(img: Bitmap) -> Doc {
         Doc {
             img,
             exif: None,
+            text: PhotoText::default(),
+            untold: None,
             profile: Embedded::None,
             hist: History::default(),
             primary: crate::bitmap::BLACK,

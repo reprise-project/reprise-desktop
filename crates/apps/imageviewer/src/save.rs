@@ -15,8 +15,10 @@ use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
 use reprisefs::exif;
 pub use reprisefs::exif::Fate as ExifFate;
+use reprisefs::exif::Lost;
 use reprisefs::icc::Embedded;
 use reprisefs::orient::{self, Orient};
+use reprisefs::phototext::PhotoText;
 pub use reprisefs::pngturn::Over;
 use reprisefs::pngturn::{self, Encoder, Stuck, encode_rgba};
 use reprisefs::stillfile::{self, Coded, Pixels, Still};
@@ -102,6 +104,7 @@ pub(crate) struct Shown {
     fingerprint: u64,
     animated: bool,
     exif: ExifFate,
+    text: Arc<PhotoText>,
     /// The color profile `frame` is in.
     profile: Embedded,
     profile_lost: bool,
@@ -241,8 +244,9 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
 /// file changed after it opened, its picture as it is now is written, or nothing when it is to be
 /// cropped: the frame was put on another picture. A crop also writes nothing when the file cannot
 /// be read, as it may go over it and its Exif would be gone. The color profile the pixels are in
-/// goes along, and the file's Exif, set to upright, where `how` can hold them; a cropped picture's
-/// Exif without what can hold a picture of what was cut off.
+/// goes along, and the file's Exif, set to upright, and its words ([`PhotoText`]) where `how` can
+/// hold them; a cropped picture's Exif without what can hold a picture of what was cut off. So does
+/// what the file's Properties say about it.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
@@ -297,8 +301,14 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         Some(_) => cut.as_deref(),
         None => tiff,
     };
-    let bytes = exif::carried(coded.bytes, how, tiff, img.dimensions());
+    let text = file.as_deref().map(PhotoText::of);
+    let text = text.as_ref().unwrap_or(&from.text);
+    let bytes = text.carried(coded.bytes, how);
+    let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
+    if *to != from.path {
+        reprisefs::meta::carry_summary(&from.path, to);
+    }
     Ok(Saved::As {
         profile_refused: coded.profile_refused,
     })
@@ -352,6 +362,7 @@ impl Viewer {
             fingerprint: p.fingerprint,
             animated: p.animated_file,
             exif: p.exif,
+            text: p.text.clone(),
             profile: p.profile.clone(),
             profile_lost: p.profile_lost,
             by: Orient::turns(self.view.turns),
@@ -419,29 +430,24 @@ impl Viewer {
             true => {
                 let alpha = s.from.frame.pixels.iter().any(|p| p >> 24 != 0xff);
                 let bmp = how == Still::Bmp;
-                let exif_lost = match s.from.exif {
-                    ExifFate::None => false,
-                    ExifFate::Kept => bmp,
-                    ExifFate::Lost => true,
+                let lost = Lost {
+                    profile: s.from.profile_lost || (bmp && s.from.profile.rgb().is_some()),
+                    exif: s.from.exif.lost_in(&how),
+                    text: s.from.text.lost_in(&how),
                 };
-                let profile_lost = s.from.profile_lost || (bmp && s.from.profile.rgb().is_some());
                 let why = match how {
                     _ if s.from.animated => "animated",
                     Still::Jpg(_) => "jpeg",
                     Still::Bmp if alpha => "white",
                     _ => "other",
                 };
-                let lost = match (profile_lost, exif_lost) {
-                    (true, true) => "both",
-                    (true, false) => "profile",
-                    (false, true) => "exif",
-                    (false, false) => "none",
-                };
+                let (lost, text) = lost.selectors();
                 tr!(
                     "replace-shown",
                     name = reprisefs::bincap::label(&path),
                     why = why,
-                    lost = lost
+                    lost = lost,
+                    text = text
                 )
             }
             false => tr!("replace", path = path.display().to_string()),

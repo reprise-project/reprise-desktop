@@ -1,8 +1,9 @@
 //! A picture file's Exif: found in a JPEG, PNG or JPEG XL and put into a copy coded again. The
 //! TIFF it holds is read and changed by [`crate::orient`].
 
-use crate::imagesize::JXL_CONTAINER;
+use crate::imagesize::{JXL_CONTAINER, boxes};
 use crate::orient;
+use crate::phototext::Loss;
 use crate::pngturn::{chunk, is_png, png_exif, with_chunks};
 use crate::stillfile::Still;
 
@@ -30,6 +31,41 @@ impl Fate {
             Some(_) => Fate::Lost,
         }
     }
+
+    /// Whether a copy coded `how` lacks Exif the file holds.
+    pub fn lost_in(self, how: &Still) -> bool {
+        match self {
+            Fate::None => false,
+            Fate::Kept => *how == Still::Bmp,
+            Fate::Lost => true,
+        }
+    }
+}
+
+/// What a copy of a picture file lacks of what the file says about the picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lost {
+    pub profile: bool,
+    pub exif: bool,
+    pub text: Loss,
+}
+
+impl Lost {
+    /// The `$lost` (color profile and Exif) and `$text` selectors of the message that words it.
+    pub fn selectors(self) -> (&'static str, &'static str) {
+        let lost = match (self.profile, self.exif) {
+            (true, true) => "both",
+            (true, false) => "profile",
+            (false, true) => "exif",
+            (false, false) => "none",
+        };
+        let text = match self.text {
+            Loss::None => "none",
+            Loss::Part => "part",
+            Loss::All => "all",
+        };
+        (lost, text)
+    }
 }
 
 /// The Exif TIFF `file` holds: a JPEG's first Exif segment, a PNG's first eXIf chunk or a JPEG
@@ -42,28 +78,37 @@ fn find(file: &[u8]) -> Option<Result<&[u8], ()>> {
     if is_png(file) {
         return png_exif(file);
     }
-    let mut rest = file.strip_prefix(JXL_CONTAINER)?;
-    while let Some(head) = rest.first_chunk::<8>() {
-        let (at, len) = match u32::from_be_bytes(head[..4].try_into().expect("4 bytes")) {
-            0 => (8, rest.len()),
-            1 => (
-                16,
-                usize::try_from(u64::from_be_bytes(*rest.get(8..16)?.first_chunk()?)).ok()?,
-            ),
-            len => (8, len as usize),
-        };
-        let body = rest.get(at..len)?;
-        if head[4..] == *b"Exif" {
-            let skip = body.first_chunk().map(|b| u32::from_be_bytes(*b) as usize);
-            let tiff = skip.and_then(|s| body.get(s.checked_add(4)?..));
-            return Some(tiff.filter(|t| t.len() <= MOST).ok_or(()));
-        }
-        if head[4..] == *b"brob" && body.starts_with(b"Exif") {
-            return Some(Err(()));
-        }
-        rest = &rest[len..];
+    let body = match jxl_box(file, *b"Exif")? {
+        Ok(body) => body,
+        Err(()) => return Some(Err(())),
+    };
+    let skip = body.first_chunk().map(|b| u32::from_be_bytes(*b) as usize);
+    let tiff = skip.and_then(|s| body.get(s.checked_add(4)?..));
+    Some(tiff.filter(|t| t.len() <= MOST).ok_or(()))
+}
+
+/// What the first box `kind` of a JPEG XL container `file` holds; Err for a compressed one.
+pub(crate) fn jxl_box(file: &[u8], kind: [u8; 4]) -> Option<Result<&[u8], ()>> {
+    boxes(file.strip_prefix(JXL_CONTAINER)?).find_map(|(k, body)| match &k {
+        _ if k == kind => Some(Ok(body)),
+        b"brob" if body.starts_with(&kind) => Some(Err(())),
+        _ => None,
+    })
+}
+
+/// The boxes a JPEG XL container put around a codestream here starts with.
+const JXL_START: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n\0\0\0\x14ftypjxl \0\0\0\0jxl ";
+
+/// The JPEG XL `bytes`, a codestream or a container this made, with a box `kind` of `body` ahead
+/// of its codestream.
+pub(crate) fn with_jxl_box(bytes: &[u8], kind: [u8; 4], body: &[u8]) -> Option<Vec<u8>> {
+    let len = u32::try_from(8 + body.len()).ok()?.to_be_bytes();
+    if let Some(rest) = bytes.strip_prefix(JXL_START) {
+        return Some([JXL_START, &len, &kind, body, rest].concat());
     }
-    None
+    let code = u32::try_from(8 + bytes.len()).unwrap_or(0).to_be_bytes();
+    let bare = bytes.starts_with(&[0xff, 0x0a]);
+    bare.then(|| [JXL_START, &len, &kind, body, &code, b"jxlc", bytes].concat())
 }
 
 /// The Exif TIFF `file` holds, when it can be read ([`find`]).
@@ -78,24 +123,8 @@ pub fn with_exif(bytes: &[u8], how: &Still, tiff: &[u8]) -> Option<Vec<u8>> {
     match how {
         Still::Jpg(_) => orient::with_segment(bytes, &orient::exif_app1(tiff)?),
         Still::Png(_) => with_chunks(bytes, &[chunk(*b"eXIf", tiff)?]),
-        Still::Jxl(_) if bytes.starts_with(&[0xff, 0x0a]) => {
-            let exif = u32::try_from(12 + tiff.len()).ok()?;
-            let codestream = u32::try_from(8 + bytes.len()).unwrap_or(0);
-            Some(
-                [
-                    JXL_CONTAINER,
-                    b"\0\0\0\x14ftypjxl \0\0\0\0jxl ",
-                    &exif.to_be_bytes(),
-                    b"Exif\0\0\0\0",
-                    tiff,
-                    &codestream.to_be_bytes(),
-                    b"jxlc",
-                    bytes,
-                ]
-                .concat(),
-            )
-        }
-        Still::Jxl(_) | Still::Bmp => None,
+        Still::Jxl(_) => with_jxl_box(bytes, *b"Exif", &[&[0; 4], tiff].concat()),
+        Still::Bmp => None,
     }
 }
 

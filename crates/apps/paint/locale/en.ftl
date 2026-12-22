@@ -278,6 +278,21 @@ recycled-name = { $name } (recovered)
 recycle-failed = The unsaved picture { $name } could not go to the Recycle Bin: { $error }. Paint keeps it and offers it again at the next start.
 overwrite = { $path } already exists.
     Do you want to replace it?
+# Before the first save over the file the picture was opened from, when the save loses some of what
+# the file says about the picture. $text is a title, keywords and the like that programs keep in the
+# file.
+save-loses =
+    Paint cannot keep all that { $name } says about the picture.{ $lost ->
+        [profile] { " " }Its color profile is dropped.
+        [exif] { " " }Its Exif is dropped.
+        [both] { " " }Its color profile and its Exif are dropped.
+       *[none] { "" }
+    }{ $text ->
+        [part] { " " }Some of its text is dropped.
+        [all] { " " }Its text, such as a title or keywords, is dropped.
+       *[none] { "" }
+    }
+    Do you want to save it?
 open-failed = Paint cannot read this file.
     { $path }
     { $error }

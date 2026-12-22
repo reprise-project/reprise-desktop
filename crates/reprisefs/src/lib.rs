@@ -65,6 +65,7 @@ pub mod netspeed;
 pub mod newshortcut;
 pub mod ops;
 pub mod orient;
+pub mod phototext;
 pub mod pictures;
 pub mod pins;
 pub mod pipe;

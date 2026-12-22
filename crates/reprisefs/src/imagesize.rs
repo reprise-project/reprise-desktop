@@ -422,7 +422,7 @@ fn heif(head: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// The ISOBMFF boxes in `b` end to end, each one's type and body, up to one cut short.
-fn boxes(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+pub(crate) fn boxes(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     let mut at = 0usize;
     std::iter::from_fn(move || {
         let kind = bytes::<4>(b, at.checked_add(4)?)?;

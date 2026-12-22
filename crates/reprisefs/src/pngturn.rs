@@ -161,6 +161,46 @@ pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
     Some(if read { Ok(c.data) } else { Err(()) })
 }
 
+/// The words in a PNG's text chunks.
+pub(crate) struct Texts<'a> {
+    /// Its XMP; Err for one that is compressed or has a wrong CRC.
+    pub xmp: Option<Result<&'a [u8], ()>>,
+    /// It has text besides the XMP.
+    pub others: bool,
+}
+
+const XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
+
+pub(crate) fn texts(file: &[u8]) -> Texts<'_> {
+    let mut out = Texts {
+        xmp: None,
+        others: false,
+    };
+    let kinds = [*b"tEXt", *b"zTXt", *b"iTXt"];
+    for c in (Chunks::of(file).into_iter().flatten()).filter(|c| kinds.contains(&c.kind)) {
+        let packet = c.data.strip_prefix(XMP_KEYWORD);
+        if packet.is_none() || out.xmp.is_some() {
+            // The program that wrote the file is no word of the picture's.
+            out.others |= !c.data.starts_with(b"Software\0");
+            continue;
+        }
+        // Not compressed, then a language and a translated keyword, each up to a NUL.
+        out.xmp = Some(match packet {
+            Some([0, _, rest @ ..]) if c.kind == *b"iTXt" && c.sound() => {
+                rest.splitn(3, |&b| b == 0).nth(2).ok_or(())
+            }
+            _ => Err(()),
+        });
+    }
+    out
+}
+
+/// `png` with the XMP `packet` in an iTXt chunk.
+pub(crate) fn with_xmp(png: &[u8], packet: &str) -> Option<Vec<u8>> {
+    let data = [XMP_KEYWORD, b"\0\0\0\0", packet.as_bytes()].concat();
+    with_chunks(png, &[chunk(*b"iTXt", &data)?])
+}
+
 /// Whether PNG `file`'s first eXIf comes before its first IDAT: decoders read the facing the
 /// screen shows only from there.
 fn exif_shown(file: &[u8]) -> bool {

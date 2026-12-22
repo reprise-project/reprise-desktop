@@ -2,12 +2,13 @@
 //! and BMP save through `reprisefs::stillfile`.
 
 use crate::bitmap::Bitmap;
-use crate::doc::Doc;
+use crate::doc::{Doc, Untold};
 use crate::files::Encoder;
-use repriseapp::decode::{Budget, Decoders, Unread};
+use repriseapp::decode::{self, Budget, Decoders, Unread};
 use reprisefs::exif;
 use reprisefs::icc::Embedded;
 use reprisefs::orient;
+use reprisefs::phototext::PhotoText;
 use reprisefs::stillfile::{self, Coded, Pixels, Still};
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -39,7 +40,8 @@ fn unread(why: Unread) -> String {
 }
 
 /// The picture in the regular file `path`, to edit: a save of it carries the file's color profile,
-/// and its Exif but for what can hold the picture as it was ([`orient::without_pictures`]).
+/// its Exif but for what can hold the picture as it was ([`orient::without_pictures`]) and its
+/// words.
 pub fn open(path: &Path) -> Result<Doc, String> {
     let bytes = read(path)?;
     let d = Decoders::default_set()
@@ -48,6 +50,11 @@ pub fn open(path: &Path) -> Result<Doc, String> {
     let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
     doc.profile = d.profile;
     doc.exif = exif::tiff_of(&bytes).and_then(orient::without_pictures);
+    doc.text = PhotoText::of(&bytes);
+    doc.untold = Some(Untold {
+        exif: exif::Fate::of(&bytes),
+        profile: decode::profile_lost(&bytes, &doc.profile),
+    });
     Ok(doc)
 }
 
@@ -80,18 +87,40 @@ pub fn encode(img: &Bitmap, how: &Still, profile: Option<&[u8]>) -> Result<Coded
     encoded.map_err(|e| e.to_string())
 }
 
-/// `img` encoded `how` by `encode`, carrying the color `profile` and `exif` where that type can
-/// hold them, the Exif set to say the picture is upright at its size as it is.
+/// What a picture's file says about it, for a save to carry.
+#[derive(Clone, Debug, Default)]
+pub struct Said {
+    exif: Option<Vec<u8>>,
+    text: PhotoText,
+    profile: Embedded,
+}
+
+impl Said {
+    pub fn of(doc: &Doc) -> Said {
+        Said {
+            exif: doc.exif.clone(),
+            text: doc.text.clone(),
+            profile: doc.profile.clone(),
+        }
+    }
+}
+
+/// `img` encoded `how` by `encode`, carrying what was `said` of it where that type can hold it, the
+/// Exif set to say the picture is upright at its size as it is.
 pub fn encode_with(
     img: &Bitmap,
     how: &Still,
-    exif: Option<&[u8]>,
-    profile: &Embedded,
+    said: &Said,
     encode: Encoder,
 ) -> Result<Coded, String> {
     let size = (img.w as u32, img.h as u32);
-    encode(img, how, profile.rgb()).map(|coded| Coded {
-        bytes: exif::carried(coded.bytes, how, exif, size),
+    encode(img, how, said.profile.rgb()).map(|coded| Coded {
+        bytes: exif::carried(
+            said.text.carried(coded.bytes, how),
+            how,
+            said.exif.as_deref(),
+            size,
+        ),
         ..coded
     })
 }

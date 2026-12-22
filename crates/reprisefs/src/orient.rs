@@ -97,7 +97,7 @@ pub fn is_jpeg(bytes: &[u8]) -> bool {
 }
 
 const EXIF: &[u8] = b"Exif\0\0";
-const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+pub(crate) const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 
 /// A segment ahead of a JPEG's first scan: its marker, the offset of its `FF`, and its body.
 struct Segment {
@@ -771,6 +771,16 @@ pub fn jpeg_exif(jpeg: &[u8]) -> Option<&[u8]> {
     tiff
 }
 
+/// The marker and body of each segment of `jpeg` ahead of its first scan.
+pub(crate) fn segment_bodies(jpeg: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
+    let mut out = Vec::new();
+    walk_segments(jpeg, |s| {
+        out.push((s.marker, &jpeg[s.body]));
+        false
+    });
+    out.into_iter()
+}
+
 /// Whether a segment of `jpeg` ahead of its first scan holds a part of an ICC profile.
 pub(crate) fn states_profile(jpeg: &[u8]) -> bool {
     let mut stated = false;
@@ -885,8 +895,14 @@ pub fn without_pictures(tiff: &[u8]) -> Option<Vec<u8>> {
 
 /// An APP1 Exif segment holding `tiff`; None when it passes a segment's 64 KiB.
 pub fn exif_app1(tiff: &[u8]) -> Option<Vec<u8>> {
-    let len = u16::try_from(2 + EXIF.len() + tiff.len()).ok()?;
-    Some([&[0xff, 0xe1][..], &len.to_be_bytes(), EXIF, tiff].concat())
+    segment(0xe1, EXIF, tiff)
+}
+
+/// A segment `marker` of `body`, told from others of its marker by `id`; None when it passes a
+/// segment's 64 KiB.
+pub(crate) fn segment(marker: u8, id: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(2 + id.len() + body.len()).ok()?;
+    Some([&[0xff, marker][..], &len.to_be_bytes(), id, body].concat())
 }
 
 /// `jpeg` with the segment `seg` put in after its JFIF header.
