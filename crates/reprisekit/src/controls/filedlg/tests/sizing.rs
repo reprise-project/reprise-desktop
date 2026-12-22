@@ -1,12 +1,12 @@
 use super::*;
 
 #[test]
-fn set_size_keeps_the_opening_width_and_takes_the_height() {
+fn set_size_takes_a_client_smaller_and_larger_than_the_opening_one() {
     let mut d = with_extra();
     let min = d.min_client();
     assert_eq!(d.client(), min);
     d.set_size((100, 100));
-    assert_eq!(d.client(), (min.0, 100));
+    assert_eq!(d.client(), (100, 100));
     d.set_size((min.0 + 168, min.1 + 55));
     assert_eq!(d.client(), (min.0 + 168, min.1 + 55));
 }
@@ -90,7 +90,9 @@ fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     );
     assert_eq!(lay.cancel.y, base.cancel.y - dy);
     assert!(lay.grip.bottom() <= 396, "grip at {:?}", lay.grip);
-    let hit = d.hit(&t, 11, fitted, FIELD_X + 5, EXTRA_Y + 20 - dy + 5);
+    let field_x = FIELD_X + cm.scroll;
+    assert_eq!(lay.filename.x, field_x, "right of the wider places bar");
+    let hit = d.hit(&t, 11, fitted, field_x + 5, EXTRA_Y + 20 - dy + 5);
     assert!(
         matches!(hit, Some(Hit::Extra(h)) if h.item == 1),
         "got {hit:?}"
@@ -646,4 +648,91 @@ fn a_long_accept_label_widens_both_buttons_and_narrows_the_fields() {
     assert_eq!((lay.accept.width, lay.cancel.width), (w, w));
     assert_eq!(lay.accept.right(), CLIENT.0 - MARGIN);
     assert_eq!(lay.filename.right(), lay.accept.x - FIELD_BUTTON_GAP);
+}
+
+/// Open, Save As and Select Folder keep every part inside the client on a 1024x768, an 800x600
+/// and a 640x480 screen at text up to 200%, less a taskbar and the window's frame, with two extra
+/// rows (one on the smallest), and with more places than the bar shows.
+#[test]
+fn every_file_dialog_fits_a_small_screen_with_large_text_under_every_interface() {
+    let filters = ["Text Documents (*.txt)", "All Files (*.*)"];
+    let over = crate::interfaces::overflows(|_, theme, text| {
+        let mut over = Vec::new();
+        for (sw, sh) in [(1024, 768), (800, 600), (640, 480)] {
+            let client = (sw - 8, sh - theme.text.len(40));
+            for (name, mode) in [
+                ("Open", DlgMode::Open),
+                ("Save", DlgMode::Save),
+                ("Folder", DlgMode::Folder),
+            ] {
+                let filters: &[&str] = if mode == DlgMode::Folder {
+                    &[]
+                } else {
+                    &filters
+                };
+                let mut d = long_inputs(mode, name, "Reports", filters);
+                let x = ROW_LABEL_X;
+                let label = form::Item::label_at("l", x, EXTRA_Y + 3, FIELD_X - x, "Encoding:");
+                let field = Rect::new(FIELD_X, EXTRA_Y, field_w(CLIENT.0), 21);
+                let combo = form::Control::Combo(Combo::new(&["UTF-8"], 0, 1));
+                let mut wide = form::Item::check("wide", FIELD_X, EXTRA_Y + 26, "Keep the dates");
+                wide.rect.width = extra_w(CLIENT.0);
+                let mut rows = vec![label, form::Item::new("encoding", field, combo)];
+                let one_row = sh == 480;
+                if !one_row {
+                    rows.push(wide);
+                }
+                d.set_extra(form::Form::new(rows), if one_row { 26 } else { 48 });
+                d.follow_look(&theme.paint());
+                d.set_text(theme.text);
+                let open = d.open_client();
+                d.set_size((open.0.min(client.0), open.1.min(client.1)));
+                for (part, by) in d.overflows(text, theme.fonts.size_px) {
+                    over.push((format!("{name} on {sw}x{sh}"), part, by));
+                }
+            }
+        }
+        over
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+/// At 200% text: on 1024x768 and 800x600 the view gives way and the places bar stays; in a
+/// client narrower still the bar goes, the view and the rows take its room and Tab passes it.
+#[test]
+fn the_view_gives_way_before_the_places_bar() {
+    let t = text();
+    let u = TextUnits::new(22, 11);
+    let cm = ControlMetrics::CLASSIC.grown(u);
+    let cs = ColorScheme::default();
+    let mut d = with_extra();
+    six_places(&mut d);
+    d.drawn_with(&Paint {
+        text: u,
+        ..classic_paint(&cs, 1)
+    });
+    d.set_text(u);
+    let at = |d: &mut FileDlg, w: i32| {
+        d.set_size((w, 700));
+        d.layout(&t, 22, Rect::new(0, 0, w, 700), &cm)
+    };
+    let full = at(&mut d, 2 * CLIENT.0).shell.frame.width;
+    for w in [1016, 792] {
+        let lay = at(&mut d, w);
+        assert_eq!(lay.places.width, 2 * placesbar::WIDTH + cm.scroll);
+        assert_eq!(lay.shell.frame.width, full - (2 * CLIENT.0 - w));
+        assert_eq!(lay.accept.right(), w - 2 * MARGIN);
+    }
+    d.focus = Focus::Places;
+    let lay = at(&mut d, 640);
+    assert_eq!(d.focus, Focus::FileName, "the keyboard leaves the bar");
+    assert!(lay.places.is_empty());
+    assert_eq!(lay.shell.frame.x, 2 * MARGIN);
+    d.focus = Focus::Cancel;
+    d.key(R, form::Key::Tab { back: false }, None, Mods::default());
+    assert_eq!(d.focus, Focus::Shell);
+    assert!(
+        !at(&mut d, 792).places.is_empty(),
+        "it is back with the room"
+    );
 }

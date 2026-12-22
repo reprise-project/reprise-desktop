@@ -328,12 +328,14 @@ impl FileDlg {
                 self.focus = Focus::FileName;
             }
         } else if self.text == text {
+            self.refit();
             return false;
         }
         if self.size == open {
             self.size = self.open_client();
         }
         self.grow_to_min();
+        self.refit();
         true
     }
 
@@ -356,7 +358,8 @@ impl FileDlg {
         let cm = self.drawn.0.get();
         let u = |v: i32| cm.text.len(v);
         let extra = (self.extra.iter())
-            .flat_map(|(f, _)| f.items.iter().map(|it| it.rect.right()))
+            .flat_map(|(f, _)| f.items.iter().zip(&self.extra_widths))
+            .map(|(it, w)| it.rect.x + w)
             .max()
             .map_or(0, |right| u(right - FIELD_X + FOOT_FIELD_X + FOOT_X));
         let w = navrow::min_width(&cm).max(u(SHELL_MIN_W)).max(extra);
@@ -469,7 +472,11 @@ impl FileDlg {
         let row_y = parts.frame.band_y + u(FOOT_TOP);
         let field_x = r.x + u(FOOT_FIELD_X);
         let right = r.right() - u(FOOT_X);
-        let type_w = if self.has_types() { u(TYPE_W) } else { 0 };
+        // In a narrow client File name keeps half the room the two share.
+        let type_w = match self.has_types() {
+            true => u(TYPE_W).min((right - field_x).max(0) / 2),
+            false => 0,
+        };
         let name_right = match self.has_types() {
             true => right - type_w - u(TYPE_GAP),
             false => right,
@@ -525,6 +532,12 @@ impl FileDlg {
         let band_y = self.chrome_frame(r, &cm).band_y;
         let top = band_y + u(FOOT_TOP + FILENAME_H + FOOT_GAP);
         (r.x + u(FOOT_FIELD_X) - u(FIELD_X), top - u(super::EXTRA_Y))
+    }
+
+    /// The right end of client `r`'s rows in the extra rows' form.
+    pub(super) fn chrome_extra_end(&self, r: Rect, cm: &ControlMetrics) -> i32 {
+        let u = |v: i32| cm.text.len(v);
+        r.width - u(FOOT_X) - (u(FOOT_FIELD_X) - u(FIELD_X))
     }
 
     /// The menus' theme: the look the dialog was drawn with, at its text size.

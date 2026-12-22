@@ -17,6 +17,9 @@ use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
 use crate::theme::Theme;
 
+/// The narrowest a field reads at 100% text, for [`FileDlg::overflows`].
+const FIELD_LEAST: i32 = 60;
+
 impl FileDlg {
     /// Draws the client area into `r`; the title bar is the host's chrome.
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
@@ -90,7 +93,9 @@ impl FileDlg {
         }
 
         let ring = self.focus == Focus::Places;
-        placesbar::draw_focused(c, text, p, &self.places, lay.places, ring, px);
+        if !lay.places.is_empty() {
+            placesbar::draw_focused(c, text, p, &self.places, lay.places, ring, px);
+        }
 
         let shell = item::pane(p, self.focus == Focus::Shell);
         shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
@@ -278,8 +283,9 @@ impl FileDlg {
     /// The texts that run past their boxes in the client at its size with text at `px`, as the
     /// last [`FileDlg::draw`] or [`FileDlg::drawn_with`] laid it out, by name and how many px
     /// over, for an audit: a label into its field, a button's label to its sides less 3 px
-    /// each, a place's lines past its tile, and the extra rows' [`form::Form::overflows`] and
-    /// any of them past the client's right margin. The combos' values and rows, the places'
+    /// each, a place's lines past its tile, a part outside the client or over the next, a field too
+    /// narrow to read, and the extra rows' [`form::Form::overflows`] and any of them past the
+    /// client's right margin or its bottom. The combos' values and rows, the places'
     /// lines and the extra check boxes' labels end in an ellipsis where they run out of room.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         let cm = self.drawn.0.get();
@@ -294,6 +300,43 @@ impl FileDlg {
             }
         };
         let chrome = lay.chrome.is_some();
+        // The view's frame lies under the client's edges under the chrome.
+        let view = match &lay.chrome {
+            Some(ch) => ch.frame.content,
+            None => lay.shell.frame,
+        };
+        let mut placed = vec![
+            ("view in client", view),
+            ("file name in client", lay.filename),
+            ("accept in client", lay.accept),
+            ("cancel in client", lay.cancel),
+        ];
+        if !chrome {
+            placed.extend([
+                ("look in in client", lay.lookin.field),
+                ("toolbar in client", lay.toolbar),
+                ("places in client", lay.places),
+            ]);
+            put("toolbar", lay.lookin.field.right() - lay.toolbar.x);
+            put("view beside places", lay.places.right() - view.x);
+            put("look in field", u.len(FIELD_LEAST) - lay.lookin.field.width);
+            put(
+                "accept over the fields",
+                lay.filename.right() - lay.accept.x,
+            );
+        }
+        if self.has_types() {
+            placed.push(("files of type in client", lay.filetype.field));
+            put(
+                "files of type field",
+                u.len(FIELD_LEAST) - lay.filetype.field.width,
+            );
+        }
+        for (name, r) in placed {
+            put(name, (r.right() - client.right()).max(-r.x));
+            put(name, r.bottom() - client.bottom());
+        }
+        put("file name field", u.len(FIELD_LEAST) - lay.filename.width);
         if !chrome {
             put(
                 "look in label",
@@ -325,7 +368,11 @@ impl FileDlg {
             // The rows are laid out at 100% from the client's opening width.
             let right = match chrome {
                 true => lay.cancel.right() - self.extra_origin(client).0,
-                false => u.len(CLIENT.0 - MARGIN) + client.width - u.len(CLIENT.0),
+                false => {
+                    u.len(CLIENT.0 - MARGIN) + client.width
+                        - u.len(CLIENT.0)
+                        - self.places_shift(client, &cm)
+                }
             };
             let end = |id: &str| {
                 let it = f.item(id)?;
@@ -347,9 +394,13 @@ impl FileDlg {
                     over.push((id, by));
                 }
             }
+            let bottom = client.bottom() - self.extra_origin(client).1;
             for it in &f.items {
-                if let Some(by) = end(it.id).map(|e| e - right).filter(|&by| by > 0) {
-                    over.push((it.id, by));
+                let below = f.rect(it.id).map(|r| r.bottom() - bottom);
+                for by in [end(it.id).map(|e| e - right), below].into_iter().flatten() {
+                    if by > 0 {
+                        over.push((it.id, by));
+                    }
                 }
             }
         }

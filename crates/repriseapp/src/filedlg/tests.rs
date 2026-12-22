@@ -565,13 +565,16 @@ fn a_text_size_change_lays_the_dialog_out_for_the_new_size() {
     let metrics = Metrics::default();
     let grown = base.with_form_text(200);
     let step = h.event(&mut dlg, &Event::Resized, &text, &grown, CLIENT, &metrics);
-    assert!(matches!(step, Step::Redraw));
+    assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
     let big = grown.text.size(CLIENT);
     assert_eq!(
         dlg.client(),
         big,
         "the old window size does not hold it back"
     );
+    let held = (CLIENT.0 + 100, CLIENT.1 + 50);
+    h.event(&mut dlg, &Event::Resized, &text, &grown, held, &metrics);
+    assert_eq!(dlg.client(), held, "a window its screen holds back");
     h.event(&mut dlg, &Event::Resized, &text, &grown, big, &metrics);
     assert_eq!(dlg.client(), big, "the window's resize to it stands");
 

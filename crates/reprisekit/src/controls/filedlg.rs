@@ -241,6 +241,8 @@ const FILETYPE_Y: i32 = 422;
 const FILETYPE_H: i32 = 21;
 pub const FIELD_X: i32 = 195;
 const FIELD_BUTTON_GAP: i32 = 33;
+/// The gap in a client too narrow for `FIELD_BUTTON_GAP`.
+const FIELD_BUTTON_LEAST: i32 = 8;
 const CANCEL_DY: i32 = -2;
 const GRIP: i32 = 16;
 
@@ -267,6 +269,8 @@ pub fn extra_w(client_w: i32) -> i32 {
 const SHELL_H: i32 = FILENAME_Y - GAP_ROW - SHELL_Y;
 /// The shortest the shell view gets in a window held under `min_client`: a header and three rows.
 const SHELL_LEAST: i32 = 64;
+/// The narrowest view the places bar stands beside: File name keeps some twelve letters.
+const SHELL_LEAST_W: i32 = 260;
 /// The Look in field's icon (the current crumb's) sits 6 px in and 3
 /// down; the name starts 4 px past it.
 const LOOKIN_ICON_X: i32 = 6;
@@ -537,6 +541,8 @@ pub struct FileDlg {
     /// ([`Popped`]): `draw` leaves them out.
     hosted: bool,
     extra: Option<(form::Form, i32)>,
+    /// The extra items' widths as the host set them: a narrow client shortens the items.
+    extra_widths: Vec<i32>,
     /// The Files of type rows the extra rows apply to, greyed on the others; None leaves their
     /// greying to the host.
     extra_types: Option<Vec<usize>>,
@@ -760,6 +766,7 @@ impl FileDlg {
             views_at: None,
             hosted: false,
             extra: None,
+            extra_widths: Vec::new(),
             extra_types: None,
             name_seen: String::new(),
             left_exts: Vec::new(),
@@ -1011,11 +1018,13 @@ impl FileDlg {
     /// past the client on the host's popup ([`Popped`]), as Files of type's does.
     pub fn set_extra(&mut self, form: form::Form, h: i32) {
         let at_open = self.size == self.open_client();
+        self.extra_widths = form.items.iter().map(|it| it.rect.width).collect();
         self.extra = Some((form, h));
         if at_open {
             self.size = self.open_client();
         }
         self.grow_to_min();
+        self.refit();
     }
 
     /// The extra rows apply only to Files of type rows `rows`, and grey while another is picked.
@@ -1083,6 +1092,7 @@ impl FileDlg {
             self.size = self.open_client();
         }
         self.grow_to_min();
+        self.refit();
     }
 
     /// The text size the dialog is laid out for ([`FileDlg::set_text`]).
@@ -1099,10 +1109,27 @@ impl FileDlg {
         self.size
     }
 
-    /// The host window's client size. A width under `min_client`'s is taken as that; a
-    /// height under it (an output too short for the dialog) is laid out by `grow`.
+    /// The host window's client size, under `min_client` on an output too small for the dialog.
+    /// A shorter one is laid out by `grow`. In a narrower one the empty room beside the toolbar
+    /// and the buttons goes first, then the view and the fields narrow, and last the places bar
+    /// goes.
     pub fn set_size(&mut self, size: (i32, i32)) {
-        self.size = (size.0.max(self.min_client().0), size.1);
+        self.size = (size.0.max(1), size.1.max(1));
+        self.refit();
+    }
+
+    /// Fits what the layout does not work out as it draws to the client: the extra rows' widths,
+    /// and the keyboard leaves a places bar that is not shown.
+    pub(super) fn refit(&mut self) {
+        self.fit_extra();
+        if self.focus == Focus::Places && !self.places_shown() {
+            self.focus = Focus::FileName;
+        }
+    }
+
+    fn places_shown(&self) -> bool {
+        let r = Rect::new(0, 0, self.size.0, self.size.1);
+        !self.places_rect(r, &self.drawn.0.get()).is_empty()
     }
 
     /// How far `r` is taller than `min_client`: the shell view and the places bar grow by
@@ -1314,6 +1341,7 @@ impl FileDlg {
             self.context = None;
         }
         self.set_place_folders(folders);
+        self.refit();
     }
 
     pub fn places(&self) -> &[Place] {

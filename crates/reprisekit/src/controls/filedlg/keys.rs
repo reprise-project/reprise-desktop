@@ -147,6 +147,7 @@ impl FileDlg {
             Focus::FileType => !self.has_types(),
             Focus::ToolBar => self.toolbar_stop().is_none(),
             Focus::NavPane => !self.chrome.pane,
+            Focus::Places => !self.places_shown(),
             _ => false,
         };
         if skip {
