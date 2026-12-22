@@ -84,9 +84,8 @@ impl State {
         }
     }
 
-    /// Opens `picker` at [`Self::panel_anchor`]. With no input method running, a client reports
-    /// its caret only once its text input is entered: enter it and open on the report, or without
-    /// it after [`CARET_WAIT`].
+    /// Opens `picker` at [`Self::panel_anchor`]. With no input method running, a client that just
+    /// got the keyboard has its caret yet to report: open on the report, or without it after [`CARET_WAIT`].
     pub fn open_at_caret(&mut self, picker: Picker) {
         // A bind that closed a menu or the clock's popup gives the window its text input back.
         self.follow_client_keyboard();
@@ -108,14 +107,10 @@ impl State {
     fn wait_for_caret(&mut self, picker: Picker) -> bool {
         use smithay::reexports::wayland_server::Resource;
         use smithay::wayland::{input_method::InputMethodSeat, text_input::TextInputSeat};
-        let ti = self.seat.text_input();
-        if self.text_caret().is_some()
-            || ti.compositor_input_method()
-            || self.seat.input_method().has_instance()
-        {
+        if self.text_caret().is_some() || self.seat.input_method().has_instance() {
             return false;
         }
-        let Some(surface) = ti.focus().filter(|s| s.is_alive()) else {
+        let Some(surface) = self.seat.text_input().focus().filter(|s| s.is_alive()) else {
             return false;
         };
         if !crate::textinput::has_text_input(self, &surface) {
@@ -125,7 +120,6 @@ impl State {
             self.handle
                 .insert_source(Timer::from_duration(CARET_WAIT), move |_, _, state| {
                     state.panels.caret_wait = None;
-                    state.sync_caret_reports();
                     state.open_picker(picker, state.panel_anchor());
                     TimeoutAction::Drop
                 });
@@ -133,7 +127,6 @@ impl State {
             return false;
         };
         self.panels.caret_wait = Some((picker, token));
-        self.sync_caret_reports();
         true
     }
 
@@ -157,7 +150,6 @@ impl State {
         if let Some((_, token)) = self.panels.caret_wait.take() {
             self.handle.remove(token);
         }
-        self.sync_caret_reports();
         true
     }
 
@@ -215,11 +207,6 @@ mod tests {
         (h, c, ti)
     }
 
-    fn reports_caret(h: &Harness) -> bool {
-        use smithay::wayland::text_input::TextInputSeat;
-        h.state.seat.text_input().compositor_input_method()
-    }
-
     fn toggle(h: &mut Harness, picker: Picker) {
         match picker {
             Picker::Emoji => h.state.toggle_emoji(),
@@ -275,7 +262,6 @@ mod tests {
             let (mut h, mut c, ti) = window_with_text_input();
             toggle(&mut h, picker);
             assert_eq!(origin(&h, picker), None, "{picker:?} waits for the caret");
-            assert!(reports_caret(&h), "the client's text input is entered");
             let text_input = &c.side.text_inputs[ti];
             text_input.enable();
             text_input.set_cursor_rectangle(40, 30, 0, 18);
@@ -292,7 +278,6 @@ mod tests {
                 Some(placed(&h, picker, caret)),
                 "{picker:?} sits at the caret"
             );
-            assert!(!reports_caret(&h), "the text input is left once heard");
         }
     }
 
@@ -357,7 +342,6 @@ mod tests {
                 Some(placed(&h, picker, pointer)),
                 "{picker:?} sits at the pointer"
             );
-            assert!(!reports_caret(&h), "the text input is left");
         }
     }
 
@@ -369,7 +353,7 @@ mod tests {
         let (mut h, mut c, ti) = window_with_text_input();
         h.state.toggle_emoji();
         h.roundtrip(&mut c);
-        assert!(c.side.text_input_entered[ti], "entered for the wait");
+        assert!(c.side.text_input_entered[ti], "entered with the keyboard");
         let mut m = h.connect();
         m.input_method();
         h.roundtrip(&mut m);
@@ -380,7 +364,6 @@ mod tests {
         h.roundtrip(&mut m);
         h.until("the picker opens", |s| s.panels.emojiview.is_some());
         h.roundtrip(&mut c);
-        assert!(!reports_caret(&h), "the compositor stops reporting");
         assert!(!c.side.text_input_entered[ti], "left with the keyboard");
 
         h.roundtrip(&mut m);
@@ -410,7 +393,6 @@ mod tests {
             let (mut h, _c, _) = window_with_text_input();
             toggle(&mut h, picker);
             toggle(&mut h, picker);
-            assert!(!reports_caret(&h), "the text input is left");
             h.run_for(2 * CARET_WAIT.as_millis() as u64);
             assert_eq!(origin(&h, picker), None, "no {picker:?} opens");
         }

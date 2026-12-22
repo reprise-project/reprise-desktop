@@ -21,7 +21,7 @@ use smithay::input::pointer::AxisFrame;
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle};
 
-use crate::compose::{Compose, Fed};
+use crate::compose::{Compose, Fed, key_text};
 use crate::compositor::State;
 use crate::editkeys::KeyText;
 use crate::keys;
@@ -199,11 +199,13 @@ pub fn decode_with(
     }
     // A chord neither starts nor ends a sequence, so it never types a composed character.
     let fed = match v.compose.as_mut() {
-        Some(c) if !(mods.alt || mods.ctrl || mods.logo) => c.feed(xkb.key_get_one_sym(code).raw()),
+        Some(c) if !(mods.alt || mods.ctrl || mods.logo) => {
+            c.feed(xkb.key_get_one_sym(code).raw(), key_text)
+        }
         _ => Fed::Plain,
     };
     match fed {
-        Fed::Swallowed => return None,
+        Fed::Swallowed | Fed::Cancelled => return None,
         Fed::Composed(t) => return Some(Typed::Text(t)),
         Fed::Plain => {}
     }

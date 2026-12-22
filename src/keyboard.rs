@@ -358,8 +358,11 @@ impl State {
         // focused client. A release goes where its press went. Under the
         // lock, `lockview::key` decides each key: a locker's own surface
         // takes it through the seat, else the lock screen's field does.
+        let composing =
+            pressed && routed.route == KeyRoute::Client && self.compose_client_key(code);
         let forward = match routed.route {
-            KeyRoute::Client => pressed || released.is_none(),
+            KeyRoute::Client if pressed => !composing,
+            KeyRoute::Client => released.is_none(),
             // An X11 program ends its own side of its drag on Escape.
             KeyRoute::DragCancel if self.x11_drag_running() => true,
             _ => false,
@@ -446,7 +449,7 @@ impl State {
         if pressed {
             // A key the input method takes for Reprise's own field is no input to a client.
             let to = (self.client_hearing_keys())
-                .filter(|_| forward && !to_ime)
+                .filter(|_| (forward || composing) && !to_ime)
                 .and_then(|f| f.client());
             self.last_press
                 .input_to(to.as_ref().map(|c| c.id()).as_ref());

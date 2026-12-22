@@ -21,12 +21,12 @@ use smithay::{
             ChangeCause, ContentHint, ContentPurpose,
         },
         wayland_protocols_misc::zwp_input_method_v2::server::{
-            zwp_input_method_manager_v2::{self, ZwpInputMethodManagerV2},
+            zwp_input_method_manager_v2,
             zwp_input_method_v2::{self, ZwpInputMethodV2},
             zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource,
+            Client, DataInit, Dispatch, DisplayHandle, New, Resource,
             backend::{
                 ClientId, Handle, ObjectData, ObjectId,
                 protocol::{Argument, Message},
@@ -34,7 +34,9 @@ use smithay::{
             protocol::wl_surface::WlSurface,
         },
     },
-    wayland::{GlobalData, GlobalDispatch2, input_method::InputMethodSeat},
+    wayland::{
+        GlobalData, GlobalDispatch2, input_method::InputMethodSeat, text_input::TextInputSeat,
+    },
 };
 
 use crate::{
@@ -217,26 +219,30 @@ pub fn field_editor(route: &KeyRoute) -> Option<Editor> {
     })
 }
 
-/// The input method manager global, Smithay's with each manager wrapped in
-/// an [`ImMaker`].
-pub struct ImGlobal {
+type Data = Arc<dyn ObjectData<State>>;
+
+/// Smithay's global `I` with each object it makes wrapped by `tap`.
+pub struct TapGlobal {
     pub filter: Box<dyn Fn(&Client) -> bool + Send + Sync>,
+    pub tap: fn(Data) -> Data,
 }
 
-impl GlobalDispatch2<ZwpInputMethodManagerV2, State> for ImGlobal {
+impl<I> GlobalDispatch2<I, State> for TapGlobal
+where
+    I: Resource + 'static,
+    State: Dispatch<I, GlobalData>,
+{
     fn bind(
         &self,
         _state: &mut State,
         dh: &DisplayHandle,
         client: &Client,
-        resource: New<ZwpInputMethodManagerV2>,
+        resource: New<I>,
         data_init: &mut DataInit<'_, State>,
     ) {
         // Smithay's manager data is made only by wayland-server: a
         // stand-in made with it lends its data and goes.
-        let Ok(stand_in) =
-            client.create_resource::<ZwpInputMethodManagerV2, _, State>(dh, 1, GlobalData)
-        else {
+        let Ok(stand_in) = client.create_resource::<I, _, State>(dh, 1, GlobalData) else {
             data_init.init(resource, GlobalData);
             return;
         };
@@ -244,7 +250,7 @@ impl GlobalDispatch2<ZwpInputMethodManagerV2, State> for ImGlobal {
         let inner = handle.get_object_data::<State>(stand_in.id());
         let _ = handle.destroy_object::<State>(&stand_in.id());
         match inner {
-            Ok(inner) => data_init.custom_init(resource, Arc::new(ImMaker { inner })),
+            Ok(inner) => data_init.custom_init(resource, (self.tap)(inner)),
             Err(_) => data_init.init(resource, GlobalData),
         };
     }
@@ -257,8 +263,8 @@ impl GlobalDispatch2<ZwpInputMethodManagerV2, State> for ImGlobal {
 /// A manager's data, wrapped to tap the input method Smithay makes the
 /// seat's own: Smithay keeps a second one inert, and only the request that
 /// made the seat's one tells them apart.
-struct ImMaker {
-    inner: Arc<dyn ObjectData<State>>,
+pub struct ImMaker {
+    pub inner: Arc<dyn ObjectData<State>>,
 }
 
 impl ObjectData<State> for ImMaker {
@@ -277,6 +283,10 @@ impl ObjectData<State> for ImMaker {
             _ => None,
         };
         let had = data.seat.input_method().has_instance();
+        if made.is_some() && !had {
+            // Smithay enters the focused client's text inputs for it, and they are entered already.
+            data.seat.text_input().leave();
+        }
         let inner = self.inner.clone();
         let ret = crate::textinput::forward(self, inner, handle, data, client_id, msg)?;
         let Some(id) = made.filter(|_| !had && data.seat.input_method().has_instance()) else {
@@ -413,6 +423,8 @@ impl ObjectData<State> for ImTap {
         self.inner
             .clone()
             .destroyed(handle, data, client_id, object_id);
+        // Smithay took the client's text inputs away with it; Reprise serves them again.
+        data.seat.text_input().enter();
     }
 }
 

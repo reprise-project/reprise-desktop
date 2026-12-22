@@ -410,7 +410,7 @@ impl State {
         self.close_overview();
         self.finish_window_anims();
         self.magnifier.retain(self.scene.outputs());
-        self.sync_caret_reports();
+        self.sync_focus_reports();
         self.glass.output_removed(output);
         crate::popupfade::output_gone(self, output);
         laid_out(output).0.set(None);
@@ -1406,22 +1406,6 @@ mod tests {
         h.state.scene.remove_output(o);
         h.state.output_removed(o);
         h.dispatch();
-    }
-
-    #[test]
-    fn an_unplugged_zoomed_output_ends_the_caret_reports() {
-        use smithay::wayland::text_input::TextInputSeat;
-        let mut h = crate::harness::Harness::new();
-        h.output("DP-1", 1920, 1080);
-        let two = h.output("DP-2", 1280, 1024);
-        h.pointer_to(2500.0, 500.0);
-        h.state.zoom(crate::magnifier::ZoomStep::In);
-        assert!(
-            h.state.seat.text_input().compositor_input_method(),
-            "zoomed"
-        );
-        unplug(&mut h, &two);
-        assert!(!h.state.seat.text_input().compositor_input_method());
     }
 
     #[test]
