@@ -861,6 +861,73 @@ mod tests {
     }
 
     #[test]
+    fn enter_on_an_item_with_a_menu_and_nothing_to_activate_asks_for_its_menu() {
+        use crate::tray::{Cell, ClickKind, TrayCommand, TrayEvent, TrayItem};
+        use std::os::fd::AsRawFd;
+        const KEY_ENTER: u32 = 28;
+        let asks = |is_menu: bool| {
+            let mut h = crate::harness::Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let tree = h.state.bars[0].tree;
+            let (tx, wake, heard) = crate::tray::headless(&mut h.state);
+            let tell = |h: &mut crate::harness::Harness, ev| {
+                tx.send(ev).expect("send");
+                // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
+                let wrote =
+                    unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+                assert_eq!(wrote, 8);
+                h.dispatch();
+            };
+            let item = TrayItem {
+                id: "send".into(),
+                key: "send".into(),
+                service: "send".into(),
+                path: "/StatusNotifierItem".into(),
+                title: "send".into(),
+                menu_path: Some("/Menu".into()),
+                is_menu,
+                ..Default::default()
+            };
+            tell(&mut h, TrayEvent::Added(item));
+            let cells = h.state.bars[0].layout.tray.len();
+            let cell = (0..cells)
+                .find(|&i| matches!(crate::tray::cell_at(&h.state, tree, i), Some(Cell::Item(_))))
+                .expect("the item's cell");
+            let heard = || -> Vec<TrayCommand> {
+                std::iter::from_fn(|| heard.try_recv().ok())
+                    .filter(|c| {
+                        matches!(c, TrayCommand::Click { .. } | TrayCommand::GetLayout { .. })
+                    })
+                    .collect()
+            };
+            h.state.focus_bar_item(tree, TaskbarHit::Tray(cell));
+            h.key(KEY_ENTER, true);
+            h.key(KEY_ENTER, false);
+            h.dispatch();
+            if !is_menu {
+                assert!(matches!(
+                    heard()[..],
+                    [TrayCommand::Click {
+                        kind: ClickKind::Activate,
+                        ..
+                    }]
+                ));
+                tell(&mut h, TrayEvent::NoActivate("other".into()));
+                assert!(heard().is_empty(), "another item's answer opens nothing");
+                tell(&mut h, TrayEvent::NoActivate("send".into()));
+            }
+            assert!(matches!(
+                heard()[..],
+                [TrayCommand::GetLayout { parent: 0, .. }]
+            ));
+            tell(&mut h, TrayEvent::NoActivate("send".into()));
+            assert!(heard().is_empty(), "one click opens one menu");
+        };
+        asks(true);
+        asks(false);
+    }
+
+    #[test]
     fn super_and_super_b_go_to_the_focused_windows_screen_and_new_windows_follow_the_keys() {
         const KEY_B: u32 = 48;
         const KEY_R: u32 = 19;

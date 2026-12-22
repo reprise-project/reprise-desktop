@@ -1,3 +1,4 @@
+use super::pointer::Clicked;
 use super::{ClickKind, TrayCommand, send};
 use crate::compositor::State;
 use crate::menuview::{MenuFrom, MenuKind};
@@ -159,11 +160,22 @@ impl Submenus {
 
 pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec<MenuNode>) {
     let (items, node_ids) = menu_items(&nodes);
-    let pending_root = state.tray.as_mut().and_then(|t| {
-        t.pending_menu
-            .take_if(|(pid, ..)| *pid == id && parent == 0)
-    });
-    if let Some((_, output, icon, (x, y))) = pending_root {
+    let pending_root = state
+        .tray
+        .as_mut()
+        .and_then(|t| t.pending_menu.take_if(|c| c.id == id && parent == 0));
+    if let Some(clicked) = pending_root {
+        // Too late to open under what the user does now; the bar the request held may hide again.
+        if !clicked.still_waits(state) {
+            crate::autohideview::poke(state);
+            return;
+        }
+        let Clicked {
+            output,
+            icon,
+            at: (x, y),
+            ..
+        } = clicked;
         if !state.scene.outputs().contains(&output) || state.layout_box(Some(&output)).width <= 0 {
             return;
         }
@@ -319,7 +331,7 @@ pub fn forget_output(state: &mut State) {
         && tray
             .pending_menu
             .as_ref()
-            .is_some_and(|(_, o, ..)| !outputs.contains(o))
+            .is_some_and(|c| !outputs.contains(&c.output))
     {
         tray.pending_menu = None;
     }
@@ -332,6 +344,7 @@ pub fn menus_closed(state: &mut State) {
         return;
     };
     let dropped = tray.pending_menu.take().is_some();
+    tray.activated = None;
     tray.submenus.clear();
     if dropped {
         crate::autohideview::poke(state);

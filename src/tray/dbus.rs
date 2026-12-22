@@ -3,7 +3,7 @@
 use super::screensaver::{self, SCREENSAVER_NAME, SCREENSAVER_PATHS};
 use super::settings::{self, Appearance, SETTINGS_NAME, SETTINGS_PATH, Settings};
 use super::view;
-use super::{ScreenAct, TrayCommand, TrayEvent, TrayItem};
+use super::{ClickKind, ScreenAct, TrayCommand, TrayEvent, TrayItem};
 use crate::icontheme::{IconCache, IconTheme};
 use crate::mutex::lock;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -1073,7 +1073,8 @@ impl Loop {
                 by_key,
             } => {
                 if let Some(p) = peer(&id) {
-                    let conn = self.conn.clone();
+                    let (conn, events, eventfd) =
+                        (self.conn.clone(), self.events.clone(), self.eventfd);
                     self.spawn(async move {
                         if let Some(token) = &token {
                             provide_token(&conn, &p, token).await;
@@ -1081,7 +1082,14 @@ impl Loop {
                         if by_key {
                             provide_by_key(&conn, &p, token).await;
                         }
-                        call_item(&conn, &p, kind.method(), &(x, y)).await
+                        let called = call_item(&conn, &p, kind.method(), &(x, y)).await;
+                        let missing = called.is_err_and(|e| {
+                            reprisebus::error::name(&e)
+                                .is_some_and(|n| n == "org.freedesktop.DBus.Error.UnknownMethod")
+                        });
+                        if missing && kind == ClickKind::Activate && p.menu_path.is_some() {
+                            emit(&events, eventfd, TrayEvent::NoActivate(id));
+                        }
                     });
                 }
             }
@@ -1093,7 +1101,8 @@ impl Loop {
                 if let Some(p) = peer(&id) {
                     let conn = self.conn.clone();
                     self.spawn(async move {
-                        call_item(&conn, &p, "Scroll", &(delta, orientation.as_str())).await
+                        let steps = (delta, orientation.as_str());
+                        let _ = call_item(&conn, &p, "Scroll", &steps).await;
                     });
                 }
             }

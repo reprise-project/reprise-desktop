@@ -130,8 +130,8 @@ fn attention_on(state: &State, out: &Output) -> bool {
 
 pub fn popup_on(state: &State, out: &Output) -> bool {
     let menu = menu_holds(&state.menus, out);
-    let tray_menu =
-        (state.tray.as_ref()).is_some_and(|t| t.pending_menu.as_ref().is_some_and(|p| p.1 == *out));
+    let tray_menu = (state.tray.as_ref())
+        .is_some_and(|t| t.pending_menu.as_ref().is_some_and(|p| p.output == *out));
     let tray_popup = (state.bar_hide.tray_popups.iter()).any(|(o, _)| o == out);
     menu || tray_menu || tray_popup
 }
@@ -609,7 +609,13 @@ mod tests {
         let (tx, wake, _heard) = crate::tray::headless(&mut h.state);
         let out = h.state.bars[0].output.clone();
         let tray = h.state.tray.as_mut().expect("the tray");
-        tray.pending_menu = Some(("a".into(), out.clone(), Rect::new(0, 0, 16, 16), (8, 8)));
+        tray.pending_menu = Some(crate::tray::Clicked {
+            id: "a".into(),
+            output: out.clone(),
+            icon: Rect::new(0, 0, 16, 16),
+            at: (8, 8),
+            inputs: 0,
+        });
         refresh(&mut h.state);
         let wait = crate::autohide::HIDE_DELAY.as_millis() as u64 + 200;
         let hiding = |h: &crate::harness::Harness| {
