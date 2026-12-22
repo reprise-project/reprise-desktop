@@ -515,26 +515,38 @@ fn menu_point(state: &State) -> Option<(i32, i32)> {
     Some((v.at.0 + x, v.at.1 + y))
 }
 
-/// A program's switches in its menu in the history, in row order.
+/// A row of a program's menu in the history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgramRow {
     Balloons,
     Sounds,
+    /// Takes the program's notifications out of the history, as Delete on its heading does.
+    Clear,
 }
 
-const PROGRAM_ROWS: [ProgramRow; 2] = [ProgramRow::Balloons, ProgramRow::Sounds];
+/// The rows in order, None a separator. Clear is last: the Menu key lights the first.
+const PROGRAM_ROWS: [Option<ProgramRow>; 4] = [
+    Some(ProgramRow::Balloons),
+    Some(ProgramRow::Sounds),
+    None,
+    Some(ProgramRow::Clear),
+];
 
-/// Program `key`'s menu: each switch checked while it is off for the program.
+/// Program `key`'s menu: each switch checked while it is off for the program, and Clear.
 fn program_items(cfg: &crate::config::NotificationsConfig, key: &str) -> Vec<MenuItem> {
     PROGRAM_ROWS
         .iter()
         .map(|row| match row {
-            ProgramRow::Balloons => {
+            Some(ProgramRow::Balloons) => {
                 MenuItem::item(&tr!("notify-program-no-balloons")).checked(!cfg.shows_balloons(key))
             }
-            ProgramRow::Sounds => {
+            Some(ProgramRow::Sounds) => {
                 MenuItem::item(&tr!("notify-program-no-sounds")).checked(!cfg.plays_sounds(key))
             }
+            Some(ProgramRow::Clear) => {
+                MenuItem::item(&tr!("notify-program-clear")).shortcut(Some("Del".into()))
+            }
+            None => MenuItem::Separator,
         })
         .collect()
 }
@@ -559,15 +571,16 @@ fn open_program_menu(state: &mut State, key: String, at: (i32, i32)) {
 
 /// The program menu's row `idx`.
 pub fn program_row(idx: usize) -> Option<ProgramRow> {
-    PROGRAM_ROWS.get(idx).copied()
+    PROGRAM_ROWS.get(idx).copied().flatten()
 }
 
-/// Flip `row` for program `key` at once and in `config.toml`.
+/// Clear program `key`'s notifications, or flip its switch `row` at once and in `config.toml`.
 pub fn pick_program(state: &mut State, key: &str, row: ProgramRow) {
     let n = &mut state.config.notifications;
     let (list, name) = match row {
         ProgramRow::Balloons => (&mut n.no_balloons, "no_balloons"),
         ProgramRow::Sounds => (&mut n.no_sounds, "no_sounds"),
+        ProgramRow::Clear => return crate::notifyview::clear_app(state, key),
     };
     let off = !repriseconf::config::program_listed(list, key);
     repriseconf::config::set_program_listed(list, key, off);
@@ -769,13 +782,13 @@ mod tests {
         );
         let checked = |i: &MenuItem| matches!(i, MenuItem::Entry { checked: true, .. });
         let checks: Vec<bool> = menu.items.iter().map(checked).collect();
-        assert_eq!(checks, [false, false], "both on to begin with");
+        assert_eq!(checks[..2], [false, false], "both on to begin with");
         h.state.menu_activate(0, 0);
         let n = &h.state.config.notifications;
         assert_eq!(n.no_balloons, ["org.example.Mail"]);
         assert!(n.no_sounds.is_empty());
         let items = program_items(n, "org.example.Mail");
-        assert_eq!(items.iter().map(checked).collect::<Vec<_>>(), [true, false]);
+        assert_eq!((checked(&items[0]), checked(&items[1])), (true, false));
         close(&mut h.state);
         crate::notifyview::show(&mut h.state, mail(2));
         assert!(
@@ -783,6 +796,41 @@ mod tests {
             "Mail's balloons are off"
         );
         assert!(h.state.notify.log.get(2).is_some(), "it is in the history");
+    }
+
+    #[test]
+    fn a_groups_menu_ends_in_clear_with_its_key_which_clears_that_program_alone() {
+        let mut h = crate::harness::Harness::new();
+        let out = h.output("TEST-1", 1024, 768);
+        let mut chat = mail(1);
+        chat.key = "org.example.Chat".into();
+        crate::notifyview::show(&mut h.state, chat);
+        crate::notifyview::show(&mut h.state, mail(2));
+        crate::notifyview::show(&mut h.state, mail(3));
+        toggle(&mut h.state, &out, Rect::new(1000, 740, 16, 28));
+        let v = h.state.notify.center.as_mut().expect("the history opens");
+        assert_eq!(v.model.group_at(0), Some("org.example.Mail"));
+        v.model.select(0);
+        key(&mut h.state, KEY_Menu, 0);
+        let menu = h.state.menus.first().expect("the group's menu");
+        let Some(MenuItem::Entry {
+            label, shortcut, ..
+        }) = menu.items.last()
+        else {
+            panic!("Clear is the last row");
+        };
+        assert_eq!(
+            (label.as_str(), shortcut.as_deref()),
+            ("Clear", Some("Del"))
+        );
+        let clear = menu.items.len() - 1;
+        h.state.menu_activate(0, clear);
+        let left = |h: &crate::harness::Harness, id| h.state.notify.log.get(id).is_some();
+        assert!(!left(&h, 2) && !left(&h, 3), "Mail's are gone");
+        assert!(left(&h, 1), "Chat's stays");
+        assert!(is_open(&h.state), "the history stays open");
+        let n = &h.state.config.notifications;
+        assert!(n.no_balloons.is_empty() && n.no_sounds.is_empty());
     }
 
     #[test]
