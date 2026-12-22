@@ -993,6 +993,23 @@ fn the_context_menu_opens_on_a_right_click_and_the_menu_key_and_takes_access_key
 }
 
 #[test]
+fn the_context_menu_has_the_image_menus_flips_resize_and_crop() {
+    use menu::{row, title};
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let mut v = opened(dir.path().join("dunes.bmp"));
+    v.sync_menus();
+    let rows = v.context_rows();
+    let shown: Vec<MenuItem> = rows.iter().map(|(item, _)| item.clone()).collect();
+    let image = &v.bar.menus[title::IMAGE][row::FLIP_H..=row::CROP];
+    assert!(shown.windows(image.len()).any(|w| w == image), "{shown:?}");
+    let mut keys: Vec<char> = rows.iter().filter_map(|(i, _)| i.access_key()).collect();
+    let all = keys.len();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), all, "each row has its own access key");
+}
+
+#[test]
 fn a_file_that_is_no_picture_says_so_in_the_box() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("broken.png");
