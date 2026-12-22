@@ -17,7 +17,7 @@ use reprisescene::TreeId;
 
 use crate::{
     animclock::Anim,
-    compositor::State,
+    compositor::{DeskScene, State},
     input::Interaction,
     taskbar::{Slot, TaskKey},
     taskbarview::Bar,
@@ -94,7 +94,14 @@ impl Before {
 /// gone one fades out from its picture in the last draw at `scale`. A resized bar, a new
 /// [`RowSource`], a refit row or a button changing rows snaps, dropping the running fades and
 /// ghosts, as does `animate` off. Whether anything started.
-pub fn row_changed(bar: &mut Bar, old: Before, now: Instant, scale: i32, animate: bool) -> bool {
+pub fn row_changed(
+    bar: &mut Bar,
+    scene: &DeskScene,
+    old: Before,
+    now: Instant,
+    scale: i32,
+    animate: bool,
+) -> bool {
     if !animate {
         bar.task_ghosts.clear();
         bar.task_fades.clear();
@@ -109,7 +116,7 @@ pub fn row_changed(bar: &mut Bar, old: Before, now: Instant, scale: i32, animate
         bar.task_slides.clear();
     }
     let moves = (animate && old.size == size && !resourced)
-        .then(|| start_moves(bar, &old, &new_rects, now, scale))
+        .then(|| start_moves(bar, scene, &old, &new_rects, now, scale))
         .flatten();
     if moves.is_none() {
         bar.task_ghosts.clear();
@@ -122,6 +129,7 @@ pub fn row_changed(bar: &mut Bar, old: Before, now: Instant, scale: i32, animate
 /// ([`crate::taskbar::row_change`] gives none), else whether anything started.
 fn start_moves(
     bar: &mut Bar,
+    scene: &DeskScene,
     old: &Before,
     new_rects: &[Rect],
     now: Instant,
@@ -156,8 +164,11 @@ fn start_moves(
             .push((key, Tween::new(0.0, 1.0, now, FADE_MS, Ease::Out)));
         started = true;
     }
-    let ghosts: Vec<Ghost> = match bar.last_drawn() {
-        Some((canvas, layout, state, s)) if s == scale && layout.tasks.len() == old.rects.len() => {
+    let picture = (!change.removed.is_empty()).then(|| bar.picture(scene));
+    let ghosts: Vec<Ghost> = match picture.flatten().zip(bar.last_drawn()) {
+        Some((canvas, (layout, state, s)))
+            if s == scale && layout.tasks.len() == old.rects.len() =>
+        {
             (change.removed.iter())
                 .map(|&i| {
                     let slot = layout.tasks[i];
@@ -593,10 +604,14 @@ mod tests {
         bar.task_ghosts.is_empty() && bar.task_fades.is_empty() && bar.task_slides.is_empty()
     }
 
-    /// The first bar's picture drawn whole from what its kept picture was drawn from.
+    fn shown(h: &crate::harness::Harness) -> Canvas {
+        (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
+    }
+
+    /// The first bar's picture drawn whole from what the one shown was drawn from.
     fn drawn_whole(h: &crate::harness::Harness) -> Canvas {
         let d = h.state.bars[0].drawn.as_ref().expect("drawn");
-        let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+        let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
         reprisekit::look::draw_taskbar(
             &mut want,
             &h.state.config.theme.scaled(d.target.scale()),
@@ -616,7 +631,7 @@ mod tests {
         let (picture, slot) = {
             let d = h.state.bars[0].drawn.as_ref().expect("drawn");
             let slot = d.layout.tasks[2];
-            (d.canvas.copy_rect(slot), slot)
+            (shown(&h).copy_rect(slot), slot)
         };
         let old_x = row(h.state.bar(tree).unwrap())[2].1;
         c.destroy(tops.remove(1));
@@ -722,7 +737,7 @@ mod tests {
                 h.map_toplevel(&mut c, "d.app", 300, 200);
                 settle(&mut h);
                 assert!(still(&h.state.bars[0]), "{interface}: settled");
-                h.state.bars[0].drawn.as_ref().unwrap().canvas.pixels.clone()
+                shown(&h).pixels
             });
             assert!(
                 pictures[0] == pictures[1],
@@ -752,7 +767,7 @@ mod tests {
                 let bar = &h.state.bars[0];
                 assert!(!bar.task_ghosts.is_empty(), "{interface}: still fading");
                 assert!(
-                    bar.drawn.as_ref().unwrap().canvas.pixels == drawn_whole(&h).pixels,
+                    shown(&h).pixels == drawn_whole(&h).pixels,
                     "{interface}: the bar as a full draw gives it"
                 );
             }
@@ -818,13 +833,13 @@ mod tests {
         assert!(h.state.bars[0].drawn.is_none(), "Start's glow fades in");
         settle(&mut h);
         assert!(
-            h.state.bars[0].drawn.as_ref().unwrap().canvas.pixels == drawn_whole(&h).pixels,
+            shown(&h).pixels == drawn_whole(&h).pixels,
             "the settled glow is the kept picture"
         );
         h.pointer_to(512.0, 300.0);
         assert!(h.state.bars[0].drawn.is_none(), "Start's glow fades out");
         let at = {
-            let (_, l, st, _) = h.state.bars[0].last_drawn().expect("the glow's picture");
+            let (l, st, _) = h.state.bars[0].last_drawn().expect("the glow's picture");
             l.moved_along(l.tasks[1], st.task_shift.get(1).copied().unwrap_or(0))
         };
         c.destroy(tops.remove(1));

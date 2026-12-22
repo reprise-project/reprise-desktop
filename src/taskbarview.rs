@@ -19,7 +19,7 @@ use smithay::{
 
 use crate::{
     barplace::BarPlacement,
-    compositor::{SceneOwner, State},
+    compositor::{DeskScene, SceneOwner, State},
     glass::Backdrop,
     raster::{Canvas, Rect},
     taskbar::{
@@ -182,12 +182,11 @@ struct StartMix {
     layout: TaskbarLayout,
 }
 
-/// A bar picture, its orb's own picture and what they were drawn from.
+/// What the picture in a bar's buffer was drawn from, and its orb's own picture.
 pub(crate) struct DrawnBar {
     pub(crate) state: TaskbarState,
     pub(crate) layout: TaskbarLayout,
     pub(crate) target: reprisekit::raster::Target,
-    pub(crate) canvas: Canvas,
     pub(crate) orb: Option<Canvas>,
 }
 
@@ -216,7 +215,8 @@ pub struct Bar {
     start_hot: bool,
     pub start_glow: HoverFade,
     start_mix: Option<StartMix>,
-    /// The last bar picture, so a redraw on the same layout draws again only the cells that changed.
+    /// The bar as last drawn, so a redraw on the same layout draws again only the cells that
+    /// changed.
     pub(crate) drawn: Option<DrawnBar>,
     /// Drawn over opaque glass: its output shows a maximized window ([`crate::opaquebar`]).
     pub(crate) opaque: bool,
@@ -286,13 +286,21 @@ impl Bar {
         )
     }
 
-    /// The bar's last picture with the layout and state it was drawn from, and its scale; while
-    /// Start's glow fades, the unlit end of the fade, which differs only in Start's cell.
-    pub(crate) fn last_drawn(&self) -> Option<(&Canvas, &TaskbarLayout, &TaskbarState, i32)> {
+    /// The layout and state the bar's picture was drawn from, and its scale; while Start's glow
+    /// fades, the picture's Start cell is between its lit and unlit ones.
+    pub(crate) fn last_drawn(&self) -> Option<(&TaskbarLayout, &TaskbarState, i32)> {
         if let Some(d) = &self.drawn {
-            return Some((&d.canvas, &d.layout, &d.state, d.target.scale()));
+            return Some((&d.layout, &d.state, d.target.scale()));
         }
-        (self.start_mix.as_ref()).map(|m| (&m.dark.0, &m.layout, &m.state, m.target.scale()))
+        (self.start_mix.as_ref()).map(|m| (&m.layout, &m.state, m.target.scale()))
+    }
+
+    /// A copy of the picture the bar's buffer shows, in device pixels.
+    pub(crate) fn picture(&self, scene: &DeskScene) -> Option<Canvas> {
+        let (layout, ..) = self.last_drawn()?;
+        let pixels = scene.buffer_canvas(self.buffer)?;
+        let (w, h) = (layout.width as u32, layout.height as u32);
+        (pixels.len() == (w * h) as usize).then(|| Canvas::from_pixels(w, h, pixels))
     }
 }
 

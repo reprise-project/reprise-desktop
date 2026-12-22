@@ -573,14 +573,20 @@ struct BackKey {
     well: Rect,
 }
 
-impl PartialEq for BackKey {
-    fn eq(&self, o: &BackKey) -> bool {
+impl BackKey {
+    /// The same bar and look, its label row and notification area aside.
+    fn same_bar(&self, o: &BackKey) -> bool {
         let art = self.art.iter().zip(&o.art).all(|pair| match pair {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (a, b) => a.is_none() && b.is_none(),
         });
-        art && (self.scale, self.size, self.edge, self.row, self.well)
-            == (o.scale, o.size, o.edge, o.row, o.well)
+        art && (self.scale, self.size, self.edge) == (o.scale, o.size, o.edge)
+    }
+}
+
+impl PartialEq for BackKey {
+    fn eq(&self, o: &BackKey) -> bool {
+        self.same_bar(o) && (self.row, self.well) == (o.row, o.well)
     }
 }
 
@@ -597,7 +603,7 @@ pub(crate) fn forget_backgrounds() {
 }
 
 /// [`draw_background`] on a clear canvas the size and scale of `canvas`, painted once per
-/// [`BackKey`].
+/// [`BackKey`]; one laid out for another tray or row goes when its bar's next one comes.
 fn background(
     canvas: &Canvas,
     style: &Style,
@@ -619,6 +625,7 @@ fn background(
             None => {
                 let mut c = Canvas::with_scale(canvas.width, canvas.height, canvas.scale());
                 draw_background(&mut c, style, layout, labelled, s);
+                kept.retain(|(k, _)| !k.same_bar(&key));
                 Rc::new(c)
             }
         };

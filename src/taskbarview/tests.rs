@@ -1,6 +1,11 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// The first bar's picture as its buffer shows it.
+fn picture(h: &crate::harness::Harness) -> Canvas {
+    (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
+}
+
 #[test]
 fn a_full_glow_cache_drops_the_least_recently_used_icon() {
     static WORKED_OUT: AtomicUsize = AtomicUsize::new(0);
@@ -396,7 +401,7 @@ mod under_a_lock {
             "nothing covers the bar"
         );
         assert!(
-            drawn(&h).canvas.pixels == drawn(&fresh).canvas.pixels,
+            super::picture(&h).pixels == super::picture(&fresh).pixels,
             "the bar shows the title it took under the lock"
         );
     }
@@ -738,7 +743,7 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
             h.state.redraw_taskbars();
             let b = &h.state.bars[0];
             let d = b.drawn.as_ref().expect("drawn");
-            let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
             let theme = h.state.config.theme.scaled(d.target.scale());
             reprisekit::look::draw_taskbar(
                 &mut want,
@@ -749,7 +754,7 @@ fn a_redraw_draws_again_only_the_cells_that_changed() {
                 &d.state,
             );
             assert!(
-                d.canvas.pixels == want.pixels,
+                picture(h).pixels == want.pixels,
                 "{interface}: the bar as a full draw gives it"
             );
             (b.drawn_parts.clone(), d.layout.clone())
@@ -816,7 +821,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
             assert_eq!(h.state.focused, focused, "{interface}: the focus stays");
             let b = &h.state.bars[0];
             let d = b.drawn.as_ref().expect("drawn");
-            let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+            let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
             let theme = h.state.config.theme.scaled(d.target.scale());
             reprisekit::look::draw_taskbar(
                 &mut want,
@@ -827,7 +832,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
                 &d.state,
             );
             assert!(
-                d.canvas.pixels == want.pixels,
+                picture(h).pixels == want.pixels,
                 "{interface}: the bar as a full draw gives it"
             );
             let parts: Vec<Rect> = b.drawn_parts.iter().flatten().copied().collect();
@@ -1246,12 +1251,15 @@ fn a_font_landing_draws_the_whole_bar_again() {
     h.map_titled(&mut c, "editor", "one", (300, 200));
     h.dispatch();
     h.state.redraw_taskbars();
-    let kept = h.state.bars[0].drawn.as_mut().expect("drawn");
-    kept.canvas.pixels.fill(0);
+    let shown = picture(&h);
+    let (w, hh) = (shown.width as i32, shown.height as i32);
+    let blank = vec![0; shown.pixels.len()];
+    let buffer = h.state.bars[0].buffer;
+    h.state.scene.buffer_set_canvas(buffer, &blank, w, hh);
     h.state.fonts_landed = h.state.fonts_landed.wrapping_add(1);
     crate::configwatch::fonts_landed(&mut h.state);
     let d = h.state.bars[0].drawn.as_ref().expect("drawn");
-    let mut want = Canvas::new(d.canvas.width, d.canvas.height);
+    let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);
     reprisekit::look::draw_taskbar(
         &mut want,
         &h.state.config.theme.scaled(d.target.scale()),
@@ -1261,7 +1269,7 @@ fn a_font_landing_draws_the_whole_bar_again() {
         &d.state,
     );
     assert!(
-        d.canvas.pixels == want.pixels,
+        picture(&h).pixels == want.pixels,
         "the bar as a full draw gives it"
     );
 }
