@@ -45,3 +45,5 @@ repriseaudio = { path = "../repriseaudio" }
 env_logger.workspace = true
 png.workspace = true
 tempfile.workspace = true
+# The readers' side of the accessibility bus in access/bus_tests.rs.
+zbus.workspace = true

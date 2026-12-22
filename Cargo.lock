@@ -5966,6 +5966,7 @@ dependencies = [
  "wayland-client",
  "wayland-scanner",
  "xkbcommon 0.8.0",
+ "zbus 6.8.0",
  "zeroize",
 ]
 

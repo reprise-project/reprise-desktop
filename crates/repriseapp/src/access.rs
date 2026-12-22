@@ -26,7 +26,7 @@ const REVEALS: usize = 4;
 
 pub(crate) struct SlotAccess {
     /// None until the accessibility bus answers (`reprisebus::a11y::when_bus_ready`).
-    pub adapter: Option<accesskit_unix::Adapter>,
+    adapter: Option<accesskit_unix::Adapter>,
     pub state: AccessState,
 }
 
@@ -40,13 +40,44 @@ impl SlotAccess {
     }
 
     /// Makes the adapter of a window that opened before the accessibility bus answered.
-    pub fn connect(&mut self, win: WinId, tx: &Sender<Msg>, focused: bool) {
+    pub fn connect(&mut self, win: WinId, tx: &Sender<Msg>) {
         if self.adapter.is_none() {
-            let mut a = adapter(win, tx);
-            if focused {
-                a.update_window_focus_state(true);
-            }
-            self.adapter = Some(a);
+            self.adapter = Some(adapter(win, tx));
+        }
+    }
+
+    /// A reader took the window's tree, or let it go; either way the next update is a full one.
+    fn held(&mut self, by_reader: bool) {
+        self.state.published.reset();
+        self.state.active = by_reader;
+        if !by_reader {
+            self.window_focus(false);
+        }
+    }
+
+    /// Sends the adapter the tree `build` makes, if a reader asked for one, then whether the
+    /// window has the keyboard (`focused`).
+    fn publish(&mut self, focused: bool, build: impl FnOnce() -> Tree) {
+        let Some(adapter) = self.adapter.as_mut() else {
+            return;
+        };
+        let state = &mut self.state;
+        adapter.update_if_active(|| {
+            let tree = build();
+            state.secret = tree
+                .get(tree.focus())
+                .is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
+            state.published.update(tree)
+        });
+        self.window_focus(focused);
+    }
+
+    /// The window got the keyboard, or lost it.
+    pub fn window_focus(&mut self, on: bool) {
+        if let Some(adapter) = self.adapter.as_mut()
+            && let Some(on) = self.state.published.window_focus(on)
+        {
+            adapter.update_window_focus_state(on);
         }
     }
 }
@@ -276,16 +307,8 @@ impl Host {
         };
         let mut built = self.focus_follow.then(&mut build);
         let focus = built.as_ref().map(crate::focusreport::focus_rect);
-        let acc = &mut self.slots[i].access;
-        if let Some(adapter) = acc.adapter.as_mut() {
-            adapter.update_if_active(|| {
-                let tree = built.take().unwrap_or_else(build);
-                acc.state.secret = tree
-                    .get(tree.focus())
-                    .is_some_and(|n| n.role() == accesskit::Role::PasswordInput);
-                acc.state.published.update(tree)
-            });
-        }
+        let focused = self.focus == Some(id);
+        (self.slots[i].access).publish(focused, || built.take().unwrap_or_else(build));
         if let Some(rect) = focus {
             self.report_focus(i, rect);
         }
@@ -295,9 +318,8 @@ impl Host {
         match msg {
             Msg::Activate(win) => {
                 if let Some(s) = self.slot_mut(win) {
-                    s.access.state.published.reset();
+                    s.access.held(true);
                     s.access.state.dirty = true;
-                    s.access.state.active = true;
                     s.dirty = true;
                 }
                 self.key_echo
@@ -306,8 +328,7 @@ impl Host {
             }
             Msg::Deactivate(win) => {
                 if let Some(s) = self.slot_mut(win) {
-                    s.access.state.published.reset();
-                    s.access.state.active = false;
+                    s.access.held(false);
                     s.dirty = true;
                 }
             }
@@ -388,6 +409,9 @@ impl Host {
         }
     }
 }
+
+#[cfg(test)]
+mod bus_tests;
 
 #[cfg(test)]
 mod tests {

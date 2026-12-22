@@ -196,9 +196,7 @@ impl Host {
             self.focus = None;
         }
         if let Some(s) = self.slot_mut(id) {
-            if let Some(a) = s.access.adapter.as_mut() {
-                a.update_window_focus_state(false);
-            }
+            s.access.window_focus(false);
             s.dirty |= s.cues.blur();
             if matches!(s.window, Shell::Toplevel(_)) {
                 s.dirty |= s.activation.left();
@@ -382,9 +380,7 @@ impl KeyboardHandler for Host {
         self.focus_serial = serial;
         self.stir_pulse(id);
         if let Some(s) = self.slot_mut(id) {
-            if let Some(a) = s.access.adapter.as_mut() {
-                a.update_window_focus_state(true);
-            }
+            s.access.window_focus(true);
             s.dirty |= s.activation.entered();
         }
         self.redraw_if_active_shows(id);

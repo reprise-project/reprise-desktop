@@ -73,7 +73,6 @@ struct Slot {
     adapter: accesskit_unix::Adapter,
     published: Published,
     active: bool,
-    focused: bool,
 }
 
 impl Slot {
@@ -89,7 +88,21 @@ impl Slot {
             adapter: accesskit_unix::Adapter::new(handler(), handler(), handler()),
             published: Published::default(),
             active: false,
-            focused: false,
+        }
+    }
+
+    /// A reader took the surface's tree, or let it go; the next [`publish`] sends a full one.
+    fn held(&mut self, by_reader: bool) {
+        self.published.reset();
+        self.active = by_reader;
+        if !by_reader {
+            self.window_focus(false);
+        }
+    }
+
+    fn window_focus(&mut self, on: bool) {
+        if let Some(on) = self.published.window_focus(on) {
+            self.adapter.update_window_focus_state(on);
         }
     }
 }
@@ -131,11 +144,8 @@ impl Access {
                         return;
                     }
                 };
-                // `focused` stays: it mirrors the adapter, which keeps its window focus state
-                // while no reader holds it.
                 if let Some(slot) = state.access.slots.iter_mut().find(|x| x.surface == surface) {
-                    slot.published.reset();
-                    slot.active = on;
+                    slot.held(on);
                 }
                 touch(state);
             }
@@ -586,8 +596,8 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
     let mut slots = std::mem::take(&mut state.access.slots);
     slots.retain_mut(|slot| {
         let keep = live.contains(&slot.surface);
-        if !keep && slot.focused {
-            slot.adapter.update_window_focus_state(false);
+        if !keep {
+            slot.window_focus(false);
         }
         keep
     });
@@ -609,12 +619,9 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
             slot.adapter.update_if_active(|| u);
         }
     }
-    let shown: Vec<_> = (slots.iter())
-        .map(|x| (x.surface, x.active, x.focused))
-        .collect();
-    for (i, on) in focus_moves(&shown, focus) {
+    let shown = slots.iter_mut().map(|x| (x.surface, &mut x.published));
+    for (i, on) in focus_moves(shown, focus) {
         slots[i].adapter.update_window_focus_state(on);
-        slots[i].focused = on;
     }
     state.access.slots = slots;
 }
@@ -638,18 +645,17 @@ fn staged(
     (bare, Some(published.update(t)))
 }
 
-/// What each slot, given as (surface, a reader holds it, it has the window focus), tells its
-/// adapter as the focus moves to `focus`: every slot but `focus`'s loses it, a reader on it or not
-/// (an idle adapter keeps the state for the reader to come), before `focus`'s slot takes it while
-/// a reader holds it.
-fn focus_moves(slots: &[(Surface, bool, bool)], focus: Option<Surface>) -> Vec<(usize, bool)> {
-    let lose = (slots.iter().enumerate())
-        .filter(|(_, (s, _, focused))| *focused && focus != Some(*s))
-        .map(|(i, _)| (i, false));
-    let take = (slots.iter())
-        .position(|(s, active, focused)| *active && !focused && focus == Some(*s))
-        .map(|i| (i, true));
-    lose.chain(take).collect()
+/// What the adapters of `slots`, by index, are told as the focus moves to `focus`: the surface
+/// losing it first, so a reader hears the two in order.
+fn focus_moves<'a>(
+    slots: impl Iterator<Item = (Surface, &'a mut Published)>,
+    focus: Option<Surface>,
+) -> Vec<(usize, bool)> {
+    let mut moves: Vec<_> = (slots.enumerate())
+        .filter_map(|(i, (s, p))| Some((i, p.window_focus(focus == Some(s))?)))
+        .collect();
+    moves.sort_by_key(|&(_, on)| on);
+    moves
 }
 
 const BTN_LEFT: u32 = 0x110;
@@ -2152,25 +2158,28 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_loses_the_focus_with_no_reader_on_it_and_takes_it_only_under_one() {
+    fn a_surface_loses_the_focus_before_another_takes_it_and_takes_it_only_once_published() {
         let (desk, cal) = (Surface::Desktop, Surface::Calendar);
-        // The desktop had the focus; the reader let go and a client took the keys.
-        assert_eq!(focus_moves(&[(desk, false, true)], None), [(0, false)]);
-        // The reader is back on the desktop and the calendar: nobody is focused twice.
+        let mut slots = [(cal, Published::default()), (desk, Published::default())];
+        let to = |slots: &mut [(Surface, Published)], focus| {
+            focus_moves(slots.iter_mut().map(|(s, p)| (*s, p)), focus)
+        };
         assert_eq!(
-            focus_moves(&[(desk, true, false), (cal, true, false)], None),
-            []
+            to(&mut slots, Some(desk)),
+            [],
+            "an adapter no reader holds is not told"
         );
+        for (_, p) in &mut slots {
+            p.update(Tree::window("", (10, 10)));
+        }
+        assert_eq!(to(&mut slots, Some(desk)), [(1, true)]);
+        assert_eq!(to(&mut slots, Some(desk)), [], "it is told once");
         assert_eq!(
-            focus_moves(&[(desk, true, true), (cal, true, false)], Some(cal)),
-            [(0, false), (1, true)],
+            to(&mut slots, Some(cal)),
+            [(1, false), (0, true)],
             "the old focus goes before the new one comes"
         );
-        assert_eq!(
-            focus_moves(&[(cal, false, false)], Some(cal)),
-            [],
-            "an idle adapter takes the focus once a reader holds it"
-        );
+        assert_eq!(to(&mut slots, None), [(0, false)]);
     }
 
     #[test]
