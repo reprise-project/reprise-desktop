@@ -11,6 +11,7 @@ use reprisekit::tr;
 
 use crate::avahi;
 use crate::cups::{self, Change, Client, Device, Job, JobOp, NewPrinter, Options, Ppd, Snapshot};
+use crate::http::Server;
 use crate::lpwatch;
 use crate::notifier::{self, Lease};
 use crate::pdfout;
@@ -45,6 +46,8 @@ pub enum Cmd {
     Refresh,
     /// An lpoptions file changed.
     Changed,
+    /// cupsd's socket was made or removed.
+    Socket,
     /// cupsd raised an event.
     Signal(notifier::Signal),
     /// The services the system bus can start changed: cups-pk-helper may have come or gone.
@@ -189,6 +192,10 @@ struct State {
     ask: Option<Instant>,
     /// The last posted.
     prompts: Option<cups::Prompts>,
+    /// The last read found no cupsd to connect to.
+    unreachable: bool,
+    /// The socket cupsd makes when it starts is watched ([`Cmd::Socket`]).
+    socket_watched: bool,
 }
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
@@ -201,8 +208,21 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
             let _ = bus.send(Cmd::Services);
         },
     );
-    lpwatch::watch(cups::lpoptions_folders(), move || {
-        let _ = lp.send(Cmd::Changed);
+    let socket = lp.clone();
+    lpwatch::watch(
+        lpwatch::LPOPTIONS.as_ref(),
+        &cups::lpoptions_folders(),
+        move || {
+            let _ = lp.send(Cmd::Changed);
+        },
+    );
+    let socket_watched = Server::socket_path().is_some_and(|path| {
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        lpwatch::watch(name, &[folder.to_path_buf()], move || {
+            let _ = socket.send(Cmd::Socket);
+        })
     });
     let mut st = State {
         client: Client::new(),
@@ -219,6 +239,8 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         refused: false,
         ask: Some(Instant::now()),
         prompts: None,
+        unreachable: false,
+        socket_watched,
     };
     st.keep_subscribed();
     st.refresh();
@@ -229,6 +251,11 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         let wait = next.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
             Ok(Cmd::Changed) => {
+                stale = true;
+                next = next.min(Instant::now() + SETTLE);
+            }
+            Ok(Cmd::Socket) => {
+                st.client.find_server();
                 stale = true;
                 next = next.min(Instant::now() + SETTLE);
             }
@@ -291,6 +318,7 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Add { .. } => tr!("fail-add"),
         Cmd::Refresh
         | Cmd::Changed
+        | Cmd::Socket
         | Cmd::Signal(_)
         | Cmd::Services
         | Cmd::Watching(_)
@@ -310,18 +338,24 @@ enum Heard {
     Other,
     /// Another program's has won [`CONTESTS`] cupsd starts in a row.
     OtherKeeps,
+    /// No cupsd runs, and the socket it makes when it starts is watched.
+    Socket,
 }
 
 /// How long until the next tick, and whether that tick reads cupsd, after read `last`. Idle
-/// with the notifier the tick only looks at the lease. A cupsd that is down sends no events,
-/// so it is read on the timer until it is back.
+/// with the notifier the tick only looks at the lease. A cupsd that is down sends no events:
+/// its socket wakes the worker, else it is read on the timer until it is back.
 fn schedule(watching: bool, heard: Heard, last: &Snapshot) -> (Duration, bool) {
-    let heard = if last.running { heard } else { Heard::Nothing };
+    let heard = match heard {
+        Heard::Ours | Heard::Other | Heard::OtherKeeps if !last.running => Heard::Nothing,
+        heard => heard,
+    };
     let busy = !last.jobs.is_empty();
     match (watching || busy, heard) {
         (true, Heard::Ours) => (SAFETY, true),
         (true, _) => (FAST, true),
         (false, Heard::Ours | Heard::OtherKeeps) => (LEASE_CHECK, false),
+        (false, Heard::Socket) => (LEASE_CHECK, true),
         (false, Heard::Other) => (CONTEST, true),
         (false, Heard::Nothing) => (SLOW, true),
     }
@@ -332,6 +366,7 @@ impl State {
         let down = Snapshot::default();
         let last = self.last.as_ref().unwrap_or(&down);
         let heard = match (self.listening && self.lease.is_some(), self.drowned) {
+            _ if self.unreachable && self.socket_watched => Heard::Socket,
             (false, _) => Heard::Nothing,
             (true, None) => Heard::Ours,
             (true, Some(lost)) if lost < CONTESTS => Heard::Other,
@@ -466,7 +501,9 @@ impl State {
     /// prompts when they changed. The snapshot goes before cupsd is asked about the prompts:
     /// that answer may take seconds.
     fn refresh(&mut self) {
-        let snap = match cups::snapshot(&self.client) {
+        let snap = cups::snapshot(&self.client);
+        self.unreachable = matches!(snap, Err(cups::Error::NotRunning));
+        let snap = match snap {
             Ok(s) => s,
             Err(e) => {
                 log::debug!("reading printers: {e:?}");
@@ -530,7 +567,7 @@ impl State {
     fn handle(&mut self, cmd: Cmd) -> bool {
         let c = &self.client;
         let result = match &cmd {
-            Cmd::Refresh | Cmd::Changed | Cmd::Signal(_) => return true,
+            Cmd::Refresh | Cmd::Changed | Cmd::Socket | Cmd::Signal(_) => return true,
             Cmd::Services => {
                 self.post_prompts();
                 return false;
@@ -1060,6 +1097,22 @@ mod tests {
             assert_eq!(schedule(false, heard, &down), (SLOW, true), "idle");
             assert_eq!(schedule(true, heard, &down), (FAST, true), "a window up");
         }
+        assert_eq!(
+            schedule(false, Heard::Socket, &down),
+            (LEASE_CHECK, true),
+            "its socket wakes the idle worker"
+        );
+        assert_eq!(schedule(true, Heard::Socket, &down), (FAST, true));
+
+        let mut client = Client::new();
+        client.server = Server::Socket("/nowhere/cups.sock".into());
+        let (mut st, _rx) = state(client);
+        st.refresh();
+        assert_eq!(st.interval(), SLOW, "its socket is not watched");
+        st.socket_watched = true;
+        assert_eq!(st.interval(), LEASE_CHECK);
+        st.unreachable = false;
+        assert_eq!(st.interval(), SLOW, "it answers, but sends no events");
     }
 
     #[test]
@@ -1167,6 +1220,8 @@ mod tests {
                 refused: false,
                 ask: Some(Instant::now()),
                 prompts: None,
+                unreachable: false,
+                socket_watched: false,
             };
             let change = Change {
                 info: Some("Second floor".into()),
@@ -1247,6 +1302,8 @@ mod tests {
                 refused: false,
                 ask: Some(Instant::now()),
                 prompts: None,
+                unreachable: false,
+                socket_watched: false,
             };
             st.handle(Cmd::Add {
                 printer: NewPrinter {
@@ -1363,6 +1420,8 @@ mod tests {
             refused: false,
             ask: Some(Instant::now()),
             prompts: None,
+            unreachable: false,
+            socket_watched: false,
         };
         (st, rx)
     }
