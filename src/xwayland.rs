@@ -15,7 +15,7 @@ mod xsettings;
 
 pub use claims::Offered;
 
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -120,6 +120,8 @@ pub struct Xwayland {
     told_desktops: Option<desktops::Told>,
     /// What the running window manager last wrote of the frames and the work area.
     told_frames: frames::Told,
+    /// Where the X clients' processes are read: `/proc` outside tests.
+    proc: std::path::PathBuf,
 }
 
 /// How long an X server must have run for its death not to count as a failed start.
@@ -171,6 +173,7 @@ impl Xwayland {
             kept_wait: None,
             told_desktops: None,
             told_frames: frames::Told::default(),
+            proc: "/proc".into(),
         }
     }
 
@@ -743,7 +746,7 @@ impl State {
         let x11_holds = held.is_some_and(|o| o.is_x11(xwm));
         let owner_app = || {
             let pid = self.xwayland.wm.as_ref()?.selection_owner_pid(selection)?;
-            crate::sandbox::x11_owner_app(pid, std::path::Path::new("/proc"))
+            crate::sandbox::x11_owner_app(pid, &self.xwayland.proc)
         };
         bridge::verdict(event, selection, &self.bridge_focus(), x11_holds, owner_app)
     }
@@ -954,8 +957,10 @@ impl XWaylandShellHandler for State {
         let untyped = x.window_type().is_none();
         let pid = client_pid(&x);
         let pidfd = pid.and_then(|p| crate::hang::process_pidfd(p).ok());
-        let sandbox = pid
-            .and_then(|p| crate::sandbox::x11_sandbox_app(p as u32, std::path::Path::new("/proc")));
+        // Menus and tooltips show no program's name or icon.
+        let sandbox = (pid.zip(pidfd.as_ref()).filter(|_| !or)).and_then(|(p, fd)| {
+            crate::sandbox::x11_sandbox_app(fd.as_fd(), p, &self.xwayland.proc)
+        });
         let w = self.add_window(Kind::X11(Box::new(x)), wl);
         if let Some(win) = self.win_mut(w) {
             win.override_redirect = or;
@@ -1563,6 +1568,23 @@ mod tests {
         assert_eq!(h.state.bridge_focus(), bridge::Focus::Wayland(None));
         h.state.focus_desktop();
         assert_eq!(h.state.bridge_focus(), bridge::Focus::None);
+    }
+
+    #[test]
+    fn an_x11_window_takes_its_sandboxs_app_and_a_menu_takes_none() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
+        h.state.xwayland.proc = crate::sandbox::test_proc(snap, None);
+        let app = |h: &crate::harness::Harness, w| h.state.win(w).unwrap().x11_sandbox.clone();
+        let w = h.map_x11(&x, "love", 300, 200);
+        let shown = app(&h, w).map(|a| a.to_string());
+        assert_eq!(shown.as_deref(), Some("giraffe_giraffe"));
+        let menu = h.map_x11_override(&x, 80, 40, None);
+        assert_eq!(app(&h, menu), None);
     }
 
     #[test]

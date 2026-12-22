@@ -315,15 +315,14 @@ pub fn x11_owner_app(pid: u32, proc: &std::path::Path) -> Option<String> {
     reprisebus::peer::scoped_flatpak_app(pidfd.as_fd(), signed, proc)
 }
 
-/// The app of the Flatpak or snap process `pid` runs in, read under `proc` as [`x11_owner_app`]
-/// reads it: a Flatpak's id, or a snap app's `<snap>_<app>`.
-pub fn x11_sandbox_app(pid: u32, proc: &std::path::Path) -> Option<reprisefs::apps::AppId> {
-    let id = match place_pid(pid, proc) {
-        Placement::Flatpak { .. } => x11_owner_app(pid, proc),
-        Placement::Snap { app_id } => app_id,
-        Placement::Host { .. } | Placement::Unknown => None,
-    };
-    reprisefs::apps::AppId::new(&id?)
+/// The app X client `pid`'s windows are named after when it runs in a Flatpak or a snap, read
+/// under `proc` by [`reprisebus::peer::unit_app`].
+pub fn x11_sandbox_app(
+    pidfd: std::os::fd::BorrowedFd<'_>,
+    pid: i32,
+    proc: &std::path::Path,
+) -> Option<reprisefs::apps::AppId> {
+    reprisefs::apps::AppId::new(&reprisebus::peer::unit_app(pidfd, pid, proc)?)
 }
 
 /// A fresh `proc` under the harness scratch where this process runs in the user manager's unit
@@ -894,14 +893,18 @@ mod tests {
     #[test]
     fn an_x11_client_in_a_sandbox_is_named_after_its_app() {
         let me = std::process::id();
+        let pidfd = pidfd::open(me).unwrap();
         let app = |unit, info| {
-            x11_sandbox_app(me, &test_proc(unit, info)).map(|a| a.as_str().to_string())
+            let proc = test_proc(unit, info);
+            x11_sandbox_app(pidfd.as_fd(), me as i32, &proc).map(|a| a.as_str().to_string())
         };
-        let info = "[Application]\nname=org.example.Racer\n";
+        let info = "[Application]\nname=org.example.Other\n";
         assert_eq!(
             app("app-flatpak-org.example.Racer-7.scope", Some(info)).as_deref(),
-            Some("org.example.Racer")
+            Some("org.example.Racer"),
+            "its scope's app: nothing is read under its root"
         );
+        assert_eq!(app("app-foot.scope", Some(info)), None);
         let snap = "snap.giraffe.giraffe-0b7a2c1e-5d3f-4a8b-9c6d-1e2f3a4b5c6d.scope";
         assert_eq!(app(snap, None).as_deref(), Some("giraffe_giraffe"));
         assert_eq!(app("app-reprise-foot-1.scope", None), None);

@@ -441,7 +441,7 @@ pub struct Window {
     /// The process `x11_pid` named as the window was tied to its surface.
     pub x11_pidfd: Option<std::os::fd::OwnedFd>,
     /// The Flatpak or snap app an X11 window's client ran in as the window was tied to its
-    /// surface ([`crate::sandbox::x11_sandbox_app`]).
+    /// surface ([`crate::sandbox::x11_sandbox_app`]); None on an override-redirect window.
     pub x11_sandbox: Option<reprisefs::apps::AppId>,
     /// The shadow an X11 client draws inside its window around the frame it shows
     /// (`_GTK_FRAME_EXTENTS`), as it last drew one: maximized or tiled, it drops it.
