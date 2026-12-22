@@ -125,6 +125,15 @@ chooser-all-files = All Files
 # A program's extra choice in the file dialog, a label before its list; $label is the program's text.
 choice-label = { $label }:
 
+## The box for a file no program opens
+noprogram-title = Open File
+noprogram-prompt = No installed program opens { $file }.
+# An AppImage is a program in one file.
+noprogram-appimage = It is a program itself. To run it, open its folder and double-click it there.
+noprogram-body = Its folder shows the file. To choose a program for it, right-click it there and pick Open With.
+noprogram-show = Show in Folder
+noprogram-close = Close
+
 ## GlobalShortcuts, as listed in the permission prompt
 shortcut-no-key = no key
 shortcut-line = { $what }: { $keys }
