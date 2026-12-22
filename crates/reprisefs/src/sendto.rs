@@ -248,9 +248,27 @@ fn rows_for_phones(devices: &[Device]) -> Vec<SendToRow> {
         .collect()
 }
 
-/// Hands `paths` to KDE Connect for phone `id`, on a thread of its own; KDE Connect shows the
-/// transfer's progress and failure.
+/// The balloon for `urls` (file URIs) handed to KDE Connect for the device called `name`, `taken`
+/// or not: its title and body. KDE Connect never says when they arrived.
+pub fn phone_balloon(name: &str, urls: &[String], taken: bool) -> (String, String) {
+    let title = match taken {
+        true => tr!("send-phone-title", name = name),
+        false => tr!("send-phone-failed-title", name = name),
+    };
+    let first = urls.first().map_or("", String::as_str);
+    let file = crate::dropdata::file_uri_path(first)
+        .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| first.to_string());
+    let body = tr!("send-phone-files", count = urls.len(), file = file);
+    (title, body)
+}
+
+/// Hands `paths` to KDE Connect for phone `id`, on a thread of its own, and says so in a balloon
+/// ([`phone_balloon`]).
 pub fn send_to_phone(id: String, paths: &[PathBuf]) {
+    let name = (lock(&PHONES).iter())
+        .find(|d| d.id == id)
+        .map_or_else(|| id.clone(), |d| d.name.clone());
     let urls: Vec<String> = paths
         .iter()
         .map(|p| crate::thumbnails::file_uri(p))
@@ -260,8 +278,14 @@ pub fn send_to_phone(id: String, paths: &[PathBuf]) {
         .spawn(move || {
             let result = reprisebus::session()
                 .and_then(|conn| reprisebus::wait(kdeconnect::share(&conn, &id, &urls)));
-            if let Err(e) = result {
+            if let Err(e) = &result {
                 log::warn!("send to phone {id}: {e}");
+            }
+            let (title, body) = phone_balloon(&name, &urls, result.is_ok());
+            if let Err(e) =
+                reprisebus::notify::notify(&tr!("send-phone-app"), "phone", &title, &body)
+            {
+                log::warn!("send to phone {id}: balloon: {e}");
             }
         });
     if let Err(e) = sent {
@@ -381,6 +405,19 @@ mod tests {
         );
         let id = crate::apps::DesktopId::from_file_name("h.desktop").unwrap();
         crate::apps::parse_desktop(&text, &id).unwrap()
+    }
+
+    #[test]
+    fn the_balloon_names_a_lone_file_and_counts_several() {
+        let one = ["file:///home/u/My%20cat.jpg".to_string()];
+        let said = |urls: &[String], taken| {
+            let (title, body) = phone_balloon("Pixel", urls, taken);
+            format!("{title}|{body}")
+        };
+        assert_eq!(said(&one, true), "Sending to Pixel|My cat.jpg");
+        assert_eq!(said(&one, false), "Could not send to Pixel|My cat.jpg");
+        let three = [one[0].clone(), one[0].clone(), one[0].clone()];
+        assert_eq!(said(&three, true), "Sending to Pixel|3 files");
     }
 
     #[test]
