@@ -40,6 +40,7 @@ use crate::{
     compositor::State,
     config::WallpaperConfig,
     dmaupload::{Staged, Uploads},
+    offscreen::physical_size,
     output::upload_scaled,
     raster::{Canvas, Rect},
     theme::Color,
@@ -114,7 +115,7 @@ struct Picture {
     loading: Option<Cut>,
     builtin: Option<(Builtin, Drawn)>,
     /// Built-in pictures made ready for the scene on the drawing thread, one per size an output
-    /// shows; every refit of that size shows it again.
+    /// shows; every refit of that size shows it again until the drawings are let go.
     staged: Vec<Staged>,
     /// The file did not decode: its outputs show the desktop colour.
     failed: bool,
@@ -514,8 +515,9 @@ impl Wallpaper {
     }
 
     /// Let go of the decoded and drawn pixels once the stills are warm and landed, every output
-    /// shows its picture, no fade runs and no decode or drawing is under way.
-    fn release(&mut self) {
+    /// shows its picture, no fade runs and no decode or drawing is under way. True when it let go
+    /// of any.
+    fn release(&mut self) -> bool {
         let settled = self.warmed
             && self.warming == 0
             && self.fading.is_empty()
@@ -525,7 +527,7 @@ impl Wallpaper {
             && (self.pictures.iter())
                 .all(|p| p.loading.is_none() && p.builtin.as_ref().is_none_or(|(_, d)| !d.busy()));
         if !settled {
-            return;
+            return false;
         }
         let mut bytes = 0;
         for p in &mut self.pictures {
@@ -535,6 +537,8 @@ impl Wallpaper {
             }
             if let Some((_, d)) = &mut p.builtin {
                 bytes += d.release();
+                // Of no more use: a picture drawn again is staged again.
+                p.staged.clear();
             }
         }
         if bytes > 0 {
@@ -543,6 +547,7 @@ impl Wallpaper {
                 bytes / 1024
             );
         }
+        bytes > 0
     }
 
     /// Whether output `name` shows the desktop colour alone: no picture of its own or shared, none
@@ -749,12 +754,14 @@ struct Fit {
     /// The box the picture is placed over ([`State::placed_box`]): `rect` but under Span.
     whole: Rect,
     scale: i32,
+    /// The device pixels the output shows it at ([`State::shown_px`]).
+    px: (u32, u32),
     position: Position,
     bg: Color,
 }
 
 impl Fit {
-    /// The output's size in device pixels.
+    /// The size it is composed at: the output's at the next whole scale.
     fn size(&self) -> (u32, u32) {
         let (w, h) = (self.rect.width * self.scale, self.rect.height * self.scale);
         (w as u32, h as u32)
@@ -787,6 +794,7 @@ struct Shown {
     whole: Rect,
     scale: i32,
     size: (u32, u32),
+    px: (u32, u32),
     /// Its picture in [`Wallpaper::pictures`]; None for the desktop colour alone.
     picture: Option<usize>,
     position: Position,
@@ -1002,8 +1010,12 @@ impl State {
     }
 
     fn release_wallpaper(&mut self) {
-        if let Some(w) = self.wallpaper.as_mut() {
-            w.release();
+        let Some(w) = self.wallpaper.as_mut() else {
+            return;
+        };
+        // The renderer's own import of a staged picture holds it until a later draw.
+        if w.release() {
+            self.free_textures();
         }
     }
 
@@ -1353,6 +1365,19 @@ impl State {
             .fold(own, |a, b| a.union(&b))
     }
 
+    /// The device pixels `out` shows a picture over its box `rect` at, composed at `size`: `size`
+    /// itself while a copy of `out` draws the picture at a scale of its own.
+    fn shown_px(&self, out: &Output, rect: Rect, size: (u32, u32)) -> (u32, u32) {
+        let scale = |o: &Output| o.current_scale().fractional_scale();
+        let copied = (self.scene.outputs().iter())
+            .any(|o| self.copy_source(o) == Some(out) && scale(o) != scale(out));
+        if copied {
+            return size;
+        }
+        let px = physical_size((rect.width, rect.height).into(), scale(out));
+        (px.w as u32, px.h as u32)
+    }
+
     /// Compose the wallpaper for every output's current size and position; an output whose fit has
     /// not changed keeps its buffer. Each picture an output shows is decoded (or a built-in drawn
     /// at each of its outputs' sizes not yet drawn) once for all of them, and pictures and sizes no
@@ -1388,12 +1413,14 @@ impl State {
             let key = (w.paths.of(&name)).map(|p| (p.to_path_buf(), placing(p, configured)));
             let position = placed(w.paths.of(&name), configured);
             let whole = self.placed_box(&w.paths, &out);
+            let px = self.shown_px(&out, rect, size);
             let s = Shown {
                 out,
                 rect,
                 whole,
                 scale,
                 size,
+                px,
                 picture: None,
                 position,
             };
@@ -1484,6 +1511,7 @@ impl State {
                 whole,
                 scale,
                 size,
+                px,
                 picture,
                 position,
             } = s;
@@ -1511,6 +1539,7 @@ impl State {
                 rect: b,
                 whole,
                 scale,
+                px,
                 position,
                 bg,
             };
@@ -1520,7 +1549,9 @@ impl State {
                 if ready[i] {
                     let shows = at.is_some_and(|at| w.nodes[at].1.fit == Some(fit));
                     if p.builtin.is_some() && !p.recalls(size) {
-                        let sized = |n: &WallpaperNode| n.fit.is_some_and(|f| f.size() == size);
+                        let sized = |n: &WallpaperNode| {
+                            n.fit.is_some_and(|f| f.size() == size && f.px == px)
+                        };
                         if let Some(at) = at.filter(|&at| sized(&w.nodes[at].1)) {
                             // Drawn opaque at the output's size: the same pixels at any place
                             // or background colour.
@@ -1594,6 +1625,12 @@ impl State {
                     w.nodes.len() - 1
                 }
             };
+            // A built-in's texture another output of the same sizes shows holds the same pixels.
+            let twin = (w.nodes.iter())
+                .filter(|_| p.builtin.is_some())
+                .filter(|(_, n)| n.fit.is_some_and(|f| f.size() == size && f.px == px))
+                .find(|(o, n)| n.texture.is_some() && pictured.contains(&(o.clone(), Some(i))))
+                .and_then(|(_, n)| n.texture.clone());
             let node = &mut w.nodes[i_node].1;
             if node.fit == Some(fit) {
                 node.composing = None;
@@ -1613,11 +1650,18 @@ impl State {
             }
             self.scene.set_position(node.buffer, b.x, b.y);
             let canvas = fit.compose(source, size, opaque);
-            let texture = match staged_of(&p.staged, size) {
-                // Borrowed: the picture is shown as drawn, so what was staged is the canvas.
-                Some(st) if matches!(canvas, Cow::Borrowed(_)) => {
-                    let renderer = self.backend.as_mut().map(|b| &mut b.renderer);
-                    st.show(&mut self.scene, renderer, node.buffer, &canvas, scale)
+            // Borrowed: the picture is shown as drawn, so what was staged is the canvas.
+            let drawn = matches!(canvas, Cow::Borrowed(_));
+            let renderer = self.backend.as_mut().map(|b| &mut b.renderer);
+            let texture = match (twin, renderer, staged_of(&p.staged, size)) {
+                (Some(t), Some(r), _) if drawn => {
+                    self.scene.buffer_set_texture(node.buffer, r, t.clone());
+                    let dest = Some((b.width, b.height).into());
+                    self.scene.buffer_set_dest_size(node.buffer, dest);
+                    Some(t)
+                }
+                (_, renderer, Some(st)) if drawn => {
+                    st.show(&mut self.scene, renderer, node.buffer, &canvas, scale, px)
                 }
                 _ => {
                     upload_scaled(&mut self.scene, node.buffer, &canvas, scale);
@@ -1742,8 +1786,14 @@ impl State {
                 let b = fit.rect;
                 state.scene.set_position(node.buffer, b.x, b.y);
                 let renderer = state.backend.as_mut().map(|b| &mut b.renderer);
-                let texture =
-                    staged.show(&mut state.scene, renderer, node.buffer, &canvas, fit.scale);
+                let texture = staged.show(
+                    &mut state.scene,
+                    renderer,
+                    node.buffer,
+                    &canvas,
+                    fit.scale,
+                    fit.px,
+                );
                 node.shown(fit, texture.clone());
                 let fade_due = w.fade_due();
                 state.water_wallpaper(&out, Pane::Desktop, &canvas, texture, fading_in);
@@ -1784,10 +1834,13 @@ impl State {
             return LockWall::None;
         };
         let scale = self.draw_scale_at(Some(out));
+        let rect = self.layout_box(Some(out));
+        let size = ((rect.width * scale) as u32, (rect.height * scale) as u32);
         let fit = Fit {
-            rect: self.layout_box(Some(out)),
+            rect,
             whole: self.placed_box(&w.paths, out),
             scale,
+            px: self.shown_px(out, rect, size),
             position: self.placement(&w.paths, &out.name()),
             bg: self.config.theme.colors.background,
         };
@@ -1813,6 +1866,7 @@ impl State {
             rect: b,
             whole: self.placed_box(&w.paths, out),
             scale,
+            px: self.shown_px(out, b, size),
             position,
             bg: self.config.theme.colors.background,
         };
@@ -2349,6 +2403,7 @@ mod tests {
                         rect,
                         whole,
                         scale,
+                        px: ((rect.width * scale) as u32, (rect.height * scale) as u32),
                         position,
                         bg: Color::rgb(3, 130, 255),
                     };
@@ -2387,6 +2442,7 @@ mod tests {
             rect: Rect::new(0, 0, width, 540),
             whole: Rect::new(0, 0, width, 540),
             scale: 2,
+            px: (width as u32 * 2, 1080),
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
@@ -2454,6 +2510,7 @@ mod tests {
             rect: Rect::new(0, 0, 1920, 1080),
             whole: Rect::new(0, 0, 1920, 1080),
             scale: 1,
+            px: (1920, 1080),
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
@@ -2842,6 +2899,81 @@ mod tests {
         assert!(!drawn_at(&h, 0, (320, 200)), "the other size stays let go");
     }
 
+    /// Set `o`'s scale and mode, as output management does, and fit the wallpaper to them.
+    fn scaled(h: &mut crate::harness::Harness, o: &Output, scale: f64, mode: (i32, i32)) {
+        let mode = smithay::output::Mode {
+            size: mode.into(),
+            refresh: 60_000,
+        };
+        let scale = smithay::output::Scale::Fractional(scale);
+        o.change_current_state(Some(mode), None, Some(scale), None);
+        h.state.update_layout();
+        h.state.refit_wallpaper();
+    }
+
+    /// Until A-1 shows its picture at `px` device pixels.
+    fn until_shown_at(h: &mut crate::harness::Harness, px: (u32, u32)) {
+        h.until(&format!("A-1 shows its picture at {px:?}"), |s| {
+            let shown = |n: &WallpaperNode| n.fit.is_some_and(|f| f.px == px);
+            settled(s)
+                && (s.wallpaper.as_ref())
+                    .and_then(|w| w.nodes.iter().find(|(o, _)| o.name() == "A-1"))
+                    .is_some_and(|(_, n)| shown(n))
+        });
+    }
+
+    #[test]
+    fn a_picture_is_kept_at_the_outputs_device_size_at_a_fractional_scale() {
+        let mut h = crate::harness::Harness::new();
+        let a = h.output("A-1", 400, 250);
+        h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
+        for (scale, mode) in [
+            (1.0, (400, 250)),
+            (1.25, (400, 250)),
+            (1.6, (512, 320)),
+            (2.0, (400, 250)),
+        ] {
+            scaled(&mut h, &a, scale, mode);
+            until_shown_at(&mut h, (mode.0 as u32, mode.1 as u32));
+        }
+    }
+
+    #[test]
+    fn a_built_in_let_go_is_drawn_again_for_an_output_with_more_device_pixels() {
+        let mut h = crate::harness::Harness::new();
+        let a = h.output("A-1", 400, 250);
+        h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
+        scaled(&mut h, &a, 1.25, (400, 250));
+        until_shown_at(&mut h, (400, 250));
+        assert!(
+            drawn_at(&h, 0, (640, 400)),
+            "drawn at the next whole scale's size"
+        );
+        h.state.wallpaper_warm();
+        assert!(!drawn_at(&h, 0, (640, 400)), "let go once shown");
+        let staged = &h.state.wallpaper.as_ref().unwrap().pictures[0].staged;
+        assert!(staged.is_empty(), "its staging too");
+        // Drawn at 640x400 too, and shown at all of it.
+        scaled(&mut h, &a, 2.0, (640, 400));
+        assert!(drawing(&h, 0), "the smaller picture shown does not do");
+        until_shown_at(&mut h, (640, 400));
+    }
+
+    #[test]
+    fn a_picture_a_copy_draws_at_another_scale_keeps_the_size_it_is_composed_at() {
+        let mut h = crate::harness::Harness::new();
+        let a = h.output("A-1", 400, 250);
+        let b = h.output("B-1", 800, 500);
+        h.state.set_wallpaper(Some(Path::new("reprise:tarn/blue")));
+        for o in [&a, &b] {
+            crate::output::set_placement(o, Some((0, 0).into()));
+        }
+        scaled(&mut h, &b, 2.5, (800, 500));
+        scaled(&mut h, &a, 1.25, (400, 250));
+        assert_eq!(h.state.copy_source(&b), Some(&a));
+        until_shown_at(&mut h, (640, 400));
+    }
+
     #[test]
     fn with_water_on_a_new_output_draws_a_built_in_again_unless_a_texture_is_staged() {
         let mut h = crate::harness::Harness::new();
@@ -2948,6 +3080,7 @@ mod tests {
             rect: Rect::new(0, 0, 1920, 1080),
             whole: Rect::new(0, 0, 1920, 1080),
             scale: 1,
+            px: (1920, 1080),
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
@@ -2981,6 +3114,7 @@ mod tests {
             rect: Rect::new(0, 0, width, 1080),
             whole: Rect::new(0, 0, width, 1080),
             scale: 1,
+            px: (width as u32, 1080),
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };
@@ -3037,6 +3171,7 @@ mod tests {
             rect: Rect::new(0, 0, width, 1080),
             whole: Rect::new(0, 0, width, 1080),
             scale: 1,
+            px: (width as u32, 1080),
             position: Position::Stretch,
             bg: Color::rgb(0, 0, 0),
         };

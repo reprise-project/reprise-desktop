@@ -9,20 +9,23 @@
 //! The elements are placed in physical pixels from the texture's top-left at the target's scale: what
 //! `Scene::render_elements` (or `render_elements_of`, for one subtree) gives for a `View` of the area the texture covers.
 
+use std::time::Duration;
+
 use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, Color32F, ExportMem, Offscreen,
+            Bind, Color32F, ExportMem, Offscreen, Renderer,
             damage::OutputDamageTracker,
-            element::RenderElement,
+            element::{Id, Kind, RenderElement, texture::TextureRenderElement},
             gles::{GlesRenderer, GlesTexture, ffi},
         },
     },
-    utils::{Buffer, Logical, Physical, Rectangle, Size, Transform},
+    reexports::calloop::timer::{TimeoutAction, Timer},
+    utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
-use crate::raster::Canvas;
+use crate::{compositor::State, raster::Canvas};
 
 pub struct Target {
     texture: GlesTexture,
@@ -144,6 +147,81 @@ impl Target {
     }
 }
 
+/// The draws of [`State::free_textures`]: one takes the last textures drawn off the driver's
+/// hands, the next frees what it kept of them.
+const FREE_DRAWS: u32 = 2;
+/// The wait before each: over a second, which the driver counts in whole ones.
+const FREE_AFTER: Duration = Duration::from_millis(2500);
+
+impl State {
+    /// Large textures were just dropped, and the desktop may now hold still for hours: have their
+    /// memory given back. No output draws, so none that is off wakes.
+    pub fn free_textures(&mut self) {
+        self.free_textures_in(FREE_DRAWS);
+    }
+
+    /// Call off [`State::free_textures`].
+    pub fn keep_textures(&mut self) {
+        if let Some(t) = self.freeing.take() {
+            self.handle.remove(t);
+        }
+    }
+
+    fn free_textures_in(&mut self, draws: u32) {
+        self.keep_textures();
+        if draws == 0 {
+            return;
+        }
+        let timer = Timer::from_duration(FREE_AFTER);
+        let timer = self.handle.insert_source(timer, move |_, _, state| {
+            state.freeing = None;
+            state.free_draw(draws);
+            TimeoutAction::Drop
+        });
+        match timer {
+            Ok(t) => self.freeing = Some(t),
+            Err(e) => log::warn!("no timer to free dropped textures: {}", e.error),
+        }
+    }
+
+    /// The first of `draws` left; arms the next.
+    fn free_draw(&mut self, draws: u32) {
+        if let Some(b) = self.backend.as_mut()
+            && let Err(e) = free_dropped(&mut b.renderer)
+        {
+            log::debug!("dropped textures stay in the driver: {e}");
+        }
+        self.free_textures_in(draws - 1);
+    }
+}
+
+/// The scratch pictures of [`free_dropped`]: 2 MiB each, past what Mesa cuts out of a shared buffer.
+const SCRATCH: (i32, i32) = (1024, 512);
+
+/// Has the driver give back the memory of textures dropped a while ago. It holds the last ones
+/// drawn until something else is, and keeps dropped buffers for reuse until another is dropped
+/// over a second after them, so a still screen would keep them. No output draws.
+pub fn free_dropped(renderer: &mut GlesRenderer) -> Result<(), String> {
+    crate::gpufence::ready(renderer)?;
+    let mut from = Target::new(renderer, SCRATCH.into(), 1.0)?;
+    from.render::<TextureRenderElement<GlesTexture>>(renderer, &[])?;
+    let picture = TextureRenderElement::from_static_texture(
+        Id::new(),
+        renderer.context_id(),
+        Point::from((0.0, 0.0)),
+        from.into_texture(),
+        1,
+        Transform::Normal,
+        None,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    );
+    Target::new(renderer, SCRATCH.into(), 1.0)?.render(renderer, &[picture])?;
+    renderer.cleanup_texture_cache().map_err(|e| e.to_string())
+}
+
 /// Sample `texture` past its edges as its edge pixels. A texture made to render into repeats by
 /// default, so a scaled draw of it (the magnifier, a shrinking still) would blend each edge with the
 /// opposite one; imported textures already clamp.
@@ -195,8 +273,7 @@ pub fn physical_size(size: Size<i32, Logical>, scale: f64) -> Size<i32, Physical
 mod tests {
     use super::*;
     use smithay::backend::renderer::{
-        element::{Id, Kind, solid::SolidColorRenderElement},
-        utils::CommitCounter,
+        element::solid::SolidColorRenderElement, utils::CommitCounter,
     };
 
     fn solid(
@@ -251,6 +328,41 @@ mod tests {
         assert_eq!((ch(8), ch(0)), (0, 0), "{p:08x}");
         assert_eq!(at(1, 0), 0, "left of the element");
         assert_eq!(at(2, 1), 0, "below it: the top row comes first");
+    }
+
+    #[test]
+    fn freeing_textures_asks_no_output_for_a_frame_and_ends() {
+        let mut h = crate::harness::Harness::new();
+        h.output("A-1", 400, 250);
+        crate::backend::take_asked_outputs();
+        h.state.free_textures();
+        for left in (0..FREE_DRAWS).rev() {
+            assert!(h.state.freeing.is_some());
+            h.state.free_draw(left + 1);
+            assert_eq!(h.state.freeing.is_some(), left > 0, "{left} left");
+        }
+        assert!(crate::backend::take_asked_outputs().is_empty());
+    }
+
+    #[test]
+    fn freeing_dropped_textures_leaves_none_of_its_own() {
+        let Some(mut r) = renderer() else {
+            return;
+        };
+        let live = |r: &mut GlesRenderer| {
+            r.with_context(|gl| {
+                // SAFETY: the context is current; names alone are asked about.
+                (1..256)
+                    .filter(|&id| unsafe { gl.IsTexture(id) } == ffi::TRUE)
+                    .count()
+            })
+            .unwrap()
+        };
+        let dropped = Target::new(&mut r, (8, 8).into(), 1.0).unwrap();
+        let before = live(&mut r);
+        drop(dropped);
+        free_dropped(&mut r).unwrap();
+        assert_eq!(live(&mut r), before - 1, "the dropped one goes");
     }
 
     #[test]
