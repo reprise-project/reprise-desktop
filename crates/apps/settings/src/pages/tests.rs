@@ -83,7 +83,13 @@ fn every_page_fits_its_text_under_every_interface() {
         let mut forms: Vec<(String, Form)> = Page::all()
             .map(|p| (p.label().to_string(), sheet.pages[p.index()].clone()))
             .collect();
-        let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
+        let mut managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
+        let logins = super::Logins {
+            enabled: true,
+            port: 63389,
+            running: true,
+        };
+        super::show_logins(&mut managed, Some(logins), Some("192.168.100.200"));
         forms.push(("Remote Desktop, managed".into(), managed));
         let side = with(&Settings {
             interface: i.as_str().into(),

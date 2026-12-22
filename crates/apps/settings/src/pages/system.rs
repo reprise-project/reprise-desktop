@@ -760,7 +760,7 @@ const REMOTE_STATUS: &str = "status";
 /// How clients sign in, or the last client the server turned away and why.
 const SIGN_IN_NOTE: &str = "sign_in_note";
 pub(super) const ENCODER: &str = "encoder";
-pub(super) const REMOTE_PORT: &str = "port";
+pub const REMOTE_PORT: &str = "port";
 pub(super) const REMOTE_QUALITY: &str = "quality";
 pub(super) const QUALITY_VALUE: &str = "quality_value";
 pub(super) const REMOTE_FRAME_RATE: &str = "frame_rate";
@@ -777,8 +777,11 @@ pub(super) const REMOTE_SCREEN_LOCK: &str = "remote_screen_lock";
 pub(super) const REMOTE_SCREEN_NOTE: &str = "remote_screen_note";
 pub(super) const REMOTE_SECOND_JOIN: &str = "second_client_join";
 pub(super) const REMOTE_SECOND_REPLACE: &str = "second_client_replace";
-/// Stands in for [`REMOTE_ALLOW`] while the login manager runs remote logins.
-const MANAGED_NOTE: &str = "managed_note";
+/// Stands in for [`REMOTE_ALLOW`] while the login manager runs remote logins: the link to its page.
+pub const MANAGED_NOTE: &str = "managed_note";
+/// Over [`MANAGED_NOTE`], whether remote logins are on and where a client connects
+/// ([`show_logins`]).
+const MANAGED_STATE: &str = "managed_state";
 pub(super) fn locker_note() -> String {
     tr!("pages-system-lock-mode-is-off-while-an")
 }
@@ -805,7 +808,7 @@ pub const REMOTE_DISCONNECT: &str = "disconnect";
 /// Opens User Accounts on your Remote Desktop password, on a [`managed`] page.
 pub const RD_PASSWORD_ACCOUNTS: &str = "rd_password_accounts";
 /// Top of the Remote Desktop password row on a [`managed`] page.
-const RD_PASSWORD_Y: i32 = 62;
+const RD_PASSWORD_Y: i32 = 70;
 const ACCOUNTS_W: i32 = 110;
 
 /// What greys with the switch off; New Certificate and Disconnect also need the server answering.
@@ -839,9 +842,9 @@ const REMOTE_CONTROLS: [&str; 24] = [
 /// What greys while the login manager's port is used.
 const PORT_CONTROLS: [&str; 2] = ["port_label", REMOTE_PORT];
 
-/// How much higher the rows from the fingerprint's down sit on a [`managed`] page, which has no
-/// Allow rows.
-const MANAGED_DY: i32 = -10;
+/// How much higher the rows from the fingerprint's down sit on a [`managed`] page, whose rows over
+/// them are shorter than the Allow rows.
+const MANAGED_DY: i32 = -3;
 /// Where the second client's radios start, right of their label.
 const SECOND_CLIENT_X: i32 = X + 182;
 const LOCK_GRACE_W: i32 = 96;
@@ -871,12 +874,16 @@ pub fn remote_desktop(
     };
     let mut items = Vec::new();
     if machine.is_some() {
-        items.push(Item::label_at(
+        items.push(Item::label_at(MANAGED_STATE, X, 43, a.w, ""));
+        items.push(Item::link_at(
             MANAGED_NOTE,
             X,
-            44,
+            56,
             a.w,
-            &tr!("pages-system-remote-logins-are-set-on-the"),
+            &tr!(
+                "pages-system-remote-logins-are-set-on-the",
+                page = crate::registry::Page::LoginManager.label().to_string()
+            ),
         ));
         let button_x = a.right() - ACCOUNTS_W;
         items.extend([
@@ -918,24 +925,20 @@ pub fn remote_desktop(
         Some(_) => MANAGED_DY,
         None => 0,
     };
-    let print_x = X + PRINT_W + 6;
-    items.extend([
-        combo_of(REMOTE_PRINT, X, 98 + dy, PRINT_W, &PRINTS).named(tr!("pages-system-certificate")),
-        Item::new(
-            REMOTE_FINGERPRINT,
-            Rect::new(print_x, 98 + dy, a.right() - print_x, PRINT_H),
-            Control::Memo(Box::new(print_block())),
-        )
-        .named(PRINTS[0].1()),
-        Item::button_at(
-            REMOTE_REGENERATE,
-            X,
-            98 + dy + PRINT_H - BUTTON_H,
-            PRINT_W,
-            &tr!("pages-system-new-certificate"),
-            true,
-        ),
-    ]);
+    items.extend(print_items(
+        REMOTE_PRINT,
+        REMOTE_FINGERPRINT,
+        (X, 98 + dy),
+        a.right(),
+    ));
+    items.push(Item::button_at(
+        REMOTE_REGENERATE,
+        X,
+        98 + dy + PRINT_H - BUTTON_H,
+        PRINT_W,
+        &tr!("pages-system-new-certificate"),
+        true,
+    ));
     items.push(Item::label_at(
         "quality_label",
         X,
@@ -1096,6 +1099,41 @@ pub fn remote_desktop(
     page
 }
 
+/// The combo picking which print of a certificate shows, at `at`, and beside it the block that
+/// shows it, reaching `right`; filled with [`show_print`].
+pub(super) fn print_items(
+    combo: &'static str,
+    block: &'static str,
+    at: (i32, i32),
+    right: i32,
+) -> [Item; 2] {
+    let block_x = at.0 + PRINT_W + 6;
+    [
+        combo_of(combo, at.0, at.1, PRINT_W, &PRINTS).named(tr!("pages-system-certificate")),
+        Item::new(
+            block,
+            Rect::new(block_x, at.1, right - block_x, PRINT_H),
+            Control::Memo(Box::new(print_block())),
+        )
+        .named(PRINTS[0].1()),
+    ]
+}
+
+/// Show in `block` the one of `prints` that `combo` picks.
+pub(super) fn show_print(page: &mut Form, combo: &str, block: &str, prints: &super::Prints) {
+    let sha1 = page.combo_selected(combo) == Some(1);
+    let print = match sha1 {
+        true => &prints.thumbprint,
+        false => &prints.fingerprint,
+    };
+    if let Some(it) = page.item_mut(block) {
+        if let Control::Memo(m) = &mut it.control {
+            m.show_text(&print_rows(print));
+        }
+        it.name = Some(PRINTS[usize::from(sha1)].1());
+    }
+}
+
 /// The read-only block the print shows in, its rows copied as one line.
 fn print_block() -> Memo {
     let mut m = Memo::block("");
@@ -1111,10 +1149,15 @@ fn print_rows(print: &str) -> String {
     rows.join(":\n")
 }
 
-/// The print block's text, its rows joined by line breaks.
+/// The text of the Remote Desktop page's print block, its rows joined by line breaks.
 #[cfg(test)]
 pub fn shown_print(page: &Form) -> String {
-    match page.item(REMOTE_FINGERPRINT).map(|it| &it.control) {
+    print_text(page, REMOTE_FINGERPRINT)
+}
+
+#[cfg(test)]
+pub fn print_text(page: &Form, block: &str) -> String {
+    match page.item(block).map(|it| &it.control) {
         Some(Control::Memo(m)) => m.edit.text(),
         _ => String::new(),
     }
@@ -1164,19 +1207,12 @@ pub fn show_remote(
         s.encoders.iter().map(String::as_str).collect()
     });
     grey_choices(page, REMOTE_ENCODER, REMOTE_ENCODERS, &offered, &["auto"]);
-    let sha1 = page.combo_selected(REMOTE_PRINT) == Some(1);
-    let print = match (machine, sha1) {
-        (Some(m), false) => m.fingerprint.as_str(),
-        (Some(m), true) => m.thumbprint.as_str(),
-        (None, false) => shown.map_or("", |s| s.fingerprint.as_str()),
-        (None, true) => shown.map_or("", |s| s.thumbprint.as_str()),
-    };
-    if let Some(it) = page.item_mut(REMOTE_FINGERPRINT) {
-        if let Control::Memo(m) = &mut it.control {
-            m.show_text(&print_rows(print));
-        }
-        it.name = Some(PRINTS[usize::from(sha1)].1());
-    }
+    let own = shown.map(|s| super::Prints {
+        fingerprint: s.fingerprint.clone(),
+        thumbprint: s.thumbprint.clone(),
+    });
+    let prints = machine.cloned().or(own).unwrap_or_default();
+    show_print(page, REMOTE_PRINT, REMOTE_FINGERPRINT, &prints);
     let clients = shown.map_or(&[][..], |s| s.clients.as_slice());
     let items: Vec<String> = clients
         .iter()
@@ -1255,6 +1291,34 @@ pub fn selected_client<'a>(page: &Form, status: Option<&'a Status>) -> Option<&'
     };
     let client = status?.clients.get(list.selected?)?;
     Some(client.address.as_str())
+}
+
+/// The login manager's remote logins, for a [`managed`] page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Logins {
+    pub enabled: bool,
+    pub port: u16,
+    /// Whether its server runs.
+    pub running: bool,
+}
+
+/// Say on a [`managed`] page whether remote logins are on and where a client connects; nothing
+/// while the machine settings cannot be read.
+pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str>) {
+    let line = match (logins, address) {
+        (None, _) => String::new(),
+        (Some(Logins { enabled: false, .. }), _) => tr!("pages-system-logins-off"),
+        (Some(Logins { running: false, .. }), _) => tr!("pages-system-logins-not-running"),
+        (Some(Logins { port, .. }), Some(at)) => tr!(
+            "pages-system-logins-on-at",
+            at = at.to_string(),
+            port = port.to_string()
+        ),
+        (Some(Logins { port, .. }), None) => {
+            tr!("pages-system-logins-on", port = port.to_string())
+        }
+    };
+    page.set_text(MANAGED_STATE, &line);
 }
 
 /// The status line of a server whose unit failed, `why` it stopped, in place of "Not answering".

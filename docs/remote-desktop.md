@@ -37,7 +37,7 @@ On your first connection, compare the certificate fingerprint with Settings > Re
 
 `mstsc` offers NLA and TLS. Two routes work:
 
-- With `reprise-login` and a Remote Desktop password, `mstsc` uses NLA and its dialog is enough. Compare its SHA-1 thumbprint with Settings > Login Manager, or pick SHA-1 thumbprint on Settings > Remote Desktop.
+- With `reprise-login` and a Remote Desktop password, `mstsc` uses NLA and its dialog is enough. Compare its SHA-1 thumbprint with the one in Settings: pick SHA-1 thumbprint in the certificate's list, on the Login Manager or the Remote Desktop page.
 - On a TLS logon, which is every logon to your session server and any under `reprise-login` without a Remote Desktop password, the client must send the password with the logon. In the tested `mstsc`, the dialog sends the user name but no password there, and the logon is refused. Use an `.rdp` file with `username:s:USER` and a `password 51:b:` line holding your password encrypted for your account on the client (the hex string `ConvertFrom-SecureString` makes from it as a secure string, run as the user who opens the file). A credential saved in `mstsc` or with `cmdkey` did not help there.
 
 After a fourth failed login from an address, further tries wait longer ([security.md](security.md#remote-desktop)).

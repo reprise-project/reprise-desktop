@@ -186,8 +186,10 @@ fn the_login_manager_page_reads_the_machine_settings() {
     );
     assert_eq!(updown(page, "login_sessions"), 3);
     assert_eq!(combo_text(page, "login_end_after"), "4 hours");
-    assert_eq!(page.edit_text("login_fingerprint"), "3F:9A:01");
-    assert_eq!(page.edit_text("login_thumbprint"), "3f9a01");
+    assert_eq!(pages::print_text(page, "login_fingerprint"), "3F:9A:01");
+    a.sheet.pages[Page::LoginManager.index()].set_combo(pages::LOGIN_PRINT, 1);
+    changed(&mut a, Page::LoginManager, pages::LOGIN_PRINT);
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "3f9a01");
     assert!(!a.dirty(), "reading the page is no change for Apply");
 }
 
@@ -395,16 +397,16 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     assert_eq!(updown(page, "login_port"), 3389);
     assert_eq!(updown(page, "login_sessions"), 8);
     assert_eq!(combo_text(page, "login_end_after"), "Never");
-    assert_eq!(page.edit_text("login_fingerprint"), "Not running");
+    assert_eq!(pages::print_text(page, "login_fingerprint"), "Not running");
     for id in ["login_port", "login_sessions"] {
         assert!(!lit(page, id), "{id} greys while remote logins are off");
     }
 }
 
-/// The fingerprint and thumbprint fields grey with the remote logins box: on the face colour
+/// The print block greys with the remote logins box: on the face colour
 /// while it is clear, on the window colour once it is ticked.
 #[test]
-fn the_print_fields_draw_greyed_while_remote_logins_are_off() {
+fn the_print_block_draws_greyed_while_remote_logins_are_off() {
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
     reprisekit::pins::fonts();
@@ -418,22 +420,18 @@ fn the_print_fields_draw_greyed_while_remote_logins_are_off() {
         c.get(r.right() - 6, r.y + r.height / 2)
     };
     let mut page = pages::login_manager(pages::Area::MIN);
-    for id in ["login_fingerprint", "login_thumbprint"] {
-        assert_eq!(
-            ground(&page, id),
-            theme.colors.button_face.argb(),
-            "{id} draws on the face colour while remote logins are off"
-        );
-    }
+    assert_eq!(
+        ground(&page, "login_fingerprint"),
+        theme.colors.button_face.argb(),
+        "on the face colour while remote logins are off"
+    );
     page.set_check("login_remote", true);
     pages::follow_login(&mut page, true);
-    for id in ["login_fingerprint", "login_thumbprint"] {
-        assert_eq!(
-            ground(&page, id),
-            theme.colors.window.argb(),
-            "{id} draws on the window colour with remote logins on"
-        );
-    }
+    assert_eq!(
+        ground(&page, "login_fingerprint"),
+        theme.colors.window.argb(),
+        "on the window colour with remote logins on"
+    );
 }
 
 #[test]
@@ -652,15 +650,24 @@ fn the_open_page_reads_the_fingerprint_again_as_the_front_starts_and_stops() {
     let dir = tmp("fingerprint-poll");
     let mut a = app(&dir);
     open_login(&mut a);
-    assert_eq!(login(&a).edit_text("login_fingerprint"), "Not running");
+    assert_eq!(
+        pages::print_text(login(&a), "login_fingerprint"),
+        "Not running"
+    );
     std::fs::write(dir.join("fingerprint"), "3F:9A:01\n").unwrap();
     a.wake();
     a.wake();
-    assert_eq!(login(&a).edit_text("login_fingerprint"), "3F:9A:01");
+    assert_eq!(
+        pages::print_text(login(&a), "login_fingerprint"),
+        "3F:9A:01"
+    );
     std::fs::remove_file(dir.join("fingerprint")).unwrap();
     a.wake();
     a.wake();
-    assert_eq!(login(&a).edit_text("login_fingerprint"), "Not running");
+    assert_eq!(
+        pages::print_text(login(&a), "login_fingerprint"),
+        "Not running"
+    );
 }
 
 #[test]
@@ -669,11 +676,17 @@ fn a_save_shows_the_fingerprint_the_front_wrote_since() {
     let mut a = app(&dir);
     a.login_run = helper_saves;
     open_login(&mut a);
-    assert_eq!(login(&a).edit_text("login_fingerprint"), "Not running");
+    assert_eq!(
+        pages::print_text(login(&a), "login_fingerprint"),
+        "Not running"
+    );
     std::fs::write(dir.join("fingerprint"), "3F:9A:01\n").unwrap();
     apply_glass(&mut a);
     a.wake();
-    assert_eq!(login(&a).edit_text("login_fingerprint"), "3F:9A:01");
+    assert_eq!(
+        pages::print_text(login(&a), "login_fingerprint"),
+        "3F:9A:01"
+    );
 }
 
 #[test]
@@ -1022,6 +1035,12 @@ fn managed() -> remotehost::Remote {
             fingerprint: "AB:CD".into(),
             thumbprint: "abcd".into(),
         }),
+        address: Some("192.0.2.7".into()),
+        logins: Some(pages::Logins {
+            enabled: true,
+            port: 3390,
+            running: true,
+        }),
         ..remotehost::Remote::default()
     }
 }
@@ -1038,9 +1057,14 @@ fn under_reprise_login_the_allow_box_is_a_note() {
     let page = remote(&a);
     assert!(page.item(pages::REMOTE_ALLOW).is_none(), "no switch");
     assert_eq!(
-        label(page, "managed_note"),
-        "Remote logins are set on the Login Manager page."
+        label(page, "managed_state"),
+        "Remote logins are on, at 192.0.2.7 port 3390."
     );
+    assert!(matches!(
+        &page.item("managed_note").unwrap().control,
+        form::Control::Link { label, .. }
+            if label == "Remote logins are set on the Login Manager page."
+    ));
     assert_eq!(pages::shown_print(page), "AB:CD", "the machine's");
     assert!(lit(page, "quality"), "the session's settings still apply");
     assert!(!lit(page, pages::REMOTE_REGENERATE));
@@ -1052,6 +1076,61 @@ fn under_reprise_login_the_allow_box_is_a_note() {
     let page = remote(&a);
     assert_eq!(page.checked(pages::REMOTE_ALLOW), Some(false));
     assert!(page.item("managed_note").is_none());
+}
+
+#[test]
+fn under_reprise_login_the_switch_asked_for_opens_on_the_login_manager_page() {
+    let dir = tmp("managed-switch");
+    let mut a = app(&dir);
+    let open = |a: &SettingsApp| {
+        let form = &a.sheet.pages[a.sheet.tabs.open];
+        (
+            registry::open(&a.sheet),
+            form.focus().map(|i| form.items[i].id),
+        )
+    };
+    a.open_page(Page::RemoteDesktop, Some(pages::REMOTE_ALLOW));
+    assert_eq!(open(&a), (Page::RemoteDesktop, Some("allow")));
+    remote_read(&mut a, managed());
+    let there = (Page::LoginManager, Some("login_remote"));
+    assert_eq!(open(&a), there, "once the login manager answers");
+    a.open_page(Page::RemoteDesktop, None);
+    let link = form::Event::Pressed(pages::MANAGED_NOTE);
+    a.sheet_event(propsheet::Event::Page(Page::RemoteDesktop.index(), link));
+    assert_eq!(open(&a), there, "through the link");
+}
+
+#[test]
+fn a_managed_page_says_whether_remote_logins_are_on() {
+    let mut page = pages::remote_desktop(pages::Area::MIN, None, false, Some(&Default::default()));
+    let logins = |enabled, running| {
+        Some(pages::Logins {
+            enabled,
+            port: 3389,
+            running,
+        })
+    };
+    for (logins, at, want) in [
+        (None, None, ""),
+        (
+            logins(false, false),
+            Some("192.0.2.7"),
+            "Remote logins are off.",
+        ),
+        (
+            logins(true, false),
+            Some("192.0.2.7"),
+            "Remote logins are on, but their server is not running.",
+        ),
+        (
+            logins(true, true),
+            None,
+            "Remote logins are on, at port 3389.",
+        ),
+    ] {
+        pages::show_logins(&mut page, logins, at);
+        assert_eq!(label(&page, "managed_state"), want);
+    }
 }
 
 #[test]
@@ -1650,4 +1729,15 @@ fn reprise_login_in_use_leaves_no_note() {
     let mut a = app(&dir);
     open_login(&mut a);
     assert!(lines(login(&a), pages::LOGIN_OTHER_MANAGER).is_empty());
+}
+
+#[test]
+fn remote_logins_read_as_unknown_from_machine_settings_that_are_not_toml() {
+    let config = tmp("remote-in").join("login.toml");
+    let enabled = || loginhost::remote_in(&config).map(|r| r.enabled);
+    assert_eq!(enabled(), Some(false), "no file is the defaults");
+    std::fs::write(&config, "[remote_desktop]\nenabled = true\n").unwrap();
+    assert_eq!(enabled(), Some(true));
+    std::fs::write(&config, "[remote_desktop\nenabled = true\n").unwrap();
+    assert_eq!(enabled(), None);
 }

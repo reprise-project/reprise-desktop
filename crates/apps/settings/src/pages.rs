@@ -57,9 +57,10 @@ pub use lists::{
 #[cfg(test)]
 pub use login::LOGIN_OTHER_MANAGER;
 pub use login::{
-    LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_INTERFACE, LOGIN_RESET_DISPLAYS, LOGIN_SCHEME,
-    LOGIN_SHOW_USERS, LOGIN_USE_DISPLAYS, Picture as LoginPicture, Prints, follow_login,
-    login_manager, read_login, read_login_background, show_login, show_other_manager,
+    LOGIN_BACKGROUND, LOGIN_BROWSE, LOGIN_INTERFACE, LOGIN_PORT, LOGIN_PRINT, LOGIN_REMOTE,
+    LOGIN_RESET_DISPLAYS, LOGIN_SCHEME, LOGIN_SHOW_USERS, LOGIN_USE_DISPLAYS,
+    Picture as LoginPicture, Prints, follow_login, login_manager, read_login,
+    read_login_background, show_login, show_other_manager,
 };
 pub use network::{AIRPLANE, grey_proxy, is_proxy, network, read_proxy, show_airplane, show_proxy};
 #[cfg(test)]
@@ -67,13 +68,13 @@ pub use network::{
     PROXY_AUTO, PROXY_HOSTS, PROXY_IGNORE, PROXY_MANUAL, PROXY_NONE, PROXY_PAC, PROXY_PORTS,
 };
 pub use system::{
-    RD_PASSWORD_ACCOUNTS, REMOTE_ALLOW, REMOTE_DISCONNECT, REMOTE_PRINT, REMOTE_REGENERATE,
-    SOUND_PLAY, advanced, backup, managed, notifications, privacy, remote_desktop, selected_client,
-    selected_sound_event, show_remote, show_remote_stopped, show_sound_events, show_sound_themes,
-    sound, startup,
+    Logins, MANAGED_NOTE, RD_PASSWORD_ACCOUNTS, REMOTE_ALLOW, REMOTE_DISCONNECT, REMOTE_PORT,
+    REMOTE_PRINT, REMOTE_REGENERATE, SOUND_PLAY, advanced, backup, managed, notifications, privacy,
+    remote_desktop, selected_client, selected_sound_event, show_logins, show_remote,
+    show_remote_stopped, show_sound_events, show_sound_themes, sound, startup,
 };
 #[cfg(test)]
-pub use system::{SOUND_EVENT_LIST, shown_print};
+pub use system::{SOUND_EVENT_LIST, print_text, shown_print};
 pub use thunderbolt::{
     TB_AUTHORIZE, TB_FORGET, TB_LIST, selected as selected_device, show_thunderbolt, thunderbolt,
 };

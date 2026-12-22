@@ -696,8 +696,8 @@ pub(super) fn ids(p: Page) -> &'static [(&'static str, &'static str)] {
                 "login_end_after",
                 "pages-login-end-disconnected-sessions-after",
             ),
-            ("login_fingerprint", "pages-login-certificate-fingerprint"),
-            ("login_thumbprint", "pages-login-thumbprint-sha-1"),
+            ("login_print", "pages-system-certificate"),
+            ("login_fingerprint", "pages-system-sha-256-fingerprint"),
         ],
         Page::Advanced => &[
             (

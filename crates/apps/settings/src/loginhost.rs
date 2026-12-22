@@ -8,7 +8,7 @@ use reprisekit::tr;
 use repriselogin::front::FINGERPRINT;
 use repriselogin::machine::{
     Background, LoginMode, LoginOutput, MACHINE_CONFIG, MAX_OUTPUTS, MAX_PICTURE, MachineConfig,
-    decode_picture, file_tag, picture_magic, save_request,
+    MachineRemote, decode_picture, file_tag, picture_magic, save_request,
 };
 use repriselogin::users::Source;
 use std::io::{self, Read as _, Write};
@@ -355,6 +355,21 @@ pub(crate) fn machine_fingerprint() -> Option<pages::Prints> {
     fingerprint(Path::new(FINGERPRINT))
 }
 
+/// The machine settings' remote logins; `None` while they cannot be read or are not TOML.
+pub(crate) fn machine_remote() -> Option<MachineRemote> {
+    remote_in(Path::new(MACHINE_CONFIG))
+}
+
+pub(crate) fn remote_in(config: &Path) -> Option<MachineRemote> {
+    let text = match std::fs::read_to_string(config) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    let (config, _) = MachineConfig::parse_toml(&text).ok()?;
+    Some(config.remote)
+}
+
 fn fingerprint(path: &Path) -> Option<pages::Prints> {
     pages::Prints::parse(&std::fs::read_to_string(path).ok()?)
 }
@@ -505,6 +520,7 @@ impl SettingsApp {
             pages::LOGIN_BACKGROUND,
             pages::LOGIN_INTERFACE,
             pages::LOGIN_SCHEME,
+            pages::LOGIN_PRINT,
         ]
         .contains(&id)
         {
