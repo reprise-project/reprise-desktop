@@ -532,9 +532,10 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
     assert_eq!(title, "Error Copying File or Folder");
     assert!(!text.contains("gone1"), "its own box named it: {text}");
     for line in [
-        "Cannot copy gone2: The file or folder no longer exists",
+        "Cannot copy 2 items: The file or folder no longer exists",
+        "gone2",
+        "gone3",
         "Docs/locked.txt: Access is denied",
-        "Cannot copy gone3: The file or folder no longer exists",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
@@ -580,11 +581,10 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     };
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
-        lines.len(),
-        11,
-        "one for each, the two asked about aside: {text}"
+        lines[0], "Cannot copy 11 items: Access is denied",
+        "the two asked about aside"
     );
-    assert_eq!(lines[0], "Cannot copy f01: Access is denied");
+    assert_eq!((lines[1], lines.len()), ("f01", 12), "{text}");
 }
 
 /// The failure box's close box is its Cancel: the held paste ends at the failed file.

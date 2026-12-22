@@ -362,7 +362,7 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
         panic!("one box names the archives passed over");
     };
     assert!(
-        text.contains("bad2.zip") && text.contains("bad3.zip"),
+        text.starts_with("Cannot extract 2 items: ") && text.ends_with("\nbad2.zip\nbad3.zip"),
         "{text}"
     );
 }

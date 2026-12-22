@@ -2,6 +2,7 @@
 //! ([`orient::turned_jpeg`]), and a PNG is coded again when that loses nothing
 //! ([`pngturn::turned_png`]). Any other file is left as it is and named.
 
+use crate::ops::{ByReason, Reason};
 use crate::orient::{self, Orient, Stuck};
 use crate::pngturn;
 use crate::progress;
@@ -303,13 +304,24 @@ fn fingerprint(bytes: &[u8]) -> u64 {
 
 /// The warning box, title and text, naming the files `left` alone and why; None with none.
 pub fn left_box(left: &[(PathBuf, NotTurned)]) -> Option<(String, Message)> {
-    let named = crate::ops::LeftOut::NAMED;
-    let lines: Vec<String> = (left.iter().take(named))
-        .map(|(p, why)| format!("{}: {why}", crate::bincap::label(p)))
-        .collect();
+    let whys: Vec<String> = left.iter().map(|(_, why)| why.to_string()).collect();
+    let shared = whys.len() > 1 && whys.iter().all(|why| *why == whys[0]);
+    let mut items = ByReason::default();
+    for ((p, _), why) in left.iter().zip(whys) {
+        let name = crate::bincap::label(p);
+        let line = format!("{name}: {why}");
+        let reason = match shared {
+            true => Reason::RotateAll(why),
+            false => Reason::Rotate(why),
+        };
+        items.add(reason, name, || line);
+    }
     (!left.is_empty()).then(|| {
-        let text = Message::list(&lines, left.len().saturating_sub(named))
-            .within(|items| tr!("not-turned", count = left.len(), items = items));
+        let text = match shared {
+            true => items.message(),
+            false => (items.message())
+                .within(|items| tr!("not-turned", count = left.len(), items = items)),
+        };
         (tr!("not-turned-title"), text)
     })
 }
@@ -921,6 +933,13 @@ mod tests {
             .map(|n| (at(&format!("{n}.png")), NotTurned::Type))
             .collect();
         let (_, text) = left_box(&many).unwrap();
+        assert!(
+            text.starts_with(
+                "66 pictures were not rotated: The file holds no JPEG or PNG picture\n0.png\n"
+            ),
+            "{}",
+            &*text
+        );
         assert!(text.ends_with("\nand 2 more items"), "{}", &*text);
     }
 }

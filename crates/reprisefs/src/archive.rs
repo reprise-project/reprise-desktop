@@ -1995,7 +1995,11 @@ pub fn copy_job(
             }
             Err(_) if m.cancelled() => {}
             Err(text) => {
-                send(ArchiveEvent::Failed { index: 0, text });
+                send(ArchiveEvent::Failed {
+                    index: 0,
+                    text,
+                    why: None,
+                });
             }
         }
         send(ArchiveEvent::Finished);

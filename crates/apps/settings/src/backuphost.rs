@@ -59,7 +59,7 @@ pub(crate) fn import_question(file: &Path, bundle: &Bundle, roots: &Roots) -> Me
 impl SettingsApp {
     /// Asks `said` with OK and Cancel, once the questions before it are answered.
     pub(crate) fn ask(&mut self, said: Message, then: Then) {
-        let Message { text, lists } = said;
+        let Message { text, lists, .. } = said;
         let msg = MsgBox::new(
             tr!("backuphost-reprise-settings"),
             msgbox::Fields {

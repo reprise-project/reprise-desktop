@@ -2,13 +2,15 @@
 //! whose stop kept its old name), for the host to name once the item lands
 //! ([`super::DropOp::left_out`]).
 
+use super::DropOp;
 use crate::undo::FileId;
-use reprisekit::controls::msgbox::Message;
+use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::tr;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Why an entry stayed out of a copy, or at the source of a move.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Why {
     /// The host answered Skip about it.
     Skipped,
@@ -46,6 +48,26 @@ impl Why {
             Why::LinkedBack => tr!("left-out-linked", path = path),
         }
     }
+
+    /// The line over the names of the `count` entries left out for this reason.
+    fn heading(&self, count: usize) -> String {
+        match self {
+            Why::Skipped => tr!("left-out-skipped-many", count = count),
+            Why::Special => tr!("left-out-special-many", count = count),
+            Why::Changed => tr!("left-out-changed-many", count = count),
+            Why::Stuck(why) => tr!("left-out-stuck-many", count = count, why = why.as_str()),
+            Why::Stopped => tr!("left-out-stopped-many", count = count),
+            Why::Failed(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
+            Why::Unfinished(why) => {
+                tr!(
+                    "left-out-unfinished-many",
+                    count = count,
+                    why = why.as_str()
+                )
+            }
+            Why::LinkedBack => tr!("left-out-linked-many", count = count),
+        }
+    }
 }
 
 /// One entry left out, by its path under the item put (empty for the item itself).
@@ -67,19 +89,22 @@ pub enum Stayed {
     Whole,
 }
 
-/// The entries a put left out, the first [`LeftOut::NAMED`] by name, and what a move left at
+/// The entries a put left out, the first [`LeftOut::KEPT`] by name, and what a move left at
 /// its source.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LeftOut {
     pub named: Vec<Left>,
-    /// How many more were left out past the named ones.
-    pub more: usize,
+    /// How many more were left out past the named ones, by reason.
+    pub more: BTreeMap<Why, usize>,
     pub stayed: Stayed,
 }
 
 impl LeftOut {
-    /// The most entries one keeps by name: a tree of thousands of sockets names a few.
+    /// The most entries a box names.
     pub const NAMED: usize = 64;
+    /// The most entries one keeps by name, for the copy of its box's text. An unfinished copy past
+    /// them is named too: nothing else says where it is.
+    pub const KEPT: usize = 10_000;
 
     /// A move that left its whole source, for `why`.
     pub(crate) fn whole(why: Why) -> LeftOut {
@@ -92,9 +117,9 @@ impl LeftOut {
     }
 
     pub(crate) fn add(&mut self, path: PathBuf, why: Why) {
-        match self.named.len() < Self::NAMED {
+        match self.named.len() < Self::KEPT || matches!(why, Why::Unfinished(_)) {
             true => self.named.push(Left { path, why }),
-            false => self.more += 1,
+            false => *self.more.entry(why).or_default() += 1,
         }
     }
 
@@ -103,11 +128,13 @@ impl LeftOut {
         for l in other.named {
             self.add(joined(under, &l.path), l.why);
         }
-        self.more += other.more;
+        for (why, more) in other.more {
+            *self.more.entry(why).or_default() += more;
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.named.is_empty() && self.more == 0
+        self.named.is_empty() && self.more.is_empty()
     }
 
     /// The box naming what was left out of putting `name` ([`Why`] for each line).
@@ -129,66 +156,235 @@ impl LeftOut {
                 | Why::Unfinished(_) => {}
             }
         }
-        let lines: Vec<String> = (self.named.iter())
-            .map(|l| {
-                let path = joined(Path::new(name), &l.path);
-                l.why.line(&path.to_string_lossy())
-            })
-            .collect();
-        Message::list(&lines, self.more).within(|items| match moving {
+        let mut items = ByReason::default();
+        items.left(name, self, |why| Reason::Left(Why::Failed(why)));
+        let items = items.message();
+        let about = |name: &str, items: &str| match moving {
             true => tr!("left-out-move", name = name, items = items),
             false => tr!("left-out-copy", name = name, items = items),
-        })
+        };
+        let whole = about(&copied(name), &items.whole);
+        items.within(|items| about(name, items)).whole(whole)
     }
 }
 
-/// The box at a job's end: the items it failed at and what the ones that landed left out, a line
-/// each. It names the first [`LeftOut::NAMED`] of them and counts the rest.
+/// What the items a box names under one line have in common. Each `why` is the reason their error
+/// boxes give.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Reason {
+    Put(DropOp, String),
+    Delete(String),
+    Restore(String),
+    Extract(String),
+    /// Pictures a Rotate left as they were, in a box that names them under several reasons.
+    Rotate(String),
+    /// The same for the only reason there is.
+    RotateAll(String),
+    /// Unfinished copies a put could not remove.
+    Unfinished,
+    Left(Why),
+}
+
+impl Reason {
+    fn heading(&self, count: usize) -> String {
+        match self {
+            Reason::Put(op, why) => {
+                let why = why.as_str();
+                match op {
+                    DropOp::Move => tr!("move-failed-many", count = count, why = why),
+                    DropOp::Copy => tr!("copy-failed-many", count = count, why = why),
+                    DropOp::Shortcut => tr!("shortcut-failed-many", count = count, why = why),
+                }
+            }
+            Reason::Delete(why) => tr!("delete-failed-many", count = count, why = why.as_str()),
+            Reason::Restore(why) => tr!("restore-failed-many", count = count, why = why.as_str()),
+            Reason::Extract(why) => tr!("extract-failed-many", count = count, why = why.as_str()),
+            Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
+            Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
+            Reason::Unfinished => tr!("unfinished-copy-many", count = count),
+            Reason::Left(why) => why.heading(count),
+        }
+    }
+}
+
+/// Items by the reason they share, for a box to say each reason once, with their count and names.
+#[derive(Debug, Default)]
+pub(crate) struct ByReason {
+    shared: Vec<Shared>,
+    /// Where in `shared` each reason is.
+    at: HashMap<Reason, usize>,
+}
+
+#[derive(Debug)]
+struct Shared {
+    reason: Reason,
+    /// The first item's own line, for a reason no other shares.
+    line: String,
+    names: Vec<String>,
+    /// How many more have it, not named.
+    more: usize,
+}
+
+impl Shared {
+    fn count(&self) -> usize {
+        self.names.len() + self.more
+    }
+}
+
+/// The most bytes of names a box's copy holds, so that with its other lines it stays under what
+/// a paste takes ([`crate::pipe::MAX_PASTE_BYTES`]).
+const COPIED: usize = crate::pipe::MAX_PASTE_BYTES / 2;
+
+/// `text`, a line to copy, with the control characters of the names in it written out: a name's
+/// line break would read as another name.
+fn copied(text: &str) -> String {
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    match text.contains(breaks) {
+        true => reprisekit::text::shown_exact(text),
+        false => text.to_string(),
+    }
+}
+
+impl ByReason {
+    fn shared(&mut self, reason: Reason, line: impl FnOnce() -> String) -> &mut Shared {
+        let at = *self.at.entry(reason).or_insert_with_key(|reason| {
+            self.shared.push(Shared {
+                reason: reason.clone(),
+                line: line(),
+                names: Vec::new(),
+                more: 0,
+            });
+            self.shared.len() - 1
+        });
+        &mut self.shared[at]
+    }
+
+    /// Takes in the item `name`, which `line` tells of when it is alone with its reason.
+    pub(crate) fn add(&mut self, reason: Reason, name: String, line: impl FnOnce() -> String) {
+        self.shared(reason, line).names.push(name);
+    }
+
+    /// Takes in what `left` left out, each entry by its path from `name` down. `failed` is the
+    /// reason of an entry that failed.
+    fn left(&mut self, name: &str, left: &LeftOut, failed: impl Fn(String) -> Reason) {
+        let reason = |why: &Why| match why {
+            Why::Failed(why) => failed(why.clone()),
+            why => Reason::Left(why.clone()),
+        };
+        for l in &left.named {
+            let path = joined(Path::new(name), &l.path);
+            let path = path.to_string_lossy().into_owned();
+            self.add(reason(&l.why), path.clone(), || l.why.line(&path));
+        }
+        for (why, more) in &left.more {
+            let reason = reason(why);
+            let line = reason.heading(*more);
+            self.shared(reason, || line).more += more;
+        }
+    }
+
+    /// The reasons with the most items first, each over its items' names, then the lines of the
+    /// items alone with theirs. The box names [`LeftOut::NAMED`] items, its copy all there is
+    /// room for.
+    pub(crate) fn message(mut self) -> Message {
+        self.shared.sort_by_key(|s| std::cmp::Reverse(s.count()));
+        let mut most: usize = self.shared.iter().map(|s| s.names.len().max(1)).sum();
+        // Room for one of each reason and its share of the rest.
+        most = most.max(2 * self.shared.len());
+        let whole = loop {
+            let whole = self.naming(most, copied);
+            match whole.len() > COPIED && most > 1 {
+                true => {
+                    most = (most - 1)
+                        .min((COPIED as u64 * most as u64 / whole.len() as u64) as usize)
+                        .max(1)
+                }
+                false => break whole.text,
+            }
+        };
+        self.naming(LeftOut::NAMED, str::to_string).whole(whole)
+    }
+
+    /// The message naming at most `most` items, at least one for each reason it has room for,
+    /// each line of it as `written` gives it.
+    fn naming(&self, most: usize, written: impl Fn(&str) -> String) -> Message {
+        let many = self.shared.partition_point(|s| s.count() > 1);
+        let (many, lone) = self.shared.split_at(many);
+        let (many, past) = many.split_at(many.len().min(most.div_ceil(2)));
+        let (lone, unsaid) = lone.split_at(lone.len().min(most - many.len()));
+        let more = past.iter().chain(unsaid).map(Shared::count).sum();
+        // The shortest first, so that what it leaves of its share goes to the longer ones.
+        let mut room = most - lone.len();
+        let mut reasons: Vec<msgbox::Reason> = (many.iter().enumerate().rev())
+            .map(|(before, s)| {
+                let shown = s.names.len().min(room / (before + 1));
+                room -= shown;
+                msgbox::Reason {
+                    line: written(&s.reason.heading(s.count())),
+                    names: s.names[..shown].iter().map(|n| written(n)).collect(),
+                    more: s.count() - shown,
+                }
+            })
+            .collect();
+        reasons.reverse();
+        // Names alone say they were skipped, in a box that tells of nothing else.
+        if let ([s], [reason]) = (&self.shared[..], &reasons[..])
+            && s.reason == Reason::Left(Why::Skipped)
+        {
+            return Message::list(&reason.names, reason.more);
+        }
+        reasons.extend(lone.iter().map(|s| msgbox::Reason {
+            line: written(&s.line),
+            ..Default::default()
+        }));
+        Message::reasons(&reasons, more)
+    }
+}
+
+/// The box at a job's end: the items it failed at and what the ones that landed left out, by
+/// reason ([`ByReason`]).
 #[derive(Debug, Default)]
 pub struct Told {
     title: Option<String>,
-    lines: Vec<String>,
-    more: usize,
+    items: ByReason,
     /// The box of the one item told of so far, when that one landed ([`super::DropOp::left_out`]).
     alone: Option<Message>,
     last_failed: Option<String>,
 }
 
 impl Told {
-    /// Takes in an item the job failed at, by its error box's `title` and `line`.
-    pub fn failed(&mut self, title: String, line: String) {
+    /// Takes in the item `name` the job failed at for `reason`, by its error box's `title` and
+    /// `line`.
+    pub fn failed(&mut self, (title, line): (String, String), name: &str, reason: Reason) {
         self.title.get_or_insert(title);
         self.alone = None;
         self.last_failed = Some(line.clone());
-        self.push(line);
+        self.items.add(reason, name.to_string(), || line);
     }
 
     /// Takes in the unfinished copies a put could not remove ([`crate::jobs::PutEvent::Unfinished`]).
     pub fn unfinished(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let path = path.to_string_lossy();
-            let line = tr!("unfinished-copy", path = path.into_owned());
-            self.failed(tr!("unfinished-copy-title"), line);
+            let line = tr!("unfinished-copy", path = path.as_ref());
+            let failure = (tr!("unfinished-copy-title"), line);
+            self.failed(failure, &path, Reason::Unfinished);
         }
     }
 
-    /// Takes in what `op` left out of the item `name` that landed.
-    pub fn left_out(&mut self, op: super::DropOp, name: &str, left: &LeftOut) {
+    /// Takes in what `op` left out of the item `name` that landed. `failed` is the reason
+    /// [`Told::failed`] takes for an item that fails as an entry of it did.
+    pub fn left_out(
+        &mut self,
+        op: DropOp,
+        name: &str,
+        left: &LeftOut,
+        failed: impl Fn(String) -> Reason,
+    ) {
         let (title, text) = op.left_out(name, left);
         self.alone = self.title.is_none().then_some(text);
         self.title.get_or_insert(title);
-        for l in &left.named {
-            let path = joined(Path::new(name), &l.path);
-            self.push(l.why.line(&path.to_string_lossy()));
-        }
-        self.more += left.more;
-    }
-
-    fn push(&mut self, line: String) {
-        match self.lines.len() < LeftOut::NAMED {
-            true => self.lines.push(line),
-            false => self.more += 1,
-        }
+        self.items.left(name, left, failed);
     }
 
     /// The line of the last item the job failed at, for a balloon, which has no room for the box's.
@@ -198,7 +394,7 @@ impl Told {
 
     /// The box's title, the first it was given, and text; None with nothing to tell.
     pub fn into_box(self) -> Option<(String, Message)> {
-        let text = (self.alone).unwrap_or_else(|| Message::list(&self.lines, self.more));
+        let text = (self.alone).unwrap_or_else(|| self.items.message());
         Some((self.title?, text))
     }
 }
@@ -213,26 +409,78 @@ fn joined(dir: &Path, path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::super::DropOp;
     use super::*;
 
     #[test]
     fn a_long_list_names_the_first_ones_and_counts_the_rest() {
         let mut left = LeftOut::default();
-        for n in 0..LeftOut::NAMED + 3 {
+        for n in 0..LeftOut::KEPT + 3 {
             left.add(PathBuf::from(format!("pipe{n}")), Why::Special);
         }
-        assert_eq!((left.named.len(), left.more), (LeftOut::NAMED, 3));
+        assert_eq!(left.named.len(), LeftOut::KEPT);
+        assert_eq!(left.more, BTreeMap::from([(Why::Special, 3)]));
         let text = left.text("proj", false);
         assert!(
             text.starts_with("These items of proj were not copied:"),
             "{text}"
         );
         assert!(
-            text.contains("proj/pipe0 (only files and folders can be copied)"),
+            text.contains(
+                "10,003 items (only files and folders can be copied)\nproj/pipe0\nproj/pipe1\n"
+            ),
             "{text}"
         );
-        assert!(text.ends_with("and 3 more items"), "{text}");
+        assert!(
+            text.ends_with("\nproj/pipe63\nand 9,939 more items"),
+            "{text}"
+        );
+        assert!(text.whole.ends_with("\nproj/pipe9999\nand 3 more items"));
+    }
+
+    #[test]
+    fn an_entry_past_the_kept_names_counts_for_its_reason_and_an_unfinished_copy_keeps_its_name() {
+        let mut left = LeftOut::default();
+        for n in 0..LeftOut::KEPT {
+            left.add(format!("f{n}").into(), Why::Skipped);
+        }
+        for n in 0..3 {
+            left.add(format!("pipe{n}").into(), Why::Special);
+        }
+        left.add("sub/big.bin".into(), Why::Unfinished("gone".into()));
+        let text = left.text("proj", false);
+        for whole in [&text.text, &text.whole] {
+            assert!(
+                whole.contains("\n\n3 items (only files and folders can be copied)\n\n"),
+                "{whole}"
+            );
+            assert!(
+                whole.ends_with("\nproj/sub/big.bin (an unfinished copy is left there: gone)"),
+                "{whole}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_names_line_break_is_written_out_in_the_copy() {
+        let (_, text) = told([("a\nb", "no"), ("c", "no"), ("d\u{1b}", "gone")])
+            .into_box()
+            .unwrap();
+        assert_eq!(
+            text.whole,
+            "Cannot copy 2 items: no\na\\u{a}b\nc\n\nCannot copy d\\u{1b}: gone"
+        );
+    }
+
+    #[test]
+    fn a_copy_stays_under_what_a_paste_takes_and_counts_the_names_it_leaves_out() {
+        let names: Vec<String> = (0..40_000).map(|n| format!("{n:0250}")).collect();
+        let (_, text) = told(names.iter().map(|n| (&**n, "no"))).into_box().unwrap();
+        assert!(text.whole.len() <= COPIED, "{}", text.whole.len());
+        let (named, more) = text.whole.rsplit_once('\n').unwrap();
+        let named = named.lines().count() - 1;
+        assert!(named > 10_000, "{named}");
+        let more: String = more.chars().filter(char::is_ascii_digit).collect();
+        assert_eq!(named + more.parse::<usize>().unwrap(), names.len());
     }
 
     #[test]
@@ -240,49 +488,135 @@ mod tests {
         let mut told = Told::default();
         assert_eq!(told.last_failed(), None);
         for n in 0..LeftOut::NAMED + 3 {
-            told.failed("Error".into(), format!("Cannot copy #{n}"));
+            let failure = ("Error".into(), format!("Cannot copy #{n}"));
+            told.failed(failure, &n.to_string(), copy("no"));
         }
         let last = format!("Cannot copy #{}", LeftOut::NAMED + 2);
         assert_eq!(told.last_failed(), Some(&*last));
     }
 
-    #[test]
-    fn a_box_gives_each_failed_item_a_line_and_counts_the_rest() {
+    fn copy_failed(why: String) -> Reason {
+        Reason::Put(DropOp::Copy, why)
+    }
+
+    fn copy(why: &str) -> Reason {
+        Reason::Put(DropOp::Copy, why.into())
+    }
+
+    /// A job that failed at each of `items`, a name and why.
+    fn told<'a>(items: impl IntoIterator<Item = (&'a str, &'a str)>) -> Told {
         let mut told = Told::default();
-        for n in 0..LeftOut::NAMED + 2 {
-            told.failed("Error".into(), format!("item {n}"));
+        for (name, why) in items {
+            told.failed(DropOp::Copy.failure(name, &why), name, copy(why));
         }
+        told
+    }
+
+    #[test]
+    fn a_box_says_each_reason_once_the_one_with_the_most_items_first() {
+        let mut told = told([
+            ("a", "The disk is full."),
+            ("b", "Access is denied."),
+            ("c", "It is gone."),
+            ("d", "Access is denied."),
+            ("e", "It is gone."),
+            ("f", "Access is denied."),
+        ]);
         let mut left = LeftOut::default();
-        left.add("a".into(), Why::Skipped);
-        told.left_out(DropOp::Copy, "proj", &left);
+        left.add("pipe".into(), Why::Special);
+        told.left_out(DropOp::Copy, "proj", &left, copy_failed);
         let (title, text) = told.into_box().unwrap();
-        assert_eq!(title, "Error");
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), LeftOut::NAMED + 1);
-        assert_eq!((lines[0], lines[63]), ("item 0", "item 63"));
-        assert_eq!(lines[64], "and 3 more items");
+        assert_eq!(title, "Error Copying File or Folder");
+        assert_eq!(
+            text,
+            "Cannot copy 3 items: Access is denied.\nb\nd\nf\n\n\
+             Cannot copy 2 items: It is gone.\nc\ne\n\n\
+             Cannot copy a: The disk is full.\n\
+             proj/pipe (only files and folders can be copied)"
+        );
+        assert_eq!(text.whole, text.text);
         assert!(Told::default().into_box().is_none());
     }
 
     #[test]
-    fn a_folder_that_landed_has_its_own_box_alone_and_lines_among_others() {
-        let mut left = LeftOut::default();
-        for n in 0..LeftOut::NAMED + 1 {
-            left.add(format!("f{n}").into(), Why::Failed("no".into()));
-        }
-        let mut told = Told::default();
-        told.left_out(DropOp::Copy, "proj", &left);
-        assert_eq!(told.into_box(), Some(DropOp::Copy.left_out("proj", &left)));
+    fn a_box_of_one_failed_item_tells_it_in_its_own_line() {
+        let (_, text) = told([("a", "Access is denied.")]).into_box().unwrap();
+        assert_eq!(text, "Cannot copy a: Access is denied.");
+    }
 
-        let mut told = Told::default();
-        told.failed("Error".into(), "first".into());
-        told.left_out(DropOp::Copy, "proj", &left);
-        told.failed("Error".into(), "last".into());
+    #[test]
+    fn a_long_box_names_items_of_every_reason_and_its_copy_names_all() {
+        let names: Vec<String> = (0..300).map(|n| format!("f{n}")).collect();
+        let why = |n| match n {
+            0..200 => "Access is denied.",
+            200..290 => "It is gone.",
+            290..295 => "It is in use.",
+            _ => "The disk is full.",
+        };
+        let items = names.iter().enumerate().map(|(n, name)| (&**name, why(n)));
+        let (_, text) = told(items.take(296)).into_box().unwrap();
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with('f')).count(),
+            LeftOut::NAMED - 1
+        );
+        for part in [
+            "Cannot copy 200 items: Access is denied.\nf0\n",
+            "\nf28\nand 171 more items\n\nCannot copy 90 items: It is gone.\nf200\n",
+            "\nf228\nand 61 more items\n\nCannot copy 5 items: It is in use.\nf290\n",
+            "\nf294\n\nCannot copy f295: The disk is full.",
+        ] {
+            assert!(text.contains(part), "{part:?} in {text}");
+        }
+        let copied = text.whole.lines().filter(|l| l.starts_with('f')).count();
+        assert_eq!(copied, 295);
+        assert!(!text.whole.contains("more item"), "{}", text.whole);
+    }
+
+    #[test]
+    fn a_box_with_more_reasons_than_it_names_items_counts_the_items_of_the_rest() {
+        let whys: Vec<String> = (0..80).map(|n| format!("why {n}")).collect();
+        let twice = whys.iter().chain(&whys).map(|why| ("a", &**why));
+        let (_, text) = told(twice).into_box().unwrap();
+        assert!(
+            text.ends_with("\n\nCannot copy 2 items: why 31\na\na\n\nand 96 more items"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_landed_has_its_own_box_alone_and_shares_reasons_among_others() {
+        let mut left = LeftOut::default();
+        left.add("a".into(), Why::Failed("no".into()));
+        left.add("b".into(), Why::Failed("no".into()));
+        let mut one = Told::default();
+        one.left_out(DropOp::Copy, "proj", &left, copy_failed);
+        assert_eq!(one.into_box(), Some(DropOp::Copy.left_out("proj", &left)));
+
+        let mut told = told([("first", "gone"), ("last", "no")]);
+        told.left_out(DropOp::Copy, "proj", &left, copy_failed);
+        told.left_out(DropOp::Copy, "docs", &left, copy_failed);
         let (_, text) = told.into_box().unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), LeftOut::NAMED + 1);
-        assert_eq!(lines[..2], ["first", "proj/f0: no"]);
-        assert_eq!(lines[63..], ["proj/f62: no", "and 3 more items"]);
+        assert_eq!(
+            text,
+            "Cannot copy 5 items: no\nlast\nproj/a\nproj/b\ndocs/a\ndocs/b\n\nCannot copy first: gone"
+        );
+    }
+
+    #[test]
+    fn skipped_items_alone_are_named_with_no_line_over_them() {
+        let mut left = LeftOut::default();
+        left.add("a".into(), Why::Skipped);
+        left.add("b".into(), Why::Skipped);
+        assert_eq!(
+            left.text("proj", false),
+            "These items of proj were not copied:\n\nproj/a\nproj/b"
+        );
+        left.add("c".into(), Why::Special);
+        assert_eq!(
+            left.text("proj", false),
+            "These items of proj were not copied:\n\n2 items were skipped\nproj/a\nproj/b\n\n\
+             proj/c (only files and folders can be copied)"
+        );
     }
 
     #[test]
@@ -313,7 +647,7 @@ mod tests {
     fn entries_absorbed_from_a_folder_are_named_under_it_and_its_count_carries() {
         let mut inner = LeftOut::default();
         inner.add(PathBuf::from("a"), Why::Skipped);
-        inner.more = 2;
+        inner.more.insert(Why::Special, 2);
         let mut left = LeftOut::default();
         inner.add(PathBuf::new(), Why::Special);
         left.absorb(Path::new("sub"), inner);
@@ -323,6 +657,6 @@ mod tests {
             Path::new("sub"),
             "the folder itself, no slash after"
         );
-        assert_eq!(left.more, 2);
+        assert_eq!(left.more, BTreeMap::from([(Why::Special, 2)]));
     }
 }

@@ -8,7 +8,7 @@ use crate::place::Place;
 use repriseapp::{Ctx, CutId, CutMoved, Reply};
 use reprisefs::bincap::Plan;
 use reprisefs::netshare::Share;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Reason};
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::trash::Bins;
@@ -415,7 +415,8 @@ impl Explorer {
                                 r.gone.push(path);
                             }
                             if !back.left.is_empty() {
-                                (r.left_out).left_out(DropOp::Move, &r.names[index], &back.left);
+                                let (name, left) = (&r.names[index], &back.left);
+                                (r.left_out).left_out(DropOp::Move, name, left, Reason::Restore);
                             }
                         }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
@@ -472,7 +473,12 @@ impl Explorer {
                     if r.progress.meter.cancelled() || r.purpose == Purpose::Empty {
                         r.failed.get_or_insert(failure);
                     } else if r.progress.meter.skips_all() {
-                        r.left_out.failed(failure.0, failure.1);
+                        let why = reprisekit::ioerr::why(&error);
+                        let why = match r.purpose {
+                            Purpose::Restore => Reason::Restore(why),
+                            _ => Reason::Delete(why),
+                        };
+                        r.left_out.failed(failure, name, why);
                         (r.progress.meter).decide(reprisefs::progress::Decision::Skip);
                     } else {
                         ask = Some(failure);

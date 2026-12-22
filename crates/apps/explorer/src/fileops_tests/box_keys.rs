@@ -289,14 +289,17 @@ fn the_question_about_a_long_path_keeps_its_buttons_in_the_room_its_window_hears
 }
 
 #[test]
-fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() {
+fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every_name() {
     const ROOM: i32 = 500;
     let mut ctx = test_ctx();
     let t = tempfile::tempdir().unwrap();
     let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
     let mut told = reprisefs::ops::Told::default();
+    let why = |n| ["Access is denied.", "It is gone."][usize::from(n >= 90)];
     for n in 0..100 {
-        told.failed("Error Copying File".into(), format!("Cannot copy #{n}"));
+        let (op, name) = (reprisefs::ops::DropOp::Copy, format!("file {n}"));
+        let reason = reprisefs::ops::Reason::Put(op, why(n).into());
+        told.failed(op.failure(&name, &why(n)), &name, reason);
     }
     let (title, text) = told.into_box().expect("a box");
     ex.warning_over(None, &title, text, &mut ctx);
@@ -310,7 +313,31 @@ fn the_box_at_a_jobs_end_fits_the_room_its_window_hears_and_counts_every_item() 
     let form::Control::Lines(lines) = &f.item("text").unwrap().control else {
         panic!("lines");
     };
-    let last = lines.last().unwrap();
-    assert_eq!(last, &format!("and {} more items", 101 - lines.len()));
+    let at = |line: &str| lines.iter().position(|l| l == line).expect(line);
+    let (denied, gone) = (
+        at("Cannot copy 90 items: Access is denied."),
+        at("Cannot copy 10 items: It is gone."),
+    );
+    let (count, names) = lines[denied + 1..gone - 1].split_last().unwrap();
+    assert!(names.iter().all(|n| n.starts_with("file ")), "{lines:?}");
+    assert_eq!(count, &format!("and {} more items", 90 - names.len()));
+    assert_eq!(lines.len(), gone + 11, "the shorter list is whole");
     repriseapp::set_dialog_room(None);
+
+    let ctrl_c = repriseapp::Event::Key(repriseapp::KeyInput {
+        sym: u32::from(b'c'),
+        utf8: None,
+        mods: repriseapp::Mods {
+            ctrl: true,
+            ..repriseapp::Mods::default()
+        },
+        edit: reprisekit::textedit::key_for(u32::from(b'c'), true, false, None),
+    });
+    let reply = ex.event(ex.dialog_win(), ctrl_c, &mut ctx);
+    let copied = reply.copy.expect("the list");
+    for n in 0..100 {
+        let name = format!("file {n}");
+        assert!(copied.lines().any(|l| l == name), "{name} in {copied}");
+    }
+    assert!(ex.dialog().is_some(), "the box stays");
 }

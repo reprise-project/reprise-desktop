@@ -37,7 +37,8 @@ pub use fileio::{
 pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
 };
-pub use left::{Left, LeftOut, Stayed, Told, Why};
+pub(crate) use left::ByReason;
+pub use left::{Left, LeftOut, Reason, Stayed, Told, Why};
 pub(crate) use mounts::mount_points;
 pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
 pub(crate) use parts::{Part, collect_left, settle_left};
@@ -339,7 +340,7 @@ fn gone_is_done(r: io::Result<crate::trash::Trashed>, path: &Path) -> io::Result
 }
 
 /// The right-drag menu's choice; a left drop takes the natural one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DropOp {
     Copy,
     Move,

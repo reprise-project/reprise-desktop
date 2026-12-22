@@ -12,7 +12,7 @@ use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
 mod message;
-pub use message::{List, Message, cut};
+pub use message::{List, Message, Reason, cut};
 
 /// The first button's id. A one-button box is an OK box.
 pub const OK: &str = "btn0";

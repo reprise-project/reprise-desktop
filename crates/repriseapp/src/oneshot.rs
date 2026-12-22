@@ -431,7 +431,7 @@ impl NoticeBox {
         &mut self,
         over: Option<WinId>,
         title: &str,
-        Message { text, lists }: Message,
+        Message { text, lists, .. }: Message,
         icon: Option<Canvas>,
         sound: Option<SoundEvent>,
     ) {

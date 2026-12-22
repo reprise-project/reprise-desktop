@@ -171,7 +171,7 @@ impl Viewer {
         if files.len() < 2 && others.is_empty() {
             return self.remove(files, ctx);
         }
-        let Message { text, lists } = ask_text(&files, &others);
+        let Message { text, lists, .. } = ask_text(&files, &others);
         let fields = Fields {
             text,
             lists,

@@ -697,7 +697,7 @@ impl DiskUsage {
             return Reply::none();
         }
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
-        let Message { text, lists } = c.confirm_text();
+        let Message { text, lists, .. } = c.confirm_text();
         let fields = Fields {
             text,
             lists,

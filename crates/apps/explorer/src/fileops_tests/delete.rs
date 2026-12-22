@@ -1375,7 +1375,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("one box names what stays");
     };
-    assert!(text.contains("two") && text.contains("three"), "{text}");
+    assert_eq!(text, "Cannot delete 2 items: Access is denied\ntwo\nthree");
 }
 
 /// Select All on the Desktop takes in its rows for the shell places; Copy and Delete act on the

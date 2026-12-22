@@ -13,7 +13,7 @@ use reprisefs::archive::{self, Scratch};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
-use reprisefs::ops::DropOp;
+use reprisefs::ops::{DropOp, Reason};
 use reprisefs::zipwrite::Rekey;
 use reprisekit::controls::copyprogress::{Kind, Lock};
 use reprisekit::controls::msgbox::Message;
@@ -533,8 +533,12 @@ impl Explorer {
                         ForUndo::Nothing => {}
                     }
                 }
-                ArchiveEvent::Failed { text, .. } if ex.job.meter().skips_all() => {
-                    ex.skipped.failed(extract::failure_title(), text);
+                ArchiveEvent::Failed { index, text, why } if ex.job.meter().skips_all() => {
+                    let name = (ex.sources.get(index).and_then(|zip| zip.file_name()))
+                        .map(|name| name.to_string_lossy())
+                        .unwrap_or_default();
+                    let why = Reason::Extract(why.unwrap_or_else(|| text.clone()));
+                    (ex.skipped).failed((extract::failure_title(), text), &name, why);
                     (ex.job.meter()).decide(reprisefs::progress::Decision::Skip);
                 }
                 ArchiveEvent::Failed { text, .. } => ask = Some(text),
