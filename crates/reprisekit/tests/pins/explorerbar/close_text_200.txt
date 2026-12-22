@@ -1,6 +1,6 @@
 Classic Idle 6fa520b6c3d7cb18
 Classic Hot c57101f4af4a29d1
-Blue Idle 69d55e8a0724b27e
-Blue Hot 41302558e3be5bfe
+Blue Idle ca195f23cf6db986
+Blue Hot 6d5bf8b1d430cbe0
 Glass Idle 188fc5e8d6f62cb8
 Glass Hot 4574bc1971bd0240

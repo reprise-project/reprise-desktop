@@ -1,9 +1,15 @@
 use super::{ClockLines, TaskbarLayout, TaskbarState};
+use crate::art::glyph;
 use crate::icon::TrayIcon;
 use crate::raster::{Canvas, Rect};
 use crate::shape;
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
+
+/// [`glyph::mark_px`] for the mark of a tray cell or arrow, `len` device px along its 16 px side.
+pub fn mark_px(len: i32, s: i32) -> i32 {
+    glyph::mark_px(len, 16, s)
+}
 
 /// The ^ glyph for the tray's chevron cell: a 7x4 triangle times `s`.
 pub fn draw_chevron(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
@@ -26,17 +32,19 @@ fn fill_rows(canvas: &mut Canvas, rows: &[&str], x: i32, y: i32, ink: Color, s: 
     }
 }
 
-/// Two chevrons 8x5 times `s`: `«` while the run is shut, `»` while `open`.
+/// Two chevrons 8x5 times [`mark_px`]: `«` while the run is shut, `»` while `open`.
 pub fn draw_tray_arrow(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
     const SHUT: [&str; 5] = ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"];
     const OPEN: [&str; 5] = ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."];
     let s = s.max(1);
-    let x = r.x + (r.width / s - 8 + 1) / 2 * s;
-    let y = r.y + (r.height / s - 5 + 1) / 2 * s;
-    fill_rows(canvas, if open { &OPEN } else { &SHUT }, x, y, ink, s);
+    let q = mark_px(r.width, s);
+    let x = r.x + ((r.width - 8 * q) / s + 1) / 2 * s;
+    let y = r.y + ((r.height - 5 * q) / s + 1) / 2 * s;
+    fill_rows(canvas, if open { &OPEN } else { &SHUT }, x, y, ink, q);
 }
 
-/// Side bar version: two chevrons stacked (5x8 times `s`), pointing up while shut and down while open.
+/// Side bar version: two chevrons stacked (5x8 times [`mark_px`]), pointing up while shut and down
+/// while open, 2 px off the middle the way they point.
 pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
     const UP: [&str; 8] = [
         "..#..", ".###.", "##.##", "#...#", "..#..", ".###.", "##.##", "#...#",
@@ -45,9 +53,11 @@ pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, op
         "#...#", "##.##", ".###.", "..#..", "#...#", "##.##", ".###.", "..#..",
     ];
     let s = s.max(1);
-    let x = r.x + (r.width / s - 5) / 2 * s;
-    let (rows, y) = if open { (&DOWN, 6) } else { (&UP, 2) };
-    fill_rows(canvas, rows, x, r.y + y * s, ink, s);
+    let q = mark_px(r.height, s);
+    let x = r.x + (r.width - 5 * q) / s / 2 * s;
+    let (rows, dy) = if open { (&DOWN, 2) } else { (&UP, -2) };
+    let y = r.y + ((r.height - 8 * q) / 2 / s + dy) * s;
+    fill_rows(canvas, rows, x, y, ink, q);
 }
 
 /// The » glyph's box and each of its two chevrons (solid triangles pointing right), design

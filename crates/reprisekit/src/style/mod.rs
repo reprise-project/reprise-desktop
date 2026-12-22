@@ -27,7 +27,7 @@ use crate::metrics::ControlMetrics;
 
 use crate::raster::{Canvas, Insets, Rect, nine_source};
 use crate::taskbar::TaskbarShape;
-use crate::theme::{Color, ColorScheme, Metrics};
+use crate::theme::{Color, ColorScheme, Metrics, TextUnits};
 
 #[derive(Clone)]
 pub struct Style {
@@ -106,6 +106,7 @@ pub struct Style {
     /// draws them in the scheme's colours.
     pub panes: Option<PaneLook>,
     pub(crate) tray_arrow: Option<Arc<trayarrow::TrayArrowArt>>,
+    tray_arrow_paint: Option<ArrowPaint>,
     pub(crate) start_bloom: Option<Arc<startbloom::StartBloom>>,
     pub(crate) clock_face: Option<ClockPainter>,
     pub(crate) copy_flight: Option<crate::copyart::FlightPainter>,
@@ -132,6 +133,7 @@ pub struct Style {
     choices: Rescaled,
     start_pill: Option<StartPill>,
     task_marks: Option<TaskMarks>,
+    bar_close: Option<SizedPaint>,
 }
 
 /// Art [`Style::warm`] found unpainted at one scale; [`Warm::paint`] paints it, on any thread.
@@ -185,14 +187,20 @@ pub(crate) type MapPart = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync
 /// their design size, at the style's scale ([`Style::with_task_marks`]).
 type TaskMarks = Arc<dyn Fn(f64) -> Vec<(Part, PartImage)> + Send + Sync>;
 
+/// Paints a part `width` x `height` design px at the style's scale.
+type SizedPaint = Arc<dyn Fn(i32, i32) -> PartImage + Send + Sync>;
+
+/// Paints the tray arrow's frames so many design px larger than at 100% text, at the style's scale
+/// ([`Style::with_tray_arrow`]).
+type ArrowPaint = Arc<dyn Fn(i32) -> trayarrow::TrayArrowArt + Send + Sync>;
+
 /// A labelled Start button drawn afresh at any size ([`Style::with_start_pill`]).
 #[derive(Clone)]
 struct StartPill {
     /// The room from the label's left to the button's end at 100% text, design px: it grows by
     /// the text size, so the button keeps room for any face's label.
     label: i32,
-    /// Paints the button `width` x `height` design px at the style's scale.
-    paint: Arc<dyn Fn(i32, i32) -> PartImage + Send + Sync>,
+    paint: SizedPaint,
 }
 
 /// Draws a look's client glass edges ([`crate::glass::frame::client_glass_edges`]): canvas,
@@ -268,6 +276,7 @@ impl Style {
             caption_tabs: None,
             panes: None,
             tray_arrow: None,
+            tray_arrow_paint: None,
             start_bloom: None,
             clock_face: None,
             copy_flight: None,
@@ -287,6 +296,7 @@ impl Style {
             button_side: None,
             start_pill: None,
             task_marks: None,
+            bar_close: None,
             sided: Rescaled::default(),
             choice_side: None,
             choices: Rescaled::default(),
@@ -365,6 +375,16 @@ impl Style {
         paint: impl Fn(f64) -> Vec<(Part, PartImage)> + Send + Sync + 'static,
     ) -> Style {
         self.task_marks = Some(Arc::new(paint));
+        self
+    }
+
+    /// The Explorer bar's Close box drawn afresh at the size a text size grows it to
+    /// ([`Style::with_text_size`]).
+    pub(crate) fn with_bar_close(
+        mut self,
+        paint: impl Fn(i32, i32) -> PartImage + Send + Sync + 'static,
+    ) -> Style {
+        self.bar_close = Some(Arc::new(paint));
         self
     }
 
@@ -519,33 +539,42 @@ impl Style {
         kept.retain(|(n, _)| keep(*n));
     }
 
-    /// This style with its text at `pct` percent and the bar's lines `grow` px taller: the caption
-    /// text grows, and a Start pill ([`Style::with_start_pill`]) is drawn again `grow` px taller
+    /// This style with its text at `pct` percent, which grows a layout by `text`, and the bar's
+    /// lines `grow` px taller: the caption text grows, and a Start pill ([`Style::with_start_pill`]) is drawn again `grow` px taller
     /// and as much wider as its label's room grows, its label grown alike.
-    pub fn with_text_size(self: &Arc<Style>, pct: u32, grow: i32) -> Arc<Style> {
+    pub fn with_text_size(self: &Arc<Style>, pct: u32, grow: i32, text: TextUnits) -> Arc<Style> {
         if pct == 100 {
             return self.clone();
         }
-        let mut st = Style::clone(self).grown_text(pct, grow);
+        let mut st = Style::clone(self).grown_text(pct, grow, text);
         st.rescale = self
             .rescale
             .clone()
-            .map(|build| -> Rescale { Arc::new(move |n| build(n).grown_text(pct, grow)) });
+            .map(|build| -> Rescale { Arc::new(move |n| build(n).grown_text(pct, grow, text)) });
         Arc::new(st)
     }
 
-    fn grown_text(mut self, pct: u32, grow: i32) -> Style {
+    fn grown_text(mut self, pct: u32, grow: i32, text: TextUnits) -> Style {
         self.caption_text = self.caption_text.with_text_size(pct);
-        if let Some(marks) = self.task_marks.clone() {
-            let icon = crate::icon::ICON_SIZE;
-            let side = (crate::theme::text_px(icon as u32, pct) as i32).min(icon + grow.max(0));
-            if side > icon {
+        let icon = crate::icon::ICON_SIZE;
+        let side = (crate::theme::text_px(icon as u32, pct) as i32).min(icon + grow.max(0));
+        if side > icon {
+            if let Some(marks) = self.task_marks.clone() {
                 let g = f64::from(side) / f64::from(icon);
                 self = self.with_painted_group(
                     &[Part::TaskCollapseMark, Part::TaskExpandMark],
                     move || marks(g),
                 );
             }
+            if let (Some(art), Some(paint)) = (&mut self.tray_arrow, &self.tray_arrow_paint) {
+                *art = Arc::new(paint(side - icon));
+            }
+        }
+        if let Some(paint) = self.bar_close.clone() {
+            let bar = self.controls.grown(text).bar;
+            self = self.with_painted(Part::ExplorerBarClose, move || {
+                paint(bar.close_w, bar.close_h)
+            });
         }
         let Some(pill) = self.start_pill.clone() else {
             return self;
@@ -684,8 +713,14 @@ impl Style {
         self
     }
 
-    pub(crate) fn with_tray_arrow(mut self, art: trayarrow::TrayArrowArt) -> Style {
-        self.tray_arrow = Some(Arc::new(art));
+    /// The round tray arrow, drawn afresh as much larger as a text size grows the tray icons
+    /// ([`Style::with_text_size`]).
+    pub(crate) fn with_tray_arrow(
+        mut self,
+        paint: impl Fn(i32) -> trayarrow::TrayArrowArt + Send + Sync + 'static,
+    ) -> Style {
+        self.tray_arrow = Some(Arc::new(paint(0)));
+        self.tray_arrow_paint = Some(Arc::new(paint));
         self
     }
 

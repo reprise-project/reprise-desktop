@@ -3,6 +3,7 @@
 
 use crate::raster::Canvas;
 
+/// A frame's side at 100% text, design px.
 pub(crate) const SIZE: i32 = 19;
 
 #[derive(Clone)]

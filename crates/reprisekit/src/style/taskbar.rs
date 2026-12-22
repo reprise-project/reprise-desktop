@@ -450,8 +450,9 @@ pub(crate) fn draw_taskbar_on(
                 draw_cell(canvas, style, r, st, s);
             }
             let ink = popup_ink(lit);
+            let q = crate::taskbar::mark_px(r.width, s);
             layout.edge.draw_art(canvas, r, |c, at| {
-                crate::taskbar::draw_chevron(c, at, ink, s)
+                crate::taskbar::draw_chevron(c, at, ink, q)
             });
         }
     }
@@ -707,8 +708,8 @@ fn attention_state(style: &Style) -> State {
     }
 }
 
-/// A round tray arrow in cell `r`: the look's button frame (19 x 19 px times `s`) centred in the
-/// cell, ‹ while the hidden icons are folded away and › while shown.
+/// A round tray arrow in cell `r`: the look's button frame (19 x 19 px times `s` at 100% text)
+/// centred in the cell, ‹ while the hidden icons are folded away and › while shown.
 fn draw_blue_tray_arrow(
     canvas: &mut Canvas,
     r: Rect,
@@ -716,7 +717,6 @@ fn draw_blue_tray_arrow(
     cell: PopupCell,
     s: i32,
 ) {
-    use crate::style::trayarrow::SIZE;
     let s = s.max(1);
     let frame = match (cell.open, cell.held, cell.hot) {
         (false, true, _) => &art.pressed,
@@ -726,7 +726,7 @@ fn draw_blue_tray_arrow(
         (true, false, true) => &art.open_hot,
         (true, false, false) => &art.open_rest,
     };
-    let n = SIZE * s;
+    let n = frame.width as i32 / art.scale * s;
     let (x0, y0) = (r.x + (r.width - n) / 2, r.y + (r.height - n) / 2);
     if art.scale == s {
         canvas.blit_over(x0, y0, frame);

@@ -343,8 +343,9 @@ pub fn draw_taskbar(
         } else {
             let o = thin_cell(canvas, cs, r, state.chevron.open, state.chevron.hot, s);
             let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
+            let q = crate::taskbar::mark_px(r.width, s);
             layout.edge.draw_art(canvas, at, |c, at| {
-                crate::taskbar::draw_chevron(c, at, ink, s)
+                crate::taskbar::draw_chevron(c, at, ink, q)
             });
         }
     }

@@ -30,19 +30,29 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     .sizing(Insets::new(0, 0, 1, 1))
     .outset(Insets::new(0, 0, 0, 1))
     .at_scale(d);
-    let faces = &s.explorer_bar_close;
+    vec![
+        (Part::ExplorerBarHeader, head),
+        (Part::ExplorerBarClose, close_sized(v, d, CLOSE_W, CLOSE_H)),
+    ]
+}
+
+/// [`Part::ExplorerBarClose`] `w` x `h` design px, its X grown as its height; the rim and corners
+/// keep their size.
+pub(super) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
+    let faces = &v.scheme().explorer_bar_close;
     let ink = faces.hot.mark.unwrap_or(faces.normal.rim);
-    let atlas = close([None, Some(&faces.hot), Some(&faces.pressed)], ink, d);
-    let close = PartImage::new(
+    let atlas = close(
+        [None, Some(&faces.hot), Some(&faces.pressed)],
+        ink,
+        (w, h),
+        d,
+    );
+    PartImage::new(
         atlas,
         &[State::Normal, State::Hot, State::Pressed],
         Layout::Vertical,
     )
-    .at_scale(d);
-    vec![
-        (Part::ExplorerBarHeader, head),
-        (Part::ExplorerBarClose, close),
-    ]
+    .at_scale(d)
 }
 
 fn along(v: i32, d: i32, len: i32) -> f64 {
@@ -61,16 +71,15 @@ fn strip(face: &Face, d: i32) -> Canvas {
     })
 }
 
-fn close(faces: [Option<&Face>; 3], ink: Color, d: i32) -> Canvas {
-    let k = f64::from(d);
-    let bodies = faces.map(|f| f.map(|f| box_face(f, d)));
+fn close(faces: [Option<&Face>; 3], ink: Color, (w, h): (i32, i32), d: i32) -> Canvas {
+    let k = f64::from(h * d) / f64::from(CLOSE_H);
+    let bodies = faces.map(|f| f.map(|f| box_face(f, (w, h), d)));
     let mark = premul(ink, 255);
-    let h = CLOSE_H * d;
-    shape::draw(CLOSE_W, CLOSE_H * 3, d, |x, y| {
-        let i = (y as i32 / h) as usize;
-        let fy = y - f64::from(i as i32 * h);
+    shape::draw(w, h * 3, d, |x, y| {
+        let i = (y as i32 / (h * d)) as usize;
+        let fy = y - f64::from(i as i32 * h * d);
         let under = match &bodies[i] {
-            Some(px) => px[(fy as i32 * CLOSE_W * d + x as i32) as usize],
+            Some(px) => px[(fy as i32 * w * d + x as i32) as usize],
             None => CLEAR,
         };
         let dx = if i == 2 { 1.0 } else { 0.0 };
@@ -78,18 +87,18 @@ fn close(faces: [Option<&Face>; 3], ink: Color, d: i32) -> Canvas {
     })
 }
 
-fn box_face(f: &Face, d: i32) -> Vec<Px> {
+fn box_face(f: &Face, (w, h): (i32, i32), d: i32) -> Vec<Px> {
     let rim = premul(f.rim, 255);
     let down = stops(f.down);
     let across = stops(f.across);
     let mid = Stops(&across).at(0.5);
     let inside = |t: f64, len: i32| t.clamp(1.5 / f64::from(len), 1.0 - 1.5 / f64::from(len));
-    shape::ringed(CLOSE_W, CLOSE_H, CLOSE_R, 1, d, |x, y, ring| {
+    shape::ringed(w, h, CLOSE_R, 1, d, |x, y, ring| {
         if ring == 0 {
             return rim;
         }
-        let ty = inside((y + 0.5) / f64::from(CLOSE_H), CLOSE_H);
-        let tx = inside((x + 0.5) / f64::from(CLOSE_W), CLOSE_W);
+        let ty = inside((y + 0.5) / f64::from(h), h);
+        let tx = inside((x + 0.5) / f64::from(w), w);
         let base = Stops(&down).at(ty);
         let off = Stops(&across).at(tx);
         (
@@ -203,6 +212,22 @@ mod tests {
             assert_eq!((head.atlas.width, head.atlas.height), (200, 2));
             let close = part(v, 1, Part::ExplorerBarClose);
             assert_eq!((close.atlas.width, close.atlas.height), (20, 51));
+        }
+    }
+
+    #[test]
+    fn a_grown_close_box_keeps_its_rim_and_grows_its_x() {
+        for v in Tone::ALL {
+            let faces = &v.scheme().explorer_bar_close;
+            let ink = faces.hot.mark.unwrap().argb();
+            let a = close_sized(v, 1, 30, 26).atlas;
+            assert_eq!((a.width, a.height), (30, 78));
+            let inked = |y: i32| (0..30).filter(|&x| a.get(x, y) == ink).collect::<Vec<_>>();
+            assert!((0..7).all(|y| inked(y).is_empty()), "{v:?}: over the X");
+            assert!((9..17).all(|y| !inked(y).is_empty()), "{v:?}: the X");
+            assert!((19..26).all(|y| inked(y).is_empty()), "{v:?}: under the X");
+            assert_eq!(a.get(15, 26), faces.hot.rim.argb(), "{v:?}: the rim");
+            assert_ne!(a.get(15, 27), faces.hot.rim.argb(), "{v:?}: 1 px wide");
         }
     }
 

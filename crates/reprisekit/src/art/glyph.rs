@@ -14,6 +14,13 @@ pub enum Glyph {
     Help,
 }
 
+/// How many device px one design px of a mark takes in a box `len` device px long, `design` px at
+/// 100% text: the box's growth in whole px, up from four tenths, so 150% text doubles the mark.
+/// Never under `s`.
+pub fn mark_px(len: i32, design: i32, s: i32) -> i32 {
+    ((5 * len + 3 * design) / (5 * design)).max(s)
+}
+
 /// The strokes of one caption glyph, in 16x14 button units scaled by `s`,
 /// with (x, y) the button's top-left. `ink` draws the strokes and `face`
 /// fills the restore glyph's front box; the window menu passes its own row

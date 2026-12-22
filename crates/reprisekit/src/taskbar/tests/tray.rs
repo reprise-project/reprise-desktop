@@ -515,6 +515,104 @@ fn the_tray_arrows_double_at_scale_two() {
     }
 }
 
+/// The mark grows with the arrow in whole px, doubled from 150% text, and stays centred.
+#[test]
+fn a_grown_tray_arrow_grows_its_mark_by_whole_px() {
+    let ink = Color::rgb(0, 0, 0);
+    for (g, s, q) in [
+        (3, 1, 1),
+        (7, 1, 2),
+        (10, 1, 2),
+        (14, 1, 2),
+        (7, 2, 3),
+        (14, 2, 4),
+    ] {
+        assert_eq!(mark_px((16 + g) * s, s), q, "{g} px at scale {s}");
+        for (w, h, side) in [(16 + g, 18 + g, false), (95, 16 + g, true)] {
+            let r = Rect::new(0, 0, w * s, h * s);
+            let mut c = Canvas::new(r.width as u32, r.height as u32);
+            match side {
+                true => draw_tray_arrow_side(&mut c, r, ink, s, false),
+                false => draw_tray_arrow(&mut c, r, ink, s, false),
+            }
+            let on: Vec<(i32, i32)> = (0..r.height)
+                .flat_map(|y| (0..r.width).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) == ink.argb())
+                .collect();
+            let (x0, x1) = (on.iter().map(|p| p.0).min(), on.iter().map(|p| p.0).max());
+            let (y0, y1) = (on.iter().map(|p| p.1).min(), on.iter().map(|p| p.1).max());
+            let (x0, x1, y0, y1) = (x0.unwrap(), x1.unwrap() + 1, y0.unwrap(), y1.unwrap() + 1);
+            let size = if side { (5 * q, 8 * q) } else { (8 * q, 5 * q) };
+            assert_eq!((x1 - x0, y1 - y0), size, "side {side}: {g} px at scale {s}");
+            assert!(
+                (x0 + x1 - r.width).abs() <= 2 * s,
+                "side {side}: {g} px at {s}"
+            );
+            let up = if side { 4 * s } else { 0 };
+            assert!(
+                (y0 + y1 + up - r.height).abs() <= 2 * s,
+                "side {side}: {g} px at {s}"
+            );
+        }
+    }
+}
+
+/// At every text size the arrow box is as much larger as the tray icons beside it, in a row and
+/// down a column, clear of the icons, inside the bar, and takes a press over all of it.
+#[test]
+fn the_tray_arrow_grows_as_the_tray_icons_do_in_every_look() {
+    use crate::interface::Interface;
+    for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for edge in [Edge::Bottom, Edge::Left] {
+            let lay = |pct: u32| {
+                let t = crate::interfaces::theme_for(interface).with_text_size(pct);
+                let shape = t.taskbar_shape();
+                let thickness = match edge.is_side() {
+                    true => shape.side_default(&t.metrics),
+                    false => t.metrics.taskbar_height,
+                };
+                let span = BarSpan {
+                    edge,
+                    length: 1000,
+                    thickness,
+                };
+                let counts = arrow_counts(2, 3, 0);
+                let (clock, bands) = (ClockText::default(), Bands::default());
+                let l =
+                    TaskbarLayout::compute_on(&t.metrics, &shape, span, true, counts, clock, bands);
+                (l, t)
+            };
+            let (one, _) = lay(100);
+            let a = one.chevron.unwrap();
+            for pct in [125, 150, 175, 200] {
+                let (l, t) = lay(pct);
+                let at = format!("{interface:?} {edge:?} at {pct}%");
+                let (r, icon) = (l.chevron.unwrap(), l.tray[0]);
+                let g = icon.width - one.tray[0].width;
+                assert!(g > 0 && g == t.metrics.icon_grow, "{at}: {g}");
+                assert_eq!(r.height, a.height + g, "{at}");
+                if edge.is_side() {
+                    let clear = !r.intersects(icon);
+                    assert!(clear, "{at}: {r:?} {icon:?}");
+                } else {
+                    assert_eq!(r.width, a.width + g, "{at}");
+                    assert_eq!(icon.x - r.right(), one.tray[0].x - a.right(), "{at}");
+                }
+                assert!(
+                    r.x >= 0 && r.y >= 0 && r.bottom() <= l.height,
+                    "{at}: {r:?}"
+                );
+                for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
+                    assert_eq!(l.hit(x, y), TaskbarHit::Chevron, "{at}: ({x}, {y})");
+                }
+                if let Some(art) = t.look.style().and_then(|s| s.tray_arrow.as_ref()) {
+                    assert_eq!(art.rest.width as i32, r.height, "{at}: drawn at its size");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_tray_arrow_is_a_button_reading_expanded_while_open() {
     let m = Metrics::default();
