@@ -48,6 +48,24 @@ mod tests {
     }
 
     #[test]
+    fn the_muted_sign_reads_on_a_dark_bar_at_every_size() {
+        use crate::theme::Color;
+        let dark = Color::rgb(0x2B, 0x2B, 0x2B);
+        for px in crate::art::icons::STRIP_PX {
+            let sign = SET.badge_mute.at(px as i32);
+            let solid = sign.pixels.iter().filter(|&&p| p >> 24 == 0xFF);
+            let reads = solid.clone().filter(|&&p| {
+                Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8).contrast(dark) >= 3.0
+            });
+            let (reads, all) = (reads.count(), solid.count());
+            assert!(
+                reads * 5 >= all * 2,
+                "{px} px: {reads} of {all} pixels read"
+            );
+        }
+    }
+
+    #[test]
     fn past_48_a_picture_is_a_whole_pixel_enlargement() {
         let grow = |c: &Canvas, k: u32| {
             let side = c.width * k;
