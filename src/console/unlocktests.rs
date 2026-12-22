@@ -1,5 +1,6 @@
 use reis::event::EiEvent;
 use smithay::backend::input::{ButtonState, InputTime};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
 use super::inputtests::keys_heard;
 use super::locktests::{ENTER, HUNTER2, hunter2, settle, sh, tap};
@@ -359,6 +360,34 @@ fn an_unlock_after_the_client_left_focuses_the_window_it_used_last() {
         assert!(!h.state.console_locked());
         assert_eq!(keyboard_window(&h), Some(b.id), "locked {remote_locks}");
         assert_eq!(h.state.focused, Some(b.id));
+    }
+}
+
+#[test]
+fn an_unlock_after_the_client_left_a_menu_or_a_launcher_open_focuses_the_window_under_it() {
+    for launcher in [false, true] {
+        let mut h = computer();
+        let mut c = h.connect();
+        let a = mapped(&mut h, &mut c, 100, 100);
+        let b = mapped(&mut h, &mut c, 900, 500);
+        h.state.focus_window(a.id);
+        let (mut portal, lock) = begin(&mut h);
+        let (x, y) = centre(&h, b.id);
+        h.remote_click(x, y);
+        h.roundtrip(&mut c);
+        let mut other = h.connect();
+        if launcher {
+            h.map_exclusive_layer(&mut other, zwlr_layer_shell_v1::Layer::Overlay);
+        } else {
+            h.map_popup(&mut c, b, 50, 50);
+        }
+        let focus = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
+        assert!(focus.is_some(), "it has the keyboard, launcher {launcher}");
+        assert_eq!(keyboard_window(&h), None, "no window has the keyboard");
+        client_leaves(&mut h, &mut portal, lock);
+        assert_eq!(keyboard_window(&h), None, "nothing has the keyboard yet");
+        unlock_at_the_computer(&mut h);
+        assert_eq!(h.state.focused, Some(b.id), "launcher {launcher}");
     }
 }
 
