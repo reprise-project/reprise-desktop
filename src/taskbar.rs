@@ -415,8 +415,8 @@ pub fn app_places(apps: &[String], places: &[Place]) -> Vec<Place> {
 }
 
 /// Merge the planned buttons (`plan`, window indices per button) and `dialogs` with `pins` into the
-/// task row. A pin's slot holds the buttons whose windows belong to it (`pin_of[w]`), or one empty
-/// slot. Every other button and dialog goes by its place (`places[w]`; a group by its earliest window):
+/// task row. A pin's slot holds the buttons with a window that belongs to it (`pin_of[w]`), or one
+/// empty slot. Every other button and dialog goes by its place (`places[w]`; a group by its earliest window):
 /// after `anchor` pins, then by `seq`.
 pub fn merge_row(
     plan: Vec<Vec<usize>>,
@@ -425,7 +425,7 @@ pub fn merge_row(
     places: &[Place],
     dialogs: &[DialogTask],
 ) -> Vec<Slot> {
-    let pin_of_button = |b: &[usize]| b.first().and_then(|&w| pin_of.get(w).copied().flatten());
+    let pin_of_button = |b: &[usize]| b.iter().find_map(|&w| pin_of.get(w).copied().flatten());
     let place_of = |b: &[usize]| {
         b.iter()
             .filter_map(|&w| places.get(w).copied())
@@ -1276,6 +1276,23 @@ pub fn task_title(index: &[reprisefs::apps::AppEntry], win: &crate::window::Wind
         true => group_name(index, &win.entry_app(index)),
         false => title,
     })
+}
+
+/// The app a group of `windows`, all of one class, is named after and looked up by: the entry they
+/// share ([`crate::window::Window::entry_app`]), else the class, as for two sandboxed games of one
+/// engine.
+pub fn group_app<'a>(
+    index: &[reprisefs::apps::AppEntry],
+    mut windows: impl Iterator<Item = &'a crate::window::Window>,
+) -> String {
+    let Some(first) = windows.next() else {
+        return String::new();
+    };
+    let app = first.entry_app(index);
+    match windows.all(|w| w.entry_app(index) == app) {
+        true => app,
+        false => first.app_id(),
+    }
 }
 
 /// A label for a group of `app_id`'s windows: the Name of its desktop entry in `index`, else the

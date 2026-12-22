@@ -421,7 +421,7 @@ impl State {
         let names: Vec<WindowName> = (candidates.iter())
             .filter_map(|&id| windows.iter().find(|w| w.id == id))
             .map(|w| {
-                let app_id = w.app_id();
+                let app_id = w.entry_app(app_index);
                 let app = reprisefs::apps::AppId::new(&app_id)
                     .and_then(|a| reprisefs::apps::entry_for_app_id(app_index, &a, |_| true))
                     .map_or(app_id.clone(), |e| e.name.clone());
@@ -831,6 +831,21 @@ mod tests {
         assert!(!win.minimized, "the window comes back");
         assert_eq!(h.state.desktops.current, 1, "on its own desktop");
         assert_eq!(h.state.focused, Some(editor));
+    }
+
+    #[test]
+    fn typing_a_sandboxed_x11_programs_name_finds_its_window() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let w = h.map_titled(&mut c, "love", "Level 3", (300, 200)).id;
+        let id = "giraffe_giraffe.desktop".parse().unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=Giraffe\nExec=giraffe\n";
+        h.state.app_index = vec![reprisefs::apps::parse_desktop(text, &id).unwrap()];
+        h.state.win_mut(w).unwrap().x11_sandbox = reprisefs::apps::AppId::new("giraffe_giraffe");
+        h.state.toggle_launcher();
+        typed(&mut h, "giraffe");
+        assert_eq!(h.state.launcher.as_ref().unwrap().windows, [w]);
     }
 
     #[test]
