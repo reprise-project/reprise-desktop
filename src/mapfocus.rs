@@ -69,13 +69,27 @@ impl Launch {
     fn names(&self, lineage: &[i32], session: Option<i32>, startup: Option<&str>) -> bool {
         lineage.contains(&self.pid)
             || session == Some(self.pid)
-            || startup.is_some() && startup == self.token.as_deref()
+            || startup.is_some_and(|id| self.names_token(id))
     }
 
     /// Whether the session made it on its own, not the user.
     pub fn at_login(&self) -> bool {
         self.turns == crate::activation::LOGIN_TURNS
     }
+
+    pub fn names_token(&self, token: &str) -> bool {
+        self.token.as_deref() == Some(token)
+    }
+
+    /// Whether it names `token` within `LAUNCH_GRACE`.
+    pub fn token_live(&self, token: &str) -> bool {
+        self.names_token(token) && self.at.elapsed() < LAUNCH_GRACE
+    }
+}
+
+/// Whether a launch still within `LAUNCH_GRACE` waits for the window that presents `token`.
+pub fn recorded_token(token: &str) -> bool {
+    lock(&LAUNCHES).iter().any(|l| l.token_live(token))
 }
 
 /// Drop the expired launches and take the one `lineage`, `session` or `startup` names
@@ -158,9 +172,6 @@ pub fn take_recorded_launch(
     take_launch(&mut v, lineage, session, startup, turns, Instant::now())
 }
 
-/// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it
-/// still had the focus, so every turn since went to its program or to Reprise. The program's next
-/// window (after a toolkit's first map, a splash, a chooser) takes the focus in its place.
 /// The launch of process `pid`, left in place for its own window, while it still counts at turn
 /// count `turns`.
 pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
@@ -170,6 +181,9 @@ pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {
         .cloned()
 }
 
+/// Hand a taken launch back at turn count `turns`, keeping its time: its window withdrew while it
+/// still had the focus, so every turn since went to its program or to Reprise. The program's next
+/// window (after a toolkit's first map, a splash, a chooser) takes the focus in its place.
 pub fn give_back(launch: Launch, turns: u64) {
     let mut v = lock(&LAUNCHES);
     if Instant::now().duration_since(launch.at) < LAUNCH_GRACE {
@@ -1420,6 +1434,20 @@ mod tests {
             None,
             "taken already"
         );
+    }
+
+    #[test]
+    fn a_launch_names_its_token_for_30_seconds() {
+        let launch = |age: Duration| Launch {
+            pid: 1,
+            at: Instant::now().checked_sub(age).unwrap(),
+            turns: 0,
+            output: None,
+            token: Some("id".into()),
+        };
+        assert!(launch(Duration::ZERO).token_live("id"));
+        assert!(!launch(Duration::ZERO).token_live("other"));
+        assert!(!launch(LAUNCH_GRACE).token_live("id"));
     }
 
     #[test]

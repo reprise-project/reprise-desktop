@@ -831,6 +831,12 @@ impl State {
         }
     }
 
+    /// Whether `token` is not used up and younger than [`TOKEN_LIFETIME`].
+    pub fn token_live(&self, token: &str) -> bool {
+        (self.activation.data_for_token(&token.to_string().into()))
+            .is_some_and(|d| d.timestamp.elapsed() < TOKEN_LIFETIME)
+    }
+
     /// Window `w`, whose surface is `root`, presents the token `data` was made for.
     fn present_token(
         &mut self,
@@ -3859,12 +3865,6 @@ pub(crate) mod tests {
         assert!(first_window_focused(&mut h, PID));
     }
 
-    const HELD_START_WAIT: Duration = Duration::from_millis(100);
-    /// The start wait while a thread is free, long enough that it takes the start first.
-    const FREE_START_WAIT: Duration = Duration::from_secs(2);
-
-    /// Explorer asks for `program`, which the session refuses to run, while start threads are
-    /// free or `held`; the answer's channel.
     /// The desktop's Play over `busy`: Explorer runs as `asker` and shows no window.
     fn desktop_plays_as(asker: i32, player: i32) -> (Harness, (TestClient, Toplevel)) {
         let mut h = Harness::new();
@@ -3911,6 +3911,12 @@ pub(crate) mod tests {
         assert!(!first_window_focused(&mut h, PLAYER));
     }
 
+    const HELD_START_WAIT: Duration = Duration::from_millis(100);
+    /// The start wait while a thread is free, long enough that it takes the start first.
+    const FREE_START_WAIT: Duration = Duration::from_secs(2);
+
+    /// Explorer asks for `program`, which the session refuses to run, while start threads are
+    /// free or `held`; the answer's channel.
     fn explorer_asks_on_threads(
         h: &mut Harness,
         program: &str,

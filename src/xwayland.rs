@@ -63,7 +63,7 @@ use crate::placement::Subject;
 use crate::raster::Rect;
 use crate::theme::Metrics;
 use crate::window::{
-    DialogTag, Kind, SizeLimits, WindowId, chrome_for, client_limits, first_configure_size,
+    DialogTag, Kind, SizeLimits, Window, WindowId, chrome_for, client_limits, first_configure_size,
 };
 use crate::windowrules::Want;
 
@@ -658,6 +658,13 @@ impl State {
         }
     }
 
+    /// Whether startup id `id` still names something of the last 30 s: an activation token not used
+    /// up, or a start that waits for its window or is held by one, which hands it on as it closes.
+    fn startup_id_live(&self, id: &str) -> bool {
+        let held = |w: &Window| w.launch.as_ref().is_some_and(|l| l.token_live(id));
+        self.token_live(id) || crate::mapfocus::recorded_token(id) || self.windows.iter().any(held)
+    }
+
     /// X11 window `w` was started with startup id `id`, the activation token its start was handed
     /// as `DESKTOP_STARTUP_ID`: it presents the token as a Wayland window does through
     /// xdg-activation, and takes the start's launch by it though its process descends from none
@@ -665,15 +672,23 @@ impl State {
     /// only a window whose process is known to run outside any sandbox presents one.
     fn x11_startup(&mut self, w: WindowId, id: String) {
         let Some(win) = self.win(w) else { return };
-        if win.override_redirect || win.x11_startup.as_ref() == Some(&id) {
+        let heard = win.x11_startup_refused || win.x11_startup.as_ref() == Some(&id);
+        if win.override_redirect || heard {
+            return;
+        }
+        // Asked first: placing the process reads `/proc` and the program's own root, which may
+        // stall, and any program may send ids.
+        if !self.startup_id_live(&id) {
             return;
         }
         // Alive after the read too, so the pid named no other process.
         let host = (win.x11_pid).is_some_and(|p| crate::sandbox::x11_host(p, &self.xwayland.proc))
             && win.x11_live_pid().is_some();
-        let Some(win) = self.win_mut(w).filter(|_| host) else {
+        let Some(win) = self.win_mut(w) else { return };
+        if !host {
+            win.x11_startup_refused = true;
             return;
-        };
+        }
         win.x11_startup = Some(id.clone());
         let mapped = win.mapped;
         self.present_startup_id(w, &id);
@@ -1691,6 +1706,7 @@ mod tests {
                 return;
             };
             let stranger = h.map_x11_started(&x, "tool", "no-token", by_message);
+            assert_eq!(h.state.win(stranger).unwrap().x11_startup, None);
             assert_eq!(h.state.focused, Some(files), "an id Reprise never gave");
             assert!(h.state.win(stranger).unwrap().attention.is_some());
 
@@ -1743,6 +1759,16 @@ mod tests {
                 let w = h.map_x11_started(&x, "love", &token, by_message);
                 assert_eq!(h.state.focused, Some(files), "{what}");
                 assert_eq!(h.state.win(w).unwrap().x11_startup, None, "{what}");
+
+                let refused = std::mem::replace(
+                    &mut h.state.xwayland.proc,
+                    crate::sandbox::test_proc("app-foot.scope", None),
+                );
+                let another = h.state.new_activation_token();
+                h.state.x11_startup(w, another);
+                let win = h.state.win(w).unwrap();
+                assert_eq!(win.x11_startup, None, "{what}: its process is placed once");
+                h.state.xwayland.proc = refused;
             }
         }
     }
