@@ -1977,11 +1977,6 @@ fn a_patch_changes_only_its_box_of_the_shown_canvas() {
     let root = s.root();
     let b = s.buffer_create(root);
     s.set_position(b, 10, 10);
-    assert!(
-        s.buffer_patch_canvas(b, (0, 0).into(), &[1; 4], 2)
-            .is_empty(),
-        "no canvas to patch"
-    );
     let mut whole: Vec<u32> = (0..20 * 10).collect();
     s.buffer_set_canvas(b, &whole, 20, 10);
     let mut t = Tracker::new(100, 100, 1.0);

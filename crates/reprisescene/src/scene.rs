@@ -951,7 +951,8 @@ impl<R: Renderer, D> Scene<R, D> {
 
     /// Replace the `width` wide box of pixels at `at` (buffer pixels) in the canvas `buffer` shows
     /// with `pixels`; what reaches past that canvas is left out. Returns the damaged box round the
-    /// pixels that changed: empty when none did or `buffer` has no canvas of its own.
+    /// pixels that changed, empty when none did. `buffer` must have a canvas of its own, and
+    /// `pixels` whole rows: else nothing is copied.
     pub fn buffer_patch_canvas(
         &mut self,
         buffer: BufferId,
@@ -962,7 +963,13 @@ impl<R: Renderer, D> Scene<R, D> {
         let own = self
             .buffer_ref(buffer)
             .is_some_and(|b| matches!(b.pixels, Pixels::Canvas(_)) && b.shared.is_none());
-        if !own || width <= 0 {
+        let rows = width > 0 && pixels.len().is_multiple_of(width as usize);
+        debug_assert!(
+            own && rows,
+            "a patch of {} pixels {width} wide",
+            pixels.len()
+        );
+        if !own || !rows {
             return Rectangle::default();
         }
         let height = pixels.len() as i32 / width;
