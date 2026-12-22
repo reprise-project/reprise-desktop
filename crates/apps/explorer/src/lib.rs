@@ -3111,6 +3111,7 @@ impl Explorer {
                     tile: None,
                     is_dir: it.is_dir,
                     link: it.is_link || it.shortcut.is_some(),
+                    broken: it.broken_link,
                     cut: false,
                     hidden: it.hidden,
                     size: it.size,
@@ -3485,7 +3486,16 @@ impl Explorer {
         if self.place == Place::Computer {
             return Some(self.refresh(ctx));
         }
-        Some(Reply::redraw())
+        Some(self.relist_links(ctx))
+    }
+
+    /// Lists the place again after the mounts changed when it shows a link, whose target may lie
+    /// on a drive mounted or gone since. A search's results wait as for any change.
+    pub(crate) fn relist_links(&mut self, ctx: &mut Ctx) -> Reply {
+        if self.items.iter().any(|it| it.is_link) && !self.search.hold_change() {
+            return self.refresh(ctx);
+        }
+        Reply::redraw()
     }
 
     /// The name `it` shows under: its [`Item::label`], a file's known extension hidden when

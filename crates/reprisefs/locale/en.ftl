@@ -686,4 +686,6 @@ send-phone-files = { $count ->
 ## The Type a file view and Properties give an item
 type-folder = File Folder
 type-shortcut = Shortcut
+# A link to a file or folder that is not there.
+type-broken-shortcut = Broken Shortcut
 type-web-shortcut = Internet Shortcut

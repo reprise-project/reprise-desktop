@@ -198,6 +198,10 @@ pub trait Rows {
         let _ = row;
         None
     }
+    /// Row `row` stands for a link whose target is gone.
+    fn broken(&self, _row: usize) -> bool {
+        false
+    }
     /// Row `row`'s icon is drawn at half strength: a file cut to the clipboard or hidden.
     fn faded(&self, row: usize) -> bool {
         let _ = row;
@@ -1768,14 +1772,19 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                     }
                     let shift = tree_shift(branch, lay.text);
                     if let Some(ic) = lv.rows.icon_in(i, icon_w, s) {
-                        let mut half;
-                        let ic = match lv.rows.faded(i) {
-                            true => {
-                                half = ic.clone();
-                                half.fade(1, 2);
-                                crate::icon::on_ground_once(&half, cs.window, cs.window_text, s)
+                        let mut worn;
+                        let ic = match (lv.rows.faded(i), lv.rows.broken(i)) {
+                            (faded, broken) if faded || broken => {
+                                worn = ic.clone();
+                                if broken {
+                                    crate::art::brokenmark::put_on(&mut worn);
+                                }
+                                if faded {
+                                    worn.fade(1, 2);
+                                }
+                                crate::icon::on_ground_once(&worn, cs.window, cs.window_text, s)
                             }
-                            false => crate::icon::on_ground(ic, cs.window, cs.window_text, s),
+                            _ => crate::icon::on_ground(ic, cs.window, cs.window_text, s),
                         };
                         let dx = match icon_w > ICON_PX {
                             true => (icon_w * s - ic.width as i32).max(0) / 2,

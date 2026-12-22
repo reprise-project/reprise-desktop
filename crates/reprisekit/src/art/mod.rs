@@ -1,5 +1,6 @@
 //! Drawn icons and glyphs that look the same in every interface.
 
+pub mod brokenmark;
 pub mod clockface;
 pub mod cmdglyph;
 pub mod devicon;

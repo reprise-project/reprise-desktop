@@ -218,6 +218,7 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
         path: PathBuf::from("/tmp").join(name),
         is_dir,
         is_link: false,
+        broken_link: false,
         exec: false,
         program: None,
         hidden: false,

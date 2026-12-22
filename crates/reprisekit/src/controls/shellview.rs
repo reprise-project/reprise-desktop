@@ -114,6 +114,8 @@ pub struct Entry {
     /// A shortcut: gets `iconview::shortcut_overlay` in the three icon modes. A
     /// shortcut to a folder lists as a file ([`Entry::is_folder`]).
     pub link: bool,
+    /// A link whose target is gone: its icon wears [`crate::art::brokenmark`] in every view.
+    pub broken: bool,
     pub cut: bool,
     /// A dot name or one its folder's `.hidden` lists, listed with hidden items shown: its icon
     /// draws faded, as a cut entry's does.

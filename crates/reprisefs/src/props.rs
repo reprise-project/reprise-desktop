@@ -215,8 +215,10 @@ pub fn glance_in(
     use crate::launcher::{Kind, Launcher};
     use std::os::unix::fs::MetadataExt;
     let link = std::fs::symlink_metadata(path)?;
-    let meta = std::fs::metadata(path).unwrap_or_else(|_| link.clone());
     let symlink = link.file_type().is_symlink();
+    let followed = std::fs::metadata(path);
+    let broken = symlink && matches!(&followed, Err(e) if crate::listing::is_gone(e));
+    let meta = followed.unwrap_or_else(|_| link.clone());
     let is_dir = meta.is_dir() && !symlink;
     // A `.desktop` file is a shortcut where it lists as one: an untrusted
     // one is a plain file here as in a listing and on the desktop.
@@ -237,6 +239,7 @@ pub fn glance_in(
     };
     let type_name = match &launcher {
         Some(l) if l.kind == Kind::Web => crate::listing::web_shortcut_text(),
+        _ if broken => crate::listing::broken_shortcut_text(),
         _ if is_shortcut => crate::listing::shortcut_text(),
         _ => outside_home(path, is_dir, mime.as_deref()),
     };

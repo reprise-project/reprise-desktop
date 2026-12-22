@@ -470,6 +470,7 @@ fn listing(
                 name: it.name,
                 is_dir: it.is_dir,
                 link: it.is_link,
+                broken: it.broken_link,
                 hidden: it.hidden,
                 size: it.size,
                 kind: it.kind,
