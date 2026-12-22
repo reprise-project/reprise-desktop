@@ -563,7 +563,7 @@ impl FileDlg {
             }
             return Event::None;
         }
-        if let Some(c) = ch.filter(|c| *c != ' ')
+        if let Some(c) = ch.filter(|&c| c != ' ' || self.shell.typed.takes(c))
             && shellview::type_ahead(&mut self.shell, c)
         {
             shellview::follow(&mut self.shell, lay);

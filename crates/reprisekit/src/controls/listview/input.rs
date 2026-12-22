@@ -138,7 +138,7 @@ impl<R: Rows> ListView<R> {
 
     /// A key on the focused list laid out as `lay`, if it takes it: the arrows, Home / End and the
     /// Page keys move the selection, a typed character jumps ([`ListView::jump`]), Space flips
-    /// the focused row's check when `checks` may, and Esc ends a divider drag
+    /// the focused row's check when `checks` may, else goes on with the name typed, and Esc ends a divider drag
     /// ([`ListView::cancel_resize`]).
     pub fn key(&mut self, key: &form::Key, lay: &Layout, checks: bool) -> Option<Took> {
         if *key == form::Key::Escape && self.cancel_resize() {
@@ -158,7 +158,7 @@ impl<R: Rows> ListView<R> {
             form::Key::End => self.step(n, lay, mods),
             form::Key::PageUp => self.step(-page, lay, mods),
             form::Key::PageDown => self.step(page, lay, mods),
-            form::Key::Char(c) if crate::selection::types_ahead(c) => self.jump(c, lay),
+            form::Key::Char(c) if self.typed.takes(c) => self.jump(c, lay),
             form::Key::Space if checks => {
                 let i = self.selection.focus?;
                 return Some(if self.toggle(i) {
@@ -168,6 +168,7 @@ impl<R: Rows> ListView<R> {
                     Took::Same
                 });
             }
+            form::Key::Space if self.typed.takes(' ') => self.jump(' ', lay),
             _ => return None,
         };
         Some(moved(changed))
@@ -195,6 +196,30 @@ mod tests {
             checks: Some(vec![true; n]),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_space_goes_on_with_the_name_typed_on_a_list_without_checks() {
+        let mut lv = checked(3);
+        for (row, name) in ["blue", "blue hills", "blue lake"].into_iter().enumerate() {
+            lv.rows[row].cells[0] = name.into();
+        }
+        let lay = layout(&lv, R, &ControlMetrics::CLASSIC);
+        let typed = |lv: &mut ListView, checks| {
+            lv.select(Some(0), &lay);
+            lv.typed = Default::default();
+            for c in "blue".chars() {
+                lv.key(&form::Key::Char(c), &lay, checks);
+            }
+            let took = lv.key(&form::Key::Space, &lay, checks);
+            lv.key(&form::Key::Char('l'), &lay, checks);
+            (took, lv.selection.focus)
+        };
+        assert_eq!(typed(&mut lv, true).0, Some(Took::Toggled(1)));
+        lv.checks = None;
+        assert_eq!(typed(&mut lv, false), (Some(Took::Same), Some(2)));
+        lv.typed = Default::default();
+        assert_eq!(lv.key(&form::Key::Space, &lay, false), None);
     }
 
     #[test]

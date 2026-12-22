@@ -10,7 +10,7 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::item;
 use reprisekit::pointer::Click;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::selection::{Mods, types_ahead};
+use reprisekit::selection::{Mods, TypeAhead};
 use reprisekit::textedit::{TextEdit, keysym};
 
 pub struct List<R: Rows = Vec<Row>> {
@@ -41,11 +41,12 @@ pub struct Released {
     pub moved: Option<(usize, usize)>,
 }
 
-/// The character `k` types on a list for type-ahead, None for a key with Ctrl or Alt or any other.
-fn typed_char(k: &KeyInput) -> Option<char> {
+/// The character `k` adds to the name `typed` on a list, None for a key with Ctrl or Alt or any
+/// other.
+fn typed_char(k: &KeyInput, typed: &TypeAhead) -> Option<char> {
     let mut chars = k.utf8.as_deref()?.chars();
     match (chars.next(), chars.next()) {
-        (Some(c), None) if types_ahead(c) && !k.mods.ctrl && !k.mods.alt => Some(c),
+        (Some(c), None) if typed.takes(c) && !k.mods.ctrl && !k.mods.alt => Some(c),
         _ => None,
     }
 }
@@ -328,7 +329,7 @@ impl<R: Rows + Default> List<R> {
             return Some(true);
         }
         let lay = self.layout(r, ctx);
-        if let Some(c) = typed_char(k) {
+        if let Some(c) = typed_char(k, &self.view.typed) {
             return Some(self.view.jump(c, &lay));
         }
         let page = lay.rows.max(1) as i64;

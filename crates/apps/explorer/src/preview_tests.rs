@@ -224,6 +224,29 @@ fn space_previews_the_one_selected_file_and_closes_it_again() {
     assert!(ex.children().iter().all(|c| c.id != PREVIEW));
 }
 
+#[test]
+fn space_in_a_typed_name_goes_on_with_it_and_previews_where_no_entry_has_it() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer_over(&["blue", "blue hills", "red"], &mut ctx);
+    let mut typed = |ex: &mut Explorer, name: &str| {
+        ex.sv.typed = Default::default();
+        for c in name.chars() {
+            let mut k = press_space();
+            k.utf8 = Some(c.to_string());
+            if c != ' ' {
+                k.sym = u32::from(c);
+            }
+            ex.key(k, &mut ctx);
+        }
+        let at = ex.sv.selection.picked().expect("one picked");
+        ex.sv.entries[at].name.clone()
+    };
+    assert_eq!(typed(&mut ex, "blue h"), "blue hills");
+    assert!(ex.preview.is_none());
+    assert_eq!(typed(&mut ex, "red "), "red");
+    assert_eq!(shown(&ex).as_deref(), Some("red"));
+}
+
 fn press_space() -> repriseapp::KeyInput {
     let Event::Key(k) = key(keysym::SPACE) else {
         unreachable!()

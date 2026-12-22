@@ -795,6 +795,7 @@ impl State {
             shortcuts_inhibited: self.key_input.inhibit.active(),
             desktop_has_keyboard: self.desktop_has_keyboard(),
             has_icons: desktop.is_some_and(|d| !d.entries.is_empty()),
+            icon_typing: desktop.is_some_and(|d| d.typed.under_way()),
             selected_icon: desktop.and_then(|d| d.key_icon()),
             ..Modes::default()
         };
