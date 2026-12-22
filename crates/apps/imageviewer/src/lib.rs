@@ -375,8 +375,13 @@ impl Viewer {
                 }
                 self.arm();
             }
-            Msg::Listed { dir, pictures } => {
+            Msg::Listed {
+                dir,
+                order,
+                pictures,
+            } => {
                 if self.walk.is_some()
+                    || order != self.order
                     || self.folder.current().and_then(Path::parent) != Some(dir.as_path())
                 {
                     return false;

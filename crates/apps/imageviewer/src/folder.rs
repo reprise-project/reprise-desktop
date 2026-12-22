@@ -1,8 +1,13 @@
 //! The pictures of the open picture's folder, in name order or the order of the Explorer window
 //! that opened it, and which one shows.
 
+use repriseapp::thumbs::named_read;
+use reprisefs::imagesize::read_head;
+use reprisefs::listing::Item;
+use reprisefs::media::Media;
 use reprisekit::controls::shellview::{Field, SortBy};
 use reprisekit::tr;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The order [`list`] puts a folder in: a Details field and whether ascending.
@@ -127,23 +132,71 @@ fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
     reprisekit::names::natural_cmp(&name(a), &name(b)).then_with(|| a.cmp(b))
 }
 
+/// What a picture goes by in an [`Order`], ahead of its name.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    File(SortBy),
+    Taken(Option<i64>),
+    Pixels(Option<(u64, u32)>),
+}
+
+/// Whether [`list`] reads each picture to put a folder in order of `field`.
+pub fn reads_pictures(field: Field) -> bool {
+    matches!(field, Field::Taken | Field::Dimensions)
+}
+
+/// The date taken and size the first bytes of `path` state, given up on as Explorer's columns do
+/// ([`named_read`]).
+fn facts(path: &Path) -> Option<Media> {
+    let p = path.to_path_buf();
+    let head = named_read(path, move || Ok(read_head(&p))).ok()??;
+    reprisefs::media::picture(&head)
+}
+
 /// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when
 /// it cannot be read. They go by `order`'s field as Explorer sorts it, then in natural name order
-/// ("img9" before "img10", case ignored), all of it reversed for a descending order.
-pub fn list(dir: &Path, (field, asc): Order) -> Vec<PathBuf> {
+/// ("img9" before "img10", case ignored), all of it reversed for a descending order. A picture that
+/// states no date taken or size goes before those that do.
+pub fn list(dir: &Path, order: Order) -> Vec<PathBuf> {
+    list_reading(dir, order, facts)
+}
+
+/// [`list`], with `read` telling a picture's date taken and size.
+fn list_reading(
+    dir: &Path,
+    (field, asc): Order,
+    read: impl Fn(&Path) -> Option<Media>,
+) -> Vec<PathBuf> {
     let globs = match field {
         Field::Kind => reprisefs::apps::mime_globs(),
         _ => reprisefs::apps::MimeDb::empty(),
     };
-    let Ok(items) = reprisefs::listing::try_read_dir(dir, &globs) else {
-        return Vec::new();
+    let pictures = || {
+        let items = reprisefs::listing::try_read_dir(dir, &globs).unwrap_or_default();
+        (items.into_iter())
+            .filter(|it| !hidden(&it.path))
+            .filter(|it| repriseapp::decode::is_image(&it.path) && it.path.is_file())
+            .collect::<Vec<Item>>()
     };
-    let mut out: Vec<(SortBy, reprisekit::names::NaturalKey, PathBuf)> = (items.into_iter())
-        .filter(|it| !hidden(&it.path))
-        .filter(|it| repriseapp::decode::is_image(&it.path) && it.path.is_file())
+    let mut items = pictures();
+    let mut facts: HashMap<PathBuf, Option<Media>> = HashMap::new();
+    if reads_pictures(field) {
+        facts.extend(items.iter().map(|it| (it.path.clone(), read(&it.path))));
+        // The reads can take minutes on a slow drive, and pictures come and go meanwhile.
+        items = pictures();
+    }
+    let mut fact = |path: &Path| match facts.remove(path) {
+        Some(known) => known,
+        None => read(path),
+    };
+    let mut out: Vec<(Key, reprisekit::names::NaturalKey, PathBuf)> = (items.into_iter())
         .map(|mut it| {
             it.describe(&globs);
-            let by = SortBy::file(field, false, it.size, &it.kind, it.modified);
+            let by = match field {
+                Field::Taken => Key::Taken(fact(&it.path).and_then(|m| m.taken)),
+                Field::Dimensions => Key::Pixels(fact(&it.path).and_then(|m| m.pixels())),
+                _ => Key::File(SortBy::file(field, false, it.size, &it.kind, it.modified)),
+            };
             (by, reprisekit::names::natural_key(&it.name), it.path)
         })
         .collect();
@@ -203,6 +256,66 @@ mod tests {
         assert_eq!(
             names((Field::Size, false)),
             ["b.png", "d.png", "c.jpg", "a.png"]
+        );
+    }
+
+    #[test]
+    fn a_folder_sorted_by_date_taken_or_dimensions_lists_by_what_each_picture_states() {
+        use image::ImageEncoder as _;
+        let dir = tempfile::tempdir().unwrap();
+        let photo = |name: &str, year: Option<&str>, (w, h): (u32, u32)| {
+            let mut bytes = Vec::new();
+            let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut bytes);
+            if let Some(year) = year {
+                let head = b"MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0";
+                let date = b"\0\x01\x90\x03\0\x02\0\0\0\x14\0\0\0\x2c\0\0\0\0";
+                let taken = format!("{year}:05:01 10:00:00\0");
+                let tiff = [&head[..], date, taken.as_bytes()].concat();
+                enc.set_exif_metadata(tiff).unwrap();
+            }
+            let px = vec![0; (w * h * 3) as usize];
+            enc.write_image(&px, w, h, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+        };
+        photo("a.jpg", Some("2003"), (30, 10));
+        photo("b.jpg", Some("1965"), (10, 40));
+        photo("c.jpg", None, (40, 40));
+        std::fs::write(dir.path().join("d.jpg"), b"not a picture").unwrap();
+        let names = |field, asc| -> Vec<String> {
+            let listed = list(dir.path(), (field, asc));
+            listed.iter().map(|p| name(p)).collect()
+        };
+        assert_eq!(
+            names(Field::Taken, true),
+            ["c.jpg", "d.jpg", "b.jpg", "a.jpg"]
+        );
+        assert_eq!(
+            names(Field::Dimensions, false),
+            ["c.jpg", "b.jpg", "a.jpg", "d.jpg"]
+        );
+    }
+
+    #[test]
+    fn a_picture_that_came_or_went_while_the_others_were_read_is_listed_as_the_folder_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |n: &str| dir.path().join(n);
+        for n in ["a.png", "b.png", "c.png"] {
+            std::fs::write(at(n), b"").unwrap();
+        }
+        let taken = |path: &Path| {
+            if path == at("b.png") {
+                std::fs::remove_file(at("a.png")).unwrap();
+                std::fs::write(at("d.png"), b"").unwrap();
+            }
+            Some(Media {
+                taken: name(path).bytes().next().map(|b| -i64::from(b)),
+                ..Media::default()
+            })
+        };
+        assert_eq!(
+            list_reading(dir.path(), (Field::Taken, true), taken),
+            [at("d.png"), at("c.png"), at("b.png")]
         );
     }
 
