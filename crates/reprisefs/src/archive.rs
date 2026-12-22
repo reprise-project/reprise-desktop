@@ -2363,10 +2363,16 @@ fn copied_mode(e: &Entry) -> u32 {
 
 /// Gives the open copy `file` the date `e` was listed with, best effort.
 fn set_listed_time(file: &std::fs::File, e: &Entry) {
-    let Some(t) = e.modified.and_then(|t| u64::try_from(t).ok()) else {
+    let Some(secs) = e.modified else {
         return;
     };
-    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t);
+    let from_1970 = std::time::Duration::from_secs(secs.unsigned_abs());
+    let Some(t) = (match secs < 0 {
+        true => std::time::UNIX_EPOCH.checked_sub(from_1970),
+        false => std::time::UNIX_EPOCH.checked_add(from_1970),
+    }) else {
+        return;
+    };
     let _ = file.set_times(std::fs::FileTimes::new().set_modified(t));
 }
 
@@ -3974,6 +3980,23 @@ pub(crate) mod tests {
                 .status()
                 .unwrap();
             assert!(status.success(), "passes under umask {umask}");
+        }
+    }
+
+    #[test]
+    fn a_copy_out_of_an_entry_dated_before_1970_keeps_the_date() {
+        use std::os::unix::fs::MetadataExt;
+        let file = tempfile::tempfile().unwrap();
+        for secs in [-300_000_000, 0, 300_000_000] {
+            let e = Entry {
+                path: "old.txt".into(),
+                kind: Kind::File,
+                size: 0,
+                modified: Some(secs),
+                mode: 0o644,
+            };
+            set_listed_time(&file, &e);
+            assert_eq!(file.metadata().unwrap().mtime(), secs);
         }
     }
 

@@ -642,10 +642,19 @@ pub fn own_size_modified(
     } else {
         meta
     }?;
-    let modified = (own.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .and_then(|d| dated(d.as_secs() as i64));
+    let modified = own.modified().ok().and_then(|t| dated(unix_secs(t)));
     Some((own.len(), modified))
+}
+
+/// `t` in whole seconds from 1970, negative before it.
+pub(crate) fn unix_secs(t: std::time::SystemTime) -> i64 {
+    match t.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => {
+            let d = e.duration();
+            -(d.as_secs() as i64) - i64::from(d.subsec_nanos() > 0)
+        }
+    }
 }
 
 /// A modification time as the Date Modified column shows it: 0 is none in every folder. gvfs gives
@@ -1393,6 +1402,28 @@ mod tests {
         );
         assert_eq!(link.modified, sheet.modified);
         assert_eq!(item_at(&target, &MimeDb::empty()).size, 5000);
+    }
+
+    #[test]
+    fn a_file_dated_before_1970_shows_its_date() {
+        let t = tempfile::tempdir().unwrap();
+        let old = t.path().join("old.txt");
+        std::fs::write(&old, "x").unwrap();
+        let before = |d| std::time::UNIX_EPOCH - d;
+        let at = |t| {
+            let file = std::fs::File::options().write(true).open(&old).unwrap();
+            file.set_modified(t).unwrap();
+            let sheet = props::glance(&old, "old.txt", &[]).unwrap().modified;
+            let listed = item_at(&old, &MimeDb::empty()).modified;
+            assert_eq!(listed, sheet, "the Properties sheet reads the same date");
+            listed
+        };
+        assert_eq!(
+            at(before(Duration::from_secs(20_822_400))),
+            Some(-20_822_400)
+        );
+        assert_eq!(at(before(Duration::from_millis(1_500))), Some(-2));
+        assert_eq!(at(std::time::UNIX_EPOCH), None);
     }
     #[test]
     fn a_symlink_to_a_folder_sorts_among_the_files() {
