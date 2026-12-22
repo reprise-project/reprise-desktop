@@ -36,7 +36,7 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// What a picture looked like at an icon size, `None` once the helper gave none.
 struct Worn {
-    stamp: Option<(std::time::SystemTime, u64)>,
+    stamp: Option<crate::desktop::PictureStamp>,
     canvas: Option<Arc<Canvas>>,
     at: Instant,
     /// Unique per landing, so a cell redraws when its picture changes.

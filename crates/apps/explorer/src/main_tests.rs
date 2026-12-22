@@ -232,6 +232,7 @@ fn item(name: &str, is_dir: bool, size: u64, kind: &str, modified: Option<i64>) 
         takes_writes: false,
         has_password: false,
         allow_launching: false,
+        changed: None,
         folder_sized: false,
         trashed: None,
         shortcut: None,

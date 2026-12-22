@@ -268,14 +268,23 @@ pub struct Zip {
 }
 
 /// A folder's picture ([`reprisefs::meta::folder_picture`]) and, for one inside the folder, its
-/// modification time and size. One elsewhere may sit on a mount that never answers: no stamp.
+/// modification and change times and size. One elsewhere may sit on a mount that never answers: no stamp.
 /// Or an AppImage, whose thumbnail is its icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderPicture {
     pub path: PathBuf,
-    pub stamp: Option<(std::time::SystemTime, u64)>,
+    pub stamp: Option<PictureStamp>,
     /// The icon itself, not a picture standing in a drawn folder.
     pub whole: bool,
+}
+
+/// A picture file's modification time, change time and size.
+pub type PictureStamp = (std::time::SystemTime, (i64, i64), u64);
+
+fn picture_stamp(m: impl std::borrow::Borrow<std::fs::Metadata>) -> Option<PictureStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let m = m.borrow();
+    Some((m.modified().ok()?, (m.ctime(), m.ctime_nsec()), m.len()))
 }
 
 impl FolderPicture {
@@ -284,7 +293,7 @@ impl FolderPicture {
         let stamp = (path.starts_with(folder))
             .then(|| std::fs::symlink_metadata(&path).ok())
             .flatten()
-            .and_then(|m| Some((m.modified().ok()?, m.len())));
+            .and_then(picture_stamp);
         FolderPicture {
             path,
             stamp,
@@ -783,9 +792,7 @@ fn entry_with(
     });
     let picture = (mime.as_deref() == Some(reprisefs::appimage::MIME)).then(|| FolderPicture {
         path: path.clone(),
-        stamp: meta
-            .as_ref()
-            .and_then(|m| Some((m.modified().ok()?, m.len()))),
+        stamp: meta.as_ref().and_then(picture_stamp),
         whole: true,
     });
     let target = target.unwrap_or_else(|| Target::Open(path.clone()));
@@ -1813,7 +1820,7 @@ mod tests {
         let stamps = || {
             let list = scan(&dir, &apps::MimeDb::empty(), names::Extensions::Hide, false);
             (list.into_iter())
-                .filter_map(|e| Some((e.name, e.picture?.stamp.map(|(_, len)| len))))
+                .filter_map(|e| Some((e.name, e.picture?.stamp.map(|(.., len)| len))))
                 .collect::<Vec<_>>()
         };
         assert_eq!(stamps(), [("Away".into(), None), ("Trip".into(), Some(3))]);

@@ -26,8 +26,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-/// A file as the pane tells it apart: its path, size and time, so a changed file is read again.
-pub(crate) type Key = (PathBuf, u64, Option<i64>);
+/// A file as the pane tells it apart: its path, size, time and
+/// [`changed`](reprisefs::listing::Item::changed), so a changed file is read again.
+pub(crate) type Key = (PathBuf, u64, Option<i64>, Option<(i64, i64)>);
 
 /// A font file larger than this has no preview.
 const FONT_BYTES: u64 = 32 << 20;

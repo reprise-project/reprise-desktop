@@ -11,7 +11,7 @@ use crate::{hidden, locale, places, props, recent};
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -38,6 +38,10 @@ pub struct Item {
     /// its target's.
     pub size: u64,
     pub modified: Option<i64>,
+    /// When a file, a link's target, last changed in any way (its ctime, seconds and nanoseconds):
+    /// other bytes under the same size and modification time still move it. None for a folder, and
+    /// where the listing reads no file.
+    pub changed: Option<(i64, i64)>,
     pub mime: Option<String>,
     /// The Type column: [`shortcut_text`] or [`web_shortcut_text`] for a shortcut
     /// or a symlink, as its Properties sheet reads, else [`kind_outside_home`]'s.
@@ -713,6 +717,7 @@ fn item_with(
         p.file_name()
             .and_then(|n| globs.mime_of_name(&n.to_string_lossy()))
     };
+    let changed = (meta.as_ref().filter(|m| m.is_file())).map(|m| (m.ctime(), m.ctime_nsec()));
     let has_password = takes_writes
         && mime.as_deref() == Some("application/zip")
         && crate::archive::zip_flags_encryption(p);
@@ -738,6 +743,7 @@ fn item_with(
         hidden,
         size,
         modified,
+        changed,
         mime,
         kind,
         describing,

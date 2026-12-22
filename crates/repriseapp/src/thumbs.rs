@@ -18,6 +18,7 @@ use reprisekit::controls::shellview;
 use reprisekit::raster::Canvas;
 use std::collections::{HashSet, VecDeque};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -540,8 +541,9 @@ struct Made {
 
 /// `path`'s thumbnail at `edge` and its size, from `cache` or made into it. A picture (by its
 /// name's MIME type, or an unknown type) goes to the decoders first; anything else, or a picture
-/// they cannot decode, goes to its thumbnailer; a JPEG XL or AVIF goes to [`DECODE_FLAG`]. The stat comes before the read, so a file changed
-/// in between is kept under its old stamp and simply misses next time. Anything but a regular file
+/// they cannot decode, goes to its thumbnailer; a JPEG XL or AVIF goes to [`DECODE_FLAG`]. A file
+/// changed since the stat ahead of its read is not kept: its old date may come back with other
+/// pixels (a turn taken back). Anything but a regular file
 /// (a named pipe, a device) is never opened, since the open or the read may never return. A file
 /// whose open or read `fs` gives up on, or that waits out every thumbnailer slot, is not marked
 /// failed in the cache, so it is tried again later; nor is a type nothing here can make.
@@ -591,6 +593,12 @@ fn thumbnail(
             return None;
         }
     }
+    let unchanged = || {
+        let p = path.to_path_buf();
+        let stamp = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+        fs.run(path, move || std::fs::metadata(p))
+            .is_ok_and(|now| stamp(&now) == stamp(&meta))
+    };
     let mut helper = None;
     let decoded = if picture {
         let budget = crate::decode::Budget::THUMBNAIL;
@@ -614,7 +622,7 @@ fn thumbnail(
     };
     if let Some(img) = decoded {
         let dims = (img.width, img.height);
-        if let Some(cache) = cache {
+        if let Some(cache) = cache.filter(|_| unchanged()) {
             let (width, height) = img.canvas.device_size();
             let pixels = straight_rgba(&img.canvas);
             let thumb = Rgba {
@@ -649,7 +657,7 @@ fn thumbnail(
         },
         _ => None,
     };
-    if let Some(cache) = cache {
+    if let Some(cache) = cache.filter(|_| unchanged()) {
         match &made {
             Some(m) => {
                 let (width, height) = m.thumb.device_size();

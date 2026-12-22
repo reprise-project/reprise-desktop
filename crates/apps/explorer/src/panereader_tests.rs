@@ -35,7 +35,7 @@ fn short_guard() -> Guard {
 
 fn request(path: &Path, route: Route) -> Request {
     Request {
-        key: (path.to_path_buf(), 0, None),
+        key: (path.to_path_buf(), 0, None, None),
         route,
         max: (64, 64),
         scale: 1,

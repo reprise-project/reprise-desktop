@@ -86,6 +86,7 @@ pub enum Undoable {
         path: PathBuf,
         cw: bool,
         left: u64,
+        dates: Dates,
     },
     Batch(Vec<Undoable>),
 }
@@ -435,9 +436,14 @@ impl Undoable {
                 });
                 Ok(())
             }
-            Undoable::Turned { path, cw, left } => {
+            Undoable::Turned {
+                path,
+                cw,
+                left,
+                dates,
+            } => {
                 same_item(path, None)?;
-                let (undo, replaced) = crate::turn::turn_back(path, *cw, *left)?;
+                let (undo, replaced) = crate::turn::turn_back(path, *cw, *left, *dates)?;
                 out.replaced.push(replaced);
                 out.inverses.push(undo);
                 Ok(())
@@ -977,6 +983,14 @@ pub struct Rewrote {
     pub left: ZipFile,
 }
 
+/// The modification times, in seconds and nanoseconds, of a picture turned in its file: `was`
+/// before the turn, which Undo gives back, and `left` after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dates {
+    pub was: (i64, i64),
+    pub left: (i64, i64),
+}
+
 /// A picture's turn in its file: the picture's path, the file it read, and the one it left there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Replaced {
@@ -991,7 +1005,7 @@ pub struct Stamp {
     pub id: FileId,
     mode: u32,
     size: u64,
-    mtime: (i64, i64),
+    pub(crate) mtime: (i64, i64),
 }
 
 impl Stamp {

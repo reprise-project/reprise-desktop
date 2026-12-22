@@ -248,7 +248,7 @@ fn a_stamped_picture_is_watched_for_its_file_alone() {
     let pictured = |name: &str, stamp: bool| DesktopEntry {
         picture: Some(desktop::FolderPicture {
             path: PathBuf::from("/d").join(name).join("cover.png"),
-            stamp: stamp.then_some((std::time::UNIX_EPOCH, 3)),
+            stamp: stamp.then_some((std::time::UNIX_EPOCH, (0, 0), 3)),
             whole: false,
         }),
         ..file(name)

@@ -183,7 +183,7 @@ impl Explorer {
             Err(text) => return pane.note(text),
             Ok(file) => file,
         };
-        let key = (it.path.clone(), it.size, it.modified);
+        let key = (it.path.clone(), it.size, it.modified, it.changed);
         if pane.shown.as_ref() == Some(&key) {
             return;
         }
