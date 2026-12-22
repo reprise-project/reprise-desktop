@@ -375,6 +375,8 @@ mod tests {
             (r"wine C:\foo\a.exe /s", r"C:\foo\a.exe"),
             (r"wine \\nas\a.exe /s", r"\\nas\a.exe"),
             (r#"wine "C:\My Files\a.exe" /s"#, r"C:\My Files\a.exe"),
+            (r#"wine "C:\%TEMP%\a.exe" /s"#, r"C:\%TEMP%\a.exe"),
+            (r"wine C:\%TEMP%\a.exe /s", r"C:\%TEMP%\a.exe"),
         ] {
             let target = read_typed_with(typed, None, |p| p == "wine").unwrap();
             let text = target.launcher("A", None).unwrap();
