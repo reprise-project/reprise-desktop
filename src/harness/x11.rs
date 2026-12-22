@@ -288,6 +288,11 @@ impl Harness {
         let xid = Self::create_x11(x, class, (300, 200), None, &[], None);
         if by_message {
             x.say_started(xid, id);
+            x.conn.flush().expect("X flush");
+            // The helper hears it on a connection of its own, so it could come after the map.
+            self.until("the startup message is heard", |s| {
+                s.xwayland.startup_heard(xid)
+            });
         } else {
             let (name, utf8) = (x.atom("_NET_STARTUP_ID"), x.atom("UTF8_STRING"));
             x.conn
