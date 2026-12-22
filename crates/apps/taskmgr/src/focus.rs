@@ -1,6 +1,7 @@
-//! Where the keyboard is on the open page. Tab steps through the tab strip, the page's list (the
-//! Performance page's sidebar), the Performance pane's sensors list or scrolling figures, and the
-//! page's buttons, check boxes and filter field, then round to the strip; Shift+Tab steps back.
+//! Where the keyboard is on the open page. Tab steps through the tab strip, the filter row over
+//! the page's list, the list (the Performance page's sidebar), the Performance pane's sensors list
+//! or scrolling figures, and the page's buttons and check boxes, then round to the strip;
+//! Shift+Tab steps back.
 //! A stop the page lacks is passed over, and one that goes away (figures that stop scrolling, a
 //! control that greys) hands the keyboard on. A click on a list, the sensors or a form control, or
 //! a control's access key, gives it the keyboard; turning the page hands it to the list unless the
@@ -22,7 +23,17 @@ pub(crate) enum Stop {
     Form,
 }
 
-const RING: [Stop; 4] = [Stop::Strip, Stop::List, Stop::Pane, Stop::Form];
+/// The Tab order. The form comes twice: its controls over the list ([`OVER_LIST`]), then the rest.
+const RING: [(Stop, bool); 5] = [
+    (Stop::Strip, false),
+    (Stop::Form, true),
+    (Stop::List, false),
+    (Stop::Pane, false),
+    (Stop::Form, false),
+];
+
+/// The form controls that sit over the page's list, ahead of the others in the form.
+const OVER_LIST: [&str; 2] = [pages::FILTER, pages::FAILED];
 
 /// The Performance pane's part that takes the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,19 +90,20 @@ impl TaskMgr {
         pages::follow_form(self, ctx);
         let lay = pages::layout(self, ctx);
         let at = self.holder(&lay);
-        if at == Stop::Form && self.form.tab_no_wrap(back) {
+        let over = at == Stop::Form && self.over_list();
+        if at == Stop::Form && self.form.tab_no_wrap(back) && self.over_list() == over {
             self.focus(Stop::Form);
             return Reply::redraw();
         }
         let n = RING.len();
-        let mut i = RING.iter().position(|&s| s == at).unwrap_or(1);
+        let mut i = RING.iter().position(|&s| s == (at, over)).unwrap_or(0);
         loop {
             i = if back { (i + n - 1) % n } else { (i + 1) % n };
-            let stop = RING[i];
+            let (stop, over) = RING[i];
             let here = match stop {
                 Stop::Strip | Stop::List => true,
                 Stop::Pane => (lay.perf.as_ref()).is_some_and(|pl| self.pane_part(pl).is_some()),
-                Stop::Form => self.form.focus_edge(back),
+                Stop::Form => self.enter_form(over, back),
             };
             if here {
                 self.focus(stop);
@@ -100,6 +112,31 @@ impl TaskMgr {
         }
         self.ring();
         Reply::redraw()
+    }
+
+    fn over_list(&self) -> bool {
+        (self.form.focus()).is_some_and(|i| OVER_LIST.contains(&self.form.items[i].id))
+    }
+
+    /// Focuses the first of the form's stops over the list (`over`) or of the others, the last
+    /// with `back`. False when there is none.
+    fn enter_form(&mut self, over: bool, back: bool) -> bool {
+        let from_end = back && !over;
+        if !self.form.focus_edge(from_end) {
+            return false;
+        }
+        if over && back {
+            while self.over_list() && self.form.tab_no_wrap(false) {}
+            if !self.over_list() {
+                self.form.tab_no_wrap(true);
+            }
+        }
+        while !over && !back && self.over_list() {
+            if !self.form.tab_no_wrap(false) {
+                return false;
+            }
+        }
+        self.over_list() == over
     }
 
     /// Turns on the focus ring of the list or sensors holding the keyboard, as the keyboard does.

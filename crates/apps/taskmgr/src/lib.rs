@@ -2516,13 +2516,22 @@ impl TaskMgr {
             && self.form.focus() == self.form.index_of(pages::FILTER)
     }
 
-    /// A key in the filter field: Down, Enter and Esc go back to the list.
+    /// A key in the filter field: Down, Enter and Esc go back to the list, Down onto a picked row.
     fn filter_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         if matches!(
             k.sym,
             keysym::DOWN | keysym::RETURN | keysym::KP_ENTER | keysym::ESCAPE
         ) {
             self.focus(focus::Stop::List);
+            if k.sym == keysym::DOWN
+                && let Some(r) = pages::layout(self, ctx).list
+            {
+                let l = &mut self.svc.list;
+                l.hold_keys(true);
+                if l.selected().is_none() {
+                    l.select(l.view.selection.focus, r, ctx);
+                }
+            }
             return Reply::redraw();
         }
         match repriseapp::keys::form_input(&mut self.form, &Event::Key(k.clone()), ctx) {
