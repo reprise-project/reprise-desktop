@@ -76,7 +76,16 @@ impl Policy {
     }
 
     pub fn load() -> Policy {
-        Policy::parse(&std::fs::read_to_string(crate::configfile::path()).unwrap_or_default())
+        Policy::read().unwrap_or_default()
+    }
+
+    /// [`Policy::load`] that tells a config file that can't be read from one that isn't there.
+    pub fn read() -> std::io::Result<Policy> {
+        match std::fs::read_to_string(crate::configfile::path()) {
+            Ok(text) => Ok(Policy::parse(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Policy::default()),
+            Err(e) => Err(e),
+        }
     }
 
     pub fn parse(text: &str) -> Policy {

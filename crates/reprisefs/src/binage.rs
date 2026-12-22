@@ -1,6 +1,7 @@
 //! `[recycle_bin] older_than_days`: items deleted longer ago than that are erased from every
 //! Recycle Bin, on a thread of their own, at session start and then daily ([`start`]).
 
+use crate::bincap::Policy;
 use crate::trash::{self, Bins};
 use reprisebus::mutex::lock;
 use std::os::unix::ffi::OsStrExt;
@@ -140,6 +141,26 @@ impl Schedule {
     }
 }
 
+/// One wake of the auto-empty at `now` (epoch seconds): the pass, if one is due, and how long to
+/// sleep after it (None: until the settings change). Settings that can't be read are tried again
+/// after [`CHECK`], since nothing tells when they can.
+fn wake(schedule: &mut Schedule, now: i64) -> Option<Duration> {
+    let policy = Policy::read()
+        .map_err(|e| log::warn!("recycle bin: the settings can't be read: {e}"))
+        .ok();
+    let (Some(bins), Some(policy)) = (Bins::system(), policy) else {
+        return Some(CHECK);
+    };
+    let days = policy.older_than_days;
+    if schedule.wake(now, days) {
+        let n = purge(&Bins { policy, ..bins }, now);
+        if n > 0 {
+            log::info!("recycle bin: erased {n} items older than {days} days");
+        }
+    }
+    schedule.wait(now)
+}
+
 const DAY_SECS: i64 = DAY.as_secs() as i64;
 const CHECK: Duration = Duration::from_secs(3600);
 
@@ -151,20 +172,7 @@ pub fn start() {
     let run = move || {
         let mut schedule = Schedule::default();
         loop {
-            let wait = match Bins::system() {
-                Some(bins) => {
-                    let days = bins.policy.older_than_days;
-                    if schedule.wake(now(), days) {
-                        let n = purge(&bins, now());
-                        if n > 0 {
-                            log::info!("recycle bin: erased {n} items older than {days} days");
-                        }
-                    }
-                    schedule.wait(now())
-                }
-                None => Some(CHECK),
-            };
-            let woken = match wait {
+            let woken = match wake(&mut schedule, now()) {
                 Some(wait) => rx.recv_timeout(wait),
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
@@ -207,6 +215,29 @@ mod tests {
     fn aged(root: &Path, name: &str, days_ago: i64) -> PathBuf {
         let body = trash::trashinfo(Path::new("/home/u/x"), NOW - days_ago * 86_400);
         item(root, name, &body)
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let _bin = trash::TempBin::at(dir.path());
+        let config = dir.path().join("config.toml");
+        let mut s = Schedule::default();
+        assert_eq!(
+            wake(&mut s, NOW),
+            None,
+            "no file: off until the settings change"
+        );
+        fs::create_dir(&config).unwrap();
+        assert_eq!(wake(&mut s, NOW), Some(CHECK), "a file that can't be read");
+        fs::remove_dir(&config).unwrap();
+        fs::write(&config, "[recycle_bin]\nolder_than_days = 30\n").unwrap();
+        aged(&dir.path().join("Trash"), "old", 31);
+        assert_eq!(wake(&mut s, NOW), Some(CHECK));
+        assert!(
+            !dir.path().join("Trash/files/old").exists(),
+            "the next look passes"
+        );
     }
 
     #[test]
