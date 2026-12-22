@@ -309,6 +309,14 @@ impl Pending {
         }
     }
 
+    /// The folder of the batch's own that item `index` goes to ([`PutItem::sub`]).
+    fn sub(&self, index: usize) -> Option<&str> {
+        match self {
+            Pending::Put(p) => p.items[index].sub.as_deref(),
+            Pending::Restore(_) => None,
+        }
+    }
+
     /// What Cancel at a question of the prompt stops, `inside` a merge or about an item of its own:
     /// all of it, since nothing is put before the last answer. None for a single item, where Skip
     /// does the same.
@@ -1316,15 +1324,17 @@ impl Explorer {
                     Some(under) => (item.join(under), landing.join(under)),
                     None => (item.to_path_buf(), landing.clone()),
                 };
-                let folder = inside
-                    .as_deref()
-                    .map(|under| replace::merge_folder(&landing, under));
+                let folder = match inside.as_deref() {
+                    Some(under) => Some(replace::merge_folder(&landing, under)),
+                    None => pending.sub(index).map(String::from),
+                };
                 let held = pending.zip().cloned();
                 let ask = Asking {
                     pending,
                     asker,
                     name: file_label(&dest),
                     folder,
+                    inside: inside.is_some(),
                 };
                 let read = move || {
                     let is_12h = reprisefs::locale::is_12h();
@@ -1413,7 +1423,7 @@ impl Explorer {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
         };
-        let cancels = ask.pending.cancels(ask.folder.is_some());
+        let cancels = ask.pending.cancels(ask.inside);
         let fields = replacebox::Fields {
             op,
             name: ask.name,
@@ -3450,7 +3460,10 @@ pub(crate) struct Asking {
     pending: Pending,
     asker: Asker,
     name: String,
+    /// The folder that holds the file, when it is not the one the batch goes to.
     folder: Option<String>,
+    /// Whether it asks about a file inside a folder merge.
+    inside: bool,
 }
 
 impl Asking {
