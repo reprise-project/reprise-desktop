@@ -37,6 +37,8 @@ pub struct Update {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Output {
     pub choice: Option<String>,
+    /// The activation token asked for on the pick itself.
+    pub token: Option<String>,
 }
 
 pub struct AppChooser {
@@ -262,8 +264,9 @@ fn ask(input: &Input, updates: mpsc::Receiver<String>, cancel: Arc<AtomicBool>) 
         .unwrap_or_default()
 }
 
-/// The D-Bus answer: 0 with `choice` (and the caller's activation token)
-/// when a program was picked, 1 otherwise.
+/// The D-Bus answer: 0 with `choice` when a program was picked, 1 otherwise. The pick's own
+/// activation token goes with it, so the program picked opens in front though the caller sent
+/// none; without one, the caller's (`token`) does.
 fn reply(out: &Output, token: Option<String>) -> (u32, HashMap<String, OwnedVariant>) {
     let Some(choice) = &out.choice else {
         return (crate::RESPONSE_CANCELLED, HashMap::new());
@@ -271,7 +274,7 @@ fn reply(out: &Output, token: Option<String>) -> (u32, HashMap<String, OwnedVari
     let owned = |s: &str| Variant::from(s).try_to_owned().expect("a plain string");
     let mut r = HashMap::new();
     r.insert("choice".to_string(), owned(choice));
-    if let Some(t) = token {
+    if let Some(t) = out.token.clone().or(token) {
         r.insert("activation_token".to_string(), owned(&t));
     }
     (crate::RESPONSE_OK, r)
@@ -397,10 +400,22 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_answers_ok_with_the_choice_and_the_token() {
+    fn a_pick_answers_ok_with_the_choice_and_its_own_token_before_the_callers() {
+        let token = |picks: Option<&str>, callers: Option<&str>| {
+            let out = Output {
+                choice: Some("vim.desktop".into()),
+                token: picks.map(str::to_string),
+            };
+            let (_, r) = reply(&out, callers.map(str::to_string));
+            (r.get("activation_token")).map(|v| String::try_from(v.clone()).unwrap())
+        };
+        assert_eq!(token(Some("own"), Some("tok")).as_deref(), Some("own"));
+        assert_eq!(token(Some("own"), None).as_deref(), Some("own"));
+        assert_eq!(token(None, None), None);
         let (code, r) = reply(
             &Output {
                 choice: Some("vim.desktop".into()),
+                token: None,
             },
             Some("tok".into()),
         );
