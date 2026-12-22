@@ -932,6 +932,32 @@ mod tests {
         assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
+    /// An ICO of a 2x2 32-bit BMP: red, green over blue, white, the blue masked out.
+    fn bmp_ico() -> Vec<u8> {
+        let mut out = vec![
+            0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0,
+        ];
+        // Its header states the height of the picture and the mask together.
+        for n in [40u32, 2, 4, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend([255, 0, 0, 255, 255, 255, 255, 255]);
+        out.extend([0, 0, 255, 255, 0, 255, 0, 255]);
+        out.extend([0x80, 0, 0, 0, 0, 0, 0, 0]);
+        out
+    }
+
+    #[test]
+    fn an_icos_bmp_picture_is_read_with_its_mask() {
+        let seen = ImageCrateDecoder
+            .decode(&bmp_ico(), (96, 96), Budget::THUMBNAIL)
+            .unwrap();
+        assert_eq!((seen.width, seen.height), (2, 2));
+        let at = |x, y| seen.canvas.get(x, y);
+        assert_eq!((at(0, 0), at(1, 0)), (0xffff_0000, 0xff00_ff00));
+        assert_eq!((at(0, 1), at(1, 1)), (0, 0xffff_ffff));
+    }
+
     /// A JPEG tagged Exif orientation 6 (turn 90 degrees clockwise to
     /// view) decodes upright: 8x4 stored, 4x8 shown, the stored left
     /// (red) half on top and the right (blue) half below.

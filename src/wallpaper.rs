@@ -941,6 +941,31 @@ mod tests {
         assert_eq!(read(honest.get_ref()).unwrap().get_pixel(1, 1).0, [4, 5, 6]);
     }
 
+    /// An ICO of a 2x2 32-bit BMP: red, green over blue, white, the blue masked out.
+    fn bmp_ico() -> Vec<u8> {
+        let mut out = vec![
+            0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 64, 0, 0, 0, 22, 0, 0, 0,
+        ];
+        // Its header states the height of the picture and the mask together.
+        for n in [40u32, 2, 4, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend([255, 0, 0, 255, 255, 255, 255, 255]);
+        out.extend([0, 0, 255, 255, 0, 255, 0, 255]);
+        out.extend([0x80, 0, 0, 0, 0, 0, 0, 0]);
+        out
+    }
+
+    #[test]
+    fn an_icos_bmp_picture_is_read_with_its_mask() {
+        let ico = bmp_ico();
+        let reader = image::ImageReader::new(std::io::Cursor::new(&ico));
+        let img = limited(reader, 64, Some(4096)).unwrap().into_rgba8();
+        let at = |x, y| img.get_pixel(x, y).0;
+        assert_eq!((at(0, 0), at(1, 0)), ([255, 0, 0, 255], [0, 255, 0, 255]));
+        assert_eq!((at(0, 1)[3], at(1, 1)), (0, [255; 4]));
+    }
+
     #[test]
     fn a_jpeg_shows_upright_by_its_exif_orientation_under_every_position() {
         let path = written_turned("turned.jpg");
