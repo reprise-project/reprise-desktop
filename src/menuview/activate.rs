@@ -42,6 +42,7 @@ impl State {
             return;
         };
         if !enabled {
+            crate::tooltip::explain_greyed(self, depth, idx);
             return;
         }
         // The field the menu edits stays open under it.

@@ -1557,6 +1557,39 @@ pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
 }
 
 #[test]
+fn a_greyed_uninstall_says_why_under_the_pointer_on_a_click_and_to_a_screen_reader() {
+    use crate::startmenu::{Uninstall, no_packagekit_tip};
+    let mut h = accessories_cascade();
+    let id = h.state.app_index[0].id.clone();
+    h.state.app_uninstall.insert(id, Uninstall::Greyed);
+    assert!(h.state.open_row_menu(2, 0, (300, 300)));
+    let m = &h.state.menus[3];
+    let row = m.items.iter().position(|i| match i {
+        MenuItem::Entry { label, .. } => label == "Uninstall...",
+        _ => false,
+    });
+    let r = m.layout.rows[row.expect("an Uninstall row")];
+    let (x, y) = (m.x + r.x + r.width / 2, m.y + r.y + r.height / 2);
+    let first = m.y + m.layout.rows[0].y + 2;
+    let why = no_packagekit_tip();
+    let tree = h.state.menus_access().unwrap();
+    assert!((tree.nodes()).any(|(_, n)| n.description() == Some(why.as_str())));
+
+    h.pointer_to(f64::from(x), f64::from(y));
+    assert_eq!(h.state.tooltip.info_shown(), None, "the pointer just came");
+    h.run_for(1000);
+    assert_eq!(h.state.tooltip.info_shown(), Some(why.as_str()));
+
+    h.pointer_to(f64::from(x), f64::from(first));
+    assert_eq!(h.state.tooltip.info_shown(), None);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(crate::input::BTN_LEFT, true);
+    h.button(crate::input::BTN_LEFT, false);
+    assert_eq!(h.state.tooltip.info_shown(), Some(why.as_str()), "at once");
+    assert_eq!(h.state.menus.len(), 4, "the menu stays");
+}
+
+#[test]
 fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
     crate::spawn::record();
     let mut h = accessories_cascade();
