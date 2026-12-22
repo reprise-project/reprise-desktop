@@ -502,19 +502,12 @@ impl Explorer {
             return Reply::none();
         };
         let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
-        self.spawn_job(ctx, move || {
-            let turned = reprisefs::turn::turn_all(&paths, cw);
-            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                if !turned.undos.is_empty() {
-                    ex.record_undos(ctx, move |u| u.push_turned(turned.undos, &turned.replaced));
-                }
-                match reprisefs::turn::left_box(&turned.left) {
-                    Some((title, text)) => ex.warning_over(None, &title, text, ctx),
-                    None => Reply::none(),
-                }
-            })
-        });
-        Reply::none()
+        let from = self.place.title_in(&self.shares.shares);
+        self.remove(
+            crate::removing::PendingRemoval::rotate(paths, cw, from),
+            ctx,
+        );
+        Reply::redraw()
     }
 
     /// Whether item `i` offers Set as Desktop Background: the one local picture picked, of a
@@ -3041,7 +3034,11 @@ impl Explorer {
     }
 
     /// [`Explorer::undo_last`], or [`Explorer::redo_last`] when `redo`.
-    fn reverse_last(&mut self, redo: bool, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn reverse_last(&mut self, redo: bool, ctx: &mut Ctx) -> Reply {
+        if self.rotating() {
+            self.after_rotate = Some(redo);
+            return Reply::none();
+        }
         if self.undo_held {
             return self.message_box(&tr!("fileops-undo-last-error"), undo_held(), ctx);
         }
@@ -3179,14 +3176,14 @@ impl Explorer {
         self.raise(Dialog::Confirm(c))
     }
 
-    /// The Undo and Redo rows from the history's head, greyed while an undo runs, a clear waits to
-    /// land or an edit of this window's has yet to land. An open menu keeps the entry its row
-    /// names.
+    /// The Undo and Redo rows from the history's head, greyed while an undo or a Rotate runs, a
+    /// clear waits to land or an edit of this window's has yet to land. An open menu keeps the entry
+    /// its row names.
     pub(crate) fn sync_undo(&mut self) {
         if self.bar.open.is_some() || self.popup.is_some() {
             return;
         }
-        if self.undo_edits_pending > 0 {
+        if self.undo_edits_pending > 0 || self.rotating() {
             (self.undo, self.undo_entry, self.undo_held) = (None, None, false);
             (self.redo, self.redo_entry) = (None, None);
             return;

@@ -1,4 +1,4 @@
-//! Delete, Shift+Delete, the Recycle Bin's Empty, Delete and Restore, and Undo, on a reprisefs
+//! Delete, Shift+Delete, the Recycle Bin's Empty, Delete and Restore, Rotate, and Undo, on a reprisefs
 //! [`RemoveJob`], with the progress dialog ([`crate::copydlg`]). One runs at a time; others wait.
 
 use crate::Explorer;
@@ -28,6 +28,8 @@ pub(crate) enum Purpose {
     EraseFromBin,
     Restore,
     Empty,
+    /// Rotate: one undo for the pictures it turned, and a box for those left as they were.
+    Rotate,
     /// Undo's steps: what they leave undone goes back on the stack.
     Undo,
 }
@@ -80,6 +82,8 @@ pub(crate) struct Removing {
     failed: Option<(String, String)>,
     /// What restores from another drive left in the bin and the failures Skip All passed over.
     left_out: reprisefs::ops::Told,
+    /// What a Rotate turned and left.
+    turned: reprisefs::turn::Turned,
     undo: Option<Undoing>,
     after_close: bool,
     /// The paste's cut and the bin paths restored so far.
@@ -187,6 +191,22 @@ impl PendingRemoval {
         }
     }
 
+    /// Rotate of the pictures `paths` in the folder titled `from`, clockwise when `cw`.
+    pub(crate) fn rotate(paths: Vec<PathBuf>, cw: bool, from: String) -> Self {
+        PendingRemoval {
+            items: Removal::turns(&paths, cw),
+            paths,
+            bins: None,
+            purpose: Purpose::Rotate,
+            kind: Kind::Rotate,
+            from,
+            to: String::new(),
+            undo: None,
+            after_close: false,
+            cut: None,
+        }
+    }
+
     /// Undo's steps of `undo`; `erase` removes for good what `bins` refuse.
     pub(crate) fn undo(
         (undo, running): (Undo, Running),
@@ -219,7 +239,7 @@ impl PendingRemoval {
             Some(Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. }) => {
                 (Kind::Move, title(to), title(from))
             }
-            Some(Undoable::Turned { path, .. }) => (Kind::Restore, None, title(path)),
+            Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Trash(t)) => (
                 Kind::Restore,
                 Some(Place::RecycleBin.title()),
@@ -303,13 +323,23 @@ impl Explorer {
         renames_a_node(self.renames_running(), &self.tree_places)
     }
 
+    /// Whether a Rotate runs or waits here, whose undo is not in the history yet.
+    pub(crate) fn rotating(&self) -> bool {
+        self.removing.as_ref().map(|r| r.purpose) == Some(Purpose::Rotate)
+            || (self.remove_queue.iter()).any(|p| p.purpose == Purpose::Rotate)
+    }
+
     /// Run `p` now, or after the removal running now.
     pub(crate) fn remove(&mut self, p: PendingRemoval, ctx: &Ctx) {
         if p.items.is_empty() {
             return;
         }
+        let rotates = p.purpose == Purpose::Rotate;
         if self.removing.is_some() {
             self.remove_queue.push_back(p);
+            if rotates {
+                self.sync_undo();
+            }
             return;
         }
         let names = (p.items.iter())
@@ -337,10 +367,14 @@ impl Explorer {
             done: 0,
             failed: None,
             left_out: Default::default(),
+            turned: Default::default(),
             undo: p.undo,
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
         });
+        if rotates {
+            self.sync_undo();
+        }
     }
 
     pub(crate) fn poll_removal(&mut self, ctx: &mut Ctx) -> Option<Reply> {
@@ -381,6 +415,11 @@ impl Explorer {
                             }
                         }
                         Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
+                        Removed::Turned(done) => r.turned.turned(done.map(|t| *t)),
+                        Removed::NotTurned(why) => {
+                            r.done -= 1;
+                            r.turned.left.push((path, why));
+                        }
                         Removed::Undone(mut done) => {
                             r.gone.append(&mut done.purged);
                             if let Some(u) = r.undo.as_mut() {
@@ -393,6 +432,11 @@ impl Explorer {
                     if let Some(u) = r.undo.as_mut() {
                         u.error.get_or_insert(error);
                     }
+                }
+                // It stood still past its deadline, and the pictures after it were not begun.
+                RemoveEvent::Failed { index, error } if r.purpose == Purpose::Rotate => {
+                    let why = || std::io::Error::new(error.kind(), error.to_string()).into();
+                    (r.turned.left).extend(r.paths[index..].iter().map(|p| (p.clone(), why())));
                 }
                 RemoveEvent::Failed { index, error } => {
                     let name = &r.names[index];
@@ -495,6 +539,15 @@ impl Explorer {
         }
         let (batch, gone, done, erased, cleared) = (r.batch, r.gone, r.done, r.erased, r.cleared);
         let restoring = r.purpose == Purpose::Restore;
+        let reprisefs::turn::Turned {
+            undos: turns,
+            replaced,
+            left: not_turned,
+        } = r.turned;
+        // With nothing turned and no other Rotate queued, what is on top is an older action.
+        if r.purpose == Purpose::Rotate && turns.is_empty() && !self.rotating() {
+            self.after_rotate = None;
+        }
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();
@@ -510,6 +563,7 @@ impl Explorer {
             } else {
                 undos.push_all(batch);
             }
+            undos.push_turned(turns, &replaced);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
                 let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);
@@ -545,6 +599,7 @@ impl Explorer {
         let warned = r
             .left_out
             .into_box()
+            .or_else(|| reprisefs::turn::left_box(&not_turned))
             .map(|(title, text)| self.warning_over(None, &title, text, ctx));
         let failed = (r.failed).map(|(title, text)| self.message_box(&title, text, ctx));
         if let Some(shown) = warned.or(failed) {
@@ -552,6 +607,13 @@ impl Explorer {
         }
         if let Some(next) = self.remove_queue.pop_front() {
             self.remove(next, ctx);
+        }
+        if !self.rotating()
+            && let Some(redo) = self.after_rotate.take()
+        {
+            // An open menu may have kept the entry its row named.
+            (self.undo_entry, self.redo_entry) = (None, None);
+            reply = reply.and(self.reverse_last(redo, ctx));
         }
         if let Some((_, moved)) = &r.cut {
             self.bin_cut.retain(|(p, _)| !moved.contains(p));

@@ -36,6 +36,8 @@ pub enum Kind {
     Compress,
     /// Shortcuts to the items made in a folder.
     Shortcut,
+    /// Pictures turned in their files.
+    Rotate,
     /// A zip written again with a password added, removed or changed.
     Password(Lock),
 }
@@ -60,8 +62,8 @@ impl Lock {
 }
 
 impl Kind {
-    /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore, Extract
-    /// or Shortcut.
+    /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore, Extract,
+    /// Rotate or Shortcut.
     pub fn by_items(self) -> bool {
         !matches!(
             self,
@@ -214,6 +216,10 @@ pub fn ended_note(kind: Kind, from: &str, to: &str, landed: usize) -> Option<(St
                 tr!("copyprogress-done-shortcut-body", shortcuts = made, to = to),
             )
         }
+        Kind::Rotate => (
+            tr!("copyprogress-done-rotate", items = items),
+            tr!("copyprogress-done-rotate-body", items = items, from = from),
+        ),
         Kind::Password(lock) => (
             tr!("copyprogress-done-password", doing = lock.word()),
             tr!(
@@ -262,6 +268,7 @@ impl CopyProgress {
             Kind::Extract => tr!("copyprogress-title-extract"),
             Kind::Compress => tr!("copyprogress-title-compress"),
             Kind::Shortcut => tr!("copyprogress-title-shortcut"),
+            Kind::Rotate => tr!("copyprogress-title-rotate"),
             Kind::Password(lock) => tr!("copyprogress-title-password", doing = lock.word()),
         }
     }
@@ -431,6 +438,7 @@ impl CopyProgress {
             Kind::Extract => tr!("copyprogress-verb-extract"),
             Kind::Compress => tr!("copyprogress-verb-compress"),
             Kind::Shortcut => tr!("copyprogress-verb-shortcut"),
+            Kind::Rotate => tr!("copyprogress-verb-rotate"),
             Kind::Password(lock) => tr!("copyprogress-verb-password", doing = lock.word()),
         }
     }
@@ -445,7 +453,12 @@ impl CopyProgress {
             fraction: self.fraction(),
             moving: !matches!(
                 self.kind,
-                Kind::Copy | Kind::Extract | Kind::Compress | Kind::Shortcut | Kind::Password(_)
+                Kind::Copy
+                    | Kind::Extract
+                    | Kind::Compress
+                    | Kind::Shortcut
+                    | Kind::Rotate
+                    | Kind::Password(_)
             ),
             stage: match self.status.phase {
                 Phase::Preparing | Phase::Waiting => Stage::Preparing,
@@ -463,6 +476,7 @@ impl CopyProgress {
                 | Kind::Extract
                 | Kind::Compress
                 | Kind::Shortcut
+                | Kind::Rotate
                 | Kind::Password(_) => End::Folder,
                 Kind::Delete => End::Bin,
                 Kind::Erase | Kind::Empty => End::Gone,
@@ -601,6 +615,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Extract) => tr!("copyprogress-preparing-extract"),
             (Phase::Preparing, Kind::Compress) => tr!("copyprogress-preparing-compress"),
             (Phase::Preparing, Kind::Shortcut) => tr!("copyprogress-preparing-shortcut"),
+            (Phase::Preparing, Kind::Rotate) => tr!("copyprogress-preparing-rotate"),
             (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
@@ -1086,6 +1101,7 @@ mod tests {
             Kind::Restore,
             Kind::Extract,
             Kind::Compress,
+            Kind::Rotate,
             Kind::Empty,
         ] {
             let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);

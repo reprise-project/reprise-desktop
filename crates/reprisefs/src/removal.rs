@@ -1,4 +1,4 @@
-//! Deletes, Empty Recycle Bin, Restore and Undo off the caller's thread, counted like a put
+//! Deletes, Empty Recycle Bin, Restore, Rotate and Undo off the caller's thread, counted like a put
 //! ([`crate::jobs::PutJob`]): a walk of every item for the totals, then the items in order,
 //! reported one by one. A pause or cancel takes effect between two files; a job stuck for
 //! [`ACTION_DEADLINE`] fails as not responding.
@@ -43,6 +43,13 @@ pub enum Removal {
     },
     /// Everything in the trash at this root ([`trash::empty_in`]).
     Empty(PathBuf),
+    /// A picture a quarter turn in its file, clockwise when `cw`, once per file of the job
+    /// ([`Removal::turns`]).
+    Turn {
+        path: PathBuf,
+        cw: bool,
+        seen: crate::turn::Seen,
+    },
     /// One step of an undo ([`crate::undo::Undo::steps`]); `erase` removes for good what its
     /// Recycle Bin refuses; `since` is how a copied item it takes away got there
     /// ([`crate::undo::Undo::since`]).
@@ -72,6 +79,11 @@ pub enum Removed {
     },
     /// That many entries went.
     Emptied(usize),
+    /// Turned, with its undo and the file that replaced; None for a file the job turned before
+    /// under another name.
+    Turned(Option<Box<(Undoable, crate::undo::Replaced)>>),
+    /// Left as it was. The job goes on with the next picture.
+    NotTurned(crate::turn::NotTurned),
     /// An undo step reversed, and what it did besides.
     Undone(crate::undo::Reversed),
 }
@@ -98,6 +110,17 @@ impl Removal {
         }
     }
 
+    /// Rotate's items for the pictures `paths`.
+    pub fn turns(paths: &[PathBuf], cw: bool) -> Vec<Removal> {
+        let seen = crate::turn::Seen::default();
+        let turn = |path: &PathBuf| Removal::Turn {
+            path: path.clone(),
+            cw,
+            seen: seen.clone(),
+        };
+        paths.iter().map(turn).collect()
+    }
+
     /// The files and links under the item, which the bar counts. An undo step that moves within
     /// one drive is a rename, one item of no bytes.
     fn totals(&self, m: &Meter) -> Option<Totals> {
@@ -105,6 +128,7 @@ impl Removal {
             Removal::Trash { path, .. } | Removal::Erase(path) => path.clone(),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files.clone(),
             Removal::Empty(root) => root.join("files"),
+            Removal::Turn { .. } => return Some(Totals { bytes: 0, items: 1 }),
             Removal::Undo { step, .. } => {
                 let (path, back) = match step {
                     Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
@@ -134,7 +158,7 @@ impl Removal {
     /// shows it ([`Trashed::name`]).
     pub fn name(&self) -> &std::ffi::OsStr {
         let path = match self {
-            Removal::Trash { path, .. } | Removal::Erase(path) => path,
+            Removal::Trash { path, .. } | Removal::Erase(path) | Removal::Turn { path, .. } => path,
             Removal::EraseTrashed {
                 record: Some(t), ..
             }
@@ -159,8 +183,8 @@ impl Removal {
     }
 
     /// The item itself and the folder it goes back into or out of, whose drive or permissions may
-    /// fail the job's later items too ([`Cause::at`]). None for an Empty and an Undo, which ask
-    /// nothing.
+    /// fail the job's later items too ([`Cause::at`]). None for an Empty, a Turn and an Undo, which
+    /// ask nothing.
     fn place(&self) -> Option<(PathBuf, PathBuf)> {
         let (path, folder) = match self {
             Removal::Trash { path, .. } | Removal::Erase(path) => (path, path.parent()?.into()),
@@ -175,7 +199,7 @@ impl Removal {
                 let original = record.clone().or_else(read)?.original;
                 (files, original.parent()?.into())
             }
-            Removal::Empty(_) | Removal::Undo { .. } => return None,
+            Removal::Empty(_) | Removal::Turn { .. } | Removal::Undo { .. } => return None,
         };
         Some((path.clone(), folder))
     }
@@ -242,6 +266,14 @@ impl Removal {
                 Ok(Removed::Restored { back, undo, stays })
             }
             Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
+            Removal::Turn { path, cw, seen } => match crate::turn::turn_once(path, *cw, seen) {
+                Ok(done) => Ok(Removed::Turned(done.map(Box::new))),
+                Err(crate::turn::NotTurned::Io(e)) if m.cancelled() => Err(e),
+                Err(why) => {
+                    log::warn!("rotate {}: {why}", path.display());
+                    Ok(Removed::NotTurned(why))
+                }
+            },
             Removal::Undo { step, erase, since } => {
                 let mut out = crate::undo::Reversed::default();
                 step.reverse(bins, *erase, *since, &mut out)
@@ -624,6 +656,62 @@ mod tests {
         );
         assert!(b.exists(), "nothing goes past the stuck call");
         drop(stall);
+    }
+
+    #[test]
+    fn a_rotate_goes_on_past_a_file_it_leaves_and_a_cancel_keeps_the_rest_as_they_are() {
+        use crate::orient::{self, Orient};
+        let t = tempfile::tempdir().unwrap();
+        let paths = ["a.jpg", "b.txt", "c.jpg", "d.jpg"].map(|n| t.path().join(n));
+        // Up to the first scan, all that a turn reads.
+        let jpeg = [0xff, 0xd8, 0xff, 0xda, 0, 2];
+        paths.iter().for_each(|p| std::fs::write(p, jpeg).unwrap());
+        std::fs::write(&paths[1], "text").unwrap();
+        let meter = Arc::new(Meter::default());
+        let (m, (wtx, woke)) = (meter.clone(), channel());
+        let job = RemoveJob::start_metered(
+            Removal::turns(&paths, true),
+            None,
+            meter,
+            ACTION_DEADLINE,
+            Clock::Real,
+            move || {
+                // The third report is c.jpg's.
+                if m.at() == 2 {
+                    m.cancel();
+                }
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    RemoveEvent::Done {
+                        index: 0,
+                        removed: Removed::Turned(Some(_))
+                    },
+                    RemoveEvent::Done {
+                        index: 1,
+                        removed: Removed::NotTurned(crate::turn::NotTurned::Type)
+                    },
+                    RemoveEvent::Done {
+                        index: 2,
+                        removed: Removed::Turned(Some(_))
+                    },
+                    RemoveEvent::Finished,
+                ]
+            ),
+            "{got:?}"
+        );
+        let faces_cw = |p: &Path| {
+            let bytes = std::fs::read(p).unwrap();
+            orient::jpeg_exif(&bytes).and_then(orient::exif_facing) == Some(Orient::CW)
+        };
+        assert!(faces_cw(&paths[0]) && faces_cw(&paths[2]));
+        assert_eq!(std::fs::read(&paths[3]).unwrap(), jpeg);
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 4);
     }
 
     /// A long walk is no stall for the watch while each entry moves the step count it reads.
