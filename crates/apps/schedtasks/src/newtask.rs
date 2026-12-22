@@ -40,6 +40,7 @@ enum Kind {
     Minutes(u32),
     Hourly,
     Daily,
+    Weekdays,
     Weekly,
     Monthly,
     Once,
@@ -47,13 +48,14 @@ enum Kind {
     AtStartup,
 }
 
-const KINDS: [Kind; 11] = [
+const KINDS: [Kind; 12] = [
     Kind::Minutes(5),
     Kind::Minutes(10),
     Kind::Minutes(15),
     Kind::Minutes(30),
     Kind::Hourly,
     Kind::Daily,
+    Kind::Weekdays,
     Kind::Weekly,
     Kind::Monthly,
     Kind::Once,
@@ -71,6 +73,7 @@ impl Kind {
             Kind::Minutes(n) => tr!("kind-minutes", n = n as i64),
             Kind::Hourly => tr!("kind-hourly"),
             Kind::Daily => tr!("kind-daily"),
+            Kind::Weekdays => tr!("kind-weekdays"),
             Kind::Weekly => tr!("kind-weekly"),
             Kind::Monthly => tr!("kind-monthly"),
             Kind::Once => tr!("kind-once"),
@@ -82,7 +85,7 @@ impl Kind {
     fn timed(self) -> bool {
         matches!(
             self,
-            Kind::Daily | Kind::Weekly | Kind::Monthly | Kind::Once
+            Kind::Daily | Kind::Weekdays | Kind::Weekly | Kind::Monthly | Kind::Once
         )
     }
 }
@@ -280,6 +283,7 @@ impl NewTaskBox {
             Schedule::Minutes { every } => (Kind::Minutes(every), None),
             Schedule::Hourly => (Kind::Hourly, None),
             Schedule::Daily { at } => (Kind::Daily, Some(at)),
+            Schedule::Weekdays { at } => (Kind::Weekdays, Some(at)),
             Schedule::Weekly { day, at } => {
                 b.weekday = day;
                 (Kind::Weekly, Some(at))
@@ -334,6 +338,7 @@ impl NewTaskBox {
         let day = self.form.combo_selected(DAY).unwrap_or(0);
         Ok(match self.kind() {
             Kind::Daily => Schedule::Daily { at },
+            Kind::Weekdays => Schedule::Weekdays { at },
             Kind::Weekly => Schedule::Weekly { day, at },
             Kind::Monthly if day == LAST_DAY => Schedule::MonthEnd { at },
             Kind::Monthly => Schedule::Monthly {
@@ -742,6 +747,9 @@ mod tests {
         let day = |d| model::day_name(d).unwrap();
         assert_eq!(label(&b, SETTING), "Every day at 9:00", "Daily at first");
         assert!(!enabled(&b, DAY) && !enabled(&b, DATE) && enabled(&b, TIME));
+        pick(&mut b, Kind::Weekdays);
+        assert!(!enabled(&b, DAY) && !enabled(&b, DATE) && enabled(&b, TIME));
+        assert_eq!(label(&b, SETTING), "Weekdays at 9:00");
         pick(&mut b, Kind::Weekly);
         assert!(enabled(&b, DAY));
         b.form.set_combo(DAY, 2);
@@ -854,6 +862,7 @@ mod tests {
             Schedule::Minutes { every: 10 },
             Schedule::Hourly,
             Schedule::Daily { at: (7, 45) },
+            Schedule::Weekdays { at: (7, 45) },
             Schedule::Weekly { day: 4, at: (9, 5) },
             Schedule::Monthly {
                 day: 28,

@@ -23,6 +23,10 @@ pub enum Schedule {
     Daily {
         at: (u32, u32),
     },
+    /// Monday to Friday.
+    Weekdays {
+        at: (u32, u32),
+    },
     /// `day` counts from Monday, 0.
     Weekly {
         day: usize,
@@ -57,6 +61,9 @@ pub enum Schedule {
 /// systemd's weekday names, Monday first.
 pub const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/// The days of [`Schedule::Weekdays`] in an `OnCalendar` spec, as systemd normalizes them.
+pub const WORK_WEEK: &str = "Mon..Fri";
+
 /// The date of [`Schedule::MonthEnd`] in an `OnCalendar` spec: `~` counts from the month's end.
 pub const MONTH_END: &str = "*-*~01";
 
@@ -74,6 +81,7 @@ impl Schedule {
         let time = |(h, m): (u32, u32)| format!("{h:02}:{m:02}:00");
         Some(match *self {
             Schedule::Daily { at } => format!("*-*-* {}", time(at)),
+            Schedule::Weekdays { at } => format!("{WORK_WEEK} *-*-* {}", time(at)),
             Schedule::Weekly { day, at } => {
                 let day = WEEKDAYS.get(day).copied().unwrap_or("Mon");
                 format!("{day} *-*-* {}", time(at))
@@ -116,6 +124,7 @@ impl Schedule {
             ["*-*-*", t] if t.starts_with("*:00/") => Schedule::Minutes {
                 every: num(t.strip_prefix("*:00/")?.strip_suffix(":00")?)?,
             },
+            [WORK_WEEK, "*-*-*", t] => Schedule::Weekdays { at: at(t)? },
             [day, "*-*-*", t] => Schedule::Weekly {
                 day: WEEKDAYS.iter().position(|d| d == day)?,
                 at: at(t)?,
@@ -139,6 +148,7 @@ impl Schedule {
         let fits = match s {
             Schedule::Minutes { every } => EVERY.contains(&every),
             Schedule::Daily { at }
+            | Schedule::Weekdays { at }
             | Schedule::Weekly { at, .. }
             | Schedule::Monthly { at, .. }
             | Schedule::MonthEnd { at }

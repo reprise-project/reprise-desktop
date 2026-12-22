@@ -760,8 +760,8 @@ fn the_calendar_box_covers_new_task_and_ok_fills_its_date() {
     let focus = |w: &mut Window, id| w.app.new_task.as_mut().unwrap().form.focus_id(id);
     let first = date(&w);
     focus(&mut w, newtask::KIND);
-    for _ in 0..3 {
-        // Daily, Weekly, Monthly, Once.
+    for _ in 0..4 {
+        // Daily, Weekdays, Weekly, Monthly, Once.
         w.app.event(NEW_TASK, key(keysym::DOWN, None), &mut ctx());
     }
     focus(&mut w, newtask::CALENDAR);

@@ -302,6 +302,9 @@ fn calendar_words(spec: &str, is_12h: bool) -> Option<String> {
     let at = clock(time, is_12h);
     match (dow, date, at) {
         (None, "*-*-*", Some(time)) => Some(tr!("schedule-daily", time = time)),
+        (Some(crate::units::WORK_WEEK), "*-*-*", Some(time)) => {
+            Some(tr!("schedule-weekdays", time = time))
+        }
         (Some(d), "*-*-*", Some(time)) => Some(tr!("schedule-days", days = days(d)?, time = time)),
         (None, date, Some(time)) if !date.starts_with('*') => {
             Some(tr!("schedule-once", date = long_date(date)?, time = time))
@@ -394,7 +397,11 @@ mod tests {
         );
         assert_eq!(
             calendar("Mon..Fri *-*-* 08:15:00", false),
-            format!("Every {} to {} at 8:15", day("Mon"), day("Fri"))
+            "Weekdays at 8:15"
+        );
+        assert_eq!(
+            calendar("Mon..Thu *-*-* 08:15:00", false),
+            format!("Every {} to {} at 8:15", day("Mon"), day("Thu"))
         );
         assert_eq!(
             calendar("Sat,Sun *-*-* 10:00:00", false),
