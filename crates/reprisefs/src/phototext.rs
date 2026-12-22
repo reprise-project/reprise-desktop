@@ -6,9 +6,11 @@
 //! and a copy gets a new packet of them. The file is untrusted: a packet is read up to
 //! [`PACKET_MAX`] bytes and [`NODES_MAX`] nodes, without a DTD, so with no entities but XML's own.
 
+use crate::heif;
 use crate::orient;
 use crate::pngturn;
 use crate::stillfile::Still;
+use crate::tifftext;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -209,7 +211,7 @@ pub struct PhotoText {
 }
 
 impl PhotoText {
-    /// The words of `file`, a JPEG, PNG or JPEG XL.
+    /// The words of `file`, a JPEG, PNG, JPEG XL, HEIC, AVIF or TIFF.
     pub fn of(file: &[u8]) -> PhotoText {
         let mut out = PhotoText::default();
         if orient::is_jpeg(file) {
@@ -223,11 +225,23 @@ impl PhotoText {
                 None => {}
             }
         } else {
-            match crate::exif::jxl_box(file, *b"xml ") {
-                Some(Ok(packet)) => out.read_xmp(packet),
+            let boxed = crate::exif::jxl_box(file, *b"xml ", PACKET_MAX);
+            let item = || heif::item(file, heif::Item::Xmp, PACKET_MAX);
+            let tag = |tag, most| tifftext::value(file, tag, most).filter(|v| *v != Ok(vec![]));
+            match boxed.or_else(item).or_else(|| tag(0x2bc, PACKET_MAX)) {
+                Some(Ok(packet)) => out.read_xmp(&packet),
                 Some(Err(())) => out.partly_lost = true,
                 None => {}
             }
+            match tag(0x83bb, PHOTOSHOP_MAX) {
+                Some(Ok(iim)) => {
+                    out.partly_lost |= iim[0] != 0x1c;
+                    out.read_iptc(&iim);
+                }
+                Some(Err(())) => out.partly_lost = true,
+                None => {}
+            }
+            out.partly_lost |= tifftext::skips(file);
         }
         out
     }

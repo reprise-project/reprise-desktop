@@ -4726,8 +4726,8 @@ fn stated(path: &Path) -> Option<(u16, Option<i64>, (u8, u8))> {
     let bytes = std::fs::read(path).unwrap();
     let tiff = reprisefs::exif::tiff_of(&bytes)?;
     Some((
-        reprisefs::orient::exif_facing(tiff)?.exif(),
-        reprisefs::orient::exif_taken(tiff),
+        reprisefs::orient::exif_facing(&tiff)?.exif(),
+        reprisefs::orient::exif_taken(&tiff),
         (tiff[61], tiff[73]),
     ))
 }
@@ -4795,7 +4795,7 @@ fn a_cropped_photo_s_exif_holds_nothing_of_the_picture_before() {
     p.save();
     let saved = std::fs::read(&path).unwrap();
     let kept = reprisefs::exif::tiff_of(&saved).unwrap();
-    assert!(reprisefs::orient::exif_taken(kept).is_some());
+    assert!(reprisefs::orient::exif_taken(&kept).is_some());
     assert_eq!(stated(&path).unwrap().2, (4, 5));
     assert!(!kept.windows(3).any(|w| w == [0xff, 0xd8, 0xff]));
     assert!(!kept.contains(&0xab));

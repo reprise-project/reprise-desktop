@@ -296,6 +296,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     }
     let coded = encode_rgba(&img, how, profile.rgb(), encode)?;
     let tiff = file.as_deref().and_then(exif::tiff_of);
+    let tiff = tiff.as_deref();
     let cut = from.crop.and(tiff).and_then(orient::without_pictures);
     let tiff = match from.crop {
         Some(_) => cut.as_deref(),
@@ -841,7 +842,7 @@ mod tests {
             .decode(&tagged, (u32::MAX, u32::MAX), Budget::viewer())
             .expect("decodes");
         assert_eq!((d.canvas.width, d.canvas.height), (2, 2));
-        assert_eq!(exif::tiff_of(&tagged), Some(&tiff[..]));
+        assert_eq!(exif::tiff_of(&tagged).as_deref(), Some(&tiff[..]));
     }
 
     #[test]

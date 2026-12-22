@@ -128,7 +128,7 @@ pub fn in_way(path: &Path) -> bool {
 
 /// When the photo whose file starts with `head` was taken, by the Exif of a JPEG, PNG or JPEG XL.
 pub fn taken(head: &[u8]) -> Option<Taken> {
-    crate::exif::tiff_of(head).and_then(orient::exif_taken_at)
+    crate::exif::tiff_in_head(head).and_then(|tiff| orient::exif_taken_at(&tiff))
 }
 
 /// The date of each of `paths` off its first bytes, each read by `read`, which holds it to a

@@ -49,7 +49,7 @@ pub fn open(path: &Path) -> Result<Doc, String> {
         .map_err(unread)?;
     let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
     doc.profile = d.profile;
-    doc.exif = exif::tiff_of(&bytes).and_then(orient::without_pictures);
+    doc.exif = exif::tiff_of(&bytes).and_then(|tiff| orient::without_pictures(&tiff));
     doc.text = PhotoText::of(&bytes);
     doc.untold = Some(Untold {
         exif: exif::Fate::of(&bytes),
