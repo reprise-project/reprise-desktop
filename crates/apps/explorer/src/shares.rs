@@ -192,9 +192,11 @@ impl Explorer {
     pub(crate) fn follow_shares(&mut self, wake: repriseapp::Waker) {
         let (tx, rx) = std::sync::mpsc::channel();
         netshare::follow(move |snap| {
-            if tx.send(snap).is_ok() {
+            let kept = tx.send(snap).is_ok();
+            if kept {
                 wake.wake();
             }
+            kept
         });
         self.share_changes = Some(rx);
     }

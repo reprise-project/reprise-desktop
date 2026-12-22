@@ -72,7 +72,7 @@ fn the_files_of_type_list_opens_above_when_it_would_pass_the_bottom() {
 #[test]
 fn a_typed_pattern_filters_instead_of_accepting() {
     let mut d = multi(DlgMode::Open, false);
-    d.set_file_name("*");
+    d.type_file_name("*");
     match d.key(R, form::Key::Enter, None, Mods::default()) {
         Event::Wildcard { dir, name } => assert_eq!((dir.as_str(), name.as_str()), ("", "*")),
         e => panic!("expected Wildcard, got {e:?}"),
@@ -80,7 +80,7 @@ fn a_typed_pattern_filters_instead_of_accepting() {
     d.apply_wildcard("*");
     assert_eq!(d.wildcard(), Some("*"));
     assert_eq!(d.file_name(), "*");
-    d.set_file_name("/etc/*.conf");
+    d.type_file_name("/etc/*.conf");
     let name = match d.click(R, Some(Hit::Accept), Mods::default()) {
         Event::Wildcard { dir, name } => {
             assert_eq!((dir.as_str(), name.as_str()), ("/etc/", "/etc/*.conf"));
@@ -93,7 +93,7 @@ fn a_typed_pattern_filters_instead_of_accepting() {
     d.apply_wildcard(&name);
     assert_eq!(d.wildcard(), Some("*.conf"));
     assert_eq!(d.file_name(), "*.conf", "the field keeps the pattern alone");
-    d.set_file_name("/e*/a.txt");
+    d.type_file_name("/e*/a.txt");
     assert!(
         matches!(
             d.key(R, form::Key::Enter, None, Mods::default()),
@@ -106,7 +106,7 @@ fn a_typed_pattern_filters_instead_of_accepting() {
 #[test]
 fn picking_a_type_drops_the_typed_pattern() {
     let mut d = multi(DlgMode::Open, false);
-    d.set_file_name("*.txt");
+    d.type_file_name("*.txt");
     d.apply_wildcard("*.txt");
     assert_eq!(d.wildcard(), Some("*.txt"));
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
@@ -121,14 +121,14 @@ fn picking_a_type_drops_the_typed_pattern() {
 fn a_listed_name_or_folder_mode_takes_no_pattern() {
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(2, None, vec![file("why?.txt")]));
-    d.set_file_name("why?.txt");
+    d.type_file_name("why?.txt");
     assert!(matches!(
         d.key(R, form::Key::Enter, None, Mods::default()),
         Event::Accept(_)
     ));
     assert_eq!(d.wildcard(), None);
     let mut d = multi(DlgMode::Folder, false);
-    d.set_file_name("*");
+    d.type_file_name("*");
     assert!(matches!(
         d.key(R, form::Key::Enter, None, Mods::default()),
         Event::Accept(_)
@@ -264,7 +264,7 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
     assert_eq!(d.with_type_ext(picked("notes")), picked("notes.txt"));
     d.set_file_name("notes.md");
     assert_eq!(d.with_type_ext(picked("notes.md")), picked("notes.md"));
-    d.set_file_name("\"notes\"");
+    d.type_file_name("\"notes\"");
     assert_eq!(
         d.with_type_ext(picked("notes")),
         picked("notes"),
@@ -525,7 +525,7 @@ fn a_pasted_dropped_or_completed_name_in_save_picks_its_type() {
 fn a_typed_pattern_in_save_leaves_files_of_type() {
     let mut d = pictures_save();
     d.set_filter(1);
-    d.set_file_name("*.png");
+    d.type_file_name("*.png");
     assert_eq!(d.filter(), 1);
 }
 
@@ -533,6 +533,6 @@ fn a_typed_pattern_in_save_leaves_files_of_type() {
 fn a_listed_name_with_a_question_mark_in_save_picks_its_type() {
     let mut d = pictures_save();
     d.set_listing(folder(1, None, vec![file("what?.jpg")]));
-    d.set_file_name("what?.jpg");
+    d.type_file_name("what?.jpg");
     assert_eq!(d.filter(), 1, "JPEG");
 }

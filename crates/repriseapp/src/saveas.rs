@@ -224,6 +224,46 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_named_like_an_address_saves_beside_itself_under_any_type() {
+        use crate::filedlg::{Host, Resolved};
+        use reprisekit::controls::filedlg::{DlgMode, Event, Fields};
+        use reprisekit::controls::form::Key;
+        use reprisekit::selection::Mods;
+        let t = tempfile::tempdir().unwrap();
+        let r = Rect::new(0, 0, filedlg::CLIENT.0, filedlg::CLIENT.1);
+        for (opened, down, saved) in [
+            (r"\\nas\public\x.gif", 0, r"\\nas\public\x.png"),
+            (r"\\nas\public\x.gif", 1, r"\\nas\public\x.jpg"),
+            (r"\\nas\public\x.png", 1, r"\\nas\public\x.jpg"),
+        ] {
+            let mut dlg = FileDlg::new(
+                Fields {
+                    title: "Save As".into(),
+                    accept_label: "Save".into(),
+                    mode: DlgMode::Save,
+                    multiple: false,
+                    filters: filters(),
+                },
+                vec![],
+            );
+            start_on(&mut dlg, &t.path().join(opened), 90);
+            dlg.key(r, Key::Tab { back: false }, None, Mods::default());
+            for _ in 0..down {
+                dlg.key(r, Key::Down, None, Mods::default());
+            }
+            let mut host = Host::default();
+            host.folder = Some(host.folders.id(t.path()));
+            let Event::Accept(names) = dlg.key(r, Key::Enter, None, Mods::default()) else {
+                panic!("Enter saves {saved}");
+            };
+            let Ok((Resolved::File(path), _)) = host.resolve_accepted(&dlg, &names[0]) else {
+                panic!("{saved} is a file name");
+            };
+            assert_eq!(path, t.path().join(saved));
+        }
+    }
+
+    #[test]
     fn picking_png_for_a_dib_renames_it_and_writes_a_png() {
         use reprisekit::controls::filedlg::{DlgMode, Fields};
         use reprisekit::controls::form::Key;

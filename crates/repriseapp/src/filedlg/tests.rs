@@ -1014,7 +1014,7 @@ fn a_typed_pattern_lists_through_it() {
     };
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let accept = |h: &mut Host, dlg: &mut FileDlg, typed: &str| {
-        dlg.set_file_name(typed);
+        dlg.type_file_name(typed);
         h.event(
             dlg,
             &key(keysym::RETURN, false, None),
@@ -2858,6 +2858,71 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!reprisefs::pins::load(&file).has(&work));
+}
+
+/// A connected share stands under Computer by its name and is on the way to its folders in Look
+/// in; its typed address opens it, and one that is not connected says so.
+#[test]
+fn a_connected_share_is_listed_and_opens_from_its_address() {
+    let t = tmp("share");
+    let share = t.join("gvfs/smb-share:server=nas,share=public");
+    std::fs::create_dir_all(share.join("Letters")).unwrap();
+    let mut h = host_in(&t);
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.share_changes = Some(rx);
+    tx.send(Snapshot {
+        gio: true,
+        shares: vec![Share {
+            name: "public on nas".into(),
+            icon: "folder-remote".into(),
+            path: share.clone(),
+            backend: "smb-share".into(),
+            host: "nas".into(),
+        }],
+    })
+    .unwrap();
+    h.open(&share.join("Letters"), open_fields(), TextUnits::ONE);
+    let rows: Vec<String> = (h.computer_drives().iter().map(|d| d.name())).collect();
+    assert_eq!(rows.last().map(String::as_str), Some("public on nas"));
+    let chain = reprisefs::places::dialog_chain(&share.join("Letters"), None, &h.computer_drives());
+    let way: Vec<(&str, usize)> = (chain.iter().rev().take(2))
+        .map(|l| (l.label.as_str(), l.depth))
+        .collect();
+    assert_eq!(way, [("Letters", 2), ("public on nas", 1)]);
+
+    let Ok(Resolved::Folder(_, path)) = h.resolve("smb://NAS/public/Letters/") else {
+        panic!("the address opens the share's folder");
+    };
+    assert_eq!(path, share.join("Letters"));
+    assert_eq!(
+        h.resolve("smb://bob:secret@nas/other").err().as_deref(),
+        Some("smb://bob@nas/other is not connected. Open it in Explorer first, then try again.")
+    );
+    assert_eq!(
+        h.resolve("smb://nas/public/..%2F..%2Fx").err().as_deref(),
+        Some(
+            "smb://nas/public/..%2F..%2Fx is not connected. Open it in Explorer first, then try again."
+        ),
+        "an escaped `/` leads nowhere"
+    );
+}
+
+#[test]
+fn a_listed_file_named_like_an_address_is_picked_as_itself() {
+    let name = String::from(r"\\nas\public\x.txt");
+    let t = tmp("address-name");
+    std::fs::write(t.join(&name), "").unwrap();
+    let mut h = host_in(&t);
+    assert!(h.resolve(&name).is_err(), "an address while not listed");
+    let mut dlg = h.open(&t, open_fields(), TextUnits::ONE);
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    until(&mut h, &mut dlg, &mut icons, |d| !d.entries().is_empty());
+    let Ok(Resolved::File(path)) = h.resolve(&name) else {
+        panic!("the listed file is picked");
+    };
+    assert_eq!(path, t.join(&name));
 }
 
 /// A pinned folder follows the built-in tiles, opens from its tile, and Pin, Unpin and Move

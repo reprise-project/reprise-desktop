@@ -368,6 +368,8 @@ share-on-host = { $name } on { $host }
 folder-gone = The folder is no longer available.
 not-in-recent = { $name } is not in { $place }. Type the full path to save or open it elsewhere.
 folder-missing = The folder { $path } does not exist.
+# address is a server's address such as smb://server/share.
+server-not-connected = { $address } is not connected. Open it in Explorer first, then try again.
 file-not-found = { $path } was not found. Check the file name and try again.
 file-name-too-long = The file name is too long. Type a shorter name.
 path-not-responding = { $path } is not responding.

@@ -160,7 +160,7 @@ pub struct FileChooser {
 /// part of `current_name` when it is a plain name, so the app names the
 /// file and the user picks the folder; and the real bytes when the name is
 /// not UTF-8, so a Save keeps them.
-fn start_name(o: &HashMap<String, Variant<'_>>) -> (String, Option<Vec<u8>>) {
+pub(crate) fn start_name(o: &HashMap<String, Variant<'_>>) -> (String, Option<Vec<u8>>) {
     if let Some(name) = opt_bytes(o, "current_file")
         .and_then(|b| bytes_path(&b).file_name().map(|n| n.to_os_string()))
     {
@@ -604,6 +604,8 @@ mod tests {
             (".", ""),
             ("a/..", ""),
             ("dir/", ""),
+            (r"\\nas\public\x.txt", r"\\nas\public\x.txt"),
+            ("smb://nas/public/x.txt", "x.txt"),
         ] {
             let mut o: HashMap<String, Variant<'_>> = HashMap::new();
             o.insert("current_name".into(), Variant::from(asked));

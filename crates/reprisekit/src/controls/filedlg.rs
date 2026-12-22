@@ -554,6 +554,12 @@ pub struct FileDlg {
     /// a selection shown in the field: it comes back when the selection
     /// that replaced it is entered as a folder.
     typed: String,
+    /// The name the host gave ([`FileDlg::set_file_name`]), under the extension Files of type last
+    /// gave it. While File name reads so, edited and put back or not, it is one file name
+    /// ([`FileDlg::one_name`]).
+    given: Option<String>,
+    /// The entry's name File name last took from the list, one name likewise.
+    picked: Option<String>,
     /// The pattern typed into File name that filters the view in place
     /// of Files of type, until another type is picked.
     wildcard: Option<String>,
@@ -724,6 +730,8 @@ impl FileDlg {
                 inactive: true,
                 ..Default::default()
             },
+            given: None,
+            picked: None,
             filename: TextEdit::new("", false),
             complete: PathComplete::new(Scope::Relative),
             filetype,
@@ -971,7 +979,7 @@ impl FileDlg {
         };
         sv.edit = kept.edit.and_then(|(n, ed)| Some((at(&n)?, ed)));
         let gone: Vec<&String> = (kept.selected.iter()).filter(|n| at(n).is_none()).collect();
-        let shown = split_names(self.filename.text());
+        let shown = self.names();
         let lost = gone.iter().any(|n| shown.contains(*n));
         let sv = &mut self.shell;
         sv.selection = selection;
@@ -1120,6 +1128,13 @@ impl FileDlg {
         self.fields.multiple && self.fields.mode == DlgMode::Open
     }
 
+    fn selected_files(&self) -> usize {
+        let picked = self.shell.selection.set.iter();
+        (picked.filter_map(|&i| self.shell.entries.get(i)))
+            .filter(|e| !e.is_dir)
+            .count()
+    }
+
     /// Puts the selection in the File name field: several files quoted
     /// (from the focused entry, wrapping), one file by name, a lone folder
     /// by name outside Save, anything else the typed text.
@@ -1136,19 +1151,47 @@ impl FileDlg {
             .filter(|e| !e.is_dir)
             .map(|e| e.name.as_str())
             .collect();
+        let one = match (&files[..], &sel[..]) {
+            ([one], _) => Some(one.to_string()),
+            (_, [one]) if self.fields.mode != DlgMode::Save => Some(one.name.clone()),
+            _ => None,
+        };
+        if one.is_some() {
+            self.picked.clone_from(&one);
+        }
         let text = if self.multi() && files.len() >= 2 {
             let quoted: Vec<String> = files.iter().map(|n| format!("\"{n}\"")).collect();
             quoted.join(" ")
-        } else if let [one] = files[..] {
-            one.to_string()
-        } else if let [one] = sel[..]
-            && self.fields.mode != DlgMode::Save
-        {
-            one.name.clone()
         } else {
-            self.typed.clone()
+            one.unwrap_or_else(|| self.typed.clone())
         };
         self.filename.set_selected(text);
+    }
+
+    /// Whether File name reads as one file name and not as typed text: the host gave it, Files of
+    /// type renamed it, or it names an entry of the list. Quotes, `*` and a leading `~` or `\\`
+    /// in it are the name's own. With several files selected it is always their names.
+    fn reads_as_one(&self) -> bool {
+        if self.multi() && self.selected_files() >= 2 {
+            return false;
+        }
+        let text = self.filename.text();
+        let known = [&self.given, &self.picked].map(Option::as_deref);
+        !text.trim().is_empty() && (known.contains(&Some(text)) || self.named_file().is_some())
+    }
+
+    /// The names in File name.
+    fn names(&self) -> Vec<String> {
+        match self.reads_as_one() {
+            true => vec![self.filename.text().to_string()],
+            false => split_names(self.filename.text()),
+        }
+    }
+
+    /// Whether `name`, out of an [`Event::Accept`], is a file name in the folder shown rather than
+    /// text the person typed, which may hold a path or an address.
+    pub fn one_name(&self, name: &str) -> bool {
+        self.filename.text() == name && self.reads_as_one()
     }
 
     /// Enters folder `id` named `name`: the field goes back to what was typed, or empties when
@@ -1597,10 +1640,18 @@ impl FileDlg {
         self.lookin.items.get(self.lookin.selected)?.icon.as_ref()
     }
 
-    /// Sets File name, selecting and scrolling to the listed file it names, else the first row
-    /// (outside Folder mode); in a Save dialog, Files of type moves to the row its extension
-    /// names.
+    /// Starts File name on a file name the host suggests, which stays one name in the folder shown
+    /// ([`FileDlg::one_name`]) until the person edits it. Only what follows the last `/` is taken.
     pub fn set_file_name(&mut self, name: &str) {
+        let name = name.rsplit('/').next().unwrap_or(name);
+        self.given = Some(name.to_string());
+        self.type_file_name(name);
+    }
+
+    /// Sets File name as if `name` was typed, selecting and scrolling to the listed file it names,
+    /// else the first row (outside Folder mode); in a Save dialog, Files of type moves to the row
+    /// its extension names.
+    pub fn type_file_name(&mut self, name: &str) {
         self.filename.set_selected(name);
         self.typed = name.to_string();
         self.left_exts.clear();
@@ -1689,13 +1740,16 @@ impl FileDlg {
         self.left_exts.retain(|e| *e != old);
         self.left_exts.push(old);
         let renamed = format!("{stem}.{}", back.unwrap_or(ext));
+        if self.reads_as_one() {
+            self.given = Some(renamed.clone());
+        }
         self.filename.set_selected(&renamed);
         self.typed = renamed;
     }
 
-    /// File name starts with a quote: Save keeps the name as typed, adding no extension.
+    /// The person typed a quote first: Save keeps the name as typed, adding no extension.
     pub fn name_quoted(&self) -> bool {
-        self.filename.text().trim_start().starts_with('"')
+        self.filename.text().trim_start().starts_with('"') && !self.reads_as_one()
     }
 
     /// The path Save writes for `picked`, the file a typed name resolved to: with the picked

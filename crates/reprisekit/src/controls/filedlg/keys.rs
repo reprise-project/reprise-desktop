@@ -1,6 +1,4 @@
-use super::{
-    CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, TOOLBAR_VIEWS, split_names,
-};
+use super::{CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, TOOLBAR_VIEWS};
 use crate::controls::combo;
 use crate::controls::form;
 use crate::controls::iconview::IconMove;
@@ -205,7 +203,7 @@ impl FileDlg {
             let (id, name) = (entry.id, entry.name.clone());
             return self.enter(id, &name);
         }
-        let names = split_names(self.filename.text());
+        let names = self.names();
         if let [name] = &names[..]
             && let Some(ev) = self.take_wildcard(name)
         {
@@ -234,6 +232,7 @@ impl FileDlg {
         let pattern = name.rsplit('/').next().unwrap_or(name);
         self.fields.mode != DlgMode::Folder
             && pattern.contains(['*', '?'])
+            && !self.reads_as_one()
             && !self.shell.entries.iter().any(|e| e.name == name)
     }
 
