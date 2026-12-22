@@ -1718,7 +1718,16 @@ impl Explorer {
                     paths,
                     ..
                 })) => self.delete_in_zip(zip, paths, for_good, ctx),
-                Some(Dialog::Confirm(c)) => self.delete_now(&c.paths, &c.erase_each, ctx),
+                Some(Dialog::Confirm(c)) => {
+                    // A Folders node's: the keyboard leaves the tree for a view with nothing
+                    // selected, so a held Delete finds nothing more to take.
+                    if self.focus == crate::Focus::Tree {
+                        self.focus = crate::Focus::View;
+                        self.sv.selection.clear();
+                        self.refresh_chrome(ctx);
+                    }
+                    self.delete_now(&c.paths, &c.erase_each, ctx)
+                }
                 Some(Dialog::AttrConfirm(a)) => self.attrs_confirmed(a, ctx),
                 Some(Dialog::Advanced { form, .. }) => self.advanced_chosen(&form),
                 Some(Dialog::ChangeIcon { form, .. }) => {

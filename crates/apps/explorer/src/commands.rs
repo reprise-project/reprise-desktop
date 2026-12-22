@@ -4,6 +4,7 @@ use crate::fileops::New;
 use crate::place::Place;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, Reply};
+use reprisefs::itemmenu::Verb;
 use reprisekit::controls::accel::Accel;
 use reprisekit::controls::hotkey::Mods;
 use reprisekit::controls::menu::{MenuItem, MenuTree};
@@ -146,7 +147,7 @@ pub enum Command {
     NodeRename,
     /// A row of the tree menu of a plain folder on the node's folder: Open in New Tab, Disk
     /// Usage, Compress to, Paste, Copy as Path or Create Shortcut.
-    Node(reprisefs::itemmenu::Verb),
+    Node(Verb),
     /// The tree menu's Send To row `i` on the node's folder.
     NodeSendTo(usize),
     Refresh,
@@ -360,19 +361,20 @@ pub fn command_for_key_in(
     cmd
 }
 
-/// A key's `cmd` with the Folders tree focused on a node other than the view's folder (an
-/// unmounted drive arrowed onto): the file keys act on that node, never on the view's selection.
-/// F2 renames the node whichever node it is ([`Explorer::key_inner`]).
-pub fn on_node(cmd: Command) -> Command {
+/// A file command with the Folders tree focused: it acts on the focused node, never on the view's
+/// selection. One with no node counterpart does nothing. Paste reaches the view only when the node
+/// is the view's folder (`on_view`).
+pub fn on_node(cmd: Command, on_view: bool) -> Command {
     match cmd {
         Command::Cut => Command::NodeCut,
         Command::Copy => Command::NodeCopy,
         Command::Delete { erase } => Command::NodeDelete { erase },
         Command::Properties => Command::NodeProperties,
         Command::Rename => Command::NodeRename,
-        Command::CopyAsPath | Command::Paste | Command::PasteShortcut | Command::SelectAll => {
-            Command::Nothing
-        }
+        Command::CopyAsPath => Command::Node(Verb::CopyAsPath),
+        Command::CreateShortcut => Command::Node(Verb::CreateShortcut),
+        Command::CopyTo | Command::MoveTo => Command::Nothing,
+        Command::Paste | Command::PasteShortcut if !on_view => Command::Nothing,
         cmd => cmd,
     }
 }
@@ -690,17 +692,21 @@ impl Explorer {
                 {
                     self.open_bin_props(ctx)
                 }
-                None => self.node_drive_properties(ctx).unwrap_or_default(),
+                None => match (self.node_drive_properties(ctx), self.node_subject.clone()) {
+                    (Some(reply), _) => reply,
+                    (None, Some((place, _))) => self.place_properties(place, false, ctx),
+                    (None, None) => Reply::none(),
+                },
             },
-            Command::SelectAll => {
+            // The keyboard goes where the selection is, so a Delete from the Folders tree next
+            // takes the files and not the node.
+            cmd @ (Command::SelectAll | Command::InvertSelection) => {
                 let n = self.sv.entries.len();
-                self.sv.selection.select_all(n);
-                self.refresh_chrome(ctx);
-                Reply::redraw()
-            }
-            Command::InvertSelection => {
-                let n = self.sv.entries.len();
-                self.sv.selection.invert(n);
+                match cmd {
+                    Command::SelectAll => self.sv.selection.select_all(n),
+                    _ => self.sv.selection.invert(n),
+                }
+                self.focus = Focus::View;
                 self.refresh_chrome(ctx);
                 Reply::redraw()
             }

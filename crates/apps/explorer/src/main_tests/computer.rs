@@ -605,6 +605,39 @@ fn file_keys_on_an_unmounted_drives_node_leave_the_views_selection_alone() {
     assert_eq!(ex.place, here);
 }
 
+/// The tree focused on an unmounted drive's node: Ctrl+A and Organize's Select All both select the
+/// files in the view, which takes the keyboard.
+#[test]
+fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu() {
+    use crate::commands::Command;
+    use crate::menus;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.volumes_changed(unmounted_cd(), &mut ctx);
+    let sr0 = Place::Folder(PathBuf::from("/dev/sr0"));
+    let mut cd = ex.tree_path_of(&Place::Computer).expect("a Computer node");
+    let at = computer_nodes(&ex).iter().position(|p| *p == sr0);
+    cd.push(at.expect("the CD's node"));
+    for by_menu in [false, true] {
+        ex.sv.selection.clear();
+        ex.tree.selected = Some(cd.clone());
+        ex.focus = Focus::Tree;
+        if by_menu {
+            let m = menus::organize_menu(&ex.bar_menu_state(), &menus::no_glyphs);
+            let row = (0..m.items().len()).find(|&i| m.command(&[i]) == Command::SelectAll);
+            ex.run(m.command(&[row.expect("a Select All row")]), &mut ctx);
+        } else {
+            let mut k = key_in('a' as u32);
+            k.mods.ctrl = true;
+            ex.key(k, &mut ctx);
+        }
+        assert_eq!(ex.sv.selection.set.len(), 1, "by menu: {by_menu}");
+        assert_eq!(ex.focus, Focus::View, "by menu: {by_menu}");
+    }
+}
+
 /// Enter in the tree opens the selected node.
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {

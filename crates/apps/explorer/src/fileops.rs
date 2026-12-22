@@ -1979,7 +1979,8 @@ impl Explorer {
 
     /// The Folders tree's Delete, or Shift+Delete (`erase`), on the folder `path` labelled
     /// `name`, its fate read on a listing thread as [`Explorer::confirm_delete`] reads a
-    /// selection's.
+    /// selection's. It asks with the confirmation off too: the tree goes to the folder above once
+    /// a folder went, so a held key would delete its way up.
     pub(crate) fn confirm_node_delete(
         &mut self,
         path: PathBuf,
@@ -1992,9 +1993,6 @@ impl Explorer {
         let action = Action::reads(delete_title());
         self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
             let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
-            if !mode.ask {
-                return ex.delete_now(&[path], &mode.erase, ctx);
-            }
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
             let erase = mode.erases();
             let (kind, no_bin) = (ConfirmKind::Folder, mode.no_bin);

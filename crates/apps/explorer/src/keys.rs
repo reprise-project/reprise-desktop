@@ -100,11 +100,10 @@ impl Explorer {
             self.focus,
             self.renaming(),
         );
-        let on_node = self.tree_off_view() || cmd == Command::Rename;
-        let cmd = match self.focus == Focus::Tree && on_node {
+        let cmd = match self.focus == Focus::Tree {
             true => {
                 self.note_node_subject();
-                crate::commands::on_node(cmd)
+                crate::commands::on_node(cmd, !self.tree_off_view())
             }
             false => cmd,
         };
@@ -410,7 +409,7 @@ impl Explorer {
     }
 
     /// Whether the Folders tree's selected node stands for another place than the view's folder.
-    fn tree_off_view(&self) -> bool {
+    pub(crate) fn tree_off_view(&self) -> bool {
         let selected = self.tree.selected.as_ref().and_then(|p| self.place_of(p));
         selected.is_some_and(|p| p != self.place)
     }

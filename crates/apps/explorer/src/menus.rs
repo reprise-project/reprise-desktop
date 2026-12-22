@@ -143,6 +143,88 @@ pub struct MenuState {
     pub new_icons: Vec<Option<Canvas>>,
     /// The selection's own rows File starts with, read as the menu bar opens.
     pub item: Option<ItemRows>,
+    /// The Folders tree has the keyboard: the menu bar's and Organize's file rows are its focused
+    /// node's, and the selection is left out.
+    pub node: Option<NodeRows>,
+}
+
+/// Which file rows act on a Folders tree node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodeRows {
+    /// It is a plain folder ([`crate::Explorer::folder_at`]).
+    pub folder: bool,
+    pub renames: bool,
+    /// Properties has a sheet for it.
+    pub sheet: bool,
+    /// It is the view's folder.
+    pub on_view: bool,
+}
+
+/// The file rows the menu bar and Organize share: which are live, and what each runs.
+struct FileRows {
+    cut: bool,
+    copy: bool,
+    delete: bool,
+    /// Delete erases: an item in the Recycle Bin can only be deleted for good.
+    erase: bool,
+    rename: bool,
+    properties: bool,
+    shortcut: bool,
+    copy_to: bool,
+    move_to: bool,
+    node: Option<NodeRows>,
+}
+
+impl FileRows {
+    fn of(state: &MenuState) -> FileRows {
+        if let Some(node) = state.node {
+            return FileRows {
+                cut: node.folder,
+                copy: node.folder,
+                delete: node.folder,
+                erase: false,
+                rename: node.renames,
+                properties: node.sheet,
+                shortcut: node.folder,
+                copy_to: false,
+                move_to: false,
+                node: Some(node),
+            };
+        }
+        let sel = state.selection > 0;
+        let files = state.selection > state.shell_rows;
+        let writable = files && !state.read_only;
+        let changes = writable || files && state.into_zip;
+        // An item in the Recycle Bin is not copied out; Restore or a Cut and
+        // Paste brings it back.
+        let copy = files && state.bin.is_none();
+        FileRows {
+            cut: writable || files && state.bin.is_some(),
+            copy,
+            delete: match state.bin {
+                Some(_) => sel,
+                None => changes,
+            },
+            erase: state.bin.is_some(),
+            rename: changes || state.relabel,
+            // With nothing selected, Properties is the place's own sheet, which
+            // Computer does not have (`props_host::place_sheet`); the Recycle Bin's
+            // is Recycle Bin Properties.
+            properties: !state.sheetless && (sel || !state.read_only || state.bin.is_some()),
+            shortcut: writable,
+            copy_to: copy,
+            move_to: writable,
+            node: None,
+        }
+    }
+
+    /// `cmd` on the selection, or on the focused node.
+    fn run(&self, cmd: Command) -> Command {
+        match self.node {
+            Some(node) => crate::commands::on_node(cmd, node.on_view),
+            None => cmd,
+        }
+    }
 }
 
 /// What the item menu's rows need beyond [`MenuState`]: the item's kind and its Open With and
@@ -212,6 +294,7 @@ impl Default for MenuState {
             special_icons: Vec::new(),
             new_icons: Vec::new(),
             item: None,
+            node: None,
         }
     }
 }
@@ -605,8 +688,7 @@ fn eject_row(m: &mut Menu, state: &MenuState) {
 pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let sel = state.selection > 0;
     let files = state.selection > state.shell_rows;
-    let writable = files && !state.read_only;
-    let changes = writable || files && state.into_zip;
+    let rows = FileRows::of(state);
 
     let mut file = Menu::default();
     let head = (state.item.as_ref()).filter(|_| files && state.bin.is_none() && !state.archive);
@@ -635,31 +717,20 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         file.sep();
     }
     file.row(
-        row(tr!("menu-bar-create-shortcut"), writable),
-        Command::CreateShortcut,
-    );
-    // An item in the Recycle Bin can only be deleted for good.
-    let (delete, erase) = match state.bin {
-        Some(_) => (sel, true),
-        None => (changes, false),
-    };
-    file.row(
-        row(tr!("menu-bar-delete"), delete),
-        Command::Delete { erase },
+        row(tr!("menu-bar-create-shortcut"), rows.shortcut),
+        rows.run(Command::CreateShortcut),
     );
     file.row(
-        row(tr!("menu-bar-rename"), changes || state.relabel),
-        Command::Rename,
+        row(tr!("menu-bar-delete"), rows.delete),
+        rows.run(Command::Delete { erase: rows.erase }),
     );
-    // With nothing selected, Properties is the place's own sheet, which
-    // Computer does not have (`props_host::place_sheet`); the Recycle Bin's
-    // is Recycle Bin Properties.
     file.row(
-        row(
-            tr!("menu-bar-properties"),
-            !state.sheetless && (sel || !state.read_only || state.bin.is_some()),
-        ),
-        Command::Properties,
+        row(tr!("menu-bar-rename"), rows.rename),
+        rows.run(Command::Rename),
+    );
+    file.row(
+        row(tr!("menu-bar-properties"), rows.properties),
+        rows.run(Command::Properties),
     );
     file.sep();
     file.row(
@@ -677,17 +748,13 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     edit.row(undo_row(state), Command::Undo);
     edit.row(redo_row(state), Command::Redo);
     edit.sep();
-    // An item in the Recycle Bin is not copied out; Restore or a Cut and
-    // Paste brings it back.
-    let cuttable = writable || files && state.bin.is_some();
     edit.row(
-        keyed(tr!("menu-bar-cut"), cuttable, Command::Cut),
-        Command::Cut,
+        keyed(tr!("menu-bar-cut"), rows.cut, Command::Cut),
+        rows.run(Command::Cut),
     );
-    let copyable = files && state.bin.is_none();
     edit.row(
-        keyed(tr!("menu-bar-copy"), copyable, Command::Copy),
-        Command::Copy,
+        keyed(tr!("menu-bar-copy"), rows.copy, Command::Copy),
+        rows.run(Command::Copy),
     );
     let pasteable = state.pasteable();
     edit.row(
@@ -703,11 +770,11 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     );
     edit.sep();
     edit.row(
-        row(tr!("menu-bar-copy-to-folder"), copyable),
+        row(tr!("menu-bar-copy-to-folder"), rows.copy_to),
         Command::CopyTo,
     );
     edit.row(
-        row(tr!("menu-bar-move-to-folder"), writable),
+        row(tr!("menu-bar-move-to-folder"), rows.move_to),
         Command::MoveTo,
     );
     edit.sep();
@@ -835,28 +902,23 @@ pub fn command_for(title: usize, path: &[usize], state: &MenuState) -> Command {
 /// the folder options, greyed for `state` as the menu bar's are. Cut, Copy, Paste, Layout and
 /// Delete wear their glyphs.
 pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
-    let sel = state.selection > 0;
-    let files = state.selection > state.shell_rows;
-    let writable = files && !state.read_only;
-    let changes = writable || files && state.into_zip;
-    let cuttable = writable || files && state.bin.is_some();
-    let copyable = files && state.bin.is_none();
+    let rows = FileRows::of(state);
     let pasteable = state.pasteable();
     let worn = |item: MenuItem, g: CmdGlyph| with_icon(item, glyph(g));
     let mut m = Menu::default();
     m.row(
         worn(
-            keyed(tr!("menu-bar-cut"), cuttable, Command::Cut),
+            keyed(tr!("menu-bar-cut"), rows.cut, Command::Cut),
             CmdGlyph::Cut,
         ),
-        Command::Cut,
+        rows.run(Command::Cut),
     );
     m.row(
         worn(
-            keyed(tr!("menu-bar-copy"), copyable, Command::Copy),
+            keyed(tr!("menu-bar-copy"), rows.copy, Command::Copy),
             CmdGlyph::Copy,
         ),
-        Command::Copy,
+        rows.run(Command::Copy),
     );
     m.row(
         worn(
@@ -882,24 +944,17 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         Command::FolderOptions,
     );
     m.sep();
-    let (delete, erase) = match state.bin {
-        Some(_) => (sel, true),
-        None => (changes, false),
-    };
     m.row(
-        worn(row(tr!("menu-bar-delete"), delete), CmdGlyph::Delete),
-        Command::Delete { erase },
+        worn(row(tr!("menu-bar-delete"), rows.delete), CmdGlyph::Delete),
+        rows.run(Command::Delete { erase: rows.erase }),
     );
     m.row(
-        row(tr!("menu-bar-rename"), changes || state.relabel),
-        Command::Rename,
+        row(tr!("menu-bar-rename"), rows.rename),
+        rows.run(Command::Rename),
     );
     m.row(
-        row(
-            tr!("menu-bar-properties"),
-            !state.sheetless && (sel || !state.read_only || state.bin.is_some()),
-        ),
-        Command::Properties,
+        row(tr!("menu-bar-properties"), rows.properties),
+        rows.run(Command::Properties),
     );
     m.sep();
     m.row(row(tr!("organize-close"), true), Command::Close);
