@@ -218,6 +218,11 @@ impl Xwayland {
 
 #[cfg(test)]
 impl Xwayland {
+    /// Whether X window `window`, not shown yet, told of its startup id.
+    pub fn startup_heard(&self, window: X11Window) -> bool {
+        self.startups.iter().any(|(x, _)| *x == window)
+    }
+
     /// The display `start` holds and its cookie.
     pub fn display(&self) -> Option<(u32, [u8; 16])> {
         Some((
