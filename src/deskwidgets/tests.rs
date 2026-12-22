@@ -156,6 +156,7 @@ fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
             target: desktop::Target::Open(n.into()),
             path: n.into(),
             shortcut: false,
+            broken: false,
             kind: desktop::Kind::File,
             is_dir: false,
             allow_launching: false,

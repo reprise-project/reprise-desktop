@@ -312,6 +312,7 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
         target: crate::desktop::Target::Open(dir.join("Trip")),
         path: dir.join("Trip"),
         shortcut: false,
+        broken: false,
         kind: crate::desktop::Kind::File,
         is_dir: true,
         allow_launching: false,

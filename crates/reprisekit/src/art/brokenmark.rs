@@ -33,8 +33,13 @@ fn mark(side: i32, d: i32) -> Canvas {
 
 /// `icon` with the mark over its bottom right corner.
 pub fn put_on(icon: &mut Canvas) {
+    put_on_at(icon, icon.scale());
+}
+
+/// [`put_on`] for an icon drawn at `d` device px a logical px, whatever its canvas's own scale.
+pub fn put_on_at(icon: &mut Canvas, d: i32) {
     let (w, h) = icon.device_size();
-    let mark = mark(side(icon.width as i32), icon.scale());
+    let mark = mark(side(w as i32 / d), d);
     let (mw, mh) = (mark.width.min(w), mark.height.min(h));
     for y in 0..mh {
         for x in 0..mw {
@@ -70,5 +75,14 @@ mod tests {
             got.push((format!("{px}@{scale}"), crate::pins::fnv(&icon)));
         }
         crate::pins::check("art/brokenmark", &got);
+    }
+
+    #[test]
+    fn an_icon_of_device_pixels_gets_the_mark_of_its_output_scale() {
+        let mut scaled = Canvas::with_scale(32, 32, 2);
+        let mut device = Canvas::new(64, 64);
+        put_on(&mut scaled);
+        put_on_at(&mut device, 2);
+        assert!(device.pixels == scaled.pixels);
     }
 }

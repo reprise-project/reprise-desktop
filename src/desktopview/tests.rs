@@ -160,6 +160,7 @@ fn file(name: &str) -> DesktopEntry {
         target: Target::Open(path.clone()),
         path,
         shortcut: false,
+        broken: false,
         kind: desktop::Kind::File,
         is_dir: false,
         allow_launching: false,
@@ -456,6 +457,7 @@ fn cell_key_owned_copy_matches_its_borrowed_key_until_the_caret_blinks() {
         icon: Cow::Borrowed("text-x-generic"),
         picture: None,
         shortcut: false,
+        broken: false,
         cell: Rect::default(),
         target: crate::raster::Target::plain(1),
         mark: reprisekit::look::widgets::item::Mark {
@@ -492,6 +494,7 @@ fn remap_follows_the_file_and_drops_a_gone_entry() {
         target: Target::Open(PathBuf::from(name)),
         path: PathBuf::from(name),
         shortcut: false,
+        broken: false,
         kind: desktop::Kind::File,
         is_dir: false,
         allow_launching: false,
@@ -523,6 +526,7 @@ fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
         target: Target::Open(PathBuf::from(name)),
         path: PathBuf::from(name),
         shortcut: false,
+        broken: false,
         kind: desktop::Kind::File,
         is_dir: true,
         allow_launching: false,
@@ -740,6 +744,7 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
         ),
         path: PathBuf::from(file),
         shortcut: true,
+        broken: false,
         kind: desktop::Kind::File,
         is_dir: false,
         allow_launching: false,
@@ -754,6 +759,7 @@ fn a_launchers_name_key_moves_to_its_file_name_once() {
         target: Target::Open(PathBuf::from(name)),
         path: PathBuf::from(name),
         shortcut: false,
+        broken: false,
         kind: desktop::Kind::File,
         is_dir: false,
         allow_launching: false,
@@ -2323,6 +2329,39 @@ fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none
             assert_eq!(row, rotates, "{name}");
         }
     }
+}
+
+#[test]
+fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
+    let (mut h, _) = desktop_in("desktop-broken-link", &["a.txt"]);
+    let at = icon(&h, "a.txt");
+    let red = |p: &&u32| (**p >> 16) & 0xff > 0xc0 && **p & 0xff < 0x30 && (**p >> 8) & 0xff < 0x30;
+    let marks = [1, 2].map(|scale| {
+        let output = h.state.scene.outputs()[0].clone();
+        let to = smithay::output::Scale::Integer(scale);
+        output.change_current_state(None, None, Some(to), None);
+        h.state.update_layout();
+        let px = crate::desktop::ICON_PX * scale;
+        let mut plain = reprisekit::raster::Canvas::new(px as u32, px as u32);
+        plain.pixels.fill(0xff20_a040);
+        h.state.icons.put_file("/icon.png", px, Some(plain));
+        [(false, false), (true, false), (true, true)].map(|(shortcut, broken)| {
+            let entry = &mut h.state.desktop.as_mut().unwrap().entries[at];
+            (entry.shortcut, entry.broken) = (shortcut, broken);
+            entry.icon = "/icon.png".into();
+            h.state.relayout_desktop();
+            let node = h.state.desktop.as_ref().unwrap().nodes[at];
+            let cell = h.state.scene.buffer_canvas(node).expect("a drawn cell");
+            cell.iter().filter(red).count()
+        })
+    });
+    let [[file, live, broken], [.., broken_at_2]] = marks;
+    assert_eq!([file, live], [0, 0]);
+    assert!(broken > 20, "the mark is on the icon");
+    assert!(
+        broken_at_2 > 3 * broken,
+        "the mark keeps its size at scale 2: {broken} and {broken_at_2} pixels"
+    );
 }
 
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
