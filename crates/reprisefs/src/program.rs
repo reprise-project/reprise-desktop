@@ -1664,6 +1664,7 @@ mod tests {
                 read_only,
                 noexec,
                 fixed_modes,
+                remote: false,
             })
         };
         assert_eq!(on(false, false, false), Asked::Allow);

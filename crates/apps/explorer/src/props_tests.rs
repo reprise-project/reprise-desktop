@@ -50,12 +50,14 @@ fn info(is_dir: bool) -> FileInfo {
         on_disk: 4096,
         contains: is_dir.then_some((0, 1)),
         partial: false,
+        denied: false,
         created: Some(1_757_000_000),
         modified: Some(1_757_000_000),
         accessed: Some(1_757_000_000),
         read_only: false,
         executable: false,
         can_set_executable: !is_dir,
+        fixed: Default::default(),
         hidden: false,
         listed: false,
         is_shortcut: false,
@@ -165,6 +167,21 @@ fn a_folders_rows_drop_the_program_and_the_two_other_times() {
         _ => None,
     });
     assert_eq!(contains.as_deref(), Some("0 Files, 1 Folder"));
+}
+
+#[test]
+fn a_folder_that_may_not_be_opened_has_no_size_and_says_access_is_denied() {
+    let mut i = info(true);
+    i.add_totals(reprisefs::props::FolderTotals {
+        denied: true,
+        ..Default::default()
+    });
+    let f = crate::props_dialog::facts(&i, true);
+    assert_eq!(
+        (f.size.as_str(), f.on_disk.as_str()),
+        ("Not known", "Not known")
+    );
+    assert_eq!(f.contains.as_deref(), Some("Access is denied"));
 }
 
 /// Size on disk is the blocks the file takes, formatted like Size: a 4,096 byte file reads "4.00 KB (4,096 bytes)".

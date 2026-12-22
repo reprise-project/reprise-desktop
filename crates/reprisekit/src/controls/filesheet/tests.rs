@@ -128,6 +128,7 @@ fn facts(is_dir: bool) -> Facts {
         read_only: false,
         executable: false,
         can_set_executable: !is_dir,
+        fixed: Default::default(),
         hidden: false,
         rights: None,
     }
@@ -458,6 +459,7 @@ fn set_facts(has_dir: bool) -> SetFacts {
         on_disk: "8.00 KB (8,192 bytes)".into(),
         read_only: CheckState::Off,
         hidden: CheckState::Mixed,
+        fixed: Default::default(),
         rights: None,
     }
 }
@@ -1402,6 +1404,32 @@ fn the_executable_box_shows_the_bit_and_greys_where_it_cannot_change() {
     let rect = |p: &Form| p.item(EXECUTABLE).unwrap().rect;
     assert_eq!(rect(&file), Rect::new(94, 366, 13, 13), "under Read-only");
     assert_eq!(rect(&folder), Rect::new(94, 324, 13, 13), "under Hidden");
+}
+
+#[test]
+fn read_only_and_hidden_grey_where_this_user_cannot_change_them() {
+    let enabled = |page: &Form, id| match page.item(id).map(|i| &i.control) {
+        Some(Control::Check { enabled, .. }) => *enabled,
+        other => panic!("{id} is {other:?}"),
+    };
+    let grey = |read_only, hidden| {
+        let fixed = Fixed { read_only, hidden };
+        let one = Facts {
+            fixed,
+            ..facts(false)
+        };
+        let set = SetFacts {
+            fixed,
+            ..set_facts(true)
+        };
+        [rows(&one), set_rows(&set)].map(|rows| {
+            let page = general_page(&rows, "a.txt", None, None).0;
+            (enabled(&page, READ_ONLY), enabled(&page, HIDDEN))
+        })
+    };
+    assert_eq!(grey(false, false), [(true, true); 2]);
+    assert_eq!(grey(true, false), [(false, true); 2]);
+    assert_eq!(grey(false, true), [(true, false); 2]);
 }
 
 use crate::pins::fnv_in;

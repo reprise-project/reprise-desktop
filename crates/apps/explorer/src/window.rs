@@ -1300,6 +1300,9 @@ pub fn folder_tip_text(
     mut folders: Vec<String>,
     mut files: Vec<String>,
 ) -> Vec<String> {
+    if totals.denied {
+        return vec![tr!("status-folder-tip-text-denied")];
+    }
     if folders.is_empty() && files.is_empty() {
         return vec![tr!("status-folder-tip-text-folder-is-empty")];
     }
@@ -1682,6 +1685,14 @@ mod tests {
         assert_eq!(
             folder_tip_text(size(0), Vec::new(), Vec::new()),
             ["Folder is Empty"]
+        );
+        let denied = reprisefs::props::FolderTotals {
+            denied: true,
+            ..size(0)
+        };
+        assert_eq!(
+            folder_tip_text(denied, Vec::new(), Vec::new()),
+            ["Access is denied"]
         );
         let cut = reprisefs::props::FolderTotals {
             partial: true,

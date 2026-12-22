@@ -1678,7 +1678,7 @@ fn a_folder_that_cannot_be_read_does_not_say_it_is_empty() {
         let ex = test_explorer(Place::Folder(locked.clone()), &mut ctx);
         assert_eq!(
             ex.sv.note.as_ref().map(|n| n.text.as_str()),
-            Some("This folder can't be read.")
+            Some("You can't open this folder. Access is denied.")
         );
     }
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("chmod");

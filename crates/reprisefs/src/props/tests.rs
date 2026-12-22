@@ -1101,6 +1101,98 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// A file in a folder that takes no changes keeps its Hidden box grey, another person's file both
+/// boxes; in a sticky folder only the owner of the file or the folder renames it.
+#[test]
+fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
+    use std::fs;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    if me == 0 {
+        eprintln!("SKIPPED: root changes every file");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("a.txt");
+    fs::write(&file, "x").unwrap();
+    let fixed = |path: &Path| glance(path, "a", &[]).unwrap().fixed;
+    assert_eq!(fixed(&file), Fixed::default());
+    assert!(
+        can_set_hidden(&file, me + 1, false),
+        "anyone in the folder renames"
+    );
+    let mode = |m| fs::set_permissions(t.path(), fs::Permissions::from_mode(m)).unwrap();
+    mode(0o1777);
+    assert!(
+        can_set_hidden(&file, me + 1, false),
+        "the folder is this user's"
+    );
+    mode(0o555);
+    let shut = fixed(&file);
+    mode(0o755);
+    assert_eq!((shut.read_only, shut.hidden), (false, true));
+    let theirs = fixed(Path::new("/etc/passwd"));
+    assert_eq!((theirs.read_only, theirs.hidden), (true, true));
+    let on = |remote, read_only| Mount {
+        remote,
+        read_only,
+        ..Mount::default()
+    };
+    assert!(!can_set_mode(me + 1, on(false, false)));
+    assert!(
+        can_set_mode(me + 1, on(true, false)),
+        "a server's owner numbers do not say who may"
+    );
+    assert!(!can_set_mode(me, on(true, true)));
+    let tmp = fs::metadata("/tmp").unwrap();
+    if tmp.mode() & libc::S_ISVTX != 0 && tmp.uid() != me {
+        let other = Path::new("/tmp/a.txt");
+        assert!(
+            !can_set_hidden(other, me + 1, false),
+            "sticky, and neither is this user's"
+        );
+        assert!(
+            can_set_hidden(other, me + 1, true),
+            "the folder's list hides it"
+        );
+    }
+}
+
+#[test]
+fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_floor() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let shut = t.path().join("shut");
+    fs::create_dir(&shut).unwrap();
+    fs::write(shut.join("a.txt"), "x").unwrap();
+    fs::write(t.path().join("b.txt"), "x").unwrap();
+    let mode = |m| fs::set_permissions(&shut, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    let readable = fs::read_dir(&shut).is_ok();
+    let (own, over) = (folder_totals(&shut), folder_totals(t.path()));
+    let picked = [shut.clone(), t.path().join("b.txt")];
+    let set = set_totals_unless(&picked, &AtomicBool::new(false)).unwrap();
+    mode(0o444);
+    let listed = folder_totals(&shut);
+    mode(0o755);
+    if readable {
+        eprintln!("SKIPPED: root opens every folder");
+        return;
+    }
+    assert!(own.denied && !own.partial && own.files == 0);
+    assert!(!over.denied && over.partial);
+    assert_eq!((over.files, over.folders), (1, 1));
+    assert!(set.partial, "of several items one may not be opened");
+    assert!(
+        listed.partial && !listed.denied,
+        "its names list, their sizes do not"
+    );
+    let whole = folder_totals(t.path());
+    assert!(!whole.partial && whole.files == 2);
+}
+
 #[test]
 fn the_executable_box_greys_off_the_users_files_and_on_mounts_that_cannot_take_it() {
     // SAFETY: geteuid has no preconditions.
@@ -1110,6 +1202,14 @@ fn the_executable_box_greys_off_the_users_files_and_on_mounts_that_cannot_take_i
     if me != 0 {
         assert!(!can_set_executable(me + 1, mine), "another user's file");
     }
+    let remote = Mount {
+        remote: true,
+        ..mine
+    };
+    assert!(
+        can_set_executable(me + 1, remote),
+        "a server's owner numbers do not say who may"
+    );
     for mount in [
         Mount {
             read_only: true,
