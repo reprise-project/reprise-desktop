@@ -60,6 +60,9 @@ pub struct Picture {
     /// Backdrop changes not blurred yet (held by `blur_rate`, or not
     /// needed yet), output physical pixels as seen.
     pending: Vec<Rectangle<i32, Physical>>,
+    /// How often the pending changes were joined.
+    #[cfg(test)]
+    joins: u32,
     /// The last update's [`Update::needed`], grown by what its texels
     /// read: the pending changes there are stale; None for all of them.
     reads: Option<Vec<Rectangle<i32, Physical>>>,
@@ -162,6 +165,8 @@ impl Picture {
             drawn: None,
             clamped: None,
             pending: Vec::new(),
+            #[cfg(test)]
+            joins: 0,
             reads: None,
             refresh: false,
             damage: DamageBag::new(DAMAGE_AGE),
@@ -209,19 +214,18 @@ impl Picture {
         let whole = self.drawn != Some(key) || self.picture.is_none();
         if whole {
             self.pending = vec![extent];
-        } else {
-            self.pending
-                .extend(u.changed.iter().filter(|r| !r.is_empty()).copied());
         }
         // A needed texel reads the changes within the reach of it.
         let g = key.reach();
-        self.reads = u.needed.map(|n| {
+        let reads = u.needed.map(|n| {
             n.iter()
                 .filter_map(|r| grow(*r, g, g).intersection(extent))
                 .collect()
         });
-        if !whole && self.reads.is_some() {
-            self.compact();
+        if whole {
+            self.reads = reads;
+        } else {
+            self.await_blur(u.changed, reads);
         }
         let due = self.due();
         if !whole && (due.is_empty() || (u.hold && !self.refresh)) {
@@ -338,11 +342,32 @@ impl Picture {
         Ok(())
     }
 
+    /// Add `changed` to the pending changes, of which the needed texels read those in `reads`.
+    /// With nothing changed and the same reads they are joined already: leaving out what the
+    /// glass reads may split them past [`PENDING_KEPT`] for good.
+    fn await_blur(
+        &mut self,
+        changed: &[Rectangle<i32, Physical>],
+        reads: Option<Vec<Rectangle<i32, Physical>>>,
+    ) {
+        let before = self.pending.len();
+        (self.pending).extend(changed.iter().filter(|r| !r.is_empty()).copied());
+        let joined = self.pending.len() == before && self.reads == reads;
+        self.reads = reads;
+        if !joined && self.reads.is_some() {
+            self.compact();
+        }
+    }
+
     /// Keep the pending changes few: overlapping ones merged, and past
     /// [`PENDING_KEPT`] the two whose bounds add the least joined, which
     /// blurs a little more once needed. With nothing due, the bounds leave
     /// out what the needed texels read: those are blurred already.
     fn compact(&mut self) {
+        #[cfg(test)]
+        {
+            self.joins += 1;
+        }
         let settled = self.due().is_empty();
         let mut p = merge(std::mem::take(&mut self.pending));
         while p.len() > PENDING_KEPT {
@@ -653,5 +678,27 @@ mod tests {
         let lost = Rectangle::subtract_rects_many_in_place(kept, p.pending.iter().copied());
         assert!(lost.is_empty(), "every change still waits: {lost:?}");
         assert!(p.pending.len() <= 2 * PENDING_KEPT, "{:?}", p.pending);
+    }
+
+    #[test]
+    fn a_still_update_joins_no_pending_changes_again() {
+        let mut p = Picture::new();
+        let read = r(100, 0, 20, 500);
+        p.reads = Some(vec![read]);
+        let changed: Vec<_> = (0..12)
+            .flat_map(|i| [r(92, 40 * i, 4, 4), r(124, 40 * i, 4, 4)])
+            .collect();
+        p.await_blur(&changed, Some(vec![read]));
+        assert!(p.pending.len() > PENDING_KEPT, "split around the reads");
+        assert_eq!(p.joins, 1);
+        for _ in 0..5 {
+            p.await_blur(&[], Some(vec![read]));
+            p.await_blur(&[r(0, 0, 0, 0)], Some(vec![read]));
+        }
+        assert_eq!(p.joins, 1, "still updates");
+        p.await_blur(&[r(300, 10, 4, 4)], Some(vec![read]));
+        assert_eq!(p.joins, 2, "a change");
+        p.await_blur(&[], Some(vec![r(100, 0, 30, 500)]));
+        assert_eq!(p.joins, 3, "other glass");
     }
 }
