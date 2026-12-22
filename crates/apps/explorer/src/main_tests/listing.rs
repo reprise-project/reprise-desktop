@@ -471,6 +471,27 @@ fn a_new_folder_refills_every_opened_node_of_its_parent() {
     assert_eq!(kids(&ex, &twin), ["inner", "new"]);
 }
 
+#[test]
+fn a_window_on_a_share_that_went_shows_computer_and_one_on_a_deleted_folder_its_parent() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let share = dir.path().join("gvfs/sftp:host=nas");
+    let shown = share.join("Backup/2026");
+    std::fs::create_dir_all(&shown).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(shown.clone()), &mut ctx);
+    ex.watch = None;
+    ex.gvfs_dir = dir.path().join("gvfs");
+    std::fs::remove_dir(&shown).expect("rmdir");
+    ex.follow_gone(&shown, &mut ctx);
+    let backup = Place::Folder(share.join("Backup"));
+    wake_until(&mut ex, &mut ctx, |ex| ex.place == backup);
+
+    std::fs::remove_dir_all(&share).expect("rmdir");
+    ex.follow_gone(&share.join("Backup"), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.place != backup);
+    assert_eq!(ex.place, Place::Computer);
+}
+
 /// The shown folder's parent renamed away: which folders still exist is asked on a listing
 /// thread, so on a dead mount the window stays where it is and goes to the nearest folder left on
 /// the wake after the answer.

@@ -395,6 +395,16 @@ pub fn local_path(uri: &str) -> Option<PathBuf> {
         .filter(|p| !p.components().any(|c| c == Component::ParentDir))
 }
 
+/// The folder gvfs mounts shares and phones in: `gvfs` in the session's runtime folder, else
+/// `~/.gvfs`.
+pub fn mounts_dir() -> PathBuf {
+    let dir = |key: &str| (std::env::var_os(key).filter(|d| !d.is_empty())).map(PathBuf::from);
+    match dir("XDG_RUNTIME_DIR") {
+        Some(runtime) => runtime.join("gvfs"),
+        None => dir("HOME").unwrap_or_default().join(".gvfs"),
+    }
+}
+
 /// The folder of the mount that `path`, inside gvfs's FUSE folder, is on: the one right under
 /// `gvfs`. `path` itself anywhere else.
 pub fn mount_of(path: &Path) -> &Path {
