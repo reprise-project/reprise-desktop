@@ -897,7 +897,7 @@ impl State {
                 Default::default()
             },
             auto_rotate: if session {
-                crate::autorotate::AutoRotate::start(&handle, config.auto_rotate)
+                crate::autorotate::AutoRotate::new(&handle)
             } else {
                 Default::default()
             },

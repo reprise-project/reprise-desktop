@@ -13,6 +13,7 @@ use smithay::reexports::calloop::{
 use zbus::Connection;
 
 use crate::compositor::State;
+use crate::ondemand::OnDemand;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
@@ -92,7 +93,8 @@ impl Watch {
 pub struct AwayLock {
     watch: Watch,
     timer: Option<RegistrationToken>,
-    targets: Option<async_channel::Sender<String>>,
+    /// Runs while a device is set, told each new one.
+    targets: OnDemand<String>,
 }
 
 struct Seen {
@@ -150,13 +152,7 @@ pub fn setup(state: &mut State) {
         log::warn!("away lock: no report channel ({})", e.error);
         return;
     }
-    let (target_tx, target_rx) = async_channel::unbounded::<String>();
-    let thread = std::thread::Builder::new()
-        .name("awaylock-dbus".into())
-        .spawn(move || zbus::block_on(run(tx, target_rx)));
-    if thread.is_ok() {
-        state.awaylock.targets = Some(target_tx);
-    }
+    state.awaylock.targets = OnDemand::new("awaylock-dbus", move |rx| run(tx.clone(), rx));
     config_changed(state);
 }
 
@@ -174,9 +170,8 @@ pub fn config_changed(state: &mut State) {
             "away lock: following {want}; it locks once the device, seen connected, stays disconnected"
         );
     }
-    if let Some(tx) = &state.awaylock.targets {
-        let _ = tx.try_send(want);
-    }
+    state.awaylock.targets.want(!want.is_empty());
+    state.awaylock.targets.send(want);
 }
 
 fn seen(state: &mut State, s: Seen) {
@@ -246,6 +241,30 @@ mod tests {
             Step::Nothing,
             "no second lock while away"
         );
+    }
+
+    #[test]
+    fn the_bus_is_followed_only_while_a_device_is_set() {
+        let mut h = crate::harness::Harness::new();
+        let (targets, starts) = OnDemand::recorded();
+        h.state.awaylock.targets = targets;
+        let follow = |h: &mut crate::harness::Harness, device: &str| {
+            h.state.config.lock.away_device = device.into();
+            config_changed(&mut h.state);
+        };
+        follow(&mut h, "");
+        assert!(starts.try_recv().is_err(), "no device, no thread");
+        follow(&mut h, PHONE);
+        let thread = starts.try_recv().expect("a thread for the device");
+        assert_eq!(thread.try_recv().as_deref(), Ok(PHONE));
+        follow(&mut h, "AA:BB:CC:DD:EE:02");
+        assert!(
+            starts.try_recv().is_err(),
+            "the same thread takes another device"
+        );
+        assert_eq!(thread.try_recv().as_deref(), Ok("AA:BB:CC:DD:EE:02"));
+        follow(&mut h, "");
+        assert!(thread.is_closed(), "off, it ends");
     }
 
     #[test]
