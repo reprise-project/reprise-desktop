@@ -31,8 +31,8 @@ pub struct Request {
 }
 
 /// Serves [`NAME`] on the session bus and owns it; each call arrives on the receiver, and `None`
-/// once the connection has closed. Err when
-/// there is no session bus or another process owns the name.
+/// once the connection has closed. Err when there is no session bus, another process owns the name
+/// or the connection cannot be watched.
 pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     let conn = crate::session()?;
     let (tx, rx) = channel();
@@ -43,25 +43,25 @@ pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     crate::wait(conn.object_server().at(PATH, fm))?;
     match crate::wait(conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE))? {
         RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => {
-            tell_closed(&conn, tx);
+            tell_closed(&conn, tx)?;
             Ok(rx)
         }
         _ => Err(zbus::Error::NameTaken),
     }
 }
 
-/// Sends `None` once `conn` has closed.
-fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) {
+/// Sends `None` once `conn` has closed. Err when there is no runtime to watch it on.
+fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) -> zbus::Result<()> {
     use futures_util::StreamExt;
     let mut messages = zbus::MessageStream::from(conn);
     let closed = async move {
         while messages.next().await.is_some() {}
         let _ = tx.send(None);
     };
-    match zruntime::SharedRuntime::current() {
-        Ok(rt) => rt.spawn("filemanager1 closed", closed).detach(),
-        Err(e) => log::warn!("file manager: not told when the bus closes: {e}"),
-    }
+    zruntime::SharedRuntime::current()?
+        .spawn("filemanager1 closed", closed)
+        .detach();
+    Ok(())
 }
 
 /// A sandboxed caller names paths inside its sandbox and is refused; xdg-desktop-portal's
@@ -214,7 +214,7 @@ mod tests {
     fn a_closed_connection_is_told_to_the_receiver() {
         let (conn, peer) = crate::tests::pair();
         let (tx, rx) = channel();
-        tell_closed(&conn, tx);
+        tell_closed(&conn, tx).unwrap();
         assert!(rx.try_recv().is_err(), "nothing while it is open");
         crate::wait(peer.close()).unwrap();
         let told = rx.recv_timeout(std::time::Duration::from_secs(5));
