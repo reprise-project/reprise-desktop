@@ -190,16 +190,20 @@ pub(crate) fn first_word(exec: &str) -> &str {
 }
 
 /// A command line typed by hand as the `Exec=` line [`exec_argv`] reads the typed words from: a
-/// backslash outside quotes stands for itself, as in a path to a Windows program.
+/// backslash stands for itself, as in a path to a Windows program, but for one that escapes a
+/// character inside quotes.
 pub fn typed_command(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut quoted = false;
-    let mut chars = text.chars();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         out.push(c);
         match c {
             '"' => quoted = !quoted,
-            '\\' if quoted => out.extend(chars.next()),
+            '\\' if quoted => {
+                let escaped = chars.next_if(|n| matches!(n, '"' | '`' | '$' | '\\'));
+                out.push(escaped.unwrap_or('\\'));
+            }
             '\\' => out.push('\\'),
             _ => {}
         }

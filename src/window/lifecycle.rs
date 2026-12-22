@@ -331,6 +331,9 @@ impl State {
     }
 
     pub fn map_window(&mut self, w: WindowId) {
+        if let Some(pid) = self.client_pid(w) {
+            crate::startfail::showed(pid);
+        }
         self.redraw_changed(|s| {
             s.hold_taskbars(|s| {
                 // An X11 window can name its parent before Reprise manages it.
@@ -680,9 +683,6 @@ impl State {
             win.over_dialog = over_dialog;
         }
         self.refresh_prompt(w);
-        if let Some(pid) = self.client_pid(w) {
-            crate::startfail::showed(pid);
-        }
         crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = asked;

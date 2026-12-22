@@ -25,7 +25,11 @@ pub fn gone(entry: &AppEntry) -> Option<Gone> {
 
 fn gone_among(entry: &AppEntry, flatpaks: &[PathBuf]) -> Option<Gone> {
     let missing = |p: &Path| std::fs::metadata(p).is_err_and(|e| e.kind() == NotFound);
-    let argv = split_exec(&entry.exec_line, |code| entry_field(entry, code));
+    // A launcher's plan fills `%c` with the untranslated name.
+    let argv = split_exec(&entry.exec_line, |code| match (code, &entry.plain_name) {
+        ('c', Some(name)) => vec![name.into()],
+        _ => entry_field(entry, code),
+    });
     if let Some(doc) = document_file(&argv, entry.path.as_deref()).ok()? {
         return missing(&doc.file).then_some(Gone::File(doc.file));
     }
@@ -150,6 +154,12 @@ mod tests {
         assert_eq!(gone(&coded), Some(Gone::Program));
         std::fs::write(&named, "no execute bit").unwrap();
         assert_eq!(gone(&coded), None);
+        let translated = AppEntry {
+            name: "Outil".into(),
+            plain_name: Some("T".into()),
+            ..entry(&coded)
+        };
+        assert_eq!(gone_among(&translated, &installs), None);
         let shortcut = format!("xdg-open {}", file.display());
         assert_eq!(gone(&shortcut), Some(Gone::File(file.clone())));
         std::fs::write(&file, "x").unwrap();
