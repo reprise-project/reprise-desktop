@@ -10,7 +10,9 @@
 //! ([`SharedUndo::heads`]), so a host's loop shows the rows without reading the rest, and a row
 //! takes that entry alone. An undo or redo holds `reprise-undo.run` until what it leaves is back
 //! ([`Running`]), so another window's Undo or Redo does nothing meanwhile ([`SharedUndo::held`])
-//! instead of reversing the entry below a half-reversed one. Without a runtime directory the history is the process's own.
+//! instead of reversing the entry below a half-reversed one. A Rotate, whose entry lands at its end,
+//! shares `reprise-undo.turning` till then ([`SharedUndo::hold_for_rotate`]), so no Undo reverses the
+//! entry below it. Without a runtime directory the history is the process's own.
 //!
 //! An edit acts only on the history as it reread it under the lock, and counts only once written
 //! back. One the lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes
@@ -52,6 +54,7 @@ use super::{
 use crate::flock::Locked;
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
+use reprisekit::tr;
 
 /// How long an edit waits for another process's, which only rewrites a small file.
 const PATIENCE: Duration = Duration::from_millis(200);
@@ -166,6 +169,11 @@ pub struct Running {
     run: Option<Locked>,
 }
 
+/// Held from a Rotate's start until its entry is in the history ([`SharedUndo::hold_for_rotate`]).
+pub struct Turning {
+    _turning: Locked,
+}
+
 /// What holds every Undo off ([`SharedUndo::held`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
@@ -173,6 +181,19 @@ pub enum Hold {
     Undo,
     /// A clear the lock kept out waits to land.
     Clear,
+    /// A Rotate runs.
+    Rotate,
+}
+
+impl Hold {
+    /// The text of the box for an Undo it turns away; None for a clear, which ends by itself.
+    pub fn why(self) -> Option<String> {
+        match self {
+            Hold::Undo => Some(tr!("undo-held-undo")),
+            Hold::Rotate => Some(tr!("undo-held-rotate")),
+            Hold::Clear => None,
+        }
+    }
 }
 
 impl SharedUndo {
@@ -474,7 +495,24 @@ impl SharedUndo {
         if busy(&beside(file, ".clearing"), None) {
             return Some(Hold::Clear);
         }
-        busy(&beside(file, ".run"), None).then_some(Hold::Undo)
+        if busy(&beside(file, ".run"), None) {
+            return Some(Hold::Undo);
+        }
+        busy(&beside(file, ".turning"), None).then_some(Hold::Rotate)
+    }
+
+    /// Keeps every Undo and Redo off until dropped, for a Rotate about to run; any number of
+    /// Rotates hold at once. None for a process's own history or when the hold cannot be taken.
+    pub fn hold_for_rotate(&self) -> Option<Turning> {
+        let turning = beside(self.file.as_ref()?, ".turning");
+        // Long enough to outlast a `held` probe or a take's check, which hold it exclusively.
+        match hold_shared(&turning, Some(Duration::from_millis(20))) {
+            Ok(held) => Some(Turning { _turning: held }),
+            Err(e) => {
+                self.warn("Undo is not held off for a Rotate", &e);
+                None
+            }
+        }
     }
 
     /// `f` on the entry Undo would reverse next, as the file holds it now.
@@ -507,7 +545,11 @@ impl SharedUndo {
             None => None,
             Some(file) => match hold(&beside(file, ".run"), Some(self.take_patience)) {
                 // A waiting clear may hold `.clearing` alone while what it waits for lets `.run` go.
-                Ok(_) if busy(&beside(file, ".clearing"), Some(Duration::from_millis(20))) => {
+                Ok(_)
+                    if [".clearing", ".turning"]
+                        .iter()
+                        .any(|held| busy(&beside(file, held), Some(Duration::from_millis(20)))) =>
+                {
                     return None;
                 }
                 Ok(f) => Some(f),
@@ -2130,6 +2172,24 @@ mod tests {
         assert_eq!((a.held(), b.held()), (Some(Hold::Undo), Some(Hold::Undo)));
         a.put_back(undo, running, 1, None, Reversed::default());
         assert_eq!(b.held(), None, "every hold is let go");
+    }
+
+    #[test]
+    fn no_undo_or_redo_is_taken_until_the_last_rotate_ends() {
+        let (_t, a, b) = two_windows();
+        a.push(copied("/x"));
+        let turning = [&a, &b].map(|w| w.hold_for_rotate().expect("held"));
+        assert_eq!(
+            (a.held(), b.held()),
+            (Some(Hold::Rotate), Some(Hold::Rotate))
+        );
+        assert!(b.take().is_none(), "the entry below stays");
+        let [first, last] = turning;
+        drop(first);
+        assert!(b.take().is_none(), "the other Rotate still runs");
+        drop(last);
+        assert_eq!(b.held(), None);
+        assert!(b.take().is_some());
     }
 
     /// A forked child sharing every open file of the test, paused till dropped, which kills and

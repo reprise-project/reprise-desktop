@@ -661,6 +661,76 @@ fn undo_waits_past_a_rotate_that_turned_nothing_for_the_one_queued() {
     });
 }
 
+/// While one window rotates, a second one's Undo says so and leaves the action before it; the
+/// Rotate's end, a Cancel and a close midway each let the second window's Undo in again.
+#[test]
+fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_window_closes() {
+    use reprisefs::undo::{Label, SharedUndo};
+    enum Then {
+        Ends,
+        Cancel,
+        Close,
+    }
+    for (then, left) in [
+        (Then::Ends, &[Label::Rotate][..]),
+        // It may have turned the picture already.
+        (Then::Cancel, &[Label::Rename, Label::Rotate]),
+        (Then::Close, &[Label::Rotate]),
+    ] {
+        let [dir, home] = [(); 2].map(|()| tempfile::tempdir().expect("a temp dir"));
+        let history = SharedUndo::at(home.path().join("reprise-undo"));
+        let (mut ctx, mut other_ctx) = (test_ctx(), test_ctx());
+        let mut ex = renamed_picture(dir.path(), &mut ctx);
+        let place = Place::Folder(dir.path().to_path_buf());
+        let mut other = crate::tests::test_explorer(place, &mut other_ctx);
+        ex.undos
+            .take()
+            .expect("its entry")
+            .0
+            .steps()
+            .iter()
+            .for_each(|u| history.push(u.clone()));
+        (ex.undos, other.undos) = (history.clone(), history.clone());
+        other.sync_undo();
+        assert_eq!(other.undo, Some(Label::Rename));
+
+        let gone = dir.path().join("gone.txt");
+        std::fs::write(&gone, "text").expect("write");
+        let plan = vec![(gone, reprisefs::bincap::Plan::Erase)];
+        ex.remove(
+            crate::removing::PendingRemoval::delete(plan, None, String::new()),
+            &ctx,
+        );
+        rotate_one(&mut ex, "a.jpg", &mut ctx);
+        assert_eq!(history.held(), None, "it has not started");
+        crate::tests::wake_until(&mut ex, &mut ctx, |_| history.held().is_some());
+        let entry = history.head().expect("the rename").0;
+        other.sync_undo();
+        assert_eq!(
+            (other.undo, other.undo_entry),
+            (None, None),
+            "the row greys"
+        );
+        other.run(Command::Undo, &mut other_ctx);
+        assert!(other.dialog().is_some(), "a box says why");
+        assert!(dir.path().join("a.jpg").exists(), "the rename stays");
+        other.undo_with(entry, true, &mut other_ctx);
+        crate::tests::wake_until(&mut other, &mut other_ctx, |ex| {
+            ex.dialogs.len() == 2 && !ex.busy()
+        });
+
+        match then {
+            Then::Ends => {}
+            Then::Cancel => ex.cancel_removals(),
+            Then::Close => drop(ex.close(&mut ctx)),
+        }
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
+        assert_eq!(history.held(), None);
+        let label = history.label().expect("an entry");
+        assert!(left.contains(&label), "{label:?}");
+    }
+}
+
 /// Set as Desktop Background writes the picture into the config off the loop; a config it cannot
 /// write raises a box.
 #[test]

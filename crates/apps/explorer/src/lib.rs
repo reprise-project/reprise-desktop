@@ -498,8 +498,8 @@ pub struct Explorer {
     pub undo: Option<reprisefs::undo::Label>,
     /// The entry the Undo rows name, which they and Ctrl+Z take.
     pub(crate) undo_entry: Option<reprisefs::undo::EntryId>,
-    /// An undo runs in some window ([`reprisefs::undo::Hold::Undo`]).
-    pub(crate) undo_held: bool,
+    /// What in some window holds Undo off ([`reprisefs::undo::SharedUndo::held`]).
+    pub(crate) undo_held: Option<reprisefs::undo::Hold>,
     /// What the Redo rows redo and the entry they name, which they and Ctrl+Y take; None while
     /// greyed.
     pub redo: Option<reprisefs::undo::Label>,
@@ -1523,7 +1523,7 @@ impl Explorer {
             focus: Focus::View,
             undo: None,
             undo_entry: None,
-            undo_held: false,
+            undo_held: None,
             redo: None,
             redo_entry: None,
             undos: match cfg!(test) {

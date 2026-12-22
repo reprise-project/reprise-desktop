@@ -84,6 +84,8 @@ pub(crate) struct Removing {
     left_out: reprisefs::ops::Told,
     /// What a Rotate turned and left.
     turned: reprisefs::turn::Turned,
+    /// Keeps other windows' Undo off until a Rotate's own entry is in the history.
+    turning: Option<reprisefs::undo::Turning>,
     undo: Option<Undoing>,
     after_close: bool,
     /// The paste's cut and the bin paths restored so far.
@@ -369,6 +371,7 @@ impl Explorer {
             failed: None,
             left_out: Default::default(),
             turned: Default::default(),
+            turning: rotates.then(|| self.undos.hold_for_rotate()).flatten(),
             undo: p.undo,
             after_close: p.after_close,
             cut: p.cut.map(|read| (read, Vec::new())),
@@ -549,6 +552,7 @@ impl Explorer {
         if r.purpose == Purpose::Rotate && turns.is_empty() && !self.rotating() {
             self.after_rotate = None;
         }
+        let turning = r.turning;
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();
@@ -565,6 +569,7 @@ impl Explorer {
                 undos.push_all(batch);
             }
             undos.push_turned(turns, &replaced);
+            drop(turning);
             let error = undo.and_then(|u| {
                 let items = u.undo.steps().len().saturating_sub(done);
                 let left = undos.put_back(u.undo, u.running, done, u.error.as_ref(), u.reversed);

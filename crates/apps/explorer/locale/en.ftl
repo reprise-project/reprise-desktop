@@ -364,7 +364,6 @@ browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
 ## fileops
-fileops-undo-held-another-undo-is-still-running = Another undo is still running.
 fileops-delete-title-error-deleting-file-or-folder = Error Deleting File or Folder
 fileops-write-pasted-paste = Paste
 fileops-write-pasted-the-pasted-picture = the pasted picture

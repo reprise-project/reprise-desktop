@@ -19,7 +19,7 @@ use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
 
 mod store;
-pub use store::{Heads, Hold, Running, SharedUndo};
+pub use store::{Heads, Hold, Running, SharedUndo, Turning};
 
 #[derive(Clone, Debug)]
 pub enum Undoable {
