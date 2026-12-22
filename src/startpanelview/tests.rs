@@ -3300,7 +3300,9 @@ fn a_closed_start_panel_fades_out_keeping_its_glass_then_hands_the_glass_back() 
         "it fades back in from {half}, got {now}"
     );
     let tree = v.tree;
+    assert!(!h.state.start_backing.is_empty(), "kept while it is open");
     h.state.close_start_panel();
+    assert!(h.state.start_backing.is_empty(), "and dropped as it closes");
     crate::animclock::step(&mut h.state, late());
     assert_eq!(h.state.scene.opacity(tree), None, "gone at its end");
     assert!(
