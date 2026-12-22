@@ -49,7 +49,8 @@ impl SecurityView {
     }
 }
 
-/// The items this page cannot do: Switch User without a login screen to switch to, Change a password without the accounts program or `passwd`.
+/// The items this page cannot do: Switch User without a login screen to switch to, Change a
+/// password without the accounts program or `passwd`.
 fn greyed(state: &State) -> Vec<Item> {
     let find = reprisefs::autostart::find_program;
     let mut greyed = Vec::new();

@@ -282,11 +282,10 @@ impl State {
                 r => a.picked(r.x, r.y, r.width, r.height),
             },
             (_, Some(a)) => a.cancelled(),
-            (Some(take), None) if v.model.records() => {
-                if let Some(r) = self.recorded_area(take) {
-                    self.record_area(r);
-                }
-            }
+            (Some(take), None) if v.model.records() => match self.recorded_area(take) {
+                Some(r) => self.record_area(r),
+                None => self.not_recorded(&tr!("recording-window-closed")),
+            },
             (Some(take), None) => self.shoot(take),
             (None, None) => {}
         }
@@ -298,7 +297,7 @@ impl State {
     fn recorded_area(&self, take: Take) -> Option<Rect> {
         match take {
             Take::Area(r) => Some(r),
-            Take::Picked(w) => self.win(w).map(|w| w.frame_rect()),
+            Take::Picked(w) => (self.win(w).filter(|w| w.mapped)).map(|w| w.frame_rect()),
             _ => None,
         }
     }
@@ -697,6 +696,28 @@ mod tests {
         assert_eq!(h.state.shots.taken, [Take::Picked(low.id); 2]);
         let f = h.state.win(low.id).expect("mapped").frame_rect();
         assert_eq!(h.state.recorded_area(Take::Picked(low.id)), Some(f));
+    }
+
+    #[test]
+    fn a_recording_of_a_window_that_closed_under_the_overlay_says_so() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+        h.state.open_region(true);
+        tap(&mut h, KEY_TAB);
+        c.destroy(t);
+        h.roundtrip(&mut c);
+        tap(&mut h, KEY_ENTER);
+        assert!(h.state.panels.region.is_none());
+        assert!(h.state.recording.is_none());
+        assert_eq!(
+            crate::notifyview::last_own_text(&h.state),
+            Some((
+                "Screen recording failed".into(),
+                "The window closed before the recording started.".into()
+            ))
+        );
     }
 
     #[test]

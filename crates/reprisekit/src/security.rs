@@ -1,7 +1,8 @@
-//! The security page Ctrl+Alt+Delete opens over the desktop: Lock, Switch User or Disconnect, Log Off, Change a
-//! password and Task Manager, Cancel, and the power button. Its model, hit and access; each
-//! interface's `logon::security` lays it out and paints it, `interfaces::security` picks the one
-//! in force. An item the machine cannot do is greyed: drawn, never focused or picked.
+//! The security page Ctrl+Alt+Delete opens over the desktop: Lock, Switch User or Disconnect,
+//! Log Off, Change a password and Task Manager, Cancel, and the power button. Its model, hit and
+//! access; each interface's `logon::security` lays it out and paints it, `interfaces::security`
+//! picks the one in force. An item the machine cannot do is greyed: drawn, never focused or
+//! picked.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self as ax, Tree};

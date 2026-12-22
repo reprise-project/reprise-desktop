@@ -180,8 +180,17 @@ impl State {
         if self.recording.is_some() {
             return;
         }
-        if let Some(target) = self.area_target(area) {
-            self.start_recording(target);
+        match self.area_target(area) {
+            Some(target) => self.start_recording(target),
+            None => self.not_recorded(&tr!("recording-off-screen")),
+        }
+    }
+
+    /// Tell why the recording picked on the overlay did not start; nothing under the lock.
+    pub(crate) fn not_recorded(&mut self, why: &str) {
+        log::info!("screen recording not started: {why}");
+        if !self.desktop_locked() {
+            crate::notifyview::notice(self, Own::Recording, &tr!("recording-failed"), why);
         }
     }
 
@@ -760,6 +769,49 @@ fn file_name(tm: &libc::tm) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_record_key_takes_the_screen_under_the_pointer_and_in_lock_mode_a_remote_one() {
+        let named = |h: &crate::harness::Harness| {
+            let t = h.state.pointed_target().expect("a screen");
+            assert_eq!(t.area, None, "the whole screen");
+            t.output.name()
+        };
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.output("TEST-2", 1024, 768);
+        h.pointer_to(1500.0, 300.0);
+        assert_eq!(named(&h), "TEST-2");
+
+        let (h, _portal, _lock) = crate::console::tests::in_lock_mode();
+        let remote = crate::virtualout::remote_outputs(&h.state)[0].name();
+        for at in [(2000.0, 300.0), (500.0, 500.0), (-10.0, -10.0)] {
+            let pointer = h.state.seat.get_pointer().expect("a pointer");
+            pointer.set_location(at.into());
+            assert_eq!(named(&h), remote, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn an_area_off_every_screen_starts_no_recording_and_says_so_unless_locked() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let off = Rect::new(2000, 0, 300, 200);
+        crate::lockview::lock(&mut h.state);
+        let before = crate::notifyview::last_own(&h.state);
+        h.state.record_area(off);
+        assert_eq!(crate::notifyview::last_own(&h.state), before, "locked");
+        crate::lockview::unlock(&mut h.state);
+        h.state.record_area(off);
+        assert!(h.state.recording.is_none());
+        assert_eq!(
+            crate::notifyview::last_own_text(&h.state),
+            Some((
+                "Screen recording failed".into(),
+                "What you picked is not on any screen.".into()
+            ))
+        );
+    }
 
     #[test]
     fn a_saved_recording_goes_in_the_recent_files_unless_they_are_off() {

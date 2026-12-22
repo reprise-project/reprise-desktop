@@ -917,7 +917,8 @@ enum RemoteFocus {
 }
 
 /// What the remote side types into: what its lock took the keyboard from, else the window with
-/// the keyboard or under the menu or layer surface that has it, else the desktop once it clicked there. None when it picked nothing.
+/// the keyboard or under the menu or layer surface that has it, else the desktop once it clicked
+/// there. None when it picked nothing.
 fn remote_focus(state: &State) -> Option<RemoteFocus> {
     if let Some(l) = state.lock.remote.as_ref() {
         return match l.prev_focus {

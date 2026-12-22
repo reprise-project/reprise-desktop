@@ -501,6 +501,9 @@ screenshot-not-saved = Screenshot not saved
 screenshot-not-saved-body =
     { $error }
     The picture is on the clipboard.
+screenshot-not-taken = Screenshot not taken
+screenshot-window-closed = The window closed before the picture was taken.
+screenshot-window-off-screen = The window is no longer on the screen.
 screenshot-saving = Saving screenshots...
 screenshot-saving-body = The session ends once they are saved.
 screenshot-action-edit = Edit
@@ -525,6 +528,8 @@ recording-stopped-early = Stopped early: { $reason }
 recording-sound-stopped = The sound stopped: { $reason }
 recording-not-started = { $program } did not start: { $error }.
 recording-wait-failed = Waiting for { $program } failed: { $error }.
+recording-window-closed = The window closed before the recording started.
+recording-off-screen = What you picked is not on any screen.
 recording-library-missing = A library the recorder needs did not load.
 recording-status = The recorder stopped with status { $code }.
 recording-killed = The recorder was killed.
