@@ -85,7 +85,7 @@ desk-menu-undo-kind = { $kind ->
 }
 desk-menu-reprise-settings = Reprise Se&ttings
 desk-menu-about-reprise = &About Reprise
-desk-menu-next-desktop-background = Next desktop &background
+desk-menu-next-desktop-background = Next Desktop &Background
 desk-menu-folder = &Folder
 desk-menu-shortcut = &Shortcut...
 desk-menu-text-document = &Text Document
@@ -453,7 +453,7 @@ dlg-end-program-text =
     This program has stopped responding.
     To go back to the desktop and give the program time to recover, click Cancel.
     Ending the program right away loses anything it has not saved. To end the program now, click End Now.
-dlg-end-program-end = End Now
+dlg-end-program-end = &End Now
 win-not-responding = { $title } (Not Responding)
 
 ## Run's Browse dialog

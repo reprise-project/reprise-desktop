@@ -905,7 +905,7 @@ fn a_slideshow_adds_next_desktop_background_after_refresh() {
     assert!(matches!(
         &items[3],
         MenuItem::Entry { label, mnemonic: Some(13), enabled: true, .. }
-            if label == "Next desktop background"
+            if label == "Next Desktop Background"
     ));
     assert!(matches!(items[5], MenuItem::Separator));
     assert_eq!(

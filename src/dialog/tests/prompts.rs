@@ -352,10 +352,10 @@ fn keys_move_the_focus_along_a_message_boxs_buttons() {
         reprisekit::access::accesskit::Role::DefaultButton,
         "a reader hears the focused button as the default"
     );
-    assert_eq!(
-        d.key(Key::Enter),
-        Outcome::EndProgram(crate::hang::Proc::bare(4321))
-    );
+    let ends = Outcome::EndProgram(crate::hang::Proc::bare(4321));
+    assert_eq!(d.key(Key::Enter), ends);
+    d.key(Key::Right);
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("e".into()))), ends, "E");
 
     let mut aid = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
     aid.fit(&theme, &text, 1);
