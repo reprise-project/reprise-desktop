@@ -4519,6 +4519,7 @@ impl Explorer {
                 self.confirm_delete_paths(paths.clone(), *erase, ctx)
             }
             Some(Alone::EmptyBin) => self.confirm_empty_bins(ctx),
+            Some(Alone::Rotate { paths, cw }) => self.rotate_paths(paths.clone(), *cw, ctx),
             Some(Alone::Zip(paths)) => self.zip_paths(paths.clone(), ctx),
             Some(Alone::Print(paths)) => {
                 // The shell sends files only; a stat here would block on a stalled mount.
@@ -4910,6 +4911,8 @@ enum Alone {
     Delete { paths: Vec<PathBuf>, erase: bool },
     /// `--empty-bin`: Empty Recycle Bin.
     EmptyBin,
+    /// `--rotate cw|ccw PICTURES...`: Rotate Clockwise or Counterclockwise on the PICTURES.
+    Rotate { paths: Vec<PathBuf>, cw: bool },
     /// `--zip PATHS...`: Send To > Compressed (zipped) Folder on the PATHS.
     Zip(Vec<PathBuf>),
     /// `--print FILES...`: Print on the FILES, which are not folders.
@@ -5044,6 +5047,14 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             absolute_paths(rest).map(|paths| Alone::Delete { paths, erase })
         }
         Some("--empty-bin") => Some(Alone::EmptyBin),
+        Some("--rotate") => (args.next())
+            .and_then(|a| match a.to_str()? {
+                "cw" => Some(true),
+                "ccw" => Some(false),
+                _ => None,
+            })
+            .zip(absolute_paths(args.by_ref()))
+            .map(|(cw, paths)| Alone::Rotate { paths, cw }),
         Some("--zip") => absolute_paths(args.by_ref()).map(Alone::Zip),
         Some("--print") => absolute_paths(args.by_ref()).map(Alone::Print),
         Some("--extract") => (args.next())
@@ -5071,6 +5082,7 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
                 zip.parent().map_or(Place::Home, Place::from_path)
             }
             Alone::Delete { paths, .. }
+            | Alone::Rotate { paths, .. }
             | Alone::Zip(paths)
             | Alone::Print(paths)
             | Alone::Extract(_, paths) => paths[0].parent().map_or(Place::Home, Place::from_path),

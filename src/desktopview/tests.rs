@@ -1188,6 +1188,17 @@ fn icon_menu_has_its_rows_with_open_bold() {
         labels,
         ["Extract All...", "Extract Here", "Extract to R&D/"]
     );
+    let (items, commands) = icon_menu(IconMenu {
+        rotate: true,
+        ..Default::default()
+    });
+    for (label, cw) in [
+        ("Rotate Clockwise", true),
+        ("Rotate Counterclockwise", false),
+    ] {
+        let at = (commands.iter().position(|c| *c == Some(Rotate(cw)))).expect("a Rotate row");
+        assert!(matches!(&items[at], MenuItem::Entry { label: l, .. } if l == label));
+    }
     // A .desktop file that is not a launcher gets Allow Launching
     // under Open With.
     let (items, commands) = icon_menu(IconMenu {
@@ -2284,6 +2295,33 @@ fn a_text_files_menu_compresses_it_past_a_taken_zip_and_copies_its_path() {
         .map(|e| e.kind.label())
         .collect();
     assert_eq!(copied, [reprisefs::ops::shell_paths([path.as_path()])]);
+}
+
+#[test]
+fn a_picture_that_turns_in_its_file_has_the_rotate_rows_and_a_text_file_has_none() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let dir = crate::harness::scratch().join("menu-rotate");
+    std::fs::create_dir_all(&dir).unwrap();
+    create(&mut h.state, dir.clone(), Default::default(), None);
+    for (name, rotates) in [
+        ("a.jpg", true),
+        ("b.png", true),
+        ("c.svg", false),
+        ("d.txt", false),
+    ] {
+        let mut icon = file(name);
+        icon.path = dir.join(name);
+        icon.target = Target::Open(icon.path.clone());
+        let entries = &mut h.state.desktop.as_mut().unwrap().entries;
+        entries.push(icon);
+        let at = entries.len() - 1;
+        let (_, commands) = h.state.icon_menu_rows(at).unwrap();
+        for cw in [true, false] {
+            let row = commands.contains(&Some(DesktopCommand::Rotate(cw)));
+            assert_eq!(row, rotates, "{name}");
+        }
+    }
 }
 
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
@@ -5002,14 +5040,17 @@ fn a_file_arriving_while_the_area_just_changed_pins_its_cell_once_the_area_settl
 
 #[test]
 fn a_lone_picture_sets_the_background_and_edits_in_paint() {
-    use DesktopCommand::{Edit, SetBackground};
+    use DesktopCommand::{Edit, Rotate, SetBackground};
     crate::spawn::record();
     let (mut h, desk) = desktop_in("desktop-picture-verbs", &["cat.png", "anim.gif", "dog.jpg"]);
     let commands =
         |h: &crate::harness::Harness, name: &str| h.state.icon_menu_rows(icon(h, name)).unwrap().1;
     let cat = commands(&h, "cat.png");
     let edit = cat.iter().position(|c| *c == Some(Edit)).expect("Edit");
-    assert_eq!(cat[edit + 1], Some(SetBackground));
+    assert_eq!(
+        cat[edit + 1..edit + 4],
+        [Some(Rotate(true)), Some(Rotate(false)), Some(SetBackground)]
+    );
     let gif = commands(&h, "anim.gif");
     assert!(!gif.contains(&Some(Edit)) && !gif.contains(&Some(SetBackground)));
 

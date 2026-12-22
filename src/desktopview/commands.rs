@@ -861,6 +861,11 @@ impl State {
                     self.zip_files(self.aimed_paths(i));
                 }
             }
+            Dc::Rotate(cw) => {
+                if let Some(i) = target {
+                    self.rotate_files(self.aimed_files(i), cw);
+                }
+            }
             Dc::CopyAsPath => {
                 if let Some(i) = target {
                     self.copy_paths(&self.aimed_paths(i));

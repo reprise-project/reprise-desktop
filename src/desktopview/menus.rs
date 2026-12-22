@@ -251,6 +251,8 @@ pub struct IconMenu {
     pub is_dir: bool,
     pub print: bool,
     pub edit: bool,
+    /// Pictures with one among them that turns in its file: the menu has the Rotate rows.
+    pub rotate: bool,
     pub allow_launching: bool,
     pub launcher: bool,
     /// For a launcher, whether its command takes files: Paste greys on one that takes none.
@@ -290,8 +292,8 @@ pub(crate) fn is_background(target: &Target) -> bool {
 }
 
 /// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
-/// turned into a [`DesktopCommand`]. Open in New Tab, Play, Add to Playlist, Sharing, Run as, the
-/// Rotate rows and an AppImage's Start Menu row are Explorer's alone and Eject is a drive's, so none
+/// turned into a [`DesktopCommand`]. Open in New Tab, Play, Add to Playlist, Sharing, Run as
+/// and an AppImage's Start Menu row are Explorer's alone and Eject is a drive's, so none
 /// of them shows. On an icon `in_set` of a multi-selection its rows act on the whole set but for
 /// Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties; Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
@@ -316,6 +318,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         disk_image: m.disk_image,
         print: m.print,
         edit: m.edit,
+        rotate: m.rotate,
         background: m.background,
         extract: m.extract,
         zip_password: m.zip_password,
@@ -341,6 +344,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::DiskUsage => DiskUsage,
                     Verb::Print => Print,
                     Verb::Edit => Edit,
+                    Verb::Rotate(cw) => Rotate(cw),
                     Verb::Background => SetBackground,
                     Verb::OpenWith => OpenWith,
                     Verb::Extract(at) => Extract(at),
@@ -362,7 +366,6 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     | Verb::Enqueue
                     | Verb::Sharing
                     | Verb::RunAs
-                    | Verb::Rotate(_)
                     | Verb::Eject
                     | Verb::StartMenu(_) => return None,
                 })
@@ -516,6 +519,7 @@ impl State {
                     print: reprisefs::props::prints(mime.as_deref(), reprisefs::props::has_lp()),
                     edit: !is_dir
                         && reprisefs::props::editor(&entry.path, mime.as_deref()).is_some(),
+                    rotate: self.rotatable(index),
                     background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
@@ -541,6 +545,25 @@ impl State {
                 })
             }
         })
+    }
+
+    /// Whether every icon a command at `index` takes is a picture, one among them of a type that
+    /// turns in its file ([`reprisefs::turn::turns`]).
+    fn rotatable(&self, index: usize) -> bool {
+        let Some(view) = self.desktop.as_ref() else {
+            return false;
+        };
+        let aimed =
+            super::select::aimed_in(&view.entries, &self.selection_around(index), index, true);
+        let mimes: Option<Vec<String>> = (aimed.iter())
+            .map(|&i| {
+                let e = &view.entries[i];
+                let file = !e.is_dir && matches!(e.target, Target::Open(_));
+                (file.then(|| view.mime.mime_of_name(&e.name)).flatten())
+                    .filter(|m| m.starts_with("image/"))
+            })
+            .collect();
+        mimes.is_some_and(|m| m.iter().any(|m| reprisefs::turn::turns(m)))
     }
 
     /// The zip the icon menu's Compress to makes of the icons a command at `index` takes, named

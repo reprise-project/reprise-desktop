@@ -502,6 +502,11 @@ impl Explorer {
             return Reply::none();
         };
         let paths: Vec<PathBuf> = items.iter().map(|it| it.path.clone()).collect();
+        self.rotate_paths(paths, cw, ctx)
+    }
+
+    /// [`Explorer::rotate`] of the pictures `paths` in the folder shown.
+    pub(crate) fn rotate_paths(&mut self, paths: Vec<PathBuf>, cw: bool, ctx: &mut Ctx) -> Reply {
         let from = self.place.title_in(&self.shares.shares);
         self.remove(
             crate::removing::PendingRemoval::rotate(paths, cw, from),

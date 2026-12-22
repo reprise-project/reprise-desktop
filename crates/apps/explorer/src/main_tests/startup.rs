@@ -397,6 +397,9 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--zip", "a.txt"],
         &["--print"],
         &["--print", "/d/a.jpg", "b.jpg"],
+        &["--rotate", "cw"],
+        &["--rotate", "left", "/d/a.jpg"],
+        &["--rotate", "cw", "a.jpg"],
         &["--extract", "here"],
         &["--extract", "beside", "/a.zip"],
         &["--extract", "to", "a.zip"],
@@ -408,6 +411,13 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
     ] {
         assert_eq!(alone(bad), None, "{bad:?}");
     }
+    assert_eq!(
+        alone(&["--rotate", "ccw", "/d/a.jpg"]),
+        Some(Alone::Rotate {
+            paths: vec![PathBuf::from("/d/a.jpg")],
+            cw: false
+        })
+    );
     use reprisefs::extract::ExtractAt;
     for (word, at) in [
         ("all", ExtractAt::All),

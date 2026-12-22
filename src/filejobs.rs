@@ -1,7 +1,7 @@
 //! The desktop's file jobs run in Explorer, each in a `reprise-explorer` process of its own that
 //! asks, shows the progress dialog and says why it stopped: a drop's or paste's put (`--put`), a
 //! drop onto a zip (`--add-to-zip`), a delete (`--delete`), Empty Recycle Bin (`--empty-bin`), Send To's zip (`--zip`), an archive's
-//! Extract rows (`--extract`), a zip's password rows (`--zip-password`), New >
+//! Extract rows (`--extract`), the Rotate rows (`--rotate`), a zip's password rows (`--zip-password`), New >
 //! Shortcut's wizard (`--new-shortcut`) and an Undo that is more than a desktop New or rename
 //! (`--undo`). Each records its own undo entry.
 //!
@@ -43,6 +43,7 @@ pub enum What {
     Extract,
     ZipPassword,
     Undo,
+    Rotate,
     NewShortcut,
 }
 
@@ -56,6 +57,7 @@ impl What {
             What::Extract => reprisefs::extract::failure_title(),
             What::ZipPassword => reprisefs::compress::failure_title(),
             What::Undo => tr!("dlg-job-undo"),
+            What::Rotate => tr!("dlg-job-rotate-failed"),
             What::NewShortcut => tr!("dlg-job-new-shortcut"),
         }
     }
@@ -231,6 +233,19 @@ impl State {
         self.file_job(What::Extract, args, Vec::new(), Vec::new());
     }
 
+    /// Rotate Clockwise (`cw`) or Counterclockwise on the pictures `paths` in Explorer.
+    pub(crate) fn rotate_files(&mut self, paths: Vec<PathBuf>, cw: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        let args = ["--rotate", if cw { "cw" } else { "ccw" }]
+            .into_iter()
+            .map(OsString::from)
+            .chain(paths.into_iter().map(OsString::from))
+            .collect();
+        self.file_job(What::Rotate, args, Vec::new(), Vec::new());
+    }
+
     /// Add a Password..., Remove Password... or Change Password... (`rekey`) on the zip `zip`, in
     /// Explorer, which says first why the zip cannot take it.
     pub(crate) fn zip_password(&mut self, rekey: reprisefs::zipwrite::Rekey, zip: PathBuf) {
@@ -273,8 +288,10 @@ impl State {
         self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell);
     }
 
+    /// Whether an Undo runs in Explorer, or a Rotate, whose own entry comes on top of the history
+    /// only at its end.
     pub(crate) fn undo_job_running(&self) -> bool {
-        self.filejobs.running().any(|j| j.what == What::Undo)
+        (self.filejobs.running()).any(|j| matches!(j.what, What::Undo | What::Rotate))
     }
 
     fn file_job(

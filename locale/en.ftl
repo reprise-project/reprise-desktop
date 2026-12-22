@@ -466,6 +466,7 @@ dlg-browse-all-files = All Files
 ## File jobs
 dlg-job-delete-failed = Error Deleting File or Folder
 dlg-job-undo = Undo
+dlg-job-rotate-failed = Error Rotating Pictures
 dlg-job-new-shortcut = New Shortcut
 dlg-job-explorer-failed = Cannot start Explorer: { $error }
 dlg-menu-open-file-location = Open f&ile location
