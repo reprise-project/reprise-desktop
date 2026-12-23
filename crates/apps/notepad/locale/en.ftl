@@ -47,6 +47,8 @@ menu-time-date = Time/&Date
 menu-format = F&ormat
 menu-word-wrap = &Word Wrap
 menu-font = &Font...
+# Opens a menu of the encodings read-again-heading heads; a pick reads the file again.
+menu-read-again = &Read Again As
 menu-view = &View
 menu-zoom = &Zoom
 menu-zoom-in = Zoom &In
