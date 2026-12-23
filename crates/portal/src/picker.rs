@@ -608,6 +608,7 @@ fn prompt(
             }
             None => false,
         }),
+        others: Vec::new(),
         on_change: Some(Box::new(move |form| {
             let on_window = selection(&shown, form).is_some_and(|i| !shown[i].screen);
             form.set_enabled("frame", on_window);

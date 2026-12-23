@@ -91,6 +91,7 @@ fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::In
         icon: Some("avatar-default".into()),
         grant_label: Some(tr!("account-share")),
         deny_label: Some(tr!("access-cancel")),
+        more: Vec::new(),
         choices: Vec::new(),
         person: Some(access::Person {
             name: me.name.clone(),

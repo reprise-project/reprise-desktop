@@ -22,6 +22,14 @@ pub const ICON_FLAG: &str = "--appimage-icon";
 /// `reprise-explorer --appimage-entry FILE`: [`entry_text`] on stdout.
 pub const ENTRY_FLAG: &str = "--appimage-entry";
 
+/// `reprise-explorer --appimage-run FILE`: opens the AppImage at the absolute path FILE as a
+/// double-click on it does, with the questions that come first.
+pub const RUN_FLAG: &str = "--appimage-run";
+
+/// `reprise-explorer --appimage-add FILE`: [`add`] on the AppImage at the absolute path FILE, and a
+/// box that says where it went.
+pub const ADD_FLAG: &str = "--appimage-add";
+
 /// The most an icon inside an AppImage may hold, in bytes.
 const FILE_MAX: u64 = 8 << 20;
 
@@ -38,6 +46,18 @@ const NAME_CHARS: usize = 80;
 /// Whether the listed `it` is an AppImage.
 pub fn is(it: &crate::listing::Item) -> bool {
     !it.is_dir && it.shortcut.is_none() && it.mime.as_deref() == Some(MIME)
+}
+
+/// Whether the file at `path` itself, not what a link leads to, is this user's and holds the image
+/// of an AppImage. False when it can't be read. Reads the file, so off the event loop.
+pub fn is_own_image(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid cannot fail.
+    let own = |m: std::fs::Metadata| m.is_file() && m.uid() == unsafe { libc::getuid() };
+    std::fs::symlink_metadata(path).is_ok_and(own)
+        && std::fs::File::open(path)
+            .and_then(|mut f| image_offset(&mut f))
+            .is_ok_and(|image| image.is_some())
 }
 
 /// Where the squashfs image in the AppImage `file` starts: right after its ELF part, whose section
@@ -458,6 +478,29 @@ mod tests {
         let mut past_the_end = elf(2, b"hsqs");
         past_the_end[0x28..0x30].fill(0xff);
         assert_eq!(at(past_the_end), None);
+    }
+
+    #[test]
+    fn only_a_plain_file_that_holds_an_image_is_an_own_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let real = file("a.AppImage", &elf(2, b"hsqs"));
+        assert!(is_own_image(&real));
+        let link = dir.path().join("link.AppImage");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let program = file("program.AppImage", &elf(2, b"none"));
+        let script = file("script.AppImage", b"#!/bin/sh\n");
+        let empty = file("empty.AppImage", b"");
+        let missing = dir.path().join("missing.AppImage");
+        for path in [&link, &program, &script, &empty, &missing] {
+            assert!(!is_own_image(path), "{}", path.display());
+        }
+        assert!(!is_own_image(dir.path()), "a folder");
+        assert!(!is_own_image(Path::new("/usr/bin/env")), "root's");
     }
 
     #[test]
