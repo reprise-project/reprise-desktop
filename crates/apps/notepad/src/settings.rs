@@ -31,7 +31,7 @@ impl Default for Settings {
             bold: false,
             italic: false,
             size: 10,
-            word_wrap: false,
+            word_wrap: true,
             status_bar: false,
             page: None,
         }

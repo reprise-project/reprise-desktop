@@ -243,7 +243,7 @@ impl Notepad {
     }
 
     /// Word Wrap and Status Bar as the settings have them, their rows checked to match.
-    fn sync_toggles(&mut self) {
+    pub(crate) fn sync_toggles(&mut self) {
         self.metrics.wrap = self.settings.word_wrap;
         self.status_bar = self.settings.status_bar;
         let rows = [

@@ -655,6 +655,7 @@ fn a_paged_file_sits_on_its_pixels_in_every_look() {
     let mut np = paged_np(tmp.path());
     np.settings.status_bar = true;
     np.status_bar = true;
+    np.metrics.wrap = false;
     let mut got = Vec::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = test_ctx();

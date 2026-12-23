@@ -335,6 +335,7 @@ impl Notepad {
             walk_gate: None,
             unsaved: Arc::default(),
         };
+        np.sync_toggles();
         if let Some(p) = path {
             np.open_file(p, None, opening::Missing::New);
         }
