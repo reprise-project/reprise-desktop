@@ -588,6 +588,8 @@ pub struct State {
     /// Log Off, Turn Off or Restart waiting for the programs to close
     /// (`sessionend`).
     pub ending: Option<crate::sessionend::Ending>,
+    /// What a cancelled session end asked and the programs still have to answer (`sessionend`).
+    pub unanswered: crate::sessionend::Unanswered,
     /// The helpers autostart started (`autostart`).
     pub helpers: crate::autostart::Helpers,
     /// The power action running off the loop (`sessionend`); no other starts until it answers.
@@ -1078,6 +1080,7 @@ impl State {
             persisted,
             start_owed: Some(owed),
             ending: None,
+            unanswered: Default::default(),
             helpers: Default::default(),
             powering: Default::default(),
             boot_targets: Vec::new(),
