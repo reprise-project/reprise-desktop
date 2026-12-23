@@ -273,7 +273,8 @@ pub fn is_image(path: &Path) -> bool {
     has_ending(path) || path.is_file() && magic().unwrap_or(false)
 }
 
-fn has_ending(path: &Path) -> bool {
+/// Whether `path` has an AppImage's ending. Reads no file.
+pub fn has_ending(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
 }

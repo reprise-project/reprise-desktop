@@ -24,7 +24,7 @@ use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
-    FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_icon_name,
+    FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_row_icon,
     found_settings, name_tier, rank_apps, rank_windows, settings_first, windows_first,
 };
 use crate::window::WindowId;
@@ -727,7 +727,10 @@ fn picked_icon(
             if let Some((p, m)) = v.search.result(s, i) {
                 return p.result_icon(m, icons, px);
             }
-            (v.search.path(s, i)).map(|p| file_icon_name(p, v.search.is_dir(p), mime, icons))
+            if let Some(p) = v.search.path(s, i) {
+                return file_row_icon(p, v.search.is_dir(p), mime, icons, px);
+            }
+            None
         }
         None => None,
     };
