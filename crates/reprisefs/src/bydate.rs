@@ -16,8 +16,8 @@
 //! files in a rename and a sort by the date of change; by the date taken none is sorted by itself.
 //!
 //! In a rename and a sort by the date of change a file also goes with the one it is named after
-//! ([`kin`]): `bill.pdf.sig` with `bill.pdf`, and `film.srt` with `film.mkv` when no other file has
-//! that name.
+//! ([`kin`]): `bill.pdf.sig` with `bill.pdf`, and `film.srt` or `film.en.srt` with `film.mkv` when no other
+//! file has that name.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -118,14 +118,44 @@ pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
     }
 }
 
-/// Files that say something of another one of their name, as subtitles and lyrics do.
-const SIDE: [&str; 13] = [
-    "ass", "cue", "idx", "lrc", "nfo", "sbv", "smi", "srt", "ssa", "sub", "sup", "thm", "vtt",
+/// Files that say something of another one of their name, as lyrics do.
+const SIDE: [&str; 4] = ["cue", "lrc", "nfo", "thm"];
+
+/// Subtitles, which are the same to a film and may name their language.
+const SUBTITLE: [&str; 9] = [
+    "ass", "idx", "sbv", "smi", "srt", "ssa", "sub", "sup", "vtt",
 ];
 
 /// Whether `name` is of use with another file of its name only.
 pub(crate) fn is_side(name: &Path) -> bool {
-    has_ext(name, &SIDE) || is_edits(name)
+    has_ext(name, &SIDE) || has_ext(name, &SUBTITLE) || is_edits(name)
+}
+
+/// What a subtitle's name says of it beside its language.
+const TRACK: [&str; 6] = ["cc", "default", "forced", "foreign", "hi", "sdh"];
+
+/// The names the film of a subtitle may have up to the extension when the subtitle's own goes on
+/// with its language: `film` for `film.pt-BR.srt`, and `film.en` and `film` for
+/// `film.en.forced.srt`.
+fn film_names(name: &Path) -> impl Iterator<Item = &OsStr> {
+    fn is_tag(s: &str) -> bool {
+        let (language, region) = s.split_once('-').unwrap_or((s, "xx"));
+        let language =
+            matches!(language.len(), 2 | 3) && language.bytes().all(|b| b.is_ascii_alphabetic());
+        let mut region = region.splitn(2, '-');
+        let region = region
+            .all(|r| (2..=4).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric()));
+        language && region || TRACK.iter().any(|t| t.eq_ignore_ascii_case(s))
+    }
+    fn shorter<'a>(stem: &&'a str) -> Option<&'a str> {
+        let (film, last) = stem.rsplit_once('.')?;
+        (is_tag(last) && !film.is_empty()).then_some(film)
+    }
+    let stem = has_ext(name, &SUBTITLE).then(|| name.file_stem()?.to_str());
+    std::iter::successors(stem.flatten(), shorter)
+        .skip(1)
+        .take(3)
+        .map(OsStr::new)
 }
 
 /// What browsers put after the name of a file until all of it is there.
@@ -443,8 +473,8 @@ pub(crate) struct Kin<'a> {
 /// The files of `beside` that belong together when those `picked` move or get another name.
 /// `pictures` are all of the folder, those that shall have the files of their name first; the rest
 /// go with the file they are named after: `bill.pdf.sig` with `bill.pdf`, and one that is of use with
-/// another only ([`is_side`]) with the one file that has its name up to the extension. `downloads`
-/// ([`downloads`]) go with none.
+/// another only ([`is_side`]) with the one file that has its name up to the extension, or up to its
+/// language when that is a film's ([`film_names`]). `downloads` ([`downloads`]) go with none.
 pub(crate) fn kin<'a>(
     pictures: &[&'a Path],
     picked: &dyn Fn(&OsStr) -> bool,
@@ -480,6 +510,9 @@ pub(crate) fn kin<'a>(
             *had = had.filter(|had| *had == of);
         }
     }
+    let films: HashSet<&OsStr> = (photos.iter().filter(|p| leaves(p)))
+        .filter_map(|p| p.file_stem())
+        .collect();
     let mut sides = Sides::default();
     let mut names: Vec<&OsStr> = (beside.others.iter().map(OsString::as_os_str))
         .chain(pictures.iter().filter_map(|p| p.file_name()))
@@ -488,8 +521,13 @@ pub(crate) fn kin<'a>(
     names.sort_unstable();
     for name in names {
         let path = Path::new(name);
-        let by_stem = || one.get(path.file_stem()?).filter(|_| is_side(path));
-        match whole(name).map(Some).or_else(|| by_stem().copied()) {
+        let by_stem = || {
+            let own = path.file_stem().filter(|_| is_side(path))?;
+            let mut films_of = [own].into_iter().chain(film_names(path));
+            let of = films_of.find(|of| films.contains(of)).unwrap_or(own);
+            one.get(of).copied()
+        };
+        match whole(name).map(Some).or_else(by_stem) {
             Some(Some(of)) => (sides.of.entry(of.into()).or_default()).push(name.into()),
             Some(None) => drop(sides.unsure.insert(name.to_owned())),
             None => {}
@@ -502,11 +540,12 @@ pub(crate) fn kin<'a>(
     }
 }
 
-/// The names of the files one of which `name` goes with when it is of use with another only, up to
-/// their extension.
-pub(crate) fn side_of(name: &str) -> Option<&str> {
+/// The names up to the extension of the files `name` may go with when it is of use with another only
+/// ([`is_side`]), none for any other.
+pub(crate) fn sides_of(name: &str) -> impl Iterator<Item = &str> {
     let path = Path::new(name);
-    is_side(path).then(|| path.file_stem()?.to_str()).flatten()
+    let own = path.file_stem().filter(|_| is_side(path));
+    (own.into_iter().chain(film_names(path))).filter_map(OsStr::to_str)
 }
 
 /// Of `files`, those a sort by the date of change moves for themselves; the rest go with one of the
@@ -593,6 +632,7 @@ fn belonging<'a>(
         *best = rank.min(*best);
     }
     let mut first: HashMap<&OsStr, usize> = HashMap::new();
+    let mut films: HashMap<&OsStr, usize> = HashMap::new();
     let mut whole: HashMap<&OsStr, usize> = HashMap::new();
     let mut shares: HashSet<usize> = HashSet::new();
     for (i, photo) in photos {
@@ -608,9 +648,16 @@ fn belonging<'a>(
             first.entry(name).or_insert(i);
         }
         whole.extend(photo.file_name().map(|name| (name, i)));
+        if let Some(stem) = photo.file_stem().filter(|_| leaves(photo)) {
+            films.entry(stem).or_insert(i);
+        }
     }
     let there: HashSet<&OsStr> = beside.files.iter().map(OsString::as_os_str).collect();
-    let photo_of = |file: &OsStr| first.get(Path::new(file).file_stem()?).copied();
+    let photo_of = |file: &OsStr| {
+        let path = Path::new(file);
+        let of_film = || film_names(path).find_map(|film| films.get(film));
+        first.get(path.file_stem()?).or_else(of_film).copied()
+    };
     let of = |file: &'a OsStr| {
         let named = Path::new(file).file_stem()?;
         if !is_edits(Path::new(file)) || !there.contains(named) {
@@ -1350,6 +1397,58 @@ mod tests {
         let plain = sort(&["film", "film.srt", "notes", "notes.txt", "song.txt"]);
         assert_eq!(names(&plain), ["film.srt with film"]);
         assert_eq!((plain.moves.len(), plain.companions), (5, 0));
+    }
+
+    #[test]
+    fn a_subtitle_goes_with_its_film_past_the_language_in_its_name() {
+        let sort = |pictures: &[&str], others: &[&str]| {
+            let all: Vec<&str> = pictures.iter().chain(others).copied().collect();
+            let sorted = by_change(&all, pictures, others);
+            assert_eq!(sorted.moves.len() + sorted.companions, all.len());
+            let with = moved(&sorted).into_iter();
+            let with: Vec<String> = with
+                .filter_map(|(p, _, with)| Some(format!("{} with {}", &p[3..], &with?[3..])))
+                .collect();
+            (with, sorted.companions)
+        };
+        let theirs = [
+            "holiday.EN.vtt",
+            "holiday.en.forced.srt",
+            "holiday.en.srt",
+            "holiday.pt-BR.srt",
+            "holiday.zh-Hant-TW.sdh.ass",
+        ];
+        let not = [
+            "holiday.2.srt",
+            "holiday.day one.srt",
+            "holiday.fr.nfo",
+            "holiday.en.txt",
+            "holiday.en-.srt",
+            "holidays.en.srt",
+            "trip.en.srt",
+        ];
+        let others: Vec<&str> = theirs.iter().chain(&not).copied().collect();
+        let with = theirs.map(|n| format!("{n} with holiday.mkv"));
+        assert_eq!(sort(&["holiday.mkv"], &others), (with.into(), 0));
+        let longest = sort(&["a.en.mkv", "a.mkv"], &["a.en.forced.srt", "a.en.srt"]);
+        let to = ["a.en.forced.srt with a.en.mkv", "a.en.srt with a.en.mkv"];
+        assert_eq!(longest, (to.map(String::from).into(), 0));
+        let two = sort(&["a.avi", "a.mkv"], &["a.en.srt", "a.srt"]);
+        assert_eq!(two, (vec![], 2), "both stay, as either film may be theirs");
+        assert_eq!(sort(&["a.jpg"], &["a.en.srt"]), (vec![], 0), "no film");
+    }
+
+    #[test]
+    fn by_the_date_taken_a_films_subtitles_that_stay_are_counted() {
+        let films = [photo("/p/a.mkv", at(2024, 7))];
+        let beside = Beside {
+            files: ["a.en.srt", "a.mkv", "a.srt", "b.en.srt"]
+                .map(OsString::from)
+                .into(),
+            ..Beside::default()
+        };
+        let sorted = plan(&films, By::Year, true, &beside);
+        assert_eq!((sorted.moves.len(), sorted.companions), (1, 2));
     }
 
     #[test]
