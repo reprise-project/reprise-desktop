@@ -340,7 +340,8 @@ pub enum RunError {
     NoJail(String),
     /// It ran and left no usable PNG.
     Failed(String),
-    /// Killed at the deadline, which a busy disk or machine can cause: try again later.
+    /// Killed at the deadline, which a busy disk or machine can cause, or with the batch it ran in
+    /// ([`Runner::stdout_each`]): try again later.
     TimedOut,
 }
 
@@ -350,7 +351,7 @@ pub enum Jail {
     /// bubblewrap in a systemd user scope capped at [`MEMORY_MAX`]: no network, a new pid
     /// namespace, `/usr`, `/opt` and the input read-only, only the scratch folder writable. A
     /// [`Runner::stdout_each`] batch shares one scope, and each of its inputs gets a bubblewrap
-    /// and a scratch folder of its own.
+    /// of its own, writable only in its own `/tmp`.
     Bwrap {
         bwrap: PathBuf,
         systemd_run: PathBuf,
@@ -377,7 +378,7 @@ impl Jail {
         scratch: &Path,
     ) -> Option<Vec<OsString>> {
         let mut out = self.scope(&file_name(argv.first()?));
-        out.extend(self.confine(argv, helpers, input, scratch)?);
+        out.extend(self.confine(argv, helpers, input, Some(scratch))?);
         Some(out)
     }
 
@@ -401,13 +402,13 @@ impl Jail {
     }
 
     /// The command line running `argv` in bubblewrap, reading only `input` and writing only in
-    /// `scratch`; `argv` itself when Bare.
+    /// `scratch`, or without one in a `/tmp` that goes with the jail; `argv` itself when Bare.
     fn confine(
         &self,
         argv: Vec<OsString>,
         helpers: &[PathBuf],
         input: &Path,
-        scratch: &Path,
+        scratch: Option<&Path>,
     ) -> Option<Vec<OsString>> {
         let Jail::Bwrap { bwrap, .. } = self else {
             return Some(argv);
@@ -450,15 +451,13 @@ impl Jail {
             }
         }
         out.extend([os("--ro-bind"), os(input), os(input)]);
-        out.extend([
-            os("--bind"),
-            os(scratch),
-            os(scratch),
-            os("--chdir"),
-            os(scratch),
-        ]);
+        if let Some(scratch) = scratch {
+            out.extend([os("--bind"), os(scratch), os(scratch)]);
+        }
+        let home = scratch.unwrap_or(Path::new("/tmp"));
+        out.extend([os("--chdir"), os(home)]);
         out.extend(["--setenv", "PATH", "/usr/bin"].map(os));
-        out.extend([os("--setenv"), os("HOME"), os(scratch)]);
+        out.extend([os("--setenv"), os("HOME"), os(home)]);
         for lang in ["LANG", "LC_ALL"] {
             if let Some(v) = std::env::var_os(lang) {
                 out.extend([os("--setenv"), os(lang), v]);
@@ -487,6 +486,9 @@ pub struct Runner {
     pub scratch: PathBuf,
     pub deadline: Duration,
     pub jail: Jail,
+    /// How many inputs of a [`Runner::stdout_each`] batch run side by side, under its one slot and
+    /// memory cap.
+    pub lanes: usize,
     /// A batch's input of this file name has this deadline in place of `deadline`.
     #[cfg(test)]
     pub(crate) short: Option<(&'static str, Duration)>,
@@ -502,6 +504,7 @@ impl Runner {
             scratch: dir.to_path_buf(),
             deadline,
             jail,
+            lanes: 1,
             #[cfg(test)]
             short: None,
             starts: Mutex::new(None),
@@ -563,24 +566,26 @@ impl Runner {
         Ok(png)
     }
 
-    /// What `argv` writes to stdout run for each of `inputs` in turn, the input its last
-    /// argument: one slot and one scope for the batch, and for each input a fresh jail of its own
-    /// as [`Runner::run`] gives a thumbnailer, with the deadline and [`STDOUT_MAX`] bytes to
-    /// itself. The answers follow `inputs`, and a run that fails or floods answers for its own
-    /// input alone. A run that hangs answers TimedOut and ends the batch there, so hanging files
-    /// hold a slot for one deadline each batch. Setting `stop` ends the batch with the answers so
-    /// far. The error is for a batch where nothing ran.
+    /// What `argv` writes to stdout run for each of `inputs`, the input its last argument: one slot
+    /// and one scope for the batch, [`Runner::lanes`] runs at a time, and for each input a fresh
+    /// jail of its own, with the deadline and [`STDOUT_MAX`] bytes to itself. The answers stand at
+    /// their inputs' places, None for an input the batch ended before. A run that fails or floods
+    /// answers for its own input alone. One that hangs answers TimedOut and ends the batch, so
+    /// hanging files hold a slot for one deadline each batch; those beside it go unanswered. A batch
+    /// that ends by itself answers TimedOut for each input it was at, as any of them may have ended
+    /// it, and Failed when it had only one. Setting `stop` ends the batch with the answers so far.
+    /// The error is for a batch where nothing ran.
     pub fn stdout_each(
         &self,
         argv: Vec<OsString>,
         inputs: &[&Path],
         stop: &AtomicBool,
-    ) -> Result<Vec<Result<String, RunError>>, RunError> {
+    ) -> Result<Vec<Option<Result<String, RunError>>>, RunError> {
         let _slot = self.slot().ok_or(RunError::Busy)?;
         let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
         self.jail_starts(&scratch.0)?;
         let name = argv.first().map(|p| file_name(p)).unwrap_or_default();
-        let script = (self.batch_script(argv, inputs, &scratch.0))
+        let script = (self.batch_script(argv, inputs))
             .ok_or_else(|| RunError::Failed(format!("{name}: no program to run")))?;
         let file = scratch.0.join("batch.sh");
         let mut open = std::fs::OpenOptions::new();
@@ -590,93 +595,83 @@ impl Runner {
             .map_err(|e| fail("no batch script", e))?;
         let mut cmd = self.jail.scope(&name);
         cmd.extend([os("sh"), os(&file)]);
-        // A file's own deadline, then timeout's KILL a second later, then the frame's writing.
-        let per_file = |i: usize| {
-            let deadline = inputs.get(i).map_or(self.deadline, |p| self.deadline_of(p));
-            deadline + Duration::from_secs(2)
-        };
-        let mut due = Instant::now() + self.deadline + per_file(0);
-        let max = inputs.len() as u64 * (STDOUT_MAX + 1 + HEADER_MAX as u64);
-        let mut frames = Frames::default();
+        let mut answers: Vec<Option<Result<String, RunError>>> = vec![None; inputs.len()];
+        // The input each lane is at and when its answer is due, the first after the scope's start.
+        let at = |i: usize, from: Instant| Some((i, from + self.deadline_of(inputs.get(i)?)));
+        let first = Instant::now() + self.deadline;
+        let mut lanes: Vec<Option<(usize, Instant)>> =
+            (0..self.lanes_of(inputs)).map(|i| at(i, first)).collect();
+        let next = |lanes: &[Option<(usize, Instant)>]| lanes.iter().flatten().map(|l| l.1).min();
+        let due = next(&lanes).unwrap_or(first);
+        let mut ends = RunEnds::default();
+        let max = (inputs.len() * END_MAX) as u64;
         let ran = self.stream(&cmd, &scratch.0, due, max, stop, |bytes| {
-            let before = frames.answers.len();
-            if !frames.feed(bytes) {
-                frames.broken = true;
-                return None;
+            for (i, status) in ends.feed(bytes)? {
+                let count = lanes.len();
+                let lane = lanes.get_mut(i % count)?;
+                (*lane).filter(|&(j, _)| j == i)?;
+                answers[i] = Some(match status {
+                    KILLED => Err(RunError::TimedOut),
+                    0 => written(&scratch.0.join(format!("{i}.out"))).map_err(|e| fail(&name, e)),
+                    n => Err(fail(&name, format!("exit status {n}"))),
+                });
+                *lane = at(i + count, Instant::now());
             }
-            if frames.answers.len() > before {
-                due = Instant::now() + per_file(frames.answers.len());
-            }
-            (frames.answers.len() < inputs.len() && !frames.ran_out).then_some(due)
+            next(&lanes)
         });
-        let mut answers: Vec<_> = (frames.answers.into_iter())
-            .map(|(status, out)| match status {
-                _ if out.len() as u64 > STDOUT_MAX => Err(fail(&name, "it wrote too much")),
-                0 => Ok(String::from_utf8(out).unwrap_or_default()),
-                n if timed_out(n) => Err(RunError::TimedOut),
-                n => Err(fail(&name, format!("exit status {n}"))),
-            })
-            .collect();
-        if answers.len() < inputs.len() && !frames.ran_out && !stop.load(Ordering::Relaxed) {
-            answers.push(Err(match ran {
-                Err(e) => e.of(&name),
-                Ok(()) if frames.broken => fail(&name, "the batch wrote a broken frame"),
-                Ok(()) => fail(&name, "the batch ended early"),
-            }));
+        if stop.load(Ordering::Relaxed) {
+            return Ok(answers);
+        }
+        let hung = matches!(ran, Err(Waited::TimedOut));
+        let now = Instant::now();
+        for (i, due) in lanes.into_iter().flatten() {
+            answers[i] = match hung {
+                true => (due <= now).then_some(Err(RunError::TimedOut)),
+                false if inputs.len() > 1 => Some(Err(RunError::TimedOut)),
+                false => Some(Err(fail(&name, "the batch ended early"))),
+            };
         }
         Ok(answers)
     }
 
-    /// The host shell script behind [`Runner::stdout_each`]: for each input, a scratch folder
-    /// `scratch/INDEX`, the jailed run under `timeout`, its stdout cut past [`STDOUT_MAX`] bytes,
-    /// then the frame [`Frames`] reads. The frame is written outside the jail, so a run cannot
-    /// forge another input's answer. The script goes in a file, as 16 deep paths would pass the
-    /// kernel's limit on one argument.
-    fn batch_script(
-        &self,
-        argv: Vec<OsString>,
-        inputs: &[&Path],
-        scratch: &Path,
-    ) -> Option<OsString> {
-        // The shell's death signal is TERM (see run_streamed): `timeout` outlives its parent, so
-        // the trap kills the group, and `wait` lets the trap run while a file is read. A jailed
-        // run may have taken its own bits off its scratch folder.
+    /// How many lanes a batch of `inputs` runs in; lane `n` has every input `n` past a multiple.
+    fn lanes_of(&self, inputs: &[&Path]) -> usize {
+        self.lanes.min(inputs.len()).max(1)
+    }
+
+    /// The host shell script behind [`Runner::stdout_each`]: each lane runs its inputs' jails in
+    /// turn, stdout going to the file `INDEX.out`, then writes the line [`RunEnds`] reads. Lines and
+    /// files are outside the jails, so a run cannot forge another input's answer. The script goes
+    /// in a file, as 16 deep paths would pass the kernel's limit on one argument.
+    fn batch_script(&self, argv: Vec<OsString>, inputs: &[&Path]) -> Option<OsString> {
+        // The shell's death signal is TERM (see run_streamed): the trap kills the group, and `wait`
+        // lets it run while a file is read. A run past the size limit has its writes refused, where
+        // the signal it would get otherwise dumps a core.
         let mut script = OsString::from(format!(
             r#"trap 'kill -s KILL 0' TERM
+trap '' XFSZ
 one() {{
-	i=$1 d=$2
-	shift 2
-	st=
-	: >out
-	if mkdir -m 700 "$d"; then
-		{{ "$@"; echo $? >status; }} | head -c {cap} >out &
-		wait
-		st=$(cat status)
-	fi
-	printf '%s %s %s\n' "$i" $(( $(wc -c <out) )) "${{st:-126}}"
-	cat out
-	chmod -R u+rwX "$d"
-	rm -rf "$d" status out
+	i=$1
+	shift
+	( ulimit -f {blocks} && exec "$@" ) >"$i.out"
+	printf '%s %s\n' "$i" $?
 }}"#,
-            cap = STDOUT_MAX + 1
+            blocks = STDOUT_MAX / 512 + 1
         ));
-        for (i, input) in inputs.iter().enumerate() {
-            let dir = scratch.join(i.to_string());
-            let run = argv.iter().cloned().chain([os(input)]).collect();
-            let run = self.jail.confine(run, &[], input, &dir)?;
-            script.push(format!("\none {i}"));
-            let secs = os(self.deadline_of(input).as_secs_f64().to_string());
-            let timeout = ["timeout", "--foreground", "-k", "1"].map(os);
-            for word in [os(&dir)]
-                .into_iter()
-                .chain(timeout)
-                .chain([secs])
-                .chain(run)
-            {
-                script.push(" ");
-                script.push(quoted(&word));
+        let lanes = self.lanes_of(inputs);
+        for lane in 0..lanes {
+            script.push("\n{");
+            for (i, input) in inputs.iter().enumerate().skip(lane).step_by(lanes) {
+                let run = argv.iter().cloned().chain([os(input)]).collect();
+                script.push(format!("\none {i}"));
+                for word in self.jail.confine(run, &[], input, None)? {
+                    script.push(" ");
+                    script.push(quoted(&word));
+                }
             }
+            script.push("\n} &");
         }
+        script.push("\nwait\n");
         Some(script)
     }
 
@@ -810,56 +805,35 @@ fn quoted(word: &std::ffi::OsStr) -> OsString {
     OsString::from_vec(out)
 }
 
-/// Whether `status` is coreutils `timeout`'s for a run it stopped: 124, or 137 once its `-k`
-/// KILL followed.
-fn timed_out(status: i32) -> bool {
-    matches!(status, 124 | 137)
-}
-/// The longest frame header [`Frames`] waits for.
-const HEADER_MAX: usize = 64;
+/// The shell's exit status of a run something killed: the memory cap, for one.
+const KILLED: i32 = 128 + libc::SIGKILL;
 
-/// The answers on a [`Runner::stdout_each`] batch's stdout: for each input in turn, a line
-/// `INDEX LENGTH STATUS` from the shell outside the jails, then LENGTH bytes of the run's stdout.
+/// The stdout a batch's run left in `file`, an error past [`STDOUT_MAX`] bytes; empty when it is
+/// not UTF-8.
+fn written(file: &Path) -> std::io::Result<String> {
+    let out = crate::ops::read_regular_nofollow(file, STDOUT_MAX)?;
+    Ok(String::from_utf8(out).unwrap_or_default())
+}
+
+/// The longest line [`RunEnds`] waits for.
+const END_MAX: usize = 32;
+
+/// The ends of a [`Runner::stdout_each`] batch's runs as the shell outside the jails writes them:
+/// a line `INDEX STATUS` for each.
 #[derive(Default)]
-struct Frames {
-    buf: Vec<u8>,
-    /// Each run's exit status and stdout, in order.
-    answers: Vec<(i32, Vec<u8>)>,
-    broken: bool,
-    /// The last answer is a run that ran out of time: the batch ends there.
-    ran_out: bool,
-}
+struct RunEnds(Vec<u8>);
 
-impl Frames {
-    /// Takes the next `bytes`; false once they break the format. Nothing after an answer that ran
-    /// out of time is taken.
-    fn feed(&mut self, bytes: &[u8]) -> bool {
-        self.buf.extend_from_slice(bytes);
-        while !self.ran_out {
-            let Some(end) = self.buf.iter().position(|&b| b == b'\n') else {
-                return self.buf.len() <= HEADER_MAX;
-            };
-            let header = std::str::from_utf8(&self.buf[..end]).ok().and_then(|h| {
-                let mut words = h.split(' ');
-                let index: usize = words.next()?.parse().ok()?;
-                let len: usize = words.next()?.parse().ok()?;
-                let status: i32 = words.next()?.parse().ok()?;
-                let fits = index == self.answers.len() && len as u64 <= STDOUT_MAX + 1;
-                (fits && words.next().is_none()).then_some((len, status))
-            });
-            let Some((len, status)) = header else {
-                return false;
-            };
-            let body = end + 1..end + 1 + len;
-            if self.buf.len() < body.end {
-                return true;
-            }
-            let out = self.buf[body.clone()].to_vec();
-            self.buf.drain(..body.end);
-            self.ran_out = timed_out(status);
-            self.answers.push((status, out));
+impl RunEnds {
+    /// The runs that ended in the next `bytes`; None once they break the format.
+    fn feed(&mut self, bytes: &[u8]) -> Option<Vec<(usize, i32)>> {
+        self.0.extend_from_slice(bytes);
+        let mut ended = Vec::new();
+        while let Some(end) = self.0.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.0.drain(..=end).collect();
+            let (i, status) = std::str::from_utf8(&line[..end]).ok()?.split_once(' ')?;
+            ended.push((i.parse().ok()?, status.parse().ok()?));
         }
-        true
+        (self.0.len() < END_MAX).then_some(ended)
     }
 }
 

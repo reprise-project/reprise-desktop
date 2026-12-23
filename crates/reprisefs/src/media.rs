@@ -122,27 +122,42 @@ pub enum Probe {
     Read(Media),
     /// Bubblewrap or `ffprobe` is missing, or `ffprobe` cannot read the file.
     Nothing,
-    /// Every thumbnailer slot stayed taken, or `ffprobe` ran out of time: ask again later.
+    /// Every thumbnailer slot stayed taken: ask again later.
     Later,
+    /// `ffprobe` ran out of time, or its batch ended while it ran: ask again later, in a batch of
+    /// this file alone, as it may be the one that spoils a batch.
+    Alone,
+    /// The batch ended before this file's turn, or was stopped.
+    Skipped,
 }
 
 /// The most files one [`probe`] reads.
 pub const BATCH: usize = 16;
 
-/// Each of `files`' [`Media`] (with whether it is sound), read in one thumbnailer slot, each file
-/// by an `ffprobe` jailed alone. Blocks for up to [`PROBE_DEADLINE`] waiting for the slot, then
-/// about as long for each file. The answers follow `files` and stop short after the first
-/// [`BATCH`], when `stop` is set, and after a file that ran out of time.
+/// Each of `files`' [`Media`] (with whether it is sound), up to [`BATCH`] of them, read in one
+/// thumbnailer slot, each file by an `ffprobe` jailed alone, [`side_by_side`] of them at a time.
+/// Blocks for up to [`PROBE_DEADLINE`] waiting for the slot, then about as long for each file.
+/// The answers follow `files`; the rest are [`Probe::Skipped`] when `stop` is set, and after a
+/// file that ran out of time.
 pub fn probe(files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
     static RUNNER: LazyLock<Option<Runner>> = LazyLock::new(|| {
         let mut runner = Runner::jailed()?;
         runner.deadline = PROBE_DEADLINE;
+        runner.lanes = side_by_side(std::thread::available_parallelism().map_or(1, |n| n.get()));
         Some(runner)
     });
     match RUNNER.as_ref() {
         Some(runner) => probe_in(runner, files, stop),
         None => vec![Probe::Nothing; files.len().min(BATCH)],
     }
+}
+
+/// How many files of a batch are read at a time on `processors`: half of them at most, as two
+/// windows can each run a batch, and no more than share [`thumbnailers::MEMORY_MAX`] well.
+///
+/// [`thumbnailers::MEMORY_MAX`]: crate::thumbnailers::MEMORY_MAX
+fn side_by_side(processors: usize) -> usize {
+    (processors / 2).clamp(1, 4)
 }
 
 fn probe_in(runner: &Runner, files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
@@ -161,21 +176,31 @@ fn probe_in(runner: &Runner, files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<
     let paths: Vec<&Path> = files.iter().map(|(p, _)| *p).collect();
     let answers = match runner.stdout_each(argv, &paths, stop) {
         Ok(answers) => answers,
-        Err(e) => vec![Err(e); files.len()],
+        Err(e) => vec![Some(Err(e)); files.len()],
     };
     (answers.into_iter().zip(files))
         .map(|(answer, (path, audio))| match answer {
-            Ok(json) => parse(&json, *audio).map_or(Probe::Nothing, Probe::Read),
-            Err(e @ (RunError::Busy | RunError::TimedOut)) => {
+            None => Probe::Skipped,
+            Some(Ok(json)) => parse(&json, *audio).map_or(Probe::Nothing, Probe::Read),
+            Some(Err(e @ (RunError::Busy | RunError::TimedOut))) => {
                 log::debug!("media: {} not read yet: {e:?}", path.display());
-                Probe::Later
+                match e {
+                    RunError::Busy => Probe::Later,
+                    _ => Probe::Alone,
+                }
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 log::debug!("media: no details for {}: {e:?}", path.display());
                 Probe::Nothing
             }
         })
         .collect()
+}
+
+/// `text` as a title, artist or album is kept; None when nothing of it shows.
+pub(crate) fn shown_tag(text: &str) -> Option<String> {
+    let line = crate::names::shown_line(text, TAG_MAX);
+    Some(line.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 /// [`Media`] from `ffprobe -of json` output: the container's duration, and each tag from its
@@ -200,8 +225,7 @@ fn parse(json: &str, audio: bool) -> Option<Media> {
             .flat_map(|tags| tags.iter())
             .filter(|(k, _)| k.eq_ignore_ascii_case(key))
             .filter_map(|(_, t)| t.as_str())
-            .map(|t| crate::names::shown_line(t, TAG_MAX).trim().to_string())
-            .find(|t| !t.is_empty())
+            .find_map(shown_tag)
     };
     if !audio {
         return Some(Media {
@@ -258,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_hangs_ffprobe_is_later_and_ends_the_batch() {
+    fn a_file_that_hangs_ffprobe_ends_the_batch_and_costs_the_others_nothing_but_their_turn() {
         use crate::thumbnailers::tests::{PLENTY, bwrap_jail};
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
@@ -268,15 +292,18 @@ mod tests {
         };
         let mut runner = Runner::new(dir.path(), PLENTY, jail);
         runner.short = Some(("hang.mp3", Duration::from_millis(500)));
-        let [a, text, hang, b] =
-            ["a.wav", "notes.mp3", "hang.mp3", "b.wav"].map(|n| dir.path().join(n));
-        wav(&a, 1);
-        wav(&b, 2);
+        runner.lanes = 2;
+        let [a, text, b, hang, c, d] =
+            ["a.wav", "notes.mp3", "b.wav", "hang.mp3", "c.wav", "d.wav"]
+                .map(|n| dir.path().join(n));
+        for (path, secs) in [(&a, 1), (&b, 2), (&c, 3), (&d, 4)] {
+            wav(path, secs);
+        }
         std::fs::write(&text, "not a song").unwrap();
-        let c = std::ffi::CString::new(hang.as_os_str().as_bytes()).unwrap();
+        let fifo = std::ffi::CString::new(hang.as_os_str().as_bytes()).unwrap();
         // SAFETY: a plain system call on a NUL-ended path.
-        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
-        let files = [(&*a, true), (&*text, true), (&*hang, true), (&*b, true)];
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let files = [&a, &text, &b, &hang, &c, &d].map(|p| (p.as_path(), true));
         let got = probe_in(&runner, &files, &AtomicBool::new(false));
         if got[0] == Probe::Nothing {
             eprintln!("SKIPPED: ffprobe does not run here");
@@ -288,7 +315,20 @@ mod tests {
                 ..Media::default()
             })
         };
-        assert_eq!(got, [secs(1), Probe::Nothing, Probe::Later]);
+        assert_eq!((&got[1], &got[3]), (&Probe::Nothing, &Probe::Alone));
+        assert_eq!(got[5], Probe::Skipped);
+        // How far the other lane came before the hang ran out depends on the machine.
+        for (i, s) in [(0, 1), (2, 2), (4, 3)] {
+            assert!([secs(s), Probe::Skipped].contains(&got[i]), "{got:?}");
+        }
+        let rest = [&a, &b, &c, &d].map(|p| (p.as_path(), true));
+        let got = probe_in(&runner, &rest, &AtomicBool::new(false));
+        assert_eq!(got, [1, 2, 3, 4].map(secs));
+    }
+
+    #[test]
+    fn half_the_processors_at_most_read_side_by_side() {
+        assert_eq!([1, 2, 4, 6, 8, 32].map(side_by_side), [1, 1, 2, 3, 4, 4]);
     }
 
     #[test]

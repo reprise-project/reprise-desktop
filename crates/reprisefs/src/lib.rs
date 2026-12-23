@@ -58,6 +58,7 @@ pub mod launcher;
 pub mod listing;
 pub mod locale;
 pub mod media;
+pub mod mediacache;
 pub mod meta;
 pub mod mimetree;
 pub mod multicall;

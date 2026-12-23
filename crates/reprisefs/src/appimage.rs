@@ -200,7 +200,7 @@ fn look_inside(file: &Path) -> io::Result<Inside> {
     let program = crate::thumbpipe::PROGRAM;
     let argv = [program, ENTRY_FLAG].map(OsString::from).to_vec();
     let entry = (runner.stdout_each(argv, &[file], &Default::default()))
-        .and_then(|mut out| out.pop().unwrap_or_else(|| Ok(String::new())));
+        .and_then(|mut out| out.pop().flatten().unwrap_or_else(|| Ok(String::new())));
     let entry = found(entry, file)?;
     let exec = format!("{program} {ICON_FLAG} %s %i %o");
     let icon = runner.run(&Thumbnailer::command("appimage", exec), file, ENTRY_ICON);
