@@ -314,10 +314,10 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 desktop: sample_desktop(s, mode_dark(s)),
             },
         ),
-        Item::label_at(FACE_LABEL, X, FACE_Y, 52, &tr!("appearancepage-preview")),
+        Item::label_at(FACE_LABEL, X, FACE_Y, 72, &tr!("appearancepage-preview")),
         Item::radio(
             FACE_LIGHT,
-            X + 56,
+            X + 76,
             FACE_Y,
             &tr!("appearancepage-preview-light"),
             FACE,
@@ -326,7 +326,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         .checked(!mode_dark(s)),
         Item::radio(
             FACE_DARK,
-            X + 116,
+            X + 136,
             FACE_Y,
             &tr!("appearancepage-preview-dark"),
             FACE,

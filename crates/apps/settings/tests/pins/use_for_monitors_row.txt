@@ -1,9 +1,9 @@
-all monitors x1 Classic dbfde801a6691be7
-all monitors x1 Blue 90b28ddb231239bc
-all monitors x1 Glass 27fe9b3ca9dbb34e
-all monitors x2 Classic ec017326b804479a
-all monitors x2 Blue bc8a84df42960a61
-all monitors x2 Glass 0dbca4386d58b707
+all monitors x1 Classic 390cc7bff7fcb1e2
+all monitors x1 Blue 42ac9d3412fc3a69
+all monitors x1 Glass b53676c0070b6153
+all monitors x2 Classic 30b4af8463073d92
+all monitors x2 Blue 59c319d3dc9d0bf1
+all monitors x2 Glass 55a02a63dd211f40
 monitor 2 x1 Classic c1be39a10457de97
 monitor 2 x1 Blue ca1403a286c8310c
 monitor 2 x1 Glass da9ef9ef03d443ec

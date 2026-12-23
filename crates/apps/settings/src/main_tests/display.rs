@@ -34,7 +34,7 @@ fn raise_question(app: &mut SettingsApp, ctx: &mut Ctx, press: displayhost::Pres
         app.children()
             .iter()
             .any(|c| c.id == displayhost::MONITOR_WIN),
-        "Monitor Settings is up"
+        "Display Settings is up"
     );
 }
 
@@ -138,7 +138,7 @@ fn a_trial_the_compositor_put_back_takes_the_question_down_unanswered() {
     assert!(r.redraw_all && !r.quit);
     assert!(
         !(app.children().iter()).any(|c| c.id == displayhost::MONITOR_WIN),
-        "Monitor Settings is gone"
+        "Display Settings is gone"
     );
     assert!(ctx.heads.take_trial().is_empty(), "nothing left to revert");
     assert!(!app.path.exists(), "nothing written");

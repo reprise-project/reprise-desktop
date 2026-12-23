@@ -391,6 +391,7 @@ const UNINSTALL_MIN_CHARS: usize = 4;
 const LIST_WORDS: [&str; 2] = ["programs", "installed"];
 const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
 const BIN_MIN_CHARS: usize = 3;
+const UPDATES: &str = "reprise-updates.desktop";
 const UNINSTALL_ICON: &str = "system-software-install";
 
 /// Whether `query` asks how to uninstall a program or what is installed: from
@@ -457,6 +458,7 @@ pub fn rank_settings(
     if query.trim().chars().count() < SETTINGS_MIN_CHARS {
         return Vec::new();
     }
+    let uninstall = asks_uninstall(query).then_some(Setting::Uninstall);
     let pages = Page::all().filter(|&p| page_installed(p)).filter_map(|p| {
         let hit = p.find(query)?;
         Some((
@@ -467,14 +469,14 @@ pub fn rank_settings(
     });
     let installed = PROGRAMS.iter().filter_map(|p| {
         let i = apps.iter().position(|a| a.id == p.id)?;
-        if programs.contains(&i) {
+        // The Uninstall row opens the same program.
+        if programs.contains(&i) || (uninstall.is_some() && p.id == UPDATES) {
             return None;
         }
         Some((p.find(query, &apps[i].name)?, Setting::App(i)))
     });
     let mut found: Vec<(Hit, Setting)> = pages.chain(installed).collect();
     found.sort_by_key(|&(hit, _)| hit.rank());
-    let uninstall = asks_uninstall(query).then_some(Setting::Uninstall);
     (uninstall.into_iter())
         .chain(found.into_iter().map(|(_, s)| s))
         .take(max)
@@ -1674,12 +1676,13 @@ mod tests {
             rank("mouse"),
             [
                 Setting::Page(Page::Mouse),
+                Setting::Page(Page::Cursor),
                 Setting::Page(Page::Touchpad),
                 Setting::Page(Page::Shortcuts),
                 Setting::Page(Page::PointerAlerts)
             ],
-            "the Mouse page by name, then Touchpad by the external mouse control its keyword names, \
-             Shortcuts by its mouse bindings and Pointer and Alerts by MouseKeys"
+            "Mouse and Mouse Pointer by name, then Touchpad by the external mouse control its keyword \
+             names, Shortcuts by its mouse bindings and Pointer and Alerts by MouseKeys"
         );
         assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
         assert_eq!(
@@ -1688,7 +1691,7 @@ mod tests {
                 Setting::Page(Page::Cursor),
                 Setting::Page(Page::MagnifierFilters)
             ],
-            "the Cursor page by name, then Magnifier and Filters by its text cursor check"
+            "Mouse Pointer by its cursor theme, then Magnifier and Filters by its text cursor check"
         );
         assert_eq!(
             rank("power"),
@@ -1756,6 +1759,10 @@ mod tests {
         for q in ["uni", "removal", "program", "install", "startup programs"] {
             assert!(!rank(q).contains(&Setting::Uninstall), "{q}");
         }
+        let updates = [installed("reprise-updates.desktop", "Software Updates")];
+        let rank = |q: &str| rank_settings(q, &updates, &[], 8);
+        assert_eq!(rank("uninstall"), [Setting::Uninstall]);
+        assert_eq!(rank("firmware"), [Setting::App(0)]);
         let detail = Setting::Uninstall.detail("uninstall", &[]);
         assert_eq!(detail.unwrap(), "Lists what is installed");
     }
@@ -1855,7 +1862,7 @@ mod tests {
             first("quiet hours"),
             (
                 Setting::Control(Page::Notifications, "quiet_hours"),
-                "Hold balloons during quiet hours".into()
+                "Hold notifications during quiet hours".into()
             ),
             "the control the page opens on"
         );

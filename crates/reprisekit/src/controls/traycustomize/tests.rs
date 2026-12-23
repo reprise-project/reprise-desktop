@@ -134,7 +134,7 @@ fn a_reader_hears_every_rows_behaviour_not_only_the_selected_ones() {
                 "Hide when inactive",
                 "Always show",
                 "Always hide",
-                "Hide, no balloons",
+                "Hide, no notification",
             ],
         ),
     ] {
@@ -300,7 +300,7 @@ fn each_interface_names_the_behaviours_in_its_own_words() {
             "Hide when inactive",
             "Always hide",
             "Always show",
-            "Hide, no balloons"
+            "Hide, no notification"
         ]
     );
     let g = items(Wording::Glass);
@@ -313,7 +313,7 @@ fn each_interface_names_the_behaviours_in_its_own_words() {
             "Only show notifications"
         ]
     );
-    assert_eq!(c.index(Behaviour::Mute, false), 3, "Hide, no balloons");
+    assert_eq!(c.index(Behaviour::Mute, false), 3, "Hide, no notification");
     // Glass has no row for Auto and shows the row that does what the
     // status does to the icon now.
     assert_eq!(g.index(Behaviour::Auto, true), 2, "Only show notifications");
@@ -327,7 +327,7 @@ fn classic_picks_mute_on_its_own_row_and_ok_carries_it() {
     t.take_pick(3);
     assert_eq!(t.entries[3].behaviour, Behaviour::Mute);
     t.select(3);
-    assert_eq!(t.combo.selected, 3, "the combo shows Hide, no balloons");
+    assert_eq!(t.combo.selected, 3, "the combo shows Hide, no notification");
     t.click(Some(Hit::Ok));
     let Event::Accept(ch) = t.release(Some(Hit::Ok)) else {
         panic!("OK accepts");
@@ -1325,7 +1325,7 @@ fn tab_closes_the_open_behaviour_list_and_a_letter_picks_on_the_closed_one() {
     assert_eq!(
         [first_h, t.entries[i].behaviour],
         [Behaviour::Mute, Behaviour::Auto],
-        "h: Hide, no balloons, then Hide when inactive"
+        "h: Hide, no notification, then Hide when inactive"
     );
     t.combo.typed = Default::default();
     t.key(form::Key::Char('a'));

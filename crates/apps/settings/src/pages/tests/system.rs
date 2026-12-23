@@ -432,7 +432,7 @@ fn the_notification_style_greys_with_a_note_outside_glass() {
     assert!(!enabled_on(&classic, p, "glass_notification_style"));
     assert_eq!(
         lines(&classic, p, notifypage::STYLE_NOTE),
-        ["Only Glass draws balloons in a style."]
+        ["Only Glass draws notifications in a style."]
     );
     assert!(enabled_on(&under("glass"), p, "glass_notification_style"));
 }
@@ -2602,7 +2602,7 @@ fn the_region_page_names_how_to_add_a_locale_above_the_system_group() {
     let Control::Lines(lines) = &note.control else {
         panic!("the note is lines");
     };
-    assert!(lines[0].contains("locale-gen"), "{lines:?}");
+    assert!(lines[0].contains("add a language"), "{lines:?}");
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let rows = f.note_rows(note.id, &text, note.rect.width, px).unwrap();

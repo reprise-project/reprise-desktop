@@ -1057,7 +1057,7 @@ traycustomize-behaviors = Behaviors
 traycustomize-classic-auto = Hide when inactive
 traycustomize-classic-hide = Always hide
 traycustomize-classic-show = Always show
-traycustomize-classic-mute = Hide, no balloons
+traycustomize-classic-mute = Hide, no notification
 traycustomize-glass-show = Show icon and notifications
 traycustomize-glass-mute = Hide icon and notifications
 traycustomize-glass-hide = Only show notifications
@@ -1076,7 +1076,7 @@ traycustomize-system-button = &System Icons...
 traycustomize-title-system = System Icons
 traycustomize-heading-system = Turn system icons on or off
 traycustomize-intro-system-classic =
-    Turn off any icon you do not need. It leaves the taskbar, and its balloons still show.
+    Turn off any icon you do not need. It leaves the taskbar, and its notifications still show.
 traycustomize-intro-system-glass = A system icon turned off leaves the notification area. Its notifications still show.
 traycustomize-prompt-system = Select an icon, then turn it on or off:
 traycustomize-on = On
@@ -1124,7 +1124,7 @@ filesheet-attrs-subfolders-asked = When you apply these changes you will be aske
 classic-taskbar-start = Start
 
 ## arrange
-arrange-monitor-arrangement = Monitor arrangement
+arrange-monitor-arrangement = Display arrangement
 
 
 
