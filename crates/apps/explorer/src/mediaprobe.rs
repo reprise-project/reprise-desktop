@@ -1,5 +1,5 @@
 //! A sound or video file's length and a song's tags, for the details panes, a Music folder's
-//! Artist, Album and Length columns and a Videos folder's Length, and a picture's date taken and
+//! Track, Title, Artist, Album and Length columns and a Videos folder's Length, and a picture's date taken and
 //! size, read off its first bytes, for a picture folder's Date Taken and Dimensions. One batch at a
 //! time reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer,
 //! then, while Details shows a song or picture column, the files on and near the view, and while the
@@ -735,9 +735,13 @@ pub(crate) fn read_picture(path: &Path) -> Probe {
     }
 }
 
-/// Fills `e`'s Artist, Album and Length cells from `media`, blank where it has none.
+/// Fills `e`'s Track, Title, Artist, Album and Length cells from `media`, blank where it has none.
 pub(crate) fn song_cells(e: &mut Entry, media: Option<&Media>) {
     let tag = |t: Option<&String>| t.cloned().unwrap_or_default();
+    e.track = (media.and_then(|m| m.track))
+        .map(|n| tr!("details-pane-track-value", track = n))
+        .unwrap_or_default();
+    e.title = tag(media.and_then(|m| m.title.as_ref()));
     e.artist = tag(media.and_then(|m| m.artist.as_ref()));
     e.album = tag(media.and_then(|m| m.album.as_ref()));
     e.length = (media.and_then(|m| m.length))
@@ -768,12 +772,14 @@ pub(crate) fn picture_key(field: Field, media: Option<&Media>) -> SongKey {
     }
 }
 
-/// `field`'s sort key for a probed file: a song's artist or album as names sort
+/// `field`'s sort key for a probed file: a song's track, its title, artist or album as names sort
 /// ([`folded_key`], so case and accent twins tie and fall to the track, then the name), the
 /// album then by track, its length; files not read sort as blank. None for any other field.
 pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
     let text = |t: Option<&String>| folded_key(t.map_or("", String::as_str));
     Some(match field {
+        Field::Track => SongKey::Track(media.and_then(|m| m.track)),
+        Field::Title => SongKey::Text(text(media.and_then(|m| m.title.as_ref()))),
         Field::Artist => SongKey::Text(text(media.and_then(|m| m.artist.as_ref()))),
         Field::Album => SongKey::Album(
             text(media.and_then(|m| m.album.as_ref())),
@@ -786,6 +792,7 @@ pub(crate) fn song_key(field: Field, media: Option<&Media>) -> Option<SongKey> {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum SongKey {
+    Track(Option<u32>),
     Text(NaturalKey),
     Album(NaturalKey, Option<u32>),
     Length(Option<Duration>),
@@ -1371,6 +1378,53 @@ mod tests {
     }
 
     #[test]
+    fn a_music_folder_puts_its_songs_in_track_or_title_order_once_the_column_is_picked() {
+        let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3", "c.mp3"]);
+        ex.media.probe = each(|path: &Path, _| {
+            let name = path.file_name().expect("a name").to_string_lossy();
+            Probe::Read(match &*name {
+                "a.mp3" => track("First Light", 10, 60),
+                "b.mp3" => track("First Light", 9, 60),
+                _ => Media {
+                    title: Some("Another".into()),
+                    track: None,
+                    ..track("First Light", 1, 60)
+                },
+            })
+        });
+        ex.run(Command::Mode(Mode::Details), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        for (field, order) in [
+            (
+                Field::Track,
+                [("c.mp3", ""), ("b.mp3", "9"), ("a.mp3", "10")],
+            ),
+            (
+                Field::Title,
+                [
+                    ("c.mp3", "Another"),
+                    ("b.mp3", "Song 9"),
+                    ("a.mp3", "Song 10"),
+                ],
+            ),
+        ] {
+            assert!(!ex.sv.fields.contains(&field), "{field:?} shows unasked");
+            ex.run(Command::ToggleColumn(field), &mut ctx);
+            let col = (ex.sv.fields.iter().position(|&f| f == field)).expect("shown");
+            assert!(ex.menu_state().sort_cols.contains(&Some(col)));
+            ex.run(Command::Sort(col), &mut ctx);
+            let cell = |e: &Entry| match field {
+                Field::Track => e.track.clone(),
+                _ => e.title.clone(),
+            };
+            let got: Vec<(String, String)> = (ex.sv.entries.iter())
+                .map(|e| (e.name.clone(), cell(e)))
+                .collect();
+            assert_eq!(got, order.map(|(n, c)| (n.to_string(), c.to_string())));
+        }
+    }
+
+    #[test]
     fn a_videos_folder_in_details_fills_and_sorts_by_its_length_column() {
         let (_dir, mut ex, mut ctx, _probed) = music_folder(&["a.mp3", "b.mp3"]);
         for it in &mut ex.items {
@@ -1464,7 +1518,7 @@ mod tests {
         let titles: Vec<&str> = ex.sv.groups.iter().map(|g| g.title.as_str()).collect();
         assert_eq!(titles, ["No album", "First Light"]);
         let state = ex.menu_state();
-        assert_eq!(state.songs, SONG_FIELDS);
+        assert_eq!(state.songs, SONG_FIELDS[2..]);
         assert_eq!(state.sort_cols[4..], [Some(1), Some(2), Some(3)]);
     }
 
@@ -1486,10 +1540,10 @@ mod tests {
         let (_dir, mut ex, mut ctx, _probed) = explorer(&["a.mp3"]);
         ex.run(Command::Mode(Mode::Details), &mut ctx);
         assert_eq!(ex.sv.fields, shellview::details_fields());
-        assert!(
-            !ex.run(Command::ToggleColumn(Field::Artist), &mut ctx)
-                .redraw
-        );
+        for field in SONG_FIELDS {
+            let reply = ex.run(Command::ToggleColumn(field), &mut ctx);
+            assert!(!reply.redraw, "{field:?}");
+        }
     }
 
     #[test]

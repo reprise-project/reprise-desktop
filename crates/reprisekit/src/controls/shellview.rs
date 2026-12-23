@@ -131,7 +131,9 @@ pub struct Entry {
     /// The Original Location column's text, for a Recycle Bin item.
     pub folder: String,
     pub deleted: String,
-    /// A song's Artist, Album and Length cells.
+    /// A song's Track, Title, Artist, Album and Length cells.
+    pub track: String,
+    pub title: String,
     pub artist: String,
     pub album: String,
     pub length: String,

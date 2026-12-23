@@ -90,6 +90,9 @@ pub struct Settings {
     /// a table of keys, so two windows that hide different columns merge.
     #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
     pub hidden: Vec<String>,
+    /// The [`UNSHOWN_FIELDS`] shown, kept as [`Settings::hidden`] is.
+    #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
+    pub shown: Vec<String>,
     /// What the folder on view plays, for the [`Settings::song_fields`] its Details offer.
     #[serde(skip)]
     pub plays: Option<Plays>,
@@ -134,6 +137,7 @@ impl Default for Settings {
             columns: BTreeMap::new(),
             order: Vec::new(),
             hidden: Vec::new(),
+            shown: Vec::new(),
             plays: None,
             pictures: false,
             sort_photos_by_month: false,
@@ -180,20 +184,23 @@ impl Settings {
         if self.order_fields().is_none() {
             self.order.clear();
         }
-        let mut seen = Vec::new();
-        self.hidden.sort();
-        self.hidden.retain(|k| {
-            let keep = Field::from_key(k)
-                .is_some_and(|f| f != Field::Name && all_fields().contains(&f))
-                && !seen.contains(k);
-            seen.push(k.clone());
-            keep
-        });
+        for (keys, unshown) in [(&mut self.hidden, false), (&mut self.shown, true)] {
+            keys.sort();
+            keys.dedup();
+            keys.retain(|k| {
+                Field::from_key(k).is_some_and(|f| {
+                    f != Field::Name
+                        && all_fields().contains(&f)
+                        && UNSHOWN_FIELDS.contains(&f) == unshown
+                })
+            });
+        }
         self
     }
 
     /// [`Settings::order`] as fields when it holds each of [`all_fields`] once, Name first. An
-    /// order saved without [`SONG_FIELDS`] or [`PICTURE_FIELDS`] takes them after Name.
+    /// order saved without the [`UNSHOWN_FIELDS`], the other [`SONG_FIELDS`] or the
+    /// [`PICTURE_FIELDS`] takes them after Name.
     fn order_fields(&self) -> Option<Vec<Field>> {
         if self.order.is_empty() {
             return None;
@@ -203,7 +210,8 @@ impl Settings {
             .iter()
             .map(|k| Field::from_key(k))
             .collect::<Option<_>>()?;
-        for later in [&PICTURE_FIELDS[..], &SONG_FIELDS] {
+        let (unshown, songs) = SONG_FIELDS.split_at(UNSHOWN_FIELDS.len());
+        for later in [&PICTURE_FIELDS[..], songs, unshown] {
             if !fields.iter().any(|f| later.contains(f)) {
                 fields.splice(1..1, later.iter().copied());
             }
@@ -236,6 +244,15 @@ impl Settings {
         }
     }
 
+    /// The [`Settings::song_fields`] Arrange Icons By lists: one of the [`UNSHOWN_FIELDS`] only
+    /// while its column shows.
+    pub fn sort_songs(&self) -> Vec<Field> {
+        let listed = |f: &Field| !UNSHOWN_FIELDS.contains(f) || !self.is_hidden(*f);
+        (self.song_fields().iter().copied())
+            .filter(listed)
+            .collect()
+    }
+
     /// A folder's shown Details fields in the saved order.
     pub fn folder_fields(&self) -> Vec<Field> {
         let mut fields = self.folder_order();
@@ -244,7 +261,11 @@ impl Settings {
     }
 
     pub fn is_hidden(&self, field: Field) -> bool {
-        self.hidden.iter().any(|k| k == field.key())
+        let has = |keys: &[String]| keys.iter().any(|k| k == field.key());
+        match UNSHOWN_FIELDS.contains(&field) {
+            true => !has(&self.shown),
+            false => has(&self.hidden),
+        }
     }
 
     /// Shows or hides folder column `field`; Name stays. A hidden sort column sorts by Name
@@ -253,12 +274,16 @@ impl Settings {
         if field == Field::Name || self.is_hidden(field) == hide {
             return;
         }
-        match hide {
+        let (keys, listed) = match UNSHOWN_FIELDS.contains(&field) {
+            true => (&mut self.shown, !hide),
+            false => (&mut self.hidden, hide),
+        };
+        match listed {
             true => {
-                self.hidden.push(field.key().to_string());
-                self.hidden.sort();
+                keys.push(field.key().to_string());
+                keys.sort();
             }
-            false => self.hidden.retain(|k| k != field.key()),
+            false => keys.retain(|k| k != field.key()),
         }
         if hide && self.sort_field() == Some(field) {
             self.sort = (Field::Name.key().to_string(), true);
@@ -498,7 +523,16 @@ pub fn same_fields(a: &[Field], b: &[Field]) -> bool {
 }
 
 /// The fields a Music folder's Details offers past every folder's.
-pub const SONG_FIELDS: [Field; 3] = [Field::Artist, Field::Album, Field::Length];
+pub const SONG_FIELDS: [Field; 5] = [
+    Field::Track,
+    Field::Title,
+    Field::Artist,
+    Field::Album,
+    Field::Length,
+];
+
+/// The first of the [`SONG_FIELDS`], hidden until picked: all five leave no room for Name.
+pub const UNSHOWN_FIELDS: [Field; 2] = [Field::Track, Field::Title];
 
 /// The fields a picture folder's Details offers past every folder's.
 pub const PICTURE_FIELDS: [Field; 2] = [Field::Taken, Field::Dimensions];
@@ -511,9 +545,16 @@ pub fn all_fields() -> Vec<Field> {
     fields
 }
 
-/// [`SONG_FIELDS`]' columns, Length aligned right.
-fn song_columns() -> [listview::Column; 3] {
+/// [`SONG_FIELDS`]' columns, Track and Length aligned right.
+fn song_columns() -> [listview::Column; 5] {
     [
+        listview::Column {
+            title: tr!("song-column-track"),
+            width: 60,
+            right: true,
+            figure: None,
+        },
+        listview::Column::new(&tr!("song-column-title"), 160),
         listview::Column::new(&tr!("song-column-artist"), 140),
         listview::Column::new(&tr!("song-column-album"), 140),
         listview::Column {
@@ -787,7 +828,7 @@ mod tests {
         let others = [Field::Kind, Field::Size, Field::Modified];
         assert_eq!(s.folder_fields()[1..], others);
         s.plays = Some(Plays::Songs);
-        assert_eq!(s.folder_fields()[1..4], SONG_FIELDS);
+        assert_eq!(s.folder_fields()[1..4], SONG_FIELDS[2..]);
         assert_eq!(s.folder_fields()[4..], others);
         let got: Vec<(String, i32, bool)> = (s.folder_columns()[1..4].iter())
             .map(|c| (c.title.clone(), c.width, c.right))
@@ -820,6 +861,41 @@ mod tests {
             ],
             "a move outside a Music folder leaves the song columns in place"
         );
+    }
+
+    #[test]
+    fn track_and_title_stay_hidden_until_picked_and_an_older_order_takes_them_after_name() {
+        let mut s = toml::from_str::<Settings>(
+            "order = [\"name\", \"album\", \"size\", \"artist\", \"length\", \"taken\", \
+             \"dimensions\", \"type\", \"modified\"]\n\
+             hidden = { title = true }\nshown = { album = true }\n",
+        )
+        .unwrap()
+        .clamped();
+        s.plays = Some(Plays::Songs);
+        assert_eq!(s.folder_order()[..4], {
+            use Field::*;
+            [Name, Track, Title, Album]
+        });
+        assert_eq!(s.folder_fields()[..2], [Field::Name, Field::Album]);
+        assert_eq!(s.sort_songs(), SONG_FIELDS[2..]);
+        s.set_hidden(Field::Track, false);
+        assert_eq!(s.folder_fields()[..2], [Field::Name, Field::Track]);
+        for plays in [None, Some(Plays::Videos)] {
+            s.plays = plays;
+            let shown = s.folder_fields().contains(&Field::Track);
+            assert!(!shown, "a picked Track stays out of {plays:?}");
+        }
+        s.plays = Some(Plays::Songs);
+        let mut back = toml::from_str::<Settings>(&toml::to_string(&s).unwrap())
+            .unwrap()
+            .clamped();
+        back.plays = s.plays;
+        assert_eq!(back, s);
+        s.sort = ("track".into(), true);
+        s.set_hidden(Field::Track, true);
+        assert_eq!(s.shown, Vec::<String>::new());
+        assert_eq!(s.sort.0, "name", "a hidden sort column gives the sort up");
     }
 
     #[test]

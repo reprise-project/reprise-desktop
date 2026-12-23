@@ -930,7 +930,7 @@ pub(crate) fn sort_order(
             Field::Modified => ColumnKey::Date(it.modified),
             Field::Deleted => ColumnKey::Date(it.trashed.as_ref().and_then(|t| t.deleted)),
             Field::Total | Field::Free => ColumnKey::Size(spaces.key(&it.path, field)),
-            Field::Artist | Field::Album | Field::Length => {
+            Field::Track | Field::Title | Field::Artist | Field::Album | Field::Length => {
                 song_key(field, media.of(it)).map_or(ColumnKey::Name, ColumnKey::Song)
             }
             Field::Taken | Field::Dimensions => ColumnKey::Song(picture_key(field, media.of(it))),
@@ -939,7 +939,9 @@ pub(crate) fn sort_order(
         // An unread song or picture follows every read file either way: descending reverses the
         // keys, so there it takes the low one.
         let unread = match field {
-            Field::Artist | Field::Album | Field::Length => media.unread(it),
+            Field::Track | Field::Title | Field::Artist | Field::Album | Field::Length => {
+                media.unread(it)
+            }
             Field::Taken | Field::Dimensions => media.unread_picture(it),
             _ => false,
         };

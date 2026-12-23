@@ -209,7 +209,7 @@ pub(crate) fn heading(
                 },
             }
         }
-        Field::Total | Field::Free => return None,
+        Field::Total | Field::Free | Field::Track | Field::Title => return None,
     })
 }
 

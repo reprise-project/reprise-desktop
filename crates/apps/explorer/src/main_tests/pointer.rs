@@ -1041,6 +1041,8 @@ fn a_dragged_details_title_moves_its_column_and_the_folder_keeps_the_order() {
         ex.settings.order,
         [
             "name",
+            "track",
+            "title",
             "artist",
             "album",
             "length",
