@@ -34,6 +34,8 @@ impl SettingsApp {
         (self.shortcuts).fit_cells(0, text, px, cm.text, half);
         pages::fit_shortcut_columns(&mut self.shortcuts, cm, shortcuts);
         defaultspage::fit_columns(&mut self.types, cm, types);
+        let third = cm.text.within(permissions.width / 3);
+        (self.permissions).fit_cells(2, text, px, cm.text, third);
         pages::fit_permission_columns(&mut self.permissions, cm, permissions);
         // A Startup column the user dragged keeps its width until the list, its bar or the text
         // size changes.

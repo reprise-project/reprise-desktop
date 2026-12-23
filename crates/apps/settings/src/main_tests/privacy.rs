@@ -257,6 +257,53 @@ fn forget_drops_a_location_answer_from_the_file() {
 }
 
 #[test]
+fn f5_and_a_change_in_the_store_read_the_list_again_and_keep_the_picked_row() {
+    let (mut app, mut ctx) = (app("reread-permissions"), test_ctx());
+    app.location_file = tmp("reread-permissions-location").join("location.toml");
+    let remember = |app: &SettingsApp, name: &str| {
+        repriseconf::location::remember_in(&app.location_file, name, true).unwrap();
+    };
+    remember(&app, "org.example.C");
+    read_permissions_on_privacy(&mut app);
+    app.permissions.selection.set_only(Some(0));
+    let f5 = Event::Key(key_input(keysym::F5, Mods::default(), None));
+    for (n, name, ev) in [(1, "org.example.A", f5), (2, "org.example.B", Event::Wake)] {
+        remember(&app, name);
+        let touched = matches!(ev, Event::Wake);
+        app.permissions_touched
+            .store(touched, std::sync::atomic::Ordering::Release);
+        app.event(MAIN, ev, &mut ctx);
+        assert!(forget_enabled(&app), "the rows stay usable meanwhile");
+        assert_eq!(app.permissions.rows.len(), n);
+        let found = app.reading_permissions.take().expect(name).recv().unwrap();
+        app.show_permissions(found);
+        assert_eq!(app.permissions.rows.len(), n + 1);
+        assert_eq!(app.permissions.selection.picked(), Some(n), "still C");
+    }
+    app.event(MAIN, Event::Wake, &mut ctx);
+    assert!(app.reading_permissions.is_none(), "nothing changed");
+}
+
+#[test]
+fn the_answer_column_shows_every_answer_whole() {
+    use reprisekit::controls::listview::cell_width;
+    reprisekit::pins::fonts();
+    let text = reprisekit::text::TextRenderer::load(&FontConfig::default());
+    let mut app = app("answer-column");
+    let row = |allow| ("Maps".into(), "Location".into(), allow);
+    pages::fill_permissions(&mut app.permissions, &[row(true), row(false)]);
+    for pct in [100, 200] {
+        let t = Theme::default().with_form_text(pct);
+        app.fit_columns(&t, &text);
+        let room = app.permissions.columns[2].width;
+        for answer in cells(&app).into_iter().map(|c| c[2].clone()) {
+            let w = cell_width(&answer, &text, t.fonts.size_px, t.text);
+            assert!(w <= room, "{answer} takes {w} of {room} px at {pct}%");
+        }
+    }
+}
+
+#[test]
 fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
     let mut app = app("forget-permission");
     app.open_page(Page::Privacy, None);
@@ -354,6 +401,10 @@ fn forget_has_the_portal_forget_the_programs_tokens_and_says_when_it_shares_on()
     for (left, name, what) in [(1, "Cast", "sharing"), (0, "Meet", "controlling")] {
         app.permissions.selection.set_only(Some(0));
         app.forget_permission();
+        if left == 0 {
+            // The store's change can read the list again before the portal answers.
+            app.show_permissions(Default::default());
+        }
         assert!(app.forget_done());
         assert_eq!(app.permissions.rows.len(), left);
         let text = shown(&app).expect("the box that says it goes on");
