@@ -3,7 +3,7 @@
 //! size, read off its first bytes, for a picture folder's Date Taken and Dimensions. One batch at a
 //! time reads the selection once it has rested on it for [`SETTLE`] and a pane shows the answer,
 //! then, while Details shows a song or picture column or the view sorts by one, the listing's files
-//! in order, up to [`BATCH`] a batch. A new listing or selection stops a column batch; the files it
+//! in order, up to [`BATCH`] a batch, or as many pictures as fit in [`PICTURES_FOR`]. A new listing or selection stops a column batch; the files it
 //! did not reach go first in the next.
 //! Answers outlive the listing, so going back to a folder reads none of its songs again; F5 reads
 //! the shown files anew.
@@ -36,6 +36,11 @@ const RETRY: Duration = Duration::from_secs(2);
 /// How often a listing sorted by a song column takes the answers landed so far into its order
 /// while the column's reads run; it takes the rest as the last one lands.
 const RESORT_EVERY: Duration = Duration::from_secs(1);
+
+/// The most pictures in a batch, and how long it reads on before the rest wait for the next: a
+/// header takes well under a millisecond on a disk, and any time at all on a network drive.
+const PICTURES: usize = 256;
+const PICTURES_FOR: Duration = Duration::from_millis(250);
 
 /// How many answers outlive their listing: past it, a new listing keeps only its own.
 const KEEP: usize = 10_000;
@@ -293,19 +298,27 @@ impl Explorer {
         self.media.queue = queue;
     }
 
-    /// Starts the next batch while nothing runs: up to [`BATCH`] queued files still listed and
-    /// unread, in the queue's order, pictures apart from the rest.
+    /// Starts the next batch while nothing runs: up to [`BATCH`] queued files, or [`PICTURES`],
+    /// still listed and unread, in the queue's order, pictures apart from the rest.
     fn next_column_probe(&mut self, ctx: &Ctx) {
         if self.media.running {
             return;
         }
         let mut batch: Vec<Want> = Vec::new();
+        let mut rows = HashSet::new();
         let picture = |w: &Want| w.kind == As::Picture;
-        while batch.len() < BATCH
+        let most = |batch: &[Want]| match batch.first().is_some_and(picture) {
+            true => PICTURES,
+            false => BATCH,
+        };
+        while batch.len() < most(&batch)
             && let Some(w) = (self.media.queue)
                 .pop_front_if(|w| batch.first().is_none_or(|b| picture(b) == picture(w)))
         {
-            if self.lists(&w) && self.media.lacks(&w) && !batch.contains(&w) {
+            if let Some(i) = self.listed(&w)
+                && self.media.lacks(&w)
+                && rows.insert(i)
+            {
                 batch.push(w);
             }
         }
@@ -314,9 +327,11 @@ impl Explorer {
         }
     }
 
-    /// Whether the listing holds `w`'s file at the size and date it was asked at.
-    fn lists(&self, w: &Want) -> bool {
-        (self.items.iter()).any(|it| it.path == w.path && stamp(it) == w.stamp)
+    /// Where the listing holds `w`'s file at the size and date it was asked at.
+    fn listed(&self, w: &Want) -> Option<usize> {
+        let i = self.index_of(&w.path)?;
+        let it = self.items.get(i)?;
+        (it.path == w.path && stamp(it) == w.stamp).then_some(i)
     }
 
     /// Probes `wants` on a listing thread: the selection's after `settle`, skipped when the
@@ -363,18 +378,18 @@ impl Explorer {
         }
         let mut shown = Vec::new();
         for (want, probe) in wants.iter().zip(&got) {
-            let current = self.lists(want);
+            let row = self.listed(want);
             let read = match probe {
                 Probe::Read(m) => Some(Some(m.clone())),
                 Probe::Nothing => Some(None),
                 Probe::Later => None,
             };
-            if let Some(media) = read.filter(|_| current) {
+            if let Some((row, media)) = row.zip(read) {
                 // One without facts too: it leaves the files not read yet.
                 self.media.unsorted |=
                     self.sorted_by(&SONG_FIELDS) || self.sorted_by(&PICTURE_FIELDS);
                 if media.is_some() {
-                    shown.push(want.path.clone());
+                    shown.push(row);
                 }
                 self.media.stale.remove(&want.path);
                 (self.media.known).insert(want.path.clone(), (want.stamp, media));
@@ -382,7 +397,7 @@ impl Explorer {
             if *probe == Probe::Later {
                 let n = self.media.later.entry(want.path.clone()).or_default();
                 *n += 1;
-                if *n == 1 && current && self.media.wanted.as_ref() != Some(want) {
+                if *n == 1 && row.is_some() && self.media.wanted.as_ref() != Some(want) {
                     self.media.queue.push_back(want.clone());
                 }
             }
@@ -400,20 +415,16 @@ impl Explorer {
         }
         self.next_column_probe(ctx);
         let mut reply = Reply::none();
-        let selected = (self.sv.selection.single()).and_then(|i| self.items.get(i));
-        let selected = selected.map(|it| it.path.clone());
         let is_12h = reprisefs::locale::is_12h();
-        for path in &shown {
+        for &i in &shown {
             reply = Reply::redraw();
-            if let Some(i) = self.items.iter().position(|it| it.path == *path) {
-                let media = self.media.of(&self.items[i]).cloned();
-                if let Some(e) = self.sv.entries.get_mut(i) {
-                    song_cells(e, media.as_ref());
-                    picture_cells(e, media.as_ref(), is_12h);
-                }
+            let media = self.items.get(i).and_then(|it| self.media.of(it));
+            if let Some(e) = self.sv.entries.get_mut(i) {
+                song_cells(e, media);
+                picture_cells(e, media, is_12h);
             }
         }
-        if selected.is_some_and(|p| shown.contains(&p)) {
+        if (self.sv.selection.single()).is_some_and(|i| shown.contains(&i)) {
             self.sync_details(ctx);
             self.build_taskpane(ctx);
         }
@@ -467,11 +478,12 @@ fn picture_of(it: &Item) -> Option<Want> {
     })
 }
 
-/// Each picture's facts, read without decoding it, up to the first asked for once `halt` is set. One
-/// that misses [`named_read`]'s deadline is asked again later.
+/// Each picture's facts, read without decoding it, up to the first asked for once `halt` is set or
+/// [`PICTURES_FOR`] has passed. One that misses [`named_read`]'s deadline is asked again later.
 fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
+    let started = Instant::now();
     (wants.iter())
-        .take_while(|_| !halt.load(Ordering::Relaxed))
+        .take_while(|_| !halt.load(Ordering::Relaxed) && started.elapsed() < PICTURES_FOR)
         .map(|w| read_picture(&w.path))
         .collect()
 }
