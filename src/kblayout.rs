@@ -185,7 +185,7 @@ impl State {
         }
     }
 
-    /// Lock layout `idx`; the focused client hears it in its modifiers.
+    /// Lock layout `idx`; the focused client and an input method's grab hear it in their modifiers.
     pub fn set_layout(&mut self, idx: u32) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -193,6 +193,7 @@ impl State {
         keyboard.with_xkb_state(self, |mut ctx| {
             ctx.set_layout(smithay::input::keyboard::Layout(idx))
         });
+        self.ime_grab_modifiers();
         self.follow_layout();
     }
 

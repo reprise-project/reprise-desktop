@@ -385,9 +385,20 @@ impl VirtualKeyboardHandler for State {
                     .then(|| self.xkb_mask())
                     .flatten();
                 let mods_before = keyboard.modifier_state();
-                keyboard.with_xkb_state(self, |mut ctx| {
-                    ctx.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
-                });
+                let from_im = (self.ime.im.as_ref())
+                    .is_some_and(|im| im.client().is_some_and(|c| Some(c) == device.client()));
+                match before {
+                    // The input method echoes the group its grab heard before the seat's switch.
+                    Some((now, _)) if from_im => self.set_xkb_mask(crate::keyboard::XkbMask {
+                        depressed: mods_depressed,
+                        latched: mods_latched,
+                        locked: mods_locked,
+                        ..now
+                    }),
+                    _ => keyboard.with_xkb_state(self, |mut ctx| {
+                        ctx.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
+                    }),
+                }
                 // The seat's key changed the state on its way to the grab, so Smithay
                 // saw no change; the window still hears the mask (a swallowed Shift release).
                 if keyboard.modifier_state() == mods_before {
@@ -2419,6 +2430,73 @@ mod harness_tests {
             (1, 1, 1),
             "de, and the client hears it"
         );
+    }
+
+    /// `[keyboard]` `keys` with a focused window and a grabbing input method that has a virtual
+    /// keyboard.
+    fn echoing_input_method(keys: &str) -> (Harness, TestClient, TestClient, usize) {
+        let config = crate::config::Config::parse(&format!("[keyboard]\n{keys}\n")).unwrap();
+        let mut h = Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let mut m = h.grabbing_input_method();
+        let vk = m.virtual_keyboard();
+        h.roundtrip(&mut m);
+        (h, c, m, vk)
+    }
+
+    #[test]
+    fn an_input_methods_echo_leaves_the_layout_the_keys_switched_to() {
+        const KEY_LEFTALT: u32 = 56;
+        for options in ["", "grp:alt_shift_toggle"] {
+            let (mut h, mut c, mut m, vk) =
+                echoing_input_method(&format!("layout = \"us,de\"\noptions = \"{options}\""));
+            for to in [1, 0] {
+                for (code, down) in [
+                    (KEY_LEFTSHIFT, true),
+                    (KEY_LEFTALT, true),
+                    (KEY_LEFTALT, false),
+                    (KEY_LEFTSHIFT, false),
+                ] {
+                    let group = m.side.ims[0].grab_group;
+                    h.key(code, down);
+                    let mods = h.state.xkb_mask().unwrap().0.depressed;
+                    m.vk_key(vk, code, down);
+                    m.side.vks[vk].modifiers(mods, 0, 0, group);
+                    h.roundtrip(&mut m);
+                }
+                let case = format!("options {options:?} to {to}");
+                assert_eq!(h.layout_heard(&mut c), (to, to, to), "{case}");
+                assert_eq!(m.side.ims[0].grab_group, to, "{case}: the grab hears it");
+                assert_eq!(h.state.xkb_mask().unwrap().0.depressed, 0, "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_input_methods_echo_does_not_lock_a_layout_held_by_a_key() {
+        const KEY_RIGHTALT: u32 = 100;
+        let (mut h, mut c, mut m, vk) =
+            echoing_input_method("layout = \"us,de\"\noptions = \"grp:switch\"");
+        for (down, group) in [(true, 1), (false, 0)] {
+            h.key(KEY_RIGHTALT, down);
+            m.vk_key(vk, KEY_RIGHTALT, down);
+            h.roundtrip(&mut m);
+            let heard = m.side.ims[0].grab_group;
+            m.side.vks[vk].modifiers(0, 0, 0, heard);
+            h.roundtrip(&mut m);
+            assert_eq!(h.layout_heard(&mut c), (group, group, group), "down {down}");
+        }
+    }
+
+    #[test]
+    fn the_input_methods_grab_hears_a_layout_picked_without_a_key() {
+        let (mut h, _c, mut m, _) = echoing_input_method("layout = \"us,de\"");
+        h.state.pick_layout(1);
+        h.roundtrip(&mut m);
+        assert_eq!(m.side.ims[0].grab_group, 1);
     }
 
     #[test]
