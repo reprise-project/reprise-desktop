@@ -368,6 +368,8 @@ pub enum Refusal {
 
 pub type OnCancel = Box<dyn FnMut(&Form, Refusal)>;
 pub type OnChange = Box<dyn FnMut(&mut Form)>;
+/// Another button that answers a prompt, and what pressing it records.
+pub type Other = (&'static str, Box<dyn FnMut()>);
 
 /// What a prompt's form gets once its [`Job`] is done.
 pub type Landed = Box<dyn FnOnce(&mut Form) + Send>;
@@ -404,6 +406,7 @@ pub struct Prompt {
     pub cancel: &'static str,
     pub on_accept: Box<dyn FnMut(&Form) -> bool>,
     pub on_cancel: OnCancel,
+    pub others: Vec<Other>,
     /// Runs on each input the form took, before [`Prompt::decide`] acts on it, to grey what the
     /// new state rules out.
     pub on_change: Option<OnChange>,
@@ -437,6 +440,18 @@ impl Prompt {
                 }
             }
             form::Event::Pressed(id) if id == self.cancel => self.cancelled(Refusal::Button),
+            form::Event::Pressed(id) if self.others.iter().any(|(other, _)| *other == id) => {
+                if std::mem::replace(&mut self.answered, true) {
+                    return Reply::none();
+                }
+                for (_, record) in self.others.iter_mut().filter(|(other, _)| *other == id) {
+                    record();
+                }
+                Reply {
+                    quit: true,
+                    ..Default::default()
+                }
+            }
             form::Event::Default | form::Event::Cancel => self.cancelled(Refusal::Dismissed),
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
@@ -654,6 +669,7 @@ mod tests {
             on_cancel: Box::new(|_, _| {}),
             parent: None,
             modal: false,
+            others: Vec::new(),
             on_change: None,
             job: None,
             fit: None,
@@ -687,6 +703,7 @@ mod tests {
             on_cancel: Box::new(|_, _| {}),
             parent: None,
             modal: false,
+            others: Vec::new(),
             on_change: None,
             job: Some(Job::new(move || {
                 assert_ne!(std::thread::current().id(), ui, "not on the UI thread");

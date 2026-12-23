@@ -4835,6 +4835,12 @@ impl Explorer {
             Some(Alone::Extract(at, paths)) => self.extract_alone(*at, paths.clone(), ctx),
             Some(Alone::Undo(entry)) => self.start_reverse(*entry, false, ctx),
             Some(Alone::ZipPassword(rekey, zip)) => self.zip_password_on(zip.clone(), *rekey, ctx),
+            Some(Alone::RunAppImage(path)) => {
+                let conf = repriseconf::current();
+                let how = Confirm::on_open(conf.confirm_scripts);
+                self.open_file(path, true, conf.script_open, how, ctx)
+            }
+            Some(Alone::AddAppImage(path)) => self.add_appimage(path.clone(), ctx),
             None => Reply::none(),
         }
     }
@@ -5235,6 +5241,10 @@ enum Alone {
     /// `--zip-password add|remove|change ZIP`: Add a Password..., Remove Password... or Change
     /// Password... on the zip ZIP.
     ZipPassword(reprisefs::zipwrite::Rekey, PathBuf),
+    /// [`reprisefs::appimage::RUN_FLAG`].
+    RunAppImage(PathBuf),
+    /// [`reprisefs::appimage::ADD_FLAG`].
+    AddAppImage(PathBuf),
 }
 
 /// The rest of the command line as paths: None unless there is one and every one is absolute.
@@ -5382,12 +5392,22 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Start {
             .and_then(|a| reprisefs::zipwrite::Rekey::from_arg(a.to_str()?))
             .zip(absolute_paths(args.by_ref()).filter(|p| p.len() == 1))
             .map(|(rekey, mut zip)| Alone::ZipPassword(rekey, zip.remove(0))),
+        Some(flag @ (reprisefs::appimage::RUN_FLAG | reprisefs::appimage::ADD_FLAG)) => {
+            (absolute_paths(args.by_ref()).filter(|p| p.len() == 1)).map(|mut file| {
+                match flag == reprisefs::appimage::RUN_FLAG {
+                    true => Alone::RunAppImage(file.remove(0)),
+                    false => Alone::AddAppImage(file.remove(0)),
+                }
+            })
+        }
         _ => None,
     };
     if let Some(alone) = alone {
         let place = match &alone {
             Alone::Properties(paths) => paths[0].parent().map_or(Place::Home, Place::from_path),
-            Alone::OpenWith(path) => path.parent().map_or(Place::Home, Place::from_path),
+            Alone::OpenWith(path) | Alone::RunAppImage(path) | Alone::AddAppImage(path) => {
+                path.parent().map_or(Place::Home, Place::from_path)
+            }
             Alone::NewShortcut(dir) => Place::from_path(dir),
             Alone::BinProperties | Alone::EmptyBin => Place::RecycleBin,
             Alone::Undo(_) => Place::Home,

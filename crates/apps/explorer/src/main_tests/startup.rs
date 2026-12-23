@@ -332,6 +332,79 @@ fn open_with_shows_the_chooser_alone_and_ends_with_it() {
     assert!(reply.quit, "closing the chooser ends the process");
 }
 
+/// The start `flag` on `file` with no folder window, its first event given.
+fn started_on(flag: &str, file: &std::path::Path, ctx: &mut Ctx) -> Lazy {
+    let mut app = Lazy {
+        start: parse_args([std::ffi::OsString::from(flag), file.into()]),
+        inner: None,
+        units: TextUnits::ONE,
+    };
+    assert!(repriseapp::Extended::hidden(&app), "no folder window");
+    let reply = app.event(MAIN, Event::Wake, ctx);
+    assert!(!reply.quit && reply.handoffs == 0, "it waits for the file");
+    app
+}
+
+/// A 64-bit ELF file with a squashfs image after its headers, or `magic` in its place.
+fn appimage_in(dir: &std::path::Path, magic: &[u8; 4], mode: u32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let mut bytes = vec![0u8; 64];
+    bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    bytes[0x28] = 64;
+    bytes.extend(magic);
+    let file = dir.join("tool.AppImage");
+    std::fs::write(&file, bytes).expect("write");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    file
+}
+
+#[test]
+fn an_appimage_start_asks_as_a_double_click_does_and_cancel_runs_nothing() {
+    use reprisefs::appimage::RUN_FLAG;
+    use reprisekit::controls::form;
+    for (mode, buttons) in [
+        (0o755, ["&Run", "Cancel"]),
+        (0o644, ["&Allow and Run", "Cancel"]),
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = appimage_in(dir.path(), b"hsqs", mode);
+        let mut ctx = test_ctx();
+        let mut app = started_on(RUN_FLAG, &file, &mut ctx);
+        let ex = app.inner.as_mut().expect("the explorer");
+        wake_until(ex, &mut ctx, |ex| ex.dialog().is_some());
+        let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("the question is up");
+        };
+        assert!(c.script.is_some(), "the run question");
+        assert_eq!(c.buttons(), buttons, "{mode:o}");
+        let reply = ex.dialog_outcome(form::Event::Default, &mut ctx);
+        assert_eq!(reply.handoffs, 0, "Enter runs nothing");
+        assert!(ex.launches.is_empty() && ex.opening.is_empty());
+        let reply = app.event(MAIN, Event::Wake, &mut ctx);
+        assert!(reply.quit, "the process ends with its question");
+        let left = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&file).expect("stat").permissions(),
+        );
+        assert_eq!(left & 0o777, mode, "the file is as it was");
+    }
+}
+
+#[test]
+fn an_appimage_goes_to_the_start_menu_with_no_folder_window_and_no_other_file_does() {
+    use reprisefs::appimage::{ADD_FLAG, in_start_menu};
+    for (magic, added) in [(b"hsqs", true), (b"none", false)] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let file = appimage_in(dir.path(), magic, 0o644);
+        let mut ctx = test_ctx();
+        let mut app = started_on(ADD_FLAG, &file, &mut ctx);
+        let ex = app.inner.as_mut().expect("the explorer");
+        wake_until(ex, &mut ctx, |ex| ex.dialog().is_some());
+        assert_eq!(in_start_menu(&file), added, "{magic:?}");
+        let reply = app.event(crate::dialogs::DIALOG, Event::CloseRequest, &mut ctx);
+        assert!(reply.quit, "closing the box ends the process");
+    }
+}
+
 #[test]
 fn a_start_menu_entrys_file_is_named_and_drawn_as_its_entry() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -395,6 +468,10 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         &["--put", "paste", "/t", "--", "/a"],
         &["--delete"],
         &["--zip", "a.txt"],
+        &["--appimage-run"],
+        &["--appimage-run", "a.AppImage"],
+        &["--appimage-run", "/d/a.AppImage", "/d/b.AppImage"],
+        &["--appimage-add", "a.AppImage"],
         &["--print"],
         &["--print", "/d/a.jpg", "b.jpg"],
         &["--play"],
@@ -453,6 +530,15 @@ fn the_file_jobs_read_their_arguments_or_fall_back_to_a_folder_window() {
         })
     );
     assert_eq!(alone(&["--empty-bin"]), Some(Alone::EmptyBin));
+    let tool = || PathBuf::from("/d/a.AppImage");
+    assert_eq!(
+        alone(&["--appimage-run", "/d/a.AppImage"]),
+        Some(Alone::RunAppImage(tool()))
+    );
+    assert_eq!(
+        alone(&["--appimage-add", "/d/a.AppImage"]),
+        Some(Alone::AddAppImage(tool()))
+    );
     use reprisefs::zipwrite::Rekey;
     for (word, rekey) in [
         ("add", Rekey::Add),

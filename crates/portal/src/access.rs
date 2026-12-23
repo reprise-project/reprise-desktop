@@ -6,8 +6,8 @@
 
 use crate::choices::{self, Choice};
 use crate::dialog::{self, Prompt, TEXT_X};
-use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
-use reprisekit::controls::form::{Form, Item};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Cut, Lang, TextRenderer};
@@ -23,6 +23,10 @@ const FIRST_Y: i32 = 12;
 /// The permit prompt's button row; the buttons never sit higher.
 const MIN_BUTTON_Y: i32 = 97;
 const BUTTON_GAP_Y: i32 = 20;
+/// From a button's edge to its label, where the label makes it wider than `BUTTON_W`.
+const BUTTON_PAD: i32 = 8;
+/// The ids of [`Input::more`]'s buttons.
+const MORE: [&str; 2] = ["more0", "more1"];
 const MARGIN: i32 = 11;
 /// The most lines the subtitle and the body take; a longer text ends in
 /// "..." on the last line kept.
@@ -92,6 +96,10 @@ pub struct Input {
     pub icon: Option<String>,
     pub grant_label: Option<String>,
     pub deny_label: Option<String>,
+    /// The labels of up to [`MORE`] further buttons, left of Allow. A prompt with them asks what to
+    /// do rather than for a permission, so Allow is its default button.
+    #[serde(default)]
+    pub more: Vec<String>,
     pub choices: Vec<Choice>,
     #[serde(default)]
     pub person: Option<Person>,
@@ -124,6 +132,9 @@ pub struct Launcher {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Output {
     pub granted: bool,
+    /// Which of [`Input::more`]'s buttons was pressed instead of Allow or Deny.
+    #[serde(default)]
+    pub more: Option<usize>,
     pub choices: Vec<(String, String)>,
     /// The launcher's name as the edit field held it on Allow.
     #[serde(default)]
@@ -145,7 +156,7 @@ pub fn icon_names(icon: Option<&str>) -> Vec<String> {
     names
 }
 
-/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body and choices stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident; a consent form ([`Form::set_consent`]). `cm` is the look the prompt runs in, whose combo lists are kept inside it.
+/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body and choices stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]). `cm` is the look the prompt runs in, whose combo lists are kept inside it.
 pub fn build_form(
     input: &Input,
     text: &TextRenderer,
@@ -153,7 +164,17 @@ pub fn build_form(
     u: TextUnits,
     cm: &ControlMetrics,
 ) -> (Form, (i32, i32)) {
-    let col = CLIENT_W - TEXT_X - MARGIN;
+    let grant = (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic);
+    let deny = (input.deny_label.as_deref()).map_or_else(|| tr!("deny"), dialog::mnemonic);
+    let more: Vec<_> = (MORE.into_iter())
+        .zip(input.more.iter().map(|l| dialog::mnemonic(l)))
+        .collect();
+    let wide = (!more.is_empty()).then(|| {
+        let row = (more.into_iter()).chain([("allow", grant.clone()), ("deny", deny.clone())]);
+        wide_buttons(row, text, px, u)
+    });
+    let client_w = (wide.as_ref()).map_or(CLIENT_W, |(_, w)| CLIENT_W.max(w + 2 * MARGIN));
+    let col = client_w - TEXT_X - MARGIN;
     let wrap_w = u.len(col);
     let mut items: Vec<Item> = Vec::new();
     let mut bottom: Option<i32> = None;
@@ -205,26 +226,52 @@ pub fn build_form(
         bottom = Some(end);
     }
     let button_y = bottom.map_or(MIN_BUTTON_Y, |b| (b + BUTTON_GAP_Y).max(MIN_BUTTON_Y));
-    let grant = input
-        .grant_label
-        .as_deref()
-        .map_or_else(|| tr!("allow"), dialog::mnemonic);
-    let deny = input
-        .deny_label
-        .as_deref()
-        .map_or_else(|| tr!("deny"), dialog::mnemonic);
-    items.extend(dialog::buttons(
-        CLIENT_W - MARGIN,
-        button_y,
-        ("allow", &grant),
-        ("deny", &deny),
-    ));
-    let size = (CLIENT_W, button_y + BUTTON_H + MARGIN);
+    let default = match wide {
+        Some((row, w)) => {
+            let left = client_w - MARGIN - w;
+            items.extend(row.into_iter().map(|b| Item {
+                rect: Rect::new(left + b.rect.x, button_y, b.rect.width, BUTTON_H),
+                ..b
+            }));
+            "allow"
+        }
+        None => {
+            let (allow, deny) = (("allow", grant.as_str()), ("deny", deny.as_str()));
+            items.extend(dialog::buttons(CLIENT_W - MARGIN, button_y, allow, deny));
+            "deny"
+        }
+    };
+    let size = (client_w, button_y + BUTTON_H + MARGIN);
     let mut form = Form::new(items);
     choices::fit_lists(&mut form, size.1, cm, u);
-    form.focus_id("deny");
+    form.focus_id(default);
     form.set_consent();
     (form, size)
+}
+
+/// A row of buttons from x 0, each as wide as its label needs, "allow" the default, and its width.
+fn wide_buttons(
+    row: impl Iterator<Item = (&'static str, String)>,
+    text: &TextRenderer,
+    px: u32,
+    u: TextUnits,
+) -> (Vec<Item>, i32) {
+    let mut end = 0;
+    let row: Vec<Item> = row
+        .map(|(id, label)| {
+            let x = if end == 0 { 0 } else { end + BUTTON_GAP };
+            let ink = text.measure(&label.replace('&', ""), false, px);
+            let w = BUTTON_W.max(u.design(ink) + 2 * BUTTON_PAD);
+            end = x + w;
+            let button = Control::Button {
+                label,
+                enabled: true,
+                default: id == "allow",
+            };
+            Item::new(id, Rect::new(x, 0, w, BUTTON_H), button)
+        })
+        .collect();
+    (row, end)
 }
 
 /// `p`'s picture at `y` with its name and login beside it, the login left out when it is the name;
@@ -322,6 +369,7 @@ impl Input {
             icon: string("icon"),
             grant_label: string("grant_label"),
             deny_label: string("deny_label"),
+            more: Vec::new(),
             choices: options
                 .get("choices")
                 .map(choices::parse_choices)
@@ -456,6 +504,18 @@ fn prompt(
     let (on_allow, on_deny) = (input.choices.clone(), input.choices.clone());
     let edits_name = input.launcher.as_ref().is_some_and(|l| l.editable);
     let deny_out = out.clone();
+    let others = (MORE.into_iter().enumerate().take(input.more.len()))
+        .map(|(i, id)| -> dialog::Other {
+            let out = out.clone();
+            let record = move || {
+                *out.lock().unwrap() = Output {
+                    more: Some(i),
+                    ..Default::default()
+                }
+            };
+            (id, Box::new(record))
+        })
+        .collect();
     Prompt {
         title: dialog::one_line(&input.title),
         size,
@@ -467,6 +527,7 @@ fn prompt(
         on_accept: Box::new(move |form| {
             *out.lock().unwrap() = Output {
                 granted: true,
+                more: None,
                 choices: choices::choice_answers(&on_allow, form),
                 name: edits_name.then(|| form.edit_text(LAUNCHER_NAME).to_string()),
             };
@@ -475,12 +536,14 @@ fn prompt(
         on_cancel: Box::new(move |form, _| {
             *deny_out.lock().unwrap() = Output {
                 granted: false,
+                more: None,
                 choices: choices::choice_answers(&on_deny, form),
                 name: None,
             };
         }),
         parent: input.parent.clone(),
         modal: input.modal,
+        others,
         on_change: None,
         job: None,
         fit: None,
@@ -607,6 +670,7 @@ mod tests {
     fn granted_answers_ok_with_choices() {
         let (code, r) = reply(&Output {
             granted: true,
+            more: None,
             choices: vec![("remember".into(), "true".into())],
             name: None,
         });
@@ -883,6 +947,7 @@ mod tests {
         assert_eq!(back, input);
         let out = Output {
             granted: true,
+            more: Some(1),
             choices: Vec::new(),
             name: Some("My maps".into()),
         };
@@ -1068,6 +1133,76 @@ mod tests {
         assert_eq!(c.items[0].text, "Built in");
         let p = prompt(&input, f, size, None, Arc::default());
         assert_eq!(p.title, "Allow access?");
+    }
+
+    /// The box for a downloaded AppImage.
+    fn with_more() -> Input {
+        Input {
+            grant_label: Some(tr!("noprogram-show")),
+            deny_label: Some(tr!("noprogram-close")),
+            more: vec![tr!("noprogram-run"), tr!("noprogram-add")],
+            body: tr!("noprogram-appimage"),
+            ..base()
+        }
+    }
+
+    #[test]
+    fn no_plain_key_presses_a_further_button_and_enter_presses_allow() {
+        use reprisekit::controls::form::{Event, Key};
+        for on in ["allow", "more0", "more1", "deny"] {
+            let (mut f, _) = form(&with_more());
+            assert_eq!(f.focus(), f.index_of("allow"));
+            f.focus_id(on);
+            assert_eq!(f.key(Key::Enter), Event::Pressed("allow"), "on {on}");
+            f.focus_id(on);
+            let space = f.key(Key::Space);
+            let further = MORE.into_iter().any(|id| space == Event::Pressed(id));
+            assert!(!further, "Space on {on}: {space:?}");
+            assert_eq!(f.key(Key::Char('r')), Event::None);
+        }
+        let (mut f, _) = form(&with_more());
+        assert_eq!(f.key(Key::Access('r')), Event::Pressed("more0"));
+        assert_eq!(f.key(Key::Access('a')), Event::Pressed("more1"));
+    }
+
+    #[test]
+    fn a_further_button_answers_alone_and_a_close_answers_nothing() {
+        use reprisekit::controls::form::Event;
+        let input = with_more();
+        let answers = |events: &[Event]| {
+            let out = Arc::new(Mutex::new(Output::default()));
+            let (f, size) = form(&input);
+            let mut p = prompt(&input, f, size, None, out.clone());
+            for ev in events {
+                p.decide(*ev);
+            }
+            let out = out.lock().unwrap().clone();
+            (out.granted, out.more)
+        };
+        assert_eq!(answers(&[Event::Pressed("more0")]), (false, Some(0)));
+        assert_eq!(answers(&[Event::Pressed("more1")]), (false, Some(1)));
+        assert_eq!(answers(&[Event::Pressed("allow")]), (true, None));
+        assert_eq!(answers(&[Event::Cancel]), (false, None), "Esc");
+        assert_eq!(answers(&[Event::Pressed("deny")]), (false, None));
+        let late = [Event::Pressed("deny"), Event::Pressed("more0")];
+        assert_eq!(answers(&late), (false, None), "the first answer stands");
+    }
+
+    #[test]
+    fn a_prompt_with_further_buttons_fits_its_labels() {
+        let over = crate::dialog::overflows(|theme, text| {
+            let (px, u) = (theme.fonts.size_px, theme.text);
+            build_form(&with_more(), text, px, u, &theme.controls()).0
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+        let (f, (w, _)) = form(&with_more());
+        let rects = ["more0", "more1", "allow", "deny"].map(|id| f.item(id).unwrap().rect);
+        assert!(
+            rects
+                .windows(2)
+                .all(|r| r[0].right() + BUTTON_GAP == r[1].x)
+        );
+        assert!(rects[0].x >= MARGIN && rects[3].right() == w - MARGIN);
     }
 
     #[test]

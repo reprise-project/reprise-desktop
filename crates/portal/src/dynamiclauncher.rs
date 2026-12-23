@@ -216,6 +216,7 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
         icon: Some("system-software-install".into()),
         grant_label: Some(tr!("launcher-install")),
         deny_label: Some(tr!("access-cancel")),
+        more: Vec::new(),
         choices: Vec::new(),
         person: None,
         launcher: Some(access::Launcher {
@@ -358,6 +359,7 @@ mod tests {
         let icon = serialized(b"\x89PNG");
         let out = |name: Option<&str>| access::Output {
             granted: true,
+            more: None,
             choices: Vec::new(),
             name: name.map(String::from),
         };

@@ -759,6 +759,7 @@ fn prompt(
             };
             true
         }),
+        others: Vec::new(),
         on_change: None,
         job: None,
         fit: None,

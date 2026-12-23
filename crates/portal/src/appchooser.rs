@@ -80,21 +80,25 @@ impl AppChooser {
             let Some((path, input)) = no_program(&options, reprisefs::wine::entry) else {
                 return Ok((crate::RESPONSE_OTHER, HashMap::new()));
             };
+            let (file, appimage) = (path.clone(), is_appimage(&options));
             let owner = (&self.link, parent_window.as_str());
-            let shown = crate::with_owned_request(
+            let pick = crate::with_owned_request(
                 server,
                 &handle,
                 &asker,
                 &app_id,
                 owner,
                 move |parent, cancel| {
-                    crate::access::ask(&crate::access::Input { parent, ..input }, None, cancel)
-                        .granted
+                    let mut input = crate::access::Input { parent, ..input };
+                    if appimage {
+                        input = offering(&file, input);
+                    }
+                    Pick::of(&crate::access::ask(&input, None, cancel))
                 },
             )
             .await?;
-            if shown {
-                show_in_folder(&path);
+            if let Some(flag) = pick.flag() {
+                start_explorer(flag, &path);
             }
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
@@ -184,8 +188,8 @@ impl Input {
     }
 }
 
-/// The box for a file no program opens, and the file its Show in Folder button selects. The box
-/// never starts the file: Explorer asks before it runs a program, an AppImage or a file for `wine`
+/// The box for a file no program opens, and the file its buttons act on. The portal never starts the
+/// file, not for Run ([`offering`]) either: Explorer asks before it runs a program, an AppImage or a file for `wine`
 /// ([`reprisefs::wine::entry`]). None for a link.
 fn no_program(
     options: &HashMap<String, Variant<'_>>,
@@ -196,9 +200,9 @@ fn no_program(
         return None;
     };
     let path = reprisefs::dropdata::file_uri_path(uri)?;
-    let runs = (input.content_type.as_deref()).is_some_and(|t| {
-        t.contains("appimage") || wine().is_some_and(|w| reprisefs::wine::runs(&w, t))
-    });
+    let runs = is_appimage(options)
+        || (input.content_type.as_deref())
+            .is_some_and(|t| wine().is_some_and(|w| reprisefs::wine::runs(&w, t)));
     let name = shown_name(&uri_name(uri));
     let ask = crate::access::Input {
         modal: input.modal,
@@ -234,11 +238,62 @@ fn shown_name(name: &str) -> String {
     start.chain(['\u{2026}']).chain(end).collect()
 }
 
-fn show_in_folder(path: &Path) {
-    let argv = ["reprise-explorer".into(), "--select".into(), path.into()];
+/// Whether the file the call is about has an AppImage's type.
+fn is_appimage(options: &HashMap<String, Variant<'_>>) -> bool {
+    matches!(options.get("content_type"), Some(Variant::Str(t)) if t.contains("appimage"))
+}
+
+/// The box `input` about an AppImage with Run and Add to Start Menu, where it is this user's
+/// ([`reprisefs::appimage::is_own_image`]). One the document portal exports keeps the box as it is:
+/// its path ends with the grant. Reads the file at `path`.
+fn offering(path: &Path, input: crate::access::Input) -> crate::access::Input {
+    let exported = path.starts_with(reprisefs::dropdata::document_root());
+    if exported || !reprisefs::appimage::is_own_image(path) {
+        return input;
+    }
+    crate::access::Input {
+        body: tr!("noprogram-appimage"),
+        more: vec![tr!("noprogram-run"), tr!("noprogram-add")],
+        ..input
+    }
+}
+
+/// What the box's buttons do with its file; closing it, or losing it, does nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Pick {
+    #[default]
+    Nothing,
+    Show,
+    Run,
+    Add,
+}
+
+impl Pick {
+    fn of(out: &crate::access::Output) -> Pick {
+        match (out.granted, out.more) {
+            (true, _) => Pick::Show,
+            (false, Some(0)) => Pick::Run,
+            (false, Some(1)) => Pick::Add,
+            (false, _) => Pick::Nothing,
+        }
+    }
+
+    /// The Explorer option that does it.
+    fn flag(self) -> Option<&'static str> {
+        match self {
+            Pick::Nothing => None,
+            Pick::Show => Some("--select"),
+            Pick::Run => Some(reprisefs::appimage::RUN_FLAG),
+            Pick::Add => Some(reprisefs::appimage::ADD_FLAG),
+        }
+    }
+}
+
+fn start_explorer(flag: &str, path: &Path) {
+    let argv = ["reprise-explorer".into(), flag.into(), path.into()];
     let app = reprisefs::apps::AppId::new("reprise-explorer").expect("a plain id");
     if let Err(e) = crate::email::start(&argv, &app, None) {
-        log::warn!("showing {}: {e}", path.display());
+        log::warn!("reprise-explorer {flag} {}: {e}", path.display());
     }
 }
 
@@ -384,6 +439,70 @@ mod tests {
         assert_eq!(ask.body, tr!("noprogram-body"));
         assert!(no_program(&options("xyz://a/b", "x-scheme-handler/xyz"), wine).is_none());
         assert!(no_program(&HashMap::new(), wine).is_none());
+    }
+
+    /// A box about the file at `path`, as `content_type` says it is.
+    fn boxed(path: &Path, content_type: &str) -> crate::access::Input {
+        let uri = format!("file://{}", path.display());
+        let options = HashMap::from([
+            ("uri".to_string(), Variant::from(uri)),
+            ("content_type".to_string(), Variant::from(content_type)),
+        ]);
+        let (path, ask) = no_program(&options, || None).unwrap();
+        match is_appimage(&options) {
+            true => offering(&path, ask),
+            false => ask,
+        }
+    }
+
+    #[test]
+    fn only_an_own_appimage_can_be_run_or_added_from_the_box() {
+        const TYPE: &str = "application/vnd.appimage";
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, magic: &[u8]| {
+            let mut bytes = vec![0u8; 64];
+            bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            bytes[0x28] = 64;
+            bytes.extend(magic);
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let real = file("a.AppImage", b"hsqs");
+        let ask = boxed(&real, TYPE);
+        assert_eq!(ask.more, [tr!("noprogram-run"), tr!("noprogram-add")]);
+        assert_eq!(ask.body, tr!("noprogram-appimage"));
+
+        let link = dir.path().join("link.AppImage");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let other = file("other.AppImage", b"none");
+        let gone = dir.path().join("gone.AppImage");
+        for path in [&link, &other, &gone] {
+            let ask = boxed(path, TYPE);
+            assert!(ask.more.is_empty(), "{}", path.display());
+            assert_eq!(ask.body, tr!("noprogram-runs"));
+        }
+        let ask = boxed(&real, "application/x-xyz");
+        assert!(ask.more.is_empty(), "the caller calls it something else");
+    }
+
+    #[test]
+    fn the_box_does_nothing_unless_a_button_says_so() {
+        use crate::access::Output;
+        let flag = |granted, more| {
+            let out = Output {
+                granted,
+                more,
+                ..Default::default()
+            };
+            Pick::of(&out).flag()
+        };
+        assert_eq!(flag(false, None), None);
+        assert_eq!(flag(false, Some(2)), None);
+        assert_eq!(flag(true, None), Some("--select"));
+        assert_eq!(flag(false, Some(0)), Some("--appimage-run"));
+        assert_eq!(flag(false, Some(1)), Some("--appimage-add"));
+        assert_eq!(Pick::default().flag(), None, "a box that was lost");
     }
 
     #[test]

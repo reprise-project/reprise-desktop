@@ -1,10 +1,34 @@
-//! The modes that read an AppImage inside the thumbnailers' jail.
+//! The modes that read an AppImage inside the thumbnailers' jail, and the one that adds one to the
+//! Start menu with no folder window.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use crate::Explorer;
+use repriseapp::{Ctx, Reply};
 use reprisefs::appimage;
 use reprisekit::icontheme::decode_file;
+
+impl Explorer {
+    /// [`appimage::ADD_FLAG`] on the file at `path`: a box says where the Start menu has it, or why
+    /// not.
+    pub(crate) fn add_appimage(&mut self, path: PathBuf, ctx: &mut Ctx) -> Reply {
+        self.spawn_job(ctx, move || {
+            let done = match appimage::is_own_image(&path) {
+                true => appimage::add(&path),
+                false => Err(std::io::ErrorKind::InvalidData.into()),
+            };
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match done {
+                Ok(added) => ex.start_menu_changed(path, Some(added), ctx),
+                Err(e) => {
+                    let (title, text) = appimage::failed_box(&path, &e);
+                    ex.message_box(&title, text, ctx)
+                }
+            })
+        });
+        Reply::none()
+    }
+}
 
 /// Runs [`appimage::ICON_FLAG`] or [`appimage::ENTRY_FLAG`], `args` starting with the flag.
 pub(crate) fn serve(args: &[OsString]) -> Result<(), String> {
