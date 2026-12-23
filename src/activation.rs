@@ -882,7 +882,6 @@ impl State {
             win.activate_on_map = ask.or(win.activate_on_map);
             return;
         }
-        let minimized = win.minimized;
         log::info!(
             "activation of {w:?} ({:?}): {}",
             win.app_id(),
@@ -890,11 +889,7 @@ impl State {
         );
         let focused = self.focused == Some(w);
         if trusted && !self.desktop_locked() {
-            if minimized {
-                self.set_minimized(w, false);
-            } else {
-                self.focus_window(w);
-            }
+            self.bring_up_named(w);
         } else if !focused {
             self.ask_attention(w);
             self.redraw_taskbars();
@@ -5000,6 +4995,59 @@ pub(crate) mod tests {
         let token = c.side.tokens.last().expect("a token").clone();
         c.activate(&token, raise);
         h.roundtrip(c);
+    }
+
+    #[test]
+    fn a_programs_activation_gives_the_keyboard_to_the_window_it_names_not_to_its_find_box() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
+        let sheet = h.map_toplevel(&mut c, "test.sheet", 300, 200);
+        let find = h.map_dialog(&mut c, "test.sheet", Some(sheet), "", (200, 100));
+        let go = click_on(&mut h, &mut c, find);
+        raise_on(&mut h, &mut c, go, find, sheet);
+        assert_eq!(h.state.focused, Some(sheet.id), "from the box itself");
+
+        type Raise = fn(&mut Harness, &mut TestClient, Toplevel);
+        let raises: [(&str, Raise); 3] = [
+            ("a launch's token", |h, c, t| {
+                let token = h.state.new_activation_token();
+                c.activate(&token, t);
+                h.roundtrip(c);
+            }),
+            ("a startup id", |h, _, t| {
+                let id = h.state.new_activation_token();
+                h.state.present_startup_id(t.id, &id);
+            }),
+            ("its own restore", |h, _, t| {
+                h.state.restore_on_request(t.id)
+            }),
+        ];
+        for (how, raise) in raises {
+            for minimized in [true, false] {
+                if !minimized && how == "its own restore" {
+                    continue;
+                }
+                h.state.focus_window(find.id);
+                h.state.set_minimized(sheet.id, minimized);
+                h.state.focus_window(folder.id);
+                raise(&mut h, &mut c, sheet);
+                assert_eq!(
+                    h.state.focused,
+                    Some(sheet.id),
+                    "{how}, minimized: {minimized}"
+                );
+            }
+        }
+
+        let save = h.map_modal(&mut c, "test.sheet", sheet, (200, 100));
+        for (how, raise) in raises {
+            h.state.set_minimized(sheet.id, true);
+            h.state.focus_window(folder.id);
+            raise(&mut h, &mut c, sheet);
+            assert_eq!(h.state.focused, Some(save.id), "{how}: the modal box");
+        }
     }
 
     #[test]

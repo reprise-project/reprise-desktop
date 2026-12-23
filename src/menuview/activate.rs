@@ -242,15 +242,14 @@ impl State {
             groups,
         });
         for &w in &wins {
-            self.focus_order.retain(|p| *p != w);
-            self.focus_order.push(w);
+            self.queue_family(w);
             if let Some(tree) = self.win(w).map(|x| x.tree) {
                 self.scene.raise_to_top(tree);
             }
             self.raise_children(w);
         }
         if let Some(&top) = wins.last() {
-            self.focus_window(top);
+            self.focus_family(top);
         }
     }
 
@@ -733,6 +732,23 @@ mod tests {
         assert_eq!(row(&mut h), None, "the undo is spent");
         h.state.set_maximized(b.id, false);
         assert_eq!(asked(&h, b), None, "restored, b picks its size");
+    }
+
+    #[test]
+    fn cascaded_windows_keep_the_keyboard_with_the_question_each_has_up() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [(a, ask_a), (b, ask_b)] = ["test.a", "test.b"].map(|app| {
+            let w = h.map_toplevel(&mut c, app, 300, 200);
+            (w, h.map_dialog(&mut c, app, Some(w), "", (100, 50)))
+        });
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_eq!(h.state.focused, Some(ask_b.id), "the window on top");
+        h.state.set_minimized(b.id, true);
+        assert_eq!(h.state.focused, Some(ask_a.id), "the next one down");
+        assert!(!h.state.win(a.id).unwrap().minimized);
     }
 
     #[test]

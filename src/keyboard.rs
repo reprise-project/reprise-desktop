@@ -1076,7 +1076,7 @@ impl State {
             visible.last()
         };
         if let Some(&w) = next {
-            self.focus_window(w);
+            self.focus_family(w);
         }
     }
 }

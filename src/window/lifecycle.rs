@@ -159,7 +159,7 @@ impl State {
             launch: None,
             close_asked: None,
             answered_close: None,
-            had_keyboard: false,
+            keyboard_seq: None,
             layout: None,
             desktop: 0,
             sticky: false,
@@ -950,7 +950,7 @@ impl State {
             return;
         };
         win.mapped = false;
-        win.had_keyboard = false;
+        win.keyboard_seq = None;
         win.activate_on_map = None;
         let tree = win.tree;
         self.scene.set_enabled(tree, false);

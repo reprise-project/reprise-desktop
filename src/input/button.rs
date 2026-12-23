@@ -326,7 +326,6 @@ impl State {
                 }
             }
             Hit::Frame { window, hit } => {
-                self.focus_window(window);
                 let click = (self.config.theme.metrics).click(at.0, at.1, time.millis());
                 let double = caption_double(&mut self.caption_clicks, window, hit, button, click);
                 if hit == FrameHit::Title
@@ -335,6 +334,7 @@ impl State {
                     self.tab_press(window, tab, member, button, at, double);
                     return;
                 }
+                self.focus_window(window);
                 if button == BTN_RIGHT && matches!(hit, FrameHit::Title | FrameHit::Icon) {
                     self.open_window_menu(window, at, false);
                     return;

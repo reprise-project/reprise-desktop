@@ -93,7 +93,7 @@ impl State {
             return;
         };
         if let Some(w) = self.window_over_dialog(over) {
-            self.focus_window(w);
+            self.focus_family(w);
             return;
         }
         if self.dialogs.browsing.iter().any(|b| b.over == over) {

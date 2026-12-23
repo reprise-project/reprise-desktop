@@ -1323,7 +1323,7 @@ impl State {
                 win.restore_ways[2] = way;
             }
         }
-        self.focus_window(w);
+        self.focus_family(w);
     }
 }
 

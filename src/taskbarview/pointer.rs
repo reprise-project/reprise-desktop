@@ -914,7 +914,7 @@ impl State {
                 } else if self.active_task_window() == Some(w) {
                     self.set_minimized(w, true);
                 } else {
-                    self.focus_window(w);
+                    self.pick_window(w);
                 }
             }
             _ if !self.config.taskbar.pinned => {
@@ -958,12 +958,14 @@ impl State {
     }
 
     /// Show `w` from its task button: restored if minimized, rolled down if rolled up, focused.
+    /// Picked with the bar's keys, which took the keyboard from `w` itself, they go on to its
+    /// newest box, as [`State::pick_window`] leads from a box back to `w`.
     pub(crate) fn bring_up(&mut self, w: WindowId) {
         self.set_shaded(w, false);
-        if self.win(w).is_some_and(|x| x.minimized) {
-            self.set_minimized(w, false);
-        } else {
-            self.focus_window(w);
+        let on = self.newest_box(w).filter(|_| self.bar_returns_to(w));
+        match on {
+            Some(d) => self.focus_window(d),
+            None => self.pick_window(w),
         }
     }
 

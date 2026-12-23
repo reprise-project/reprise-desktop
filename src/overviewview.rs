@@ -925,7 +925,8 @@ impl State {
         }
     }
 
-    /// Bring up `w`, picked in the overview, or under snap assist fill the next zone with it.
+    /// Bring up `w`, picked in the overview, or under snap assist fill the next zone with it. The
+    /// overview opens on the current window, so picking that one leaves the keyboard where it was.
     fn overview_bring_up(&mut self, w: WindowId, assist: Option<(WindowId, Vec<(usize, Rect)>)>) {
         if let Some((leader, zones)) = assist {
             if let Some((&(zone, rect), rest)) = zones.split_first() {
@@ -935,11 +936,7 @@ impl State {
             }
             return;
         }
-        if self.win(w).is_some_and(|x| x.minimized) {
-            self.set_minimized(w, false);
-        } else {
-            self.focus_window(w);
-        }
+        self.bring_up_with(w, crate::focus::Keys::LastHolder);
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
     }

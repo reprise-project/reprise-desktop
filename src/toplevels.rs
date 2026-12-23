@@ -458,15 +458,10 @@ impl State {
         }
     }
 
-    /// A taskbar client's or Task Manager's activate on window `w`: a minimized one is restored,
-    /// any other focused. A hidden tab reads as minimized; bringing it back shows it in its group's
-    /// frame.
+    /// A taskbar client's or Task Manager's activate on window `w`. A hidden tab reads as
+    /// minimized to them.
     pub(crate) fn activate_listed(&mut self, w: WindowId) {
-        if self.win(w).is_some_and(|x| x.minimized && !x.tab_hidden) {
-            self.set_minimized(w, false);
-        } else {
-            self.focus_window(w);
-        }
+        self.pick_window(w);
         self.redraw_taskbars();
     }
 }

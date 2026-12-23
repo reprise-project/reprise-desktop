@@ -185,6 +185,49 @@ impl State {
         at
     }
 
+    /// The window that takes the keyboard when `w` is picked from outside it: `w`, or the modal
+    /// dialog covering it ([`State::modal_target`]), unless one of that one's
+    /// [`State::boxes_of`] had the keyboard after it; then the last that did.
+    pub(crate) fn last_holder(&self, w: WindowId) -> WindowId {
+        let w = self.modal_target(w);
+        let since = self.win(w).and_then(|x| x.keyboard_seq);
+        (self.boxes_of(w))
+            .filter(|d| d.keyboard_seq > since)
+            .max_by_key(|d| d.keyboard_seq)
+            .map_or(w, |d| d.id)
+    }
+
+    /// The newest of [`State::boxes_of`] `w`, whether or not it ever had the keyboard; an X11 menu
+    /// or tooltip is none.
+    pub(crate) fn newest_box(&self, w: WindowId) -> Option<WindowId> {
+        (self.boxes_of(w))
+            .filter(|d| !d.override_redirect)
+            .max_by_key(|d| d.map_seq)
+            .map(|d| d.id)
+    }
+
+    /// The windows `w` owns, directly or not, that can take the keyboard from it: left out is one
+    /// hidden or rolled up, one that refuses input, and one that would leave `w` under a fullscreen
+    /// window.
+    fn boxes_of(&self, w: WindowId) -> impl Iterator<Item = &Window> {
+        let shows_under_w = move |d: WindowId| {
+            let mut at = d;
+            for _ in 0..=self.windows.len() {
+                match self.parent_window(at) {
+                    Some(p) if !self.win(at).is_some_and(Window::hidden) => at = p,
+                    _ => return false,
+                }
+                if at == w {
+                    return true;
+                }
+            }
+            false
+        };
+        (self.windows.iter())
+            .filter(|d| d.mapped && !d.shaded && !d.refuses_input())
+            .filter(move |d| d.id != w && shows_under_w(d.id) && !self.stays_under(w, d.id))
+    }
+
     /// The order of `a` and `b` in their family, top last: an owned window over its owner; else,
     /// under the owner they share, a branch holding a consent prompt over one without, then the
     /// branch with the newest [`State::branch_seq`] on top.

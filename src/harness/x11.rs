@@ -67,6 +67,16 @@ impl X11Client {
             .atom
     }
 
+    /// WM_HINTS on X window `xid` that refuse input.
+    pub fn refuse_input(&self, xid: u32) {
+        let hints = WmHints {
+            input: Some(false),
+            ..WmHints::new()
+        };
+        hints.set(&self.conn, xid).expect("WM_HINTS");
+        self.conn.flush().expect("X flush");
+    }
+
     /// The `remove:` startup message for `id`, from X window `xid`.
     fn say_started(&self, xid: u32, id: &str) {
         let mut text = format!("remove: ID=\"{id}\"").into_bytes();
@@ -330,11 +340,7 @@ impl Harness {
     /// [`Harness::map_x11_override`] for an untyped window whose WM_HINTS refuse input.
     pub fn map_x11_override_deaf(&mut self, x: &X11Client, w: u16, h: u16) -> WindowId {
         let id = Self::create_x11_override(x, w, h, None);
-        let hints = WmHints {
-            input: Some(false),
-            ..WmHints::new()
-        };
-        hints.set(&x.conn, id).expect("WM_HINTS");
+        x.refuse_input(id);
         self.show_x11(x, id)
     }
 
@@ -409,11 +415,7 @@ impl Harness {
 
     /// `x` says its X window `xid` takes the input focus only by itself, asked by WM_TAKE_FOCUS.
     pub fn x11_only_asks_for_focus(&mut self, x: &X11Client, xid: u32) {
-        let hints = WmHints {
-            input: Some(false),
-            ..WmHints::new()
-        };
-        hints.set(&x.conn, xid).expect("WM_HINTS");
+        x.refuse_input(xid);
         let (protocols, take) = (x.atom("WM_PROTOCOLS"), x.atom("WM_TAKE_FOCUS"));
         (x.conn)
             .change_property32(PropMode::REPLACE, xid, protocols, AtomEnum::ATOM, &[take])

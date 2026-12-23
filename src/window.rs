@@ -423,9 +423,9 @@ pub struct Window {
     /// ([`State::answers_close`]); while it is up it keeps its program's marks live then, and as
     /// it goes it renews them.
     pub answered_close: Option<std::time::Instant>,
-    /// It has held the keyboard since it last mapped; the keyboard falls back to a sticky note
-    /// only then.
-    pub had_keyboard: bool,
+    /// When it last took the keyboard since it last mapped, in [`crate::taskbar::next_seq`]'s
+    /// order; the keyboard falls back to a sticky note only once it has.
+    pub keyboard_seq: Option<u64>,
     /// The xkb group last active while it had the keyboard (`[keyboard] layout_per_window`).
     pub layout: Option<u32>,
     /// Set to the current desktop at each map; a dialog goes with its owner.
@@ -926,6 +926,12 @@ impl Window {
     /// Whether the compositor draws the window's frame when it is not full screen.
     fn framed_normally(&self) -> bool {
         !self.csd && !self.override_redirect && !self.frameless
+    }
+
+    /// Whether its X11 client takes no typing (WM_HINTS).
+    pub fn refuses_input(&self) -> bool {
+        use smithay::xwayland::xwm::WmInputModel;
+        (self.x11()).is_some_and(|x| x.input_model() == WmInputModel::None)
     }
 
     pub fn wants_focus(&self) -> bool {

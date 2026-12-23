@@ -10,6 +10,16 @@ use crate::window::{Kind, WindowId};
 /// Welcome's app id.
 const WELCOME: &str = "reprise.welcome";
 
+/// Which window of a family that comes up takes the keyboard; a modal dialog covering it does in
+/// its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keys {
+    /// The window brought up.
+    Itself,
+    /// [`State::last_holder`].
+    LastHolder,
+}
+
 impl State {
     /// Focus the top-most mapped, non-minimized window on the current desktop, passing over a
     /// sticky note that never had the keyboard ([`State::falls_to`]). A Reprise dialog or an
@@ -43,7 +53,10 @@ impl State {
     /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
     /// gave it to.
     pub(crate) fn falls_to(&self, w: WindowId) -> bool {
-        self.shown_here(w) && self.win(w).is_some_and(|x| x.had_keyboard || !x.is_note())
+        self.shown_here(w)
+            && self
+                .win(w)
+                .is_some_and(|x| x.keyboard_seq.is_some() || !x.is_note())
     }
 
     pub(crate) fn shown_here(&self, w: WindowId) -> bool {
@@ -396,12 +409,23 @@ impl State {
         let keepers = self.screen_keepers();
         self.focus_order.retain(|p| !chain.contains(p));
         for &o in chain.iter().rev() {
-            let kept = |k: &WindowId| {
-                !chain.contains(k) && self.takes_screen(o, *k) && !self.takes_screen(chain[0], *k)
-            };
-            let before: Vec<WindowId> = keepers.iter().copied().filter(kept).collect();
-            self.insert_before(o, &before);
+            self.insert_before(o, &self.kept_over(o, chain, &keepers));
         }
+    }
+
+    /// Those of `keepers` that keep the screen of `o`, one of `chain`, while the first of `chain`
+    /// has the keyboard on another one.
+    fn kept_over(&self, o: WindowId, chain: &[WindowId], keepers: &[WindowId]) -> Vec<WindowId> {
+        (keepers.iter().copied())
+            .filter(|k| !chain.contains(k))
+            .filter(|&k| self.takes_screen(o, k) && !self.takes_screen(chain[0], k))
+            .collect()
+    }
+
+    /// Whether `w` stays under a fullscreen window while `holder`, which it owns, has the keyboard
+    /// on another screen.
+    pub(crate) fn stays_under(&self, w: WindowId, holder: WindowId) -> bool {
+        !(self.kept_over(w, &self.with_owners(holder), &self.screen_keepers())).is_empty()
     }
 
     /// Puts `w`, not in `focus_order`, before the first of `before` there, else last.
@@ -522,22 +546,74 @@ impl State {
 
     /// Focus and raise `w`, showing its desktop first. A window a modal dialog covers
     /// ([`State::modal_target`]) brings its family up with the dialog on top, and the dialog
-    /// takes the focus. An owned window brings its family up under it the same way.
-    pub fn focus_window(&mut self, owner: WindowId) {
+    /// takes the focus. An owned window brings its family up under it the same way. A window
+    /// picked from outside it comes up through [`State::pick_window`].
+    pub fn focus_window(&mut self, w: WindowId) {
+        self.focus_with(w, Keys::Itself);
+    }
+
+    /// [`State::focus_window`] with the keyboard going to [`State::last_holder`]. A press inside
+    /// `w` takes it from `w`'s own Find box instead.
+    pub fn focus_family(&mut self, w: WindowId) {
+        self.focus_with(w, Keys::LastHolder);
+    }
+
+    /// Brings up `w`, picked from outside it (its task button, a switcher): with the keyboard on
+    /// [`State::last_holder`], or on `w` itself while its family has it, which is the way back
+    /// from a Find box by key.
+    pub(crate) fn pick_window(&mut self, w: WindowId) {
+        let home = self.home(w);
+        let held = (self.bind_window()).is_some_and(|f| self.home(f) == home);
+        self.bring_up_with(w, if held { Keys::Itself } else { Keys::LastHolder });
+    }
+
+    /// Brings up `w`, named by its own program, with the keyboard on it: an editor that raises
+    /// itself for a file just opened means the document, not its Find box.
+    pub(crate) fn bring_up_named(&mut self, w: WindowId) {
+        self.bring_up_with(w, Keys::Itself);
+    }
+
+    /// Restores minimized `w`, else focuses it. A tab its group hides shows in the group's place.
+    pub(crate) fn bring_up_with(&mut self, w: WindowId, keys: Keys) {
+        if self.win(w).is_some_and(|x| x.minimized && !x.tab_hidden) {
+            self.restore_with(w, keys);
+        } else {
+            self.focus_with(w, keys);
+        }
+    }
+
+    /// Puts `w` last in `focus_order` with the window [`State::focus_family`] would give the
+    /// keyboard.
+    pub(crate) fn queue_family(&mut self, w: WindowId) {
+        self.queue_chain(&self.with_owners(self.last_holder(w)));
+    }
+
+    /// `w` and the windows that own it, outwards.
+    fn with_owners(&self, w: WindowId) -> Vec<WindowId> {
+        let mut chain = vec![w];
+        while let Some(o) =
+            (chain.last().and_then(|&x| self.owner(x))).filter(|o| !chain.contains(o))
+        {
+            chain.push(o);
+        }
+        chain
+    }
+
+    pub(crate) fn focus_with(&mut self, w: WindowId, keys: Keys) {
         self.redraw_changed(|s| {
-            s.raise_and_focus(owner);
+            s.raise_and_focus(w, keys);
             crate::dim::frame(s);
         });
     }
 
-    fn raise_and_focus(&mut self, owner: WindowId) {
+    fn raise_and_focus(&mut self, owner: WindowId, keys: Keys) {
         // A tab its group hides (or a window it owns) shows in the group's place
         // first, coming up with the group if minimized.
         let home = self.home(owner);
         if self.tabs.groups.is_hidden(home) {
             self.select_tab(home);
             if self.win(home).is_some_and(|x| x.minimized) {
-                self.set_minimized(home, false);
+                self.restore_with(home, keys);
                 return;
             }
         }
@@ -547,21 +623,19 @@ impl State {
         {
             self.show_desktop(d);
         }
-        let cleared = self.clear_attention(owner);
-        let w = self.modal_target(owner);
+        let w = match keys {
+            Keys::Itself => self.modal_target(owner),
+            // Once `owner` shows, so a fullscreen window over it counts.
+            Keys::LastHolder => self.modal_target(self.last_holder(owner)),
+        };
+        let cleared = self.clear_attention(owner) | self.clear_attention(w);
         if w != owner || self.owner(w).is_some() {
             if let Some(tree) = self.win(home).map(|x| x.tree) {
                 self.scene.raise_to_top(tree);
             }
             self.raise_children(home);
             // Its owners take the keyboard back in turn as it and they close (`focus_top`).
-            let mut chain = vec![w];
-            while let Some(o) =
-                (chain.last().and_then(|&x| self.owner(x))).filter(|o| !chain.contains(o))
-            {
-                chain.push(o);
-            }
-            self.queue_chain(&chain);
+            self.queue_chain(&self.with_owners(w));
         }
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
@@ -592,7 +666,7 @@ impl State {
         self.ping_focused();
         self.desktop_pressed = false;
         if let Some(x) = self.win_mut(w) {
-            x.had_keyboard = true;
+            x.keyboard_seq = Some(crate::taskbar::next_seq());
         }
         self.toplevels.dirty = true;
         self.focus_order.retain(|p| *p != w);
@@ -1419,6 +1493,47 @@ mod tests {
         two.h.roundtrip(&mut two.c);
         assert_eq!(two.bars_reached(), [false, true]);
         assert_eq!(two.layer(new.id), Some(two.h.state.layers.windows));
+    }
+
+    #[test]
+    fn a_picked_window_comes_up_from_under_a_fullscreen_one_with_its_box_on_another_screen() {
+        for elsewhere in [false, true] {
+            let mut two = TwoScreens::new();
+            two.h.state.set_desktop_count(2);
+            let editor = two.open_on(0);
+            let find = two.open_on(1);
+            two.set_owner(find, editor);
+            for w in [two.show, find, two.work] {
+                two.h.state.focus_window(w.id);
+            }
+            if elsewhere {
+                two.h
+                    .state
+                    .move_to_desktop(&[two.show.id, editor.id, find.id], 1);
+            } else {
+                assert_eq!(two.hit_at(editor.id), Some(two.show.id), "it lies under");
+            }
+            two.h.state.activate_listed(editor.id);
+            assert_eq!(
+                two.h.state.focused,
+                Some(editor.id),
+                "from another desktop: {elsewhere}"
+            );
+            assert_eq!(two.hit_at(editor.id), Some(editor.id), "it comes up");
+        }
+    }
+
+    #[test]
+    fn a_fullscreen_window_picked_hands_the_keyboard_to_its_box_on_another_screen() {
+        let mut two = TwoScreens::new();
+        let notes = two.open_on(1);
+        two.set_owner(notes, two.show);
+        for w in [two.show, notes, two.work] {
+            two.h.state.focus_window(w.id);
+        }
+        two.h.state.activate_listed(two.show.id);
+        assert_eq!(two.h.state.focused, Some(notes.id));
+        assert_eq!(two.hit_at(two.show.id), Some(two.show.id));
     }
 
     #[test]
