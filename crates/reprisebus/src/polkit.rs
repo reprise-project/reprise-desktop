@@ -109,6 +109,16 @@ pub fn withdraw() -> Option<u32> {
     withdraw_with("Withdraw")
 }
 
+/// [`withdraw`] for a call under [`asking`] whose box was cancelled, when no other such call, whose
+/// prompt would go too, is under way in this process.
+pub fn withdraw_alone() -> Option<u32> {
+    withdraw_if_alone(&IN_FLIGHT, withdraw)
+}
+
+fn withdraw_if_alone(flight: &InFlight, withdraw: impl Fn() -> Option<u32>) -> Option<u32> {
+    flight.alone().then(withdraw).flatten()
+}
+
 /// [`withdraw`] as this process's session ends: a prompt a service is about to open for it within
 /// the next seconds is withdrawn too.
 pub fn withdraw_ending() {
@@ -837,6 +847,21 @@ mod tests {
         assert!(!unanswered(&e.unwrap_err()));
         assert_eq!(p.withdrawals.get(), 0);
         assert!(f.end(false), "the other call takes both back as it ends");
+    }
+
+    #[test]
+    fn a_cancelled_call_takes_its_prompt_back_only_when_no_other_may_have_one_up() {
+        let (f, p) = (flight(), Prompted::up(Some(1)));
+        assert_eq!(
+            withdraw_if_alone(&f, || p.withdraw()),
+            None,
+            "none is asked"
+        );
+        f.begin();
+        assert_eq!(withdraw_if_alone(&f, || p.withdraw()), Some(1));
+        f.begin();
+        assert_eq!(withdraw_if_alone(&f, || p.withdraw()), None);
+        assert_eq!(p.withdrawals.get(), 1);
     }
 
     #[test]

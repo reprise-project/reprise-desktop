@@ -16,6 +16,8 @@ use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{BadLabelChar, Disk, Error, ErrorKind, Snapshot, Volume};
 use reprisekit::tr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 impl Explorer {
     /// Take UDisks2's snapshots as it changes, so Computer gains and loses a
@@ -217,7 +219,7 @@ impl Explorer {
         let name = v.name(self.volumes.disk_of(&v));
         if v.locked() {
             let u = Unlock::open(v.path, &name, ctx);
-            return self.raise(Dialog::Unlock(Box::new(u), Unlocks::Drive));
+            return self.raise(Dialog::Unlock(Box::new(u), Unlocks::Drive(None)));
         }
         self.spawn_job(ctx, move || {
             let mounted = udisks.mount(&v.path);
@@ -237,7 +239,7 @@ impl Explorer {
     /// its cleartext volume and goes into it; a refused passphrase keeps the
     /// box up to try again.
     pub(crate) fn unlock_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut() else {
+        let Some(Dialog::Unlock(u, unlocks)) = self.dialogs.up_mut() else {
             return Reply::none();
         };
         let clip = repriseapp::keys::form_clipboard(u.form.focused_edit(), &ev);
@@ -254,13 +256,32 @@ impl Explorer {
                     || tr!("volumes-unlock-event-removable-disk"),
                     |v| v.name(self.volumes.disk_of(v)),
                 );
+                let cancelled = Arc::new(AtomicBool::new(false));
+                *unlocks = Unlocks::Drive(Some(cancelled.clone()));
                 self.spawn_job(ctx, move || {
-                    let opened = udisks
-                        .unlock(&volume, &pass)
-                        .map(|clear| udisks.mount(&clear));
+                    let opened = udisks.unlock(&volume, &pass).map(|clear| {
+                        let wanted = !cancelled.load(Ordering::Relaxed);
+                        (wanted.then(|| udisks.mount(&clear)), clear)
+                    });
                     drop(pass);
                     Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                        ex.unlocked(&volume, &name, opened, ctx)
+                        let wanted = !cancelled.load(Ordering::Relaxed);
+                        match opened {
+                            Ok((Some(at), _)) if wanted => ex.unlocked(&volume, &name, Ok(at), ctx),
+                            Err(e) if wanted => ex.unlocked(&volume, &name, Err(e), ctx),
+                            // The password was typed as the box was cancelled.
+                            Ok((at, clear)) => {
+                                ex.spawn_job(ctx, move || {
+                                    let off = at.map(|at| at.and_then(|_| udisks.unmount(&clear)));
+                                    if let Err(e) = udisks.lock(&volume) {
+                                        log::warn!("locking {volume} again: {e} ({off:?})");
+                                    }
+                                    Box::new(|_, _| Reply::none())
+                                });
+                                Reply::none()
+                            }
+                            Err(_) => Reply::none(),
+                        }
                     })
                 });
                 Reply::redraw()
@@ -276,11 +297,12 @@ impl Explorer {
         opened: Result<Result<std::path::PathBuf, Error>, Error>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let open = matches!(self.dialogs.up(), Some(Dialog::Unlock(u, Unlocks::Drive)) if u.volume == volume);
+        let open = matches!(self.dialogs.up(), Some(Dialog::Unlock(u, Unlocks::Drive(_))) if u.volume == volume);
         match opened {
             Err(e) if e.kind != ErrorKind::Cancelled => {
                 log::info!("unlocking {volume}: {e}");
-                if let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut().filter(|_| open) {
+                if let Some(Dialog::Unlock(u, unlocks)) = self.dialogs.up_mut().filter(|_| open) {
+                    *unlocks = Unlocks::Drive(None);
                     u.fail(&unlock::failure(&e));
                 }
                 Reply::redraw_all()
