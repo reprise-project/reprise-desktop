@@ -321,7 +321,9 @@ no-heic-decoder = To open HEIC pictures, install the libde265 package (libde265-
 read-not-found = The file was not found.
 read-denied = Access is denied.
 read-not-a-file = It is not a file.
-bad-size = Please enter a whole number from 1 to { $max }.
+# Attributes' two fields.
+bad-width = Please enter a width from 1 to { $max }, a whole number.
+bad-height = Please enter a height from 1 to { $max }, a whole number.
 bad-number = Please enter a whole number from { $lo } to { $hi }.
 too-large = The picture would be more than { $max } pixels wide or high.
 resize-too-large = The picture is too large to resize with this filter.
