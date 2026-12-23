@@ -59,6 +59,10 @@ impl MenuTree {
         self.children.get(row)?.as_ref()
     }
 
+    pub fn child_mut(&mut self, row: usize) -> Option<&mut MenuTree> {
+        self.children.get_mut(row)?.as_mut()
+    }
+
     pub fn at(&self, path: &[usize]) -> Option<&MenuTree> {
         match path.split_first() {
             None => Some(self),
