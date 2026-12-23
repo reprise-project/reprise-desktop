@@ -1,5 +1,6 @@
 //! A user timer as the window shows it, and the text of each column.
 
+use crate::units::Schedule;
 use reprisefs::locale;
 use reprisekit::tr;
 
@@ -25,7 +26,8 @@ pub struct Task {
     pub service: String,
     /// The started unit's `Description`, which systemd sets to its name when the file has none.
     pub description: String,
-    /// The timer's `ActiveState` and `UnitFileState`.
+    /// The timer's `ActiveState`, "activating" while its start waits for the desktop, and its
+    /// `UnitFileState`.
     pub timer_state: String,
     pub file_state: String,
     /// The started unit's `ActiveState`; empty when it is not loaded.
@@ -48,11 +50,18 @@ pub struct Task {
     pub file: String,
     /// New Task wrote the timer and its service, so Delete may remove them ([`crate::units::ours`]).
     pub ours: bool,
+    /// `Persistent=`: at its start the timer runs what fell due while it was not started.
+    pub run_missed: bool,
     /// The service runs once per boot: its `ExecStartPre` stamps the run
     /// ([`crate::units::stamp_run`]) and its condition skips the start when the stamp exists.
     pub once_per_boot: bool,
     /// The service's `ConditionResult`: false when its conditions skipped the last start.
     pub condition_met: bool,
+}
+
+/// Whether a timer in this [`Task::timer_state`] runs its unit when it elapses.
+pub fn is_on(state: &str) -> bool {
+    matches!(state, "active" | "activating" | "reloading")
 }
 
 impl Task {
@@ -71,10 +80,7 @@ impl Task {
 
     /// The timer is started, so it runs its unit when it elapses.
     pub fn on(&self) -> bool {
-        matches!(
-            self.timer_state.as_str(),
-            "active" | "activating" | "reloading"
-        )
+        is_on(&self.timer_state)
     }
 
     pub fn running(&self) -> bool {
@@ -100,6 +106,19 @@ impl Task {
             && self.monotonic.is_empty()
             && !self.calendar.is_empty()
             && self.calendar.iter().all(|(_, spec)| !spec.contains('*'))
+    }
+
+    /// Why an edit can not have the task make up a missed run, or no longer; None when it can.
+    pub fn never_late(&self) -> Option<String> {
+        let schedule = match self.settings().as_slice() {
+            [s] if self.ours => Schedule::parse(s),
+            _ => None,
+        };
+        match schedule {
+            Some(s) if s.catches_up() => None,
+            Some(_) => Some(tr!("missed-not-repeating")),
+            None => Some(tr!("missed-not-ours")),
+        }
     }
 
     pub fn status(&self) -> String {

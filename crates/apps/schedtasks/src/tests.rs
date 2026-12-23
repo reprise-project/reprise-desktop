@@ -530,6 +530,92 @@ fn properties_opens_a_sheet_that_closes_with_its_timer() {
 }
 
 #[test]
+fn properties_has_a_task_new_task_made_make_up_missed_runs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folders = units::Folders {
+        own: tmp.path().into(),
+        search: vec![],
+    };
+    let was = units::NewTask {
+        name: "Back up".into(),
+        program: "/bin/sh".into(),
+        args: vec![],
+        schedule: units::Schedule::Daily { at: (3, 0) },
+        run_missed: false,
+    };
+    let timer = units::write(&folders, &was, &[], None).unwrap();
+    let ours = Task {
+        file: tmp.path().join(&timer).to_string_lossy().into_owned(),
+        ..made()
+    };
+    let at_log_on = Task {
+        timer: "reprise-task-log-on.timer".into(),
+        calendar: vec![],
+        monotonic: vec![("OnStartupUSec".into(), 30_000_000)],
+        ..made()
+    };
+    let theirs = Task {
+        run_missed: true,
+        ..backup()
+    };
+    let listed = || Update::Tasks(Ok(vec![at_log_on.clone(), theirs.clone(), ours.clone()]));
+    let mut w = window();
+    w.tell(listed());
+    let missed = |w: &Window| {
+        let page = &w.app.props.as_ref().unwrap().sheet.pages[0];
+        match page.item(props::MISSED).map(|i| &i.control) {
+            Some(Control::Check {
+                checked, enabled, ..
+            }) => (*checked, *enabled),
+            _ => panic!("no check box"),
+        }
+    };
+    for (timer, state) in [
+        (at_log_on.timer.as_str(), (false, false)),
+        (theirs.timer.as_str(), (true, false)),
+        (timer.as_str(), (false, true)),
+    ] {
+        w.pick(timer);
+        w.app.act(Act::Properties);
+        assert_eq!(missed(&w), state, "{timer}");
+    }
+    let lit = |w: &Window| w.app.props.as_ref().unwrap().sheet.apply_lit();
+    let alt = |c: &str| {
+        let Event::Key(mut k) = key(c.as_bytes()[0].into(), Some(c)) else {
+            unreachable!()
+        };
+        k.mods.alt = true;
+        Event::Key(k)
+    };
+    w.app.event(PROPS, alt("m"), &mut ctx());
+    assert_eq!((missed(&w), lit(&w)), ((true, true), true));
+    w.tell(listed());
+    assert!(missed(&w).0, "a read leaves a tick not applied yet");
+    w.app.event(PROPS, alt("a"), &mut ctx());
+    let task = units::NewTask {
+        run_missed: true,
+        ..was.clone()
+    };
+    let (sent, edit) = (w.sent(), Cmd::Edit { timer, was, task });
+    assert_eq!((sent, lit(&w)), (vec![edit], false));
+    w.tell(listed());
+    assert!(
+        !missed(&w).0,
+        "the manager's word when the edit was refused"
+    );
+    std::fs::remove_file(&ours.file).unwrap();
+    w.app.event(PROPS, alt("m"), &mut ctx());
+    w.app.event(PROPS, key(keysym::RETURN, None), &mut ctx());
+    let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
+    assert_eq!(titles, ["Scheduled Tasks"], "the box that says why");
+    assert_eq!(
+        w.sent(),
+        [Cmd::Refresh],
+        "its files are not as New Task wrote them"
+    );
+}
+
+#[test]
 fn the_window_opens_wide_enough_for_every_column() {
     for pct in [100, 200] {
         let theme = reprisekit::theme::Theme::default().with_text_size(pct);
@@ -765,6 +851,7 @@ fn new_task_sends_the_task_and_picks_it_once_listed() {
                 program: "/bin/sh".into(),
                 args: Vec::new(),
                 schedule: units::Schedule::Daily { at: (9, 0) },
+                run_missed: false,
             },
             taken: vec!["backup.timer".into()],
         }]
@@ -930,6 +1017,7 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), "echo hi".into()],
         schedule: units::Schedule::Weekly { day: 2, at: (3, 0) },
+        run_missed: false,
     };
     let timer = units::write(&folders, &task, &[], None).unwrap();
     let mut w = window();
@@ -974,6 +1062,7 @@ fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
         program: "/bin/sh".into(),
         args: Vec::new(),
         schedule: units::Schedule::Hourly,
+        run_missed: false,
     };
     let timer = units::write(&folders, &task, &[], None).unwrap();
     let mut w = window();
@@ -1034,6 +1123,7 @@ fn a_failed_edit_says_whether_the_files_changed() {
         program: "/bin/sh".into(),
         args: Vec::new(),
         schedule: units::Schedule::Hourly,
+        run_missed: false,
     };
     let edit = Cmd::Edit {
         timer: timer.clone(),

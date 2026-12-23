@@ -170,7 +170,10 @@ impl Form {
                         (Some(true), _) => accesskit::Toggled::Mixed,
                         (_, c) => (*c).into(),
                     };
-                    let n = access::toggle(Role::CheckBox, b, l, state, *enabled);
+                    let mut n = access::toggle(Role::CheckBox, b, l, state, *enabled);
+                    if let Some(why) = &it.tip {
+                        n.set_description(why.as_str());
+                    }
                     (tree.push(up, key, renamed(it, n)), None)
                 }
                 Control::Radio {

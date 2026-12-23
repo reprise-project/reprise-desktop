@@ -6,6 +6,7 @@ fn task() -> NewTask {
         program: "/usr/bin/rsync".into(),
         args: vec!["-a".into(), "/home/u/My Photos".into(), "/mnt".into()],
         schedule: Schedule::Daily { at: (9, 5) },
+        run_missed: false,
     }
 }
 
@@ -194,6 +195,54 @@ fn an_at_startup_task_is_skipped_by_its_stamp_and_stamped_before_each_run() {
         )
     );
     assert!(timer.contains("\n[Timer]\nOnStartupSec=30s\n"), "{timer}");
+}
+
+#[test]
+fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_desktop() {
+    let t = NewTask {
+        run_missed: true,
+        ..task()
+    };
+    let (service, timer) = texts(&t, Some(Path::new(NOTIFIER))).unwrap();
+    let wait = "reprise-tasks-wait.service";
+    let want = format!(
+        "\nDefaultDependencies=no\nConflicts=shutdown.target\nBefore=shutdown.target\n\
+         Wants={wait}\nAfter={wait}\n\n\
+         [Timer]\nOnCalendar=*-*-* 09:05:00\nPersistent=true\n\n[Install]\n"
+    );
+    assert!(timer.contains(&want), "{timer}");
+    let (plain, _) = texts(&task(), Some(Path::new(NOTIFIER))).unwrap();
+    assert_eq!(service, plain);
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/systemd");
+    let shipped = std::fs::read_to_string(shipped.join(wait)).unwrap();
+    let runs = format!("ExecStart=reprise-schedtasks {AFTER_LOG_ON}");
+    for line in ["Type=oneshot", "RemainAfterExit=yes", &runs] {
+        assert!(shipped.lines().any(|l| l == line), "{line}: {shipped}");
+    }
+    let once = Schedule::Once {
+        date: (2027, 1, 2),
+        at: (8, 30),
+    };
+    for schedule in [once, Schedule::AtLogOn, Schedule::AtStartup] {
+        let [plain, ticked] = [false, true].map(|run_missed| NewTask {
+            schedule,
+            run_missed,
+            ..task()
+        });
+        let texts = |t| texts(t, Some(Path::new(NOTIFIER)));
+        assert_eq!(texts(&ticked), texts(&plain), "{schedule:?}");
+    }
+}
+
+#[test]
+fn a_managers_age_is_read_past_an_odd_command_name() {
+    let stat = "812 (sys (te) md) S 1 812 812 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 1 0 2500 9 9";
+    let secs = Duration::from_secs;
+    assert_eq!(age(stat, 100, secs(40)), Some(secs(15)));
+    assert_eq!(age(stat, 100, secs(20)), Some(secs(0)));
+    for (stat, ticks) in [("", 100), ("812 (systemd) S 1", 100), (stat, 0)] {
+        assert_eq!(age(stat, ticks, secs(40)), None);
+    }
 }
 
 #[test]
@@ -649,11 +698,12 @@ fn a_pair_new_task_wrote_reads_back_as_its_task() {
         },
         Schedule::AtLogOn,
     ];
-    for schedule in schedules {
+    for (schedule, run_missed) in schedules.into_iter().flat_map(|s| [(s, false), (s, true)]) {
         let t = NewTask {
             name: "100% \"done\"".into(),
             args: args(&["-c", "echo \"%h\" \\ 'x'", ""]),
             schedule,
+            run_missed: run_missed && schedule.catches_up(),
             ..task()
         };
         for notifier in [None, Some(Path::new("/usr/bin/reprise-schedtasks"))] {
@@ -685,6 +735,14 @@ fn a_pair_changed_by_hand_does_not_read_as_a_task() {
         (
             service.clone(),
             timer.replace("OnCalendar=*-*-* 09:05:00", "OnStartupSec=1min"),
+        ),
+        (
+            service.clone(),
+            timer.replace("\nOnCalendar", "\nPersistent=true\nOnCalendar"),
+        ),
+        (
+            service.clone(),
+            timer.replace("*-*-* 09:05:00\n", "2027-01-02 09:05:00\nPersistent=true\n"),
         ),
     ] {
         assert_eq!(parse(&service, &timer), None, "{service}{timer}");

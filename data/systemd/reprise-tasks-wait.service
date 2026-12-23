@@ -1,0 +1,7 @@
+[Unit]
+Description=Holds missed scheduled tasks back until the desktop is up
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=reprise-schedtasks --after-log-on

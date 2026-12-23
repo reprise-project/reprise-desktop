@@ -1,5 +1,5 @@
-//! A task's Properties: its schedule, runs, command and files, read only. The sheet follows the
-//! timer while it is open.
+//! A task's Properties: its schedule, runs, command and files, read only, and whether it makes up
+//! missed runs. The sheet follows the timer while it is open.
 
 use crate::model::Task;
 use reprisekit::controls::form::{Control, Form, Item};
@@ -25,6 +25,7 @@ const STATUS: &str = "status";
 const RUNS: &str = "runs";
 const COMMAND: &str = "command";
 const FILE: &str = "file";
+pub const MISSED: &str = "missed";
 
 /// The rows under the name, each a label and its value: (value id, label).
 fn rows() -> [(&'static str, String); 6] {
@@ -64,6 +65,7 @@ fn page(icon: Option<Canvas>) -> Form {
         Item::edit(COMMAND, Rect::new(VALUE_X, 274, VALUE_W, 21), "", true).read_only(),
         Item::label_at("file_label", LABEL_X, 304, 90, &tr!("props-file")),
         Item::edit(FILE, Rect::new(VALUE_X, 300, VALUE_W, 21), "", true).read_only(),
+        Item::check(MISSED, LABEL_X, 334, &tr!("run-missed")),
     ]);
     Form::new(items)
 }
@@ -86,6 +88,8 @@ pub struct Props {
     pub timer: String,
     pub sheet: PropSheet,
     name: String,
+    /// What the check box held when it last followed the timer or was applied.
+    run_missed: bool,
 }
 
 impl Props {
@@ -98,6 +102,7 @@ impl Props {
             timer: t.timer.clone(),
             sheet,
             name: String::new(),
+            run_missed: false,
         };
         p.refresh(t, is_12h);
         p
@@ -121,11 +126,39 @@ impl Props {
         page.set_text(RUNS, &t.service);
         set_field(page, COMMAND, t.command.lines().next().unwrap_or_default());
         set_field(page, FILE, &t.file);
+        let why = t.never_late();
+        page.set_enabled(MISSED, why.is_none());
+        if let Some(item) = page.item_mut(MISSED) {
+            item.tip = why;
+        }
+        if t.run_missed != self.run_missed {
+            page.set_check(MISSED, t.run_missed);
+            self.run_missed = t.run_missed;
+        }
+        self.light_apply();
     }
 
-    /// Whether `ev` closes the sheet: OK, Cancel or Escape. Apply stays greyed.
-    pub fn closes(ev: &propsheet::Event) -> bool {
-        matches!(ev, propsheet::Event::Ok | propsheet::Event::Cancel)
+    /// The check box as changed and not applied yet.
+    fn change(&self) -> Option<bool> {
+        let ticked = self.sheet.pages[0].checked(MISSED);
+        ticked.filter(|on| *on != self.run_missed)
+    }
+
+    fn light_apply(&mut self) {
+        self.sheet.set_apply_enabled(self.change().is_some());
+    }
+
+    /// Takes `ev`: whether it closes the sheet (OK, Cancel, Escape), and what the check box is to
+    /// be when OK or Apply changes it.
+    pub fn take(&mut self, ev: &propsheet::Event) -> (bool, Option<bool>) {
+        let applies = matches!(ev, propsheet::Event::Ok | propsheet::Event::Apply);
+        let change = self.change().filter(|_| applies);
+        if let Some(on) = change {
+            self.run_missed = on;
+        }
+        self.light_apply();
+        let closes = matches!(ev, propsheet::Event::Ok | propsheet::Event::Cancel);
+        (closes, change)
     }
 }
 
@@ -186,6 +219,37 @@ mod tests {
             "the first command line"
         );
         assert_eq!(text(&p, FILE), "/home/u/.config/systemd/user/backup.timer");
+    }
+
+    #[test]
+    fn the_greyed_box_says_why() {
+        let why = |ours, settings: &[&str]| {
+            let calendar = settings
+                .iter()
+                .map(|s| ("OnCalendar".into(), s.to_string()));
+            let t = Task {
+                ours,
+                calendar: calendar.collect(),
+                ..sample()
+            };
+            let p = Props::new(&t, None, false);
+            let item = p.sheet.pages[0].item(MISSED).unwrap();
+            let Control::Check { enabled, .. } = item.control else {
+                panic!("no check box");
+            };
+            assert_eq!(enabled, item.tip.is_none());
+            item.tip.clone().unwrap_or_default()
+        };
+        let (daily, once) = ("*-*-* 03:00:00", "2027-01-02 03:00:00");
+        let not_ours =
+            "Only tasks made with New Task, and not changed elsewhere, can be run later.";
+        assert_eq!(why(true, &[daily]), "");
+        assert_eq!(why(false, &[daily]), not_ours);
+        assert_eq!(why(true, &[daily, once]), not_ours, "changed by hand");
+        assert_eq!(
+            why(true, &[once]),
+            "Tasks that run once or at log on are not run later."
+        );
     }
 
     #[test]
