@@ -321,20 +321,17 @@ fn middle_cut(link: &str) -> String {
     format!("{start}...{end}")
 }
 
-/// The host the link `uri` leads to, as a browser reads it: past a user name and its `@`, before a
-/// port, with `\` for `/` and any number of slashes where the scheme is a web address's, tabs and
-/// line breaks dropped. None for a link that names none, as `mailto:`.
+const WEB_SCHEMES: [&str; 5] = ["http", "https", "ws", "wss", "ftp"];
+
+/// The host the web address `uri` leads to, as a browser reads it: past a user name and its `@`,
+/// before a port, with `\` for `/` and any number of slashes, tabs and line breaks dropped. None for
+/// another scheme's link, whose first part is no host (`steam://run/440`).
 fn uri_host(uri: &str) -> Option<String> {
     let uri = uri.replace(['\t', '\n', '\r'], "");
     let (scheme, rest) = uri.trim().split_once(':')?;
-    let web = ["http", "https", "ws", "wss", "ftp"]
-        .iter()
-        .any(|s| scheme.eq_ignore_ascii_case(s));
-    let (rest, ends): (_, &[char]) = match web {
-        true => (rest.trim_start_matches(['/', '\\']), &['/', '\\', '?', '#']),
-        false => (rest.strip_prefix("//")?, &['/', '?', '#']),
-    };
-    let authority = rest.split(ends).next()?;
+    (WEB_SCHEMES.iter()).find(|s| scheme.eq_ignore_ascii_case(s))?;
+    let rest = rest.trim_start_matches(['/', '\\']);
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     let host = authority.rsplit('@').next()?;
     let port = host.rfind(':').filter(|&i| {
         let digits = host[i + 1..].bytes().all(|b| b.is_ascii_digit());
@@ -546,7 +543,10 @@ mod tests {
             ("ht\ntps://evil\t.example", "evil.example"),
             ("http://[::1]:80/", "[::1]"),
             ("http://[::1]/", "[::1]"),
-            ("snap://openscad?channel=edge", "openscad"),
+            ("FTP://files.example/pub", "files.example"),
+            ("snap://openscad?channel=edge", ""),
+            ("steam://run/440", ""),
+            ("vscode://file/srv/a.rs", ""),
             ("mailto:someone@example.org", ""),
         ] {
             assert_eq!(host(uri), shown, "{uri}");

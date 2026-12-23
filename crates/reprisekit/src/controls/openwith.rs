@@ -274,14 +274,20 @@ pub fn icon_name(row: &Row<Program>) -> Option<&str> {
     }
 }
 
-/// `host` cut from its start to `width` px: whose it is stands at its end.
+/// The most characters a host name has (RFC 1035).
+const HOST_CHARS: usize = 253;
+
+/// `host` cut from its start to `width` px: whose it is stands at its end. Only its last
+/// [`HOST_CHARS`] are fitted, since a program can hand over one of any length.
 fn keep_end(text: &TextRenderer, host: &str, width: i32, px: u32) -> String {
     let fits = |t: &str| text.measure(t, false, px) <= width;
-    if fits(host) {
+    let last = host.char_indices().rev().take(HOST_CHARS).last();
+    let from = last.map_or(0, |(i, _)| i);
+    if from == 0 && fits(host) {
         return host.into();
     }
-    (host.char_indices().skip(1))
-        .map(|(i, _)| format!("...{}", &host[i..]))
+    (host[from..].char_indices().skip(usize::from(from == 0)))
+        .map(|(i, _)| format!("...{}", &host[from + i..]))
         .find(|t| fits(t))
         .unwrap_or_default()
 }
@@ -1254,6 +1260,9 @@ mod tests {
             "{cut}"
         );
         assert!(text.measure(&cut, false, px) <= 200);
+        let huge = format!("{}evil.example", "i".repeat(4_000_000));
+        let cut = keep_end(&text, &huge, i32::MAX, px);
+        assert_eq!(cut.len(), "...".len() + HOST_CHARS);
         assert_eq!(
             lay(&long, Target::File).file,
             FILE_AT,

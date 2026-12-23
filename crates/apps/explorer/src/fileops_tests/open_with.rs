@@ -1819,6 +1819,40 @@ fn a_list_written_after_the_clock_stepped_back_stays_and_the_old_single_list_goe
 }
 
 #[test]
+fn a_sheet_open_before_the_lists_names_the_program_kept_for_its_ending() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let list = home.path().join("config/mimeapps.list");
+    let text = "[Default Applications]\napplication/x-extension-zzq=mail.desktop\n";
+    std::fs::write(&list, text).expect("write the list");
+    let file = home.path().join("a.zzq");
+    std::fs::write(&file, "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![app("Mail", "mail", &[])].into();
+    let (hold, held) = std::sync::mpsc::channel::<()>();
+    ex.defaults_read = Some(repriseapp::listjob::Job::spawn(None, move || {
+        let _ = held.recv();
+        reprisefs::props::Defaults::read()
+    }));
+    ex.defaults_landed = false;
+    ex.open_properties(&file, "a.zzq", "a.zzq", &mut ctx);
+    let named = |ex: &Explorer| ex.props.as_ref().and_then(|p| p.info.opens_with.clone());
+    let mut wait = |ex: &mut Explorer, want: &str| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while named(ex).as_deref() != Some(want) {
+            assert!(std::time::Instant::now() < until, "never {want:?}");
+            ex.wake(&mut ctx);
+            std::thread::yield_now();
+        }
+    };
+    wait(&mut ex, "");
+    drop(hold);
+    wait(&mut ex, "Mail");
+}
+
+#[test]
 fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_gone() {
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
