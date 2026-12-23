@@ -197,16 +197,18 @@ fn watched() -> Vec<Want> {
 /// that stopped answering holds the job, never the loop.
 fn sync_with<F>(state: &mut State, find: F)
 where
-    F: FnOnce() -> Vec<Want> + Send + 'static,
+    F: Fn() -> Vec<Want> + Send + 'static,
 {
     let Some(job) = state.apps_watch.watch.start() else {
         return;
     };
     state.spawn_fs_job(move || {
-        let want = find();
-        let added = job.adder.run(&want);
+        let (want, added) = job.adder.run_tree(find);
         Box::new(move |state: &mut State| {
             if state.apps_watch.watch.landed(&want, added) {
+                if state.apps_watch.watch.hit_pending() {
+                    arm(state);
+                }
                 sync(state);
             } else if std::mem::take(&mut state.apps_watch.scan_again) {
                 rescan(state);
@@ -215,7 +217,8 @@ where
     });
 }
 
-fn arm(state: &mut State) {
+/// Scans once the applications directories have been quiet for [`SETTLE`].
+pub(crate) fn arm(state: &mut State) {
     if let Some(t) = state.apps_watch.settle.take() {
         state.handle.remove(t);
     }
@@ -517,6 +520,156 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Wine makes its folders one below the other while the sync looks for them.
+    #[test]
+    fn a_folder_made_after_its_parent_was_listed_is_watched() {
+        let root = crate::harness::scratch().join("appindex-gap/applications");
+        let deep = root.join("wine/Programs/Npp");
+        std::fs::create_dir_all(root.join("wine")).unwrap();
+        let mut h = crate::harness::Harness::new();
+        h.state.apps_watch.watch.watch = Some(DirWatch::new().unwrap());
+        let (dirs, made) = ([root.clone()], deep.clone());
+        sync_with(&mut h.state, move || {
+            let want = wants(&dirs);
+            std::fs::create_dir_all(&made).unwrap();
+            want
+        });
+        let watch = h.state.apps_watch.watch.watch.as_mut().unwrap();
+        watch.drain();
+        std::fs::write(deep.join("Npp.desktop"), "").unwrap();
+        assert!(watch.drain(), "the entry written");
+        std::fs::remove_file(deep.join("Npp.desktop")).unwrap();
+        assert!(watch.drain(), "the entry deleted");
+    }
+
+    #[test]
+    fn a_folder_tree_that_went_and_came_again_is_watched_anew() {
+        let base = crate::harness::scratch().join("appindex-again");
+        let root = base.join("applications");
+        let (top, deep) = (root.join("wine"), root.join("wine/Programs/Npp"));
+        std::fs::create_dir_all(&deep).unwrap();
+        let mut w = DirWatch::new().unwrap();
+        let dirs = [root.clone()];
+        w.sync(&wants(&dirs));
+
+        let ways: [(&str, &dyn Fn() -> std::io::Result<()>); 4] = [
+            ("the folder deleted", &|| std::fs::remove_dir_all(&deep)),
+            ("the tree deleted", &|| std::fs::remove_dir_all(&top)),
+            ("the tree moved away", &|| {
+                std::fs::rename(&top, base.join("bin"))
+            }),
+            ("the applications folder moved away", &|| {
+                std::fs::rename(&root, base.join("old"))
+            }),
+        ];
+        let mut missed = Vec::new();
+        for (how, leave) in ways {
+            // Held open, a folder reports its own deletion only once it is closed.
+            let _open = std::fs::File::open(&deep).unwrap();
+            leave().unwrap();
+            std::fs::create_dir_all(&deep).unwrap();
+            assert!(w.drain(), "{how}");
+            w.sync(&wants(&dirs));
+            w.drain();
+            let entry = deep.join("Npp.desktop");
+            std::fs::write(&entry, "").unwrap();
+            if !w.drain() {
+                missed.push((how, "an entry written"));
+            }
+            std::fs::remove_file(&entry).unwrap();
+            if !w.drain() {
+                missed.push((how, "an entry deleted"));
+            }
+        }
+        assert_eq!(missed, [], "in the folder made again");
+    }
+
+    #[test]
+    fn an_entry_that_goes_before_the_first_sync_lands_is_scanned_for() {
+        let root = crate::harness::scratch().join("appindex-first/applications");
+        std::fs::create_dir_all(&root).unwrap();
+        let entry = root.join("Npp.desktop");
+        std::fs::write(&entry, "").unwrap();
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.apps_watch.watch.watch = Some(DirWatch::new().unwrap());
+        let (went, gone) = std::sync::mpsc::channel();
+        let (land, held) = std::sync::mpsc::channel::<()>();
+        let (dirs, looks) = ([root], std::cell::Cell::new(0));
+        sync_with(&mut h.state, move || {
+            looks.set(looks.get() + 1);
+            if looks.get() == 2 {
+                std::fs::remove_file(&entry).unwrap();
+                went.send(()).unwrap();
+                let _ = held.recv();
+            }
+            wants(&dirs)
+        });
+        gone.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(!h.state.apps_watch.watch.drain(), "no watch is taken in");
+        drop(land);
+        h.until("a scan is due", |s| {
+            s.apps_watch.settle.is_some() || s.apps_watch.scanning
+        });
+    }
+
+    #[test]
+    fn entries_three_folders_down_leave_the_index_each_time_they_go() {
+        let apps = reprisexdg::data_home()
+            .expect("a data home")
+            .join("applications");
+        let top = apps.join("wine-again");
+        let deep = top.join("Programs/Npp");
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        setup(&mut h.state);
+        h.until("the watch is synced", |s| !s.apps_watch.watch.syncing());
+        let indexed =
+            |s: &State| (s.app_index.iter()).any(|a| a.id.as_str().starts_with("wine-again-"));
+        for round in ["the first time", "made again"] {
+            std::fs::create_dir_all(&deep).unwrap();
+            let text = "[Desktop Entry]\nType=Application\nName=Npp\nExec=true\n";
+            std::fs::write(deep.join("Npp.desktop"), text).unwrap();
+            h.until(&format!("{round}: indexed"), indexed);
+            std::fs::remove_file(deep.join("Npp.desktop")).unwrap();
+            h.until(&format!("{round}: the entry gone"), |s| !indexed(s));
+            std::fs::write(deep.join("Npp.desktop"), text).unwrap();
+            h.until(&format!("{round}: indexed again"), indexed);
+            std::fs::remove_dir_all(&top).unwrap();
+            h.until(&format!("{round}: the folders gone"), |s| !indexed(s));
+        }
+    }
+
+    #[test]
+    fn removing_an_entry_that_is_gone_already_scans_again() {
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let id = "wine-Programs-Gone-Gone.desktop".parse().unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=Gone\nExec=true\n";
+        let app = reprisefs::apps::parse_desktop(text, &id).unwrap();
+        let file = crate::harness::scratch().join("appindex-gone/Gone.desktop");
+        let left = reprisefs::wine::Leftover {
+            name: "Gone".into(),
+            file: file.clone(),
+        };
+        let ways: [fn(&mut State, reprisefs::wine::Leftover); 2] = [
+            |s, left| s.recycle_leftovers(vec![left]),
+            |s, left| s.recycle_icon(left.file),
+        ];
+        for remove in ways {
+            h.state.app_index = vec![app.clone()];
+            remove(&mut h.state, left.clone());
+            h.until("the entry left the index", |s| {
+                !s.app_index.iter().any(|a| a.id == id)
+            });
+            assert!(h.state.dialogs.views.is_empty(), "nothing more is asked");
+        }
+        let link = crate::harness::scratch().join("appindex-dead-link.desktop");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let gone = crate::desktopview::entry_gone;
+        assert!(gone(&file) && !gone(&link), "a dead link goes to the bin");
+    }
+
     /// The directory lookups behind a sync stand in for a stat on a mount that stopped
     /// answering: the loop turns while they hang, and the watch lands once they answer.
     #[test]
@@ -546,7 +699,7 @@ mod tests {
         );
         h.state.apps_watch.scan_again = false;
 
-        answer.send(()).unwrap();
+        drop(answer);
         let end = std::time::Instant::now() + Duration::from_secs(5);
         while h.state.apps_watch.watch.syncing() && std::time::Instant::now() < end {
             h.run_for(10);

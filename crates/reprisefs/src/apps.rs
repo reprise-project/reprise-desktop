@@ -2432,6 +2432,10 @@ pub fn program_id(apps_dirs: &[PathBuf], program: &Path) -> Option<DesktopId> {
 /// Folder levels below an applications directory that [`scan`] reads.
 const MAX_DEPTH: usize = 8;
 
+/// The most folders of one applications directory [`entry_folders`] names, as each takes one of the
+/// user's inotify watches.
+const MAX_WATCHED: usize = 256;
+
 /// The file of desktop-file id `id` in [`default_dirs`], as [`find_file_in`].
 pub fn find_file(id: &DesktopId) -> Option<PathBuf> {
     find_file_in(&default_dirs(), id)
@@ -2457,14 +2461,17 @@ pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
     })
 }
 
-/// `dir` and its folders down to [`MAX_DEPTH`], the ones the app index watches. None below a
-/// link, as adding a watch through a mount that stopped answering blocks: [`linked`] lists those
-/// folders again instead.
+/// `dir` and its folders down to [`MAX_DEPTH`], at most [`MAX_WATCHED`] with the upper ones first:
+/// the ones the app index watches. None below a link, as adding a watch through a mount that stopped answering
+/// blocks: [`linked`] lists those folders again instead.
 pub fn entry_folders(dir: &Path) -> Vec<PathBuf> {
-    (walk(dir).into_iter())
+    let mut folders: Vec<PathBuf> = (walk(dir).into_iter())
         .filter(|f| !f.linked)
         .map(|f| f.path)
-        .collect()
+        .collect();
+    folders.sort_by_key(|f| f.components().count());
+    folders.truncate(MAX_WATCHED);
+    folders
 }
 
 struct Folder {
