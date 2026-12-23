@@ -2975,7 +2975,7 @@ pub use trust::{
     Allowed, NoKey, allow_failed_why, allow_shown, allow_written, key_cached, looks_allowed,
     read_trusted, read_trusted_cached, warm_key,
 };
-pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written};
+pub(crate) use trust::{TRUST_XATTR, carry_trust, mark_written, note_mac};
 #[cfg(test)]
 pub(crate) use trust::{is_trusted, set_trusted};
 
