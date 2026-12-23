@@ -4,10 +4,10 @@ use super::{
     ADVANCED, ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE,
     CHECK_DY, CHECK_PITCH, CHECK_X, CHOICE_NOTES, COUNT, Choice, ChoiceFacts, EXECUTABLE,
     Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
-    HIDDEN_NOTE, HOME_ROWS, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS,
-    ROW_BUTTON_DY, ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT,
-    SEP_TO_ROW, SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check_enabled,
-    name_edit, sep, tick,
+    HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS, ROW_BUTTON_DY,
+    ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW,
+    SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check_enabled, name_edit,
+    sep, tick,
 };
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
 use crate::controls::form::{Control, Form, Item};
@@ -182,7 +182,7 @@ const CHOICE_PITCH: i32 = 25;
 /// A choice's label stands this far under the top of its field.
 const CHOICE_DY: i32 = 4;
 const CHOICE_IDS: [&str; 2] = [ALLOW_GROUP, ALLOW_OTHERS];
-const V_HOME: &str = "v_home";
+const V_FOLDER: &str = "v_folder";
 const V_NOTES: [&str; CHOICE_NOTES] = ["v_note0", "v_note1"];
 const V_OWNER: &str = "v_owner";
 pub(super) const V_RIGHTS: [&str; RIGHTS] = [
@@ -220,9 +220,9 @@ pub fn set_inside(page: &mut Form, live: bool) {
     }
 }
 
-/// Puts `lines`, what the General `page` says of the home folder's hidden items, in their place.
-pub fn set_home(page: &mut Form, lines: &[String]) {
-    page.set_lines(V_HOME, lines);
+/// Puts `lines` in the place of the General `page`'s [`super::FolderNote`].
+pub fn set_folder_note(page: &mut Form, lines: &[String]) {
+    page.set_lines(V_FOLDER, lines);
 }
 
 /// The choices' fields beside their labels, whose first stands at `y`; where the next line goes.
@@ -361,10 +361,10 @@ pub fn general_page(
                         items.push(check_enabled(ALLOW_INSIDE, x, y, &label, off, live));
                         y += 2 * CHOICE_DY;
                     }
-                    if let Some(lines) = &choices.home {
-                        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-                        let rect = Rect::new(x, y + LINE_H, w, HOME_ROWS * LINE_H);
-                        items.push(Item::lines(V_HOME, rect, &lines));
+                    if let Some(note) = &choices.folder {
+                        let lines: Vec<&str> = note.lines.iter().map(String::as_str).collect();
+                        let rect = Rect::new(x, y + LINE_H, w, note.rows * LINE_H);
+                        items.push(Item::lines(V_FOLDER, rect, &lines));
                         y += rect.height;
                     }
                     for (id, (note, keep)) in V_NOTES.into_iter().zip(&choices.notes) {

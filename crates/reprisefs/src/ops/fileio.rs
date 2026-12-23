@@ -1467,6 +1467,12 @@ fn copy_xattrs_from(src: XattrSource, to: &std::fs::File, from_file: Option<&std
         }
         let value = read_sized(|buf, len| src.get(&name, buf.cast(), len));
         let Some(value) = value else { continue };
+        let default_acl = name.as_c_str() == c"system.posix_acl_default";
+        let value = match default_acl {
+            true => crate::rights::for_a_copy(value, umask()),
+            false => Some(value),
+        };
+        let Some(value) = value else { continue };
         // SAFETY: the fd is open, `name` is NUL-terminated and `value`
         // is readable for its length.
         unsafe {

@@ -5,6 +5,7 @@
 //! Each write goes to a descriptor whose owner, kind and mount were read from that descriptor, so a
 //! name another person swaps in the meantime leads nowhere else.
 
+use super::passing::{self, ForNew, Passed, Stand};
 use super::{Account, Names, file_words, folder_words, shown};
 use crate::listing::{LINK_WAIT, follow_links};
 use crate::ops::{ByReason, LeftOut, Mount, OPEN_LEVELS, Reason, at, entries_at, on_a_line};
@@ -24,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-const MODE: u32 = 0o7777;
+pub(super) const MODE: u32 = 0o7777;
 
 /// What the group or everyone else may do. In a folder, Open lists and enters it and Change also
 /// adds and deletes items.
@@ -83,6 +84,25 @@ impl Change {
         new
     }
 
+    /// What a folder is to pass on with it: `mode` is the folder's with it, `now` what it passes on
+    /// and `umask` what settles the rights of new items without that. A picked choice goes to new
+    /// items as the folder has it, and the other's keep what they get today. None where the umask
+    /// gives as much.
+    fn passes(self, mode: u32, now: Option<Passed>, umask: u32) -> Option<Passed> {
+        let by_umask = Passed::by_umask(umask);
+        let class = |access: Option<Access>, shift: u32, now: Option<u8>, by_umask: u8| {
+            let own = (mode >> shift & 7) as u8;
+            match (access, now) {
+                (Some(_), _) => (own, own & !by_umask != 0),
+                (None, Some(now)) => (now, now != by_umask),
+                (None, None) => (by_umask, false),
+            }
+        };
+        let (group, one) = class(self.group, 3, now.map(|p| p.group), by_umask.group);
+        let (others, other) = class(self.others, 0, now.map(|p| p.others), by_umask.others);
+        (one || other).then_some(Passed { group, others })
+    }
+
     /// Whether it may let somebody do more than before: "Can open" does on a closed item.
     fn gives(self) -> bool {
         let gives = |a| matches!(a, Some(Access::Open | Access::Change));
@@ -109,6 +129,7 @@ pub struct Picked {
     items: Arc<HashSet<FileId>>,
     /// Read when the first of them is written, for all of them.
     stays: Arc<OnceLock<Stays>>,
+    umask: u32,
 }
 
 impl Picked {
@@ -256,6 +277,7 @@ struct Item {
     /// What its ACL gives the group, under the mask the mode's group bits then are; all three bits
     /// without one.
     group: u32,
+    for_new: ForNew,
 }
 
 impl Item {
@@ -295,6 +317,7 @@ pub struct Choices {
     home: bool,
     /// The folders above that keep people out, by name.
     closed: Vec<(String, Out)>,
+    umask: u32,
 }
 
 impl Choices {
@@ -319,6 +342,10 @@ impl Choices {
                 mode,
                 back: crate::readonly::gives_back(path),
                 group: acl.and_then(super::group_entry).map_or(7, u32::from),
+                for_new: match meta.is_dir() {
+                    true => ForNew::read(path),
+                    false => ForNew::Umask,
+                },
             }],
             ids: Arc::new([(meta.dev(), meta.ino())].into()),
             group: Some(meta.gid()),
@@ -326,6 +353,7 @@ impl Choices {
             fixed,
             home: home && meta.is_dir(),
             closed: closed_above(path, meta.gid()),
+            umask: crate::ops::umask(),
         }
     }
 
@@ -353,6 +381,7 @@ impl Choices {
             inside,
             items: self.ids.clone(),
             stays: Arc::default(),
+            umask: self.umask,
         }
     }
 
@@ -415,8 +444,91 @@ impl Choices {
     /// with `change` picked: that they get nothing, and that others can then reach some.
     pub fn home(&self, change: Change) -> Option<Vec<String>> {
         let opens = change.gives().then(|| tr!("rights-home-opens"));
-        (self.home && self.fixed.is_none())
-            .then(|| [tr!("rights-home")].into_iter().chain(opens).collect())
+        let passed = self.passed_inside(change).then(|| tr!("rights-home-new"));
+        let lines = [Some(tr!("rights-home")), opens, passed];
+        (self.home && self.fixed.is_none()).then(|| lines.into_iter().flatten().collect())
+    }
+
+    /// Whether the folders inside pass `change` on where it goes for them too.
+    fn passed_inside(&self, change: Change) -> bool {
+        let folder = change.applied(libc::S_IFDIR | 0o700);
+        change.passes(folder, None, self.umask).is_some()
+    }
+
+    /// Whether [`Choices::home`] may say more once a choice offered here is picked, for the room it
+    /// takes: that the folders inside pass it on.
+    pub fn home_may_pass(&self) -> bool {
+        self.offered().iter().any(|a| {
+            self.passed_inside(Change {
+                group: Some(*a),
+                others: Some(*a),
+            })
+        })
+    }
+
+    /// Whether `access`, picked for the group (`k` 0) or everyone else (1) of folders that show it
+    /// already, would yet change what these pass on.
+    pub fn renews(&self, k: usize, access: Access) -> bool {
+        let mut change = Change::default();
+        *[&mut change.group, &mut change.others][k] = Some(access);
+        !self.home
+            && self.folders().any(|i| match i.for_new {
+                ForNew::Umask | ForNew::Passed(_) => {
+                    let now = i.for_new.passed();
+                    change.passes(change.applied(i.mode), now, self.umask) != now
+                }
+                ForNew::OwnRules | ForNew::NoDrive => false,
+            })
+    }
+
+    fn folders(&self) -> impl Iterator<Item = &Item> {
+        (self.items.iter()).filter(|i| i.mode & libc::S_IFMT == libc::S_IFDIR)
+    }
+
+    /// What the page says of the files and folders made later in the folders among the items, with
+    /// `change` picked and Read-only at `read_only` where that moved. None without a folder, and for
+    /// the home folder, whose new items a choice never reaches.
+    pub fn new_items(&self, change: Change, read_only: Option<bool>) -> Option<String> {
+        if self.home || self.fixed.is_some() || !self.has_folder() {
+            return None;
+        }
+        let mut says = [false; 6];
+        for i in self.folders() {
+            let mode = change.applied(i.with(read_only));
+            let now = i.for_new.passed();
+            let then = change.passes(mode, now, self.umask);
+            let by_umask = Passed::by_umask(self.umask);
+            let ends = now.is_some_and(|now| now.exceeds(then.unwrap_or(by_umask)));
+            let gets = match i.for_new {
+                ForNew::NoDrive => by_umask,
+                _ => then.unwrap_or(by_umask),
+            };
+            // Whom the folder itself keeps out has no use for what is in it.
+            let of = [(mode >> 3, gets.group), (mode, gets.others)]
+                .map(|(own, gets)| ((own & 7) as u8, gets))
+                .into_iter()
+                .filter(|(own, _)| own & 1 != 0);
+            let less = of.clone().any(|(own, gets)| own & !gets != 0);
+            let more = then.is_some() && of.clone().any(|(own, gets)| gets & !own & 2 != 0);
+            match i.for_new {
+                ForNew::OwnRules => says[0] = true,
+                ForNew::NoDrive => says[1] |= less,
+                _ if ends => says[2] = true,
+                _ if more => says[3] = true,
+                _ if less => says[4] = true,
+                _ => says[5] |= then.is_some(),
+            }
+        }
+        let text = match says.iter().position(|s| *s) {
+            Some(0) => tr!("rights-new-own-rules"),
+            Some(1) => tr!("rights-new-drive"),
+            Some(2) => tr!("rights-new-end"),
+            Some(3) => tr!("rights-new-more"),
+            Some(4) => tr!("rights-new-not-yet"),
+            Some(_) => tr!("rights-new-passed"),
+            None => String::new(),
+        };
+        Some(text)
     }
 
     /// The lines under the choices, with their kept bytes ([`super::Rights::owner`]): why one is
@@ -539,6 +651,8 @@ pub enum Kept {
     /// It has another name, which may be [`Kept::Hidden`].
     LinkedMaybeHidden,
     SetGroup,
+    /// Its default ACL is not one that a choice wrote, and stays. The rest of it changed.
+    OwnRulesForNew,
     Failed(String),
 }
 
@@ -554,6 +668,7 @@ impl Kept {
             Kept::Linked => tr!("rights-kept-linked"),
             Kept::LinkedMaybeHidden => tr!("rights-kept-linked-maybe-hidden"),
             Kept::SetGroup => tr!("rights-kept-set-group"),
+            Kept::OwnRulesForNew => tr!("rights-kept-new"),
             Kept::Failed(why) => why.clone(),
         }
     }
@@ -565,12 +680,13 @@ struct Held {
     /// Leads to what `file` holds: an `O_PATH` descriptor takes no `fchmod`.
     at: PathBuf,
     st: libc::stat,
+    for_new: ForNew,
 }
 
 /// What a change makes of an item.
 #[derive(Clone, Copy)]
 struct Wanted {
-    mode: u32,
+    stand: Stand,
     /// The write bits its Read-only note loses.
     unnoted: u32,
 }
@@ -579,8 +695,17 @@ impl Held {
     fn new(fd: OwnedFd) -> io::Result<Held> {
         let at = PathBuf::from(format!("/proc/self/fd/{}", fd.as_raw_fd()));
         let st = at::stat_fd(fd.as_fd())?;
+        let for_new = match st.st_mode & libc::S_IFMT {
+            libc::S_IFDIR => ForNew::read(&at),
+            _ => ForNew::Umask,
+        };
         let file = fd.into();
-        Ok(Held { file, at, st })
+        Ok(Held {
+            file,
+            at,
+            st,
+            for_new,
+        })
     }
 
     fn open(dir: BorrowedFd, name: &CStr) -> io::Result<Held> {
@@ -607,23 +732,50 @@ impl Held {
         self.st.st_mode & MODE
     }
 
-    fn write(&mut self, to: Wanted) -> io::Result<()> {
-        let wrote = crate::readonly::change_mode(&self.file, &self.at, to.mode, to.unnoted);
-        self.st = at::stat_fd(self.file.as_fd())?;
-        wrote?;
-        match self.mode() == to.mode {
-            true => Ok(()),
-            false => Err(io::Error::other(tr!("rights-drive"))),
+    fn stand(&self) -> Stand {
+        Stand {
+            mode: self.mode(),
+            passed: self.for_new.passed(),
         }
     }
 
-    /// What `change` makes of it, and why it keeps part of what it has or all.
-    fn wanted(&self, mut change: Change) -> io::Result<(Wanted, Option<Kept>)> {
-        let mode = self.st.st_mode;
-        let same = Wanted {
-            mode: self.mode(),
+    fn write(&mut self, to: Wanted) -> io::Result<()> {
+        let Stand { mode, passed } = to.stand;
+        // What it takes goes first, whatever becomes of the rest, and what it gives last.
+        let now = self.for_new.passed();
+        let took = self.pass(now.zip(passed).map(|(now, then)| now.meet(then)));
+        let wrote = crate::readonly::change_mode(&self.file, &self.at, mode, to.unnoted);
+        self.st = at::stat_fd(self.file.as_fd())?;
+        wrote?;
+        if self.mode() != mode {
+            return Err(io::Error::other(tr!("rights-drive")));
+        }
+        took?;
+        self.pass(passed)
+    }
+
+    /// Has a folder pass `passed` on, unless rules of its own or its drive settle that.
+    fn pass(&mut self, passed: Option<Passed>) -> io::Result<()> {
+        let may = matches!(self.for_new, ForNew::Umask | ForNew::Passed(_));
+        if !may || self.for_new.passed() == passed {
+            return Ok(());
+        }
+        let wrote = passing::write(&self.at, passed);
+        self.for_new = ForNew::read(&self.at);
+        wrote
+    }
+
+    fn same(&self) -> Wanted {
+        Wanted {
+            stand: self.stand(),
             unnoted: 0,
-        };
+        }
+    }
+
+    /// What `picked` makes of it, and why it keeps part of what it has or all.
+    fn wanted(&self, picked: &Picked) -> io::Result<(Wanted, Option<Kept>)> {
+        let mode = self.st.st_mode;
+        let (same, mut change) = (self.same(), picked.change);
         if self.st.st_uid != euid() {
             return Ok((same, Some(Kept::NotYours)));
         }
@@ -634,8 +786,21 @@ impl Held {
         if own_list {
             change.group = None;
         }
+        let mode = change.applied(mode);
+        let now = self.for_new.passed();
+        let passed = match self.kind() {
+            libc::S_IFDIR => change.passes(mode, now, picked.umask),
+            _ => None,
+        };
         let wanted = Wanted {
-            mode: change.applied(mode),
+            stand: Stand {
+                mode,
+                passed: match passed.is_some() && picked.stays().homes.contains(&self.id()) {
+                    // What is made in the home folder may be hidden.
+                    true => now.zip(passed).map(|(now, then)| now.meet(then)),
+                    false => passed,
+                },
+            },
             unnoted: change.takes_back(),
         };
         Ok((wanted, own_list.then_some(Kept::OwnList)))
@@ -645,7 +810,7 @@ impl Held {
 /// Writes `picked` to the item at `path` alone, no link followed at its name.
 pub fn allow(path: &Path, picked: &Picked) -> io::Result<()> {
     let mut held = picked.hold(path)?;
-    match held.wanted(picked.change)? {
+    match held.wanted(picked)? {
         (_, Some(kept)) => Err(io::Error::other(kept.why())),
         (wanted, None) => held.write(wanted),
     }
@@ -658,23 +823,23 @@ pub struct Moded {
     pub(crate) rel: PathBuf,
     pub(crate) id: FileId,
     pub(crate) group: u32,
-    pub(crate) was: u32,
-    pub(crate) left: u32,
+    pub(crate) was: Stand,
+    pub(crate) left: Stand,
 }
 
-/// An item's mode before its Properties writes, for their Undo.
-pub struct Before(FileId, u32);
+/// How an item stands before its Properties writes, for their Undo.
+pub struct Before(FileId, Stand);
 
 impl Before {
     pub fn read(path: &Path) -> Option<Before> {
         let held = Held::top(path).ok()?;
-        Some(Before(held.id(), held.mode()))
+        Some(Before(held.id(), held.stand()))
     }
 
     /// The Undo of what they made of its mode, the item now at `path`; None when they left it.
     pub fn undo(&self, path: &Path) -> Option<Undoable> {
         let held = Held::top(path).ok()?;
-        let left = held.mode();
+        let left = held.stand();
         (held.id() == self.0 && left != self.1).then(|| Undoable::Allowed {
             path: path.into(),
             items: Arc::new([Moded {
@@ -797,17 +962,20 @@ impl Walk<'_> {
     }
 
     fn write(&mut self, held: &mut Held, rel: &Path, to: Wanted) {
-        let was = held.mode();
+        let was = held.stand();
         let moded = |held: &Held| Moded {
             rel: rel.to_path_buf(),
             id: held.id(),
             group: held.st.st_gid,
             was,
-            left: held.mode(),
+            left: held.stand(),
         };
         if let Writes::Counted(bytes) = &mut self.writes {
-            held.st.st_mode = held.st.st_mode & !MODE | to.mode;
-            if to.mode != was {
+            held.st.st_mode = held.st.st_mode & !MODE | to.stand.mode;
+            if matches!(held.for_new, ForNew::Umask | ForNew::Passed(_)) {
+                held.for_new = to.stand.passed.map_or(ForNew::Umask, ForNew::Passed);
+            }
+            if held.stand() != was {
                 *bytes += crate::undo::moded_bytes(&moded(held));
             }
             return;
@@ -816,7 +984,7 @@ impl Walk<'_> {
             self.failed(rel, &e);
         }
         if let Writes::Noted(all) = &mut self.writes
-            && held.mode() != was
+            && held.stand() != was
         {
             all.push(moded(held));
         }
@@ -894,7 +1062,7 @@ impl Walk<'_> {
             } else if held.st.st_nlink > 1 && level.at_home && held.st.st_uid == euid() {
                 self.keeps(&rel, Kept::LinkedMaybeHidden);
             } else {
-                match held.wanted(self.picked.change) {
+                match held.wanted(self.picked) {
                     Ok((new, kept)) => {
                         self.write(&mut held, &rel, new);
                         self.kept.extend(kept.map(|k| (rel, k)));
@@ -909,8 +1077,8 @@ impl Walk<'_> {
     /// Opens the folder `held` for the walk; None for another person's, which they can fill while
     /// the walk is in it.
     fn enter(&mut self, mut held: Held, rel: PathBuf, at_home: bool) -> Option<Level> {
-        let was = held.mode();
-        let then = match held.wanted(self.picked.change) {
+        let (was, shared) = (held.stand(), held.mode() & 0o022 != 0);
+        let then = match held.wanted(self.picked) {
             Ok((_, Some(Kept::NotYours))) => {
                 self.keeps(&rel, Kept::NotYours);
                 return None;
@@ -921,18 +1089,21 @@ impl Walk<'_> {
             }
             Err(e) => {
                 self.failed(&rel, &e);
-                Wanted {
-                    mode: was,
-                    unnoted: 0,
-                }
+                held.same()
             }
         };
+        if held.for_new == ForNew::OwnRules && !rel.as_os_str().is_empty() {
+            self.keeps(&rel, Kept::OwnRulesForNew);
+        }
         let flags = libc::O_RDONLY | libc::O_DIRECTORY;
         let names = at::open_at(held.file.as_fd(), c".", flags)
             .and_then(|dir| entries_at(dir.as_fd()))
             .inspect_err(|e| self.failed(&rel, e));
         let first = Wanted {
-            mode: was & then.mode,
+            stand: Stand {
+                mode: was.mode & then.stand.mode,
+                passed: (was.passed.zip(then.stand.passed)).map(|(was, then)| was.meet(then)),
+            },
             ..then
         };
         self.write(&mut held, &rel, first);
@@ -941,7 +1112,7 @@ impl Walk<'_> {
             held: Some(held),
             rel,
             names: names.unwrap_or_default(),
-            shared: was & 0o022 != 0,
+            shared,
             at_home,
             then,
         })
@@ -1059,22 +1230,25 @@ fn under(top: &Held, rel: &Path) -> io::Result<Held> {
 }
 
 fn given_back(held: &mut Held, it: &Moded) -> io::Result<()> {
-    let now = held.mode();
+    let now = held.stand();
     // The owner's, the group's and everyone else's bits only: no Undo makes a set-user program.
-    let was = now & !0o777 | it.was & 0o777;
+    let was = Stand {
+        mode: now.mode & !0o777 | it.was.mode & 0o777,
+        ..it.was
+    };
     let same = held.id() == it.id && held.st.st_gid == it.group;
     if same && now == was {
         return Ok(());
     }
-    let ours = held.st.st_uid == euid() && !loses_set_group(now, held.st.st_gid);
+    let ours = held.st.st_uid == euid() && !loses_set_group(now.mode, held.st.st_gid);
     if !same || now != it.left || !ours {
         return Err(io::Error::other(tr!("undo-rights-changed")));
     }
-    if (now ^ was) & 0o070 != 0 && super::own_list(&held.at)?.is_some() {
+    if (now.mode ^ was.mode) & 0o070 != 0 && super::own_list(&held.at)?.is_some() {
         return Err(io::Error::other(Kept::OwnList.why()));
     }
     held.write(Wanted {
-        mode: was,
+        stand: was,
         unnoted: 0,
     })
 }

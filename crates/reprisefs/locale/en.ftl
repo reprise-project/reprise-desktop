@@ -966,6 +966,21 @@ rights-fixed-link = A link among them has no permissions of its own.
 rights-home = Hidden items directly in your home folder get no new rights; only those in other folders do.
 # After rights-home, once a choice that lets others open the folder is picked.
 rights-home-opens = Others can then also open hidden items inside that only this folder kept closed.
+# After rights-home-opens, where new items would not get the choice by themselves. "The box" is "Also for
+# everything inside". Six lines at most, all three together.
+rights-home-new = With the box ticked, what is made later in the folders inside gets the same rights.
+# Under the choices of a folder, three lines at most: what becomes of the files and folders made in it
+# later. "The same rights" are the two choices above.
+rights-new-passed = Files and folders made in it later get the same rights. Those moved or copied into it keep their own.
+# Once a choice is picked that takes rights back.
+rights-new-end = Files and folders made in it so far keep their rights, and the folders go on passing them on. The box above ends that for your own.
+# The folder was opened some other way, and new items in it do not follow.
+rights-new-not-yet = Files and folders made in it later do not get the same rights yet. Pick the choice again to pass it on.
+# The folder shows fewer rights than it passes on, as a folder copied into a shared one does.
+rights-new-more = Others can change files and folders made in it later. Pick the choice again to end that.
+rights-new-drive = This drive cannot pass the choice on: others may not be able to change files made in it later.
+# Someone set the rights of new items with another program.
+rights-new-own-rules = This folder has rules of its own for new files and folders. A choice here leaves them as they are.
 # Under the choices, when a folder above the item, such as a home folder, is closed. $folder is its name.
 rights-closed = Folder { $folder } above lets no one else in anyway.
 # The same when that folder's group gets in, and it is not the item's group.
@@ -1002,6 +1017,7 @@ rights-kept-list = It has rules for single people or groups, which the group's c
 rights-kept-linked = It is also in another folder, and others can put files here
 rights-kept-linked-maybe-hidden = It has a second name, which may be among the hidden items
 rights-kept-set-group = You are not in its group, so it would lose its set-group right
+rights-kept-new = It keeps rules of its own for new files and folders in it
 rights-kept-moved = It was moved meanwhile
 # The same box says this first, or this alone.
 rights-spared = Hidden items directly in your home folder stay as they are; only those in other folders change.

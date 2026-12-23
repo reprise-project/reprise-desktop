@@ -3279,7 +3279,7 @@ fn a_choice_that_opens_the_home_folder_says_what_others_can_then_open() {
     // The test session's own.
     let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a home folder"));
     let mut p = rights_sheet(&home);
-    let lines = |p: &Props| match &p.general().item("v_home").expect("the lines").control {
+    let lines = |p: &Props| match &p.general().item("v_folder").expect("the lines").control {
         Control::Lines(lines) => lines.len(),
         other => panic!("lines, not {other:?}"),
     };
@@ -3295,4 +3295,27 @@ fn a_choice_that_opens_the_home_folder_says_what_others_can_then_open() {
         assert_eq!(lines(&p), want);
         assert_eq!(p.general().combo_selected(ALLOW_OTHERS), Some(row));
     }
+}
+
+#[test]
+fn a_folder_opened_some_other_way_passes_its_choice_on_once_that_is_picked_again() {
+    use reprisekit::controls::filesheet::ALLOW_OTHERS;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    with_mode(dir.path(), 0o757);
+    let p = rights_sheet(dir.path());
+    let choices = p.info.rights.as_ref().and_then(Rights::choices);
+    if !choices.expect("choices").renews(1, Access::Change) {
+        eprintln!("SKIPPED: no default ACLs, or a umask that gives as much");
+        return;
+    }
+    let mut p = p;
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_CHANGE);
+    p.follow_rights();
+    let moves = p.attrs();
+    assert!(moves.allow.is_some(), "the shown choice, picked again");
+    reprisefs::props::write_attrs(dir.path(), &moves, false).expect("written");
+    std::fs::write(dir.path().join("list"), "milk").expect("a new file");
+    assert_eq!(mode_of(&dir.path().join("list")) & 0o007, 0o006);
 }

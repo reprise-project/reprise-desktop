@@ -52,6 +52,7 @@ use super::{
     Rewrote, Undo, UndoStack, Undoable, ZipFile,
 };
 use crate::flock::Locked;
+use crate::rights::Stand;
 use crate::trash::Trashed;
 use crate::zipwrite::{Entries, ZipUndo};
 use reprisekit::tr;
@@ -1039,8 +1040,8 @@ impl Out {
         }
         self.id(Some(it.id));
         self.num(it.group);
-        self.num(it.was);
-        self.num(it.left);
+        self.num(it.was.number());
+        self.num(it.left.number());
     }
 
     fn trashed(&mut self, t: &Trashed) {
@@ -1425,8 +1426,8 @@ impl<'b> In<'_, 'b> {
                         rel: self.inside()?,
                         id: self.id()??,
                         group: self.num()?,
-                        was: self.num()?,
-                        left: self.num()?,
+                        was: Stand::of(self.num()?)?,
+                        left: Stand::of(self.num()?)?,
                     })
                 };
                 let items = (0..count).map(item).collect::<Option<Vec<_>>>()?.into();
@@ -1694,8 +1695,17 @@ mod tests {
                             rel: rel.into(),
                             id: (1, u64::MAX),
                             group: 100,
-                            was: 0o640,
-                            left: 0o644,
+                            was: Stand {
+                                mode: 0o640,
+                                passed: None,
+                            },
+                            left: Stand {
+                                mode: 0o7757,
+                                passed: Some(crate::rights::Passed {
+                                    group: 5,
+                                    others: 7,
+                                }),
+                            },
                         })
                         .into(),
                 },

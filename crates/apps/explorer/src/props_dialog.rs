@@ -140,7 +140,16 @@ fn choice_facts(
         group,
         others,
         inside: (choices.has_folder()).then_some(live[1] && !change.is_empty()),
-        home: choices.home(change),
+        folder: match choices.home(change) {
+            Some(lines) => Some(filesheet::FolderNote {
+                lines,
+                rows: if choices.home_may_pass() { 6 } else { 4 },
+            }),
+            None => (choices.new_items(change, read_only)).map(|text| filesheet::FolderNote {
+                lines: vec![text],
+                rows: 3,
+            }),
+        },
         notes: choices.notes(),
     }
 }
@@ -379,8 +388,8 @@ impl Props {
         (self.general().checked(filesheet::ALLOW_INSIDE)).unwrap_or(false)
     }
 
-    /// The choices to write: those picked that say something else than the items do, or all of
-    /// those picked when they are for everything inside too.
+    /// The choices to write: those picked that say something else than the items do or pass on, or
+    /// all of those picked when they are for everything inside too.
     pub fn allow(&self) -> Option<Picked> {
         if self.asked.picked == [None; 2] {
             return None;
@@ -389,7 +398,9 @@ impl Props {
         let (is, will) = (choices.shown(None), choices.shown(self.read_only()));
         let moved = |k: usize| {
             self.asked.picked[k].filter(|a| {
-                self.inside() || [&is[k], &will[k]].iter().any(|s| **s != Shown::Is(*a))
+                self.inside()
+                    || [&is[k], &will[k]].iter().any(|s| **s != Shown::Is(*a))
+                    || choices.renews(k, *a)
             })
         };
         let change = Change {
@@ -460,8 +471,8 @@ impl Props {
         if let Some(live) = now.inside {
             filesheet::set_inside(self.general_mut(), live);
         }
-        if let Some(lines) = &now.home {
-            filesheet::set_home(self.general_mut(), lines);
+        if let Some(note) = &now.folder {
+            filesheet::set_folder_note(self.general_mut(), &note.lines);
         }
         self.start_rights();
         true

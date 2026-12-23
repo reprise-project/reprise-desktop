@@ -36,7 +36,7 @@ pub use customize::{
 pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
     executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_choice,
-    set_home, set_inside, set_moves, set_picture, set_read_only, set_rows, shared_state,
+    set_folder_note, set_inside, set_moves, set_picture, set_read_only, set_rows, shared_state,
     shown_name, typed_name, wanted_name,
 };
 pub use inert::{compat_page, sharing_page};
@@ -113,8 +113,9 @@ pub struct ChoiceFacts {
     pub others: Choice,
     /// The box that takes a folder's choices to everything inside; None without a folder.
     pub inside: Option<bool>,
-    /// What the page says of the home folder's hidden items, in [`HOME_ROWS`] lines at most.
-    pub home: Option<Vec<String>>,
+    /// What the page says of what a folder holds or gets later: each its own paragraph, in as many
+    /// lines as [`FolderNote::rows`] keeps room for, since a choice picked later may say more.
+    pub folder: Option<FolderNote>,
     /// Why a choice is greyed, or what else keeps people out, each with its kept bytes as
     /// [`RightsFacts::owner`] has them: at most [`CHOICE_NOTES`] are shown.
     pub notes: Vec<(String, usize)>,
@@ -128,8 +129,12 @@ pub struct Choice {
 }
 
 pub const CHOICE_NOTES: usize = 2;
-/// The page keeps room for so many, as a choice picked later may say more.
-pub const HOME_ROWS: i32 = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderNote {
+    pub lines: Vec<String>,
+    pub rows: i32,
+}
 
 pub const RIGHTS: usize = 7;
 

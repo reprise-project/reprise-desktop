@@ -10,10 +10,14 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 mod change;
+mod passing;
 pub use change::{
     Access, Allowed, Before, Change, Choices, Kept, Moded, Picked, Room, Shown, allow, kept_box,
 };
 pub(crate) use change::{allow_inside, take_back};
+#[cfg(test)]
+pub(crate) use passing::Passed;
+pub(crate) use passing::{Stand, for_a_copy};
 
 const READ: u8 = 4;
 const WRITE: u8 = 2;
