@@ -253,7 +253,7 @@ impl Desk {
 }
 
 /// The compositor's word of a Stop for `app`.
-fn tell_stop(compositor: &UnixStream, input: u32, app: &str) {
+pub(crate) fn tell_stop(compositor: &UnixStream, input: u32, app: &str) {
     let mut body = Vec::new();
     put_string(&mut body, app);
     send(&mut compositor.try_clone().unwrap(), input, 1, &body);

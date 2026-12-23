@@ -538,6 +538,17 @@ impl State {
         crate::wake::forget_held(self, Some(InputSource::App));
     }
 
+    /// Disconnect every sender of app `app`, letting go of what it holds.
+    pub fn eis_disconnect_app(&mut self, app: &str) {
+        let senders: Vec<EisId> = (self.inputproto.eis.clients.iter())
+            .filter(|c| c.kind == Kind::Sender && c.source() == InputSource::App && c.app == app)
+            .map(|c| c.id)
+            .collect();
+        for id in senders {
+            self.eis_disconnect(id);
+        }
+    }
+
     /// Let go of every key and button the apps' senders and keys objects hold.
     pub fn app_input_release_held(&mut self) {
         let senders: Vec<EisId> = (self.inputproto.eis.clients.iter())

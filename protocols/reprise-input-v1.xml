@@ -222,11 +222,12 @@
     </request>
 
     <event name="app_stopped" since="17">
-      <description summary="the user stopped sharing with an app">
-        The user picked Stop sharing for app_id, named as in app_capture,
-        in the sharing indicator's menu, which offers it while the app's
-        capture sessions live and a few seconds longer. The portal ends
-        every share it still lets the app go on with. Sent on every
+      <description summary="the user stopped an app's sharing and control">
+        The user picked Stop for app_id, named as in app_capture, in the
+        sharing indicator's menu, which offers it while the app's capture
+        sessions, senders with a device or keys objects live and a few
+        seconds longer. The portal ends every share it still lets the app
+        go on with and the app's remote control. Sent on every
         reprise_input_v1 of version 17 or later; a Stop picked while there
         is none is sent on the next one as it is bound.
       </description>

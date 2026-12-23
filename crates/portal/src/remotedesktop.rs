@@ -649,7 +649,7 @@ impl RemoteDesktop {
             streams.len()
         );
         let follow = locked.map(|l| l.hold(conn.clone(), self.sessions.clone(), key.clone()));
-        {
+        let refused = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(data) = sessions.get_mut(&key) else {
                 return (RESPONSE_CANCELLED, empty());
@@ -658,16 +658,32 @@ impl RemoteDesktop {
             let Some(s) = data.remote_mut() else {
                 return (RESPONSE_CANCELLED, empty());
             };
-            let (lock, follow) = follow.unzip();
-            s.prompts = prompts;
-            s.grant(live(&self.link), lock);
-            if let Some(follow) = follow {
-                zruntime::spawn(follow).detach();
+            // Read under the sessions' lock, so a Stop either came first and leaves the session
+            // unstarted, or finds it started (`follow_stops`).
+            let count = live(&self.link).map_or(stops, |l| l.stops().count(&app_id));
+            if !trusted && count != stops {
+                Some(std::mem::take(&mut s.screencast.casts))
+            } else {
+                let (lock, follow) = follow.unzip();
+                s.prompts = prompts;
+                s.grant(live(&self.link), lock);
+                if let Some(follow) = follow {
+                    zruntime::spawn(follow).detach();
+                }
+                let granted = (live(&self.link).filter(|_| clipboard)).and_then(|link| {
+                    crate::clipboard::grant(conn, &self.sessions, &key, owner, link)
+                });
+                clipboard = granted.is_some();
+                s.clipboard = granted.unwrap_or_default();
+                None
             }
-            let granted = (live(&self.link).filter(|_| clipboard))
-                .and_then(|link| crate::clipboard::grant(conn, &self.sessions, &key, owner, link));
-            clipboard = granted.is_some();
-            s.clipboard = granted.unwrap_or_default();
+        };
+        if let Some(casts) = refused {
+            if !forgotten {
+                hold_stopped(live(&self.link));
+            }
+            crate::stop_casts(casts).await;
+            return closed(&app_id);
         }
         // A Forget since found no session that controls, or may answer prompts, yet.
         if let Some(id) = &grant_id
@@ -750,6 +766,11 @@ impl RemoteSession {
     /// Whether Start granted the session.
     pub(crate) fn started(&self) -> bool {
         self.granted
+    }
+
+    /// Whether a Stop of `app` ends the session: the person let it control this computer for `app`.
+    pub(crate) fn controls_for(&self, app: &str) -> bool {
+        self.granted && !self.trusted && self.app_id == app
     }
 
     /// Whose session this is, so the compositor names the app while it holds input.
@@ -1127,6 +1148,8 @@ mod tests {
         clipboard_heard: ClipboardHeard,
         /// The fake compositor's socket, for the data control events a test sends.
         compositor: Mutex<UnixStream>,
+        /// The portal's `reprise_input_v1`.
+        input: u32,
         lock: crate::inhibit::Shared,
     }
 
@@ -1152,10 +1175,12 @@ mod tests {
             let clip_heard = clipboard_heard.clone();
             let compositor = Mutex::new(theirs.try_clone().unwrap());
             let lock = crate::inhibit::shared().0;
+            let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 const CREATE_KEYS: u32 = 4;
                 const CREATE_APP_KEYS: u32 = 10;
                 let bound = fake_compositor_with(&mut theirs, 2, version, true);
+                tx.send(bound.input).unwrap();
                 let (input, mut keys) = (bound.input, Vec::new());
                 let mut clip = vec![bound.data_control];
                 while let Ok((object, opcode, body)) = request(&mut theirs) {
@@ -1204,6 +1229,7 @@ mod tests {
             let sessions = Sessions::default();
             let notices = crate::remotenotice::Notices::default();
             let link = link_on(ours);
+            let input = rx.recv().unwrap();
             let stops = link.stops().clone();
             let (grants, mut keeper) = crate::grants::Grants::in_memory();
             for app in &apps {
@@ -1220,7 +1246,7 @@ mod tests {
                     crate::PATH,
                     RemoteDesktop {
                         sessions: sessions.clone(),
-                        link: Some(link),
+                        link: Some(link.clone()),
                         frontend: frontend.clone(),
                         notices: notices.clone(),
                         ask,
@@ -1254,6 +1280,8 @@ mod tests {
             let _ = frontend.conn.set(portal.clone());
             let watch = crate::remotenotice::watch(portal.clone(), forget.clone(), notices);
             zruntime::spawn(watch).detach();
+            let follow = crate::follow_stops(portal.clone(), sessions.clone(), lock.clone(), link);
+            zruntime::spawn(follow).detach();
             zruntime::spawn(keeper.run(portal.clone(), sessions.clone())).detach();
             Desk {
                 _bus: bus,
@@ -1270,6 +1298,7 @@ mod tests {
                 keys_heard,
                 clipboard_heard,
                 compositor,
+                input,
                 lock,
             }
         }
@@ -1450,6 +1479,41 @@ mod tests {
             desktop_entry: None,
             expire_timeout: 30_000,
         }
+    }
+
+    #[test]
+    fn a_stop_ends_each_control_session_the_person_allowed_the_app() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            return;
+        };
+        zbus::block_on(async {
+            let desk = Desk::at(17, bus, allowed_once, &[]).await;
+            let others = "org.example.B";
+            for (n, app) in [(1, APP), (2, APP), (3, others), (4, APP)] {
+                assert_eq!(desk.start(n, app, false).await, RESPONSE_OK);
+            }
+            desk.select(5, APP, None).await;
+            let key = |n: u32| format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
+            (desk.sessions.lock().unwrap().get_mut(&key(4)))
+                .and_then(SessionData::remote_mut)
+                .unwrap()
+                .trusted = true;
+            let compositor = desk.compositor.lock().unwrap().try_clone().unwrap();
+            crate::sharetests::tell_stop(&compositor, desk.input, APP);
+            for _ in 0..500 {
+                if desk.session(1).is_none() {
+                    break;
+                }
+                async_io::Timer::after(Duration::from_millis(10)).await;
+            }
+            let left: Vec<bool> = (1..=5).map(|n| desk.session(n).is_some()).collect();
+            assert_eq!(
+                left,
+                [false, false, true, true, true],
+                "another app's, the remote desktop server's and one not started yet go on"
+            );
+            assert!(desk.stops.asks(Kind::Control, APP));
+        });
     }
 
     #[test]

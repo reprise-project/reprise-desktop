@@ -197,6 +197,17 @@ impl State {
         crate::privacy::control_changed(self);
     }
 
+    /// Forget every object of app `app`, letting go of what it holds: its later requests do nothing.
+    pub fn keys_destroy_app(&mut self, app: &str) {
+        let ids: Vec<KeysId> = (self.inputproto.keys.objects.iter())
+            .filter(|k| k.app.as_deref() == Some(app))
+            .map(|k| k.id)
+            .collect();
+        for id in ids {
+            self.keys_destroy(id);
+        }
+    }
+
     /// A pointer request through the physical pointer's path, as a libei sender's goes. Under
     /// the lock an app's object only lets go of buttons.
     pub fn keys_pointer(&mut self, id: KeysId, input: Pointer) {
