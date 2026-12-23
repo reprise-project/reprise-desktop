@@ -83,11 +83,13 @@ fn held_at(path: &Path) -> io::Result<(std::os::fd::OwnedFd, CString)> {
 }
 
 impl Replace<'_> {
-    /// The bin the file goes to and the path it records, looked up before anything moves.
+    /// The bin the file goes to and the path it records, with the file's own name and not the new
+    /// one's, looked up before anything moves.
     fn bin(&self) -> io::Result<(PathBuf, PathBuf)> {
         let bins = self.bins.ok_or_else(crate::trash::NoTrash::error)?;
         let (dir, name) = held_at(self.dest)?;
-        bins.place_for((dir.as_fd(), &name), self.shown)
+        let (root, from) = bins.place_for((dir.as_fd(), &name), self.shown)?;
+        Ok((root, from.with_file_name(crate::trash::own_name(self.dest))))
     }
 
     fn step(&self, old: Trashed) -> Undoable {

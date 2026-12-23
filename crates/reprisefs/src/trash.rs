@@ -1961,6 +1961,44 @@ fn listed_in_any_case(to: &Path, own: Option<&std::ffi::OsStr>) -> io::Result<bo
     Ok(false)
 }
 
+/// The name the folder of `path` lists the file there under: a drive that ignores case finds the file
+/// by its name in any case.
+pub(crate) fn own_name(path: &Path) -> std::ffi::OsString {
+    use std::os::unix::fs::MetadataExt;
+    let asked = path.file_name().unwrap_or_default();
+    let id = |name: &std::ffi::OsStr| {
+        let m = std::fs::symlink_metadata(path.with_file_name(name)).ok()?;
+        Some((m.dev(), m.ino()))
+    };
+    let text = asked.to_string_lossy();
+    let lower = text.to_lowercase();
+    let other = match text == lower {
+        true => text.to_uppercase(),
+        false => lower.clone(),
+    };
+    let it = id(asked);
+    // Listing the folder is for a drive that finds the file in another case too.
+    if it.is_none() || other == text || id(other.as_ref()) != it {
+        return asked.to_owned();
+    }
+    let mut own = None;
+    let dir = path.parent().map(std::fs::read_dir);
+    for entry in dir.into_iter().flatten().flatten().flatten() {
+        let name = entry.file_name();
+        #[cfg(test)]
+        if UNLISTED.with_borrow(|u| u.as_deref() == Some(name.as_os_str())) {
+            continue;
+        }
+        if name == asked {
+            return name;
+        }
+        if name.to_string_lossy().to_lowercase() == lower && id(&name) == it {
+            own = Some(name);
+        }
+    }
+    own.unwrap_or_else(|| asked.to_owned())
+}
+
 /// Renames `from` to `to` in one folder of a phone through gio ([`crate::netshare::rename_in_place`]);
 /// None without gio. gio killed at its deadline counts as done when gvfs made the rename meanwhile.
 fn gadget_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
