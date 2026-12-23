@@ -370,6 +370,8 @@ pub type OnCancel = Box<dyn FnMut(&Form, Refusal)>;
 pub type OnChange = Box<dyn FnMut(&mut Form)>;
 /// Another button that answers a prompt, and what pressing it records.
 pub type Other = (&'static str, Box<dyn FnMut()>);
+/// Takes the activation token of the accept or of an [`Other`].
+pub type OnToken = Box<dyn FnMut(Option<String>)>;
 
 /// What a prompt's form gets once its [`Job`] is done.
 pub type Landed = Box<dyn FnOnce(&mut Form) + Send>;
@@ -416,6 +418,9 @@ pub struct Prompt {
     /// For a prompt whose form can give up room when the work area holds less than `size`:
     /// lays it out for the client it got and scrolls what still does not fit.
     pub fit: Option<FormScroll>,
+    /// For a prompt whose accept and `others` open another window: a token is asked for on them,
+    /// and the prompt goes once this has it.
+    pub on_token: Option<OnToken>,
     /// Set by the first answer or close; a builder starts it false.
     pub answered: bool,
 }
@@ -431,10 +436,7 @@ impl Prompt {
                     Reply::none()
                 } else if (self.on_accept)(&self.form) {
                     self.answered = true;
-                    Reply {
-                        quit: true,
-                        ..Default::default()
-                    }
+                    self.leave()
                 } else {
                     Reply::none()
                 }
@@ -447,14 +449,21 @@ impl Prompt {
                 for (_, record) in self.others.iter_mut().filter(|(other, _)| *other == id) {
                     record();
                 }
-                Reply {
-                    quit: true,
-                    ..Default::default()
-                }
+                self.leave()
             }
             form::Event::Default | form::Event::Cancel => self.cancelled(Refusal::Dismissed),
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
+        }
+    }
+
+    /// Ends the prompt after an accept or an [`Other`], once `on_token` has its token.
+    fn leave(&self) -> Reply {
+        let waits = self.on_token.is_some();
+        Reply {
+            handoffs: waits.into(),
+            quit: !waits,
+            ..Default::default()
         }
     }
 
@@ -505,6 +514,15 @@ impl App for Prompt {
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
             Event::CloseRequest => self.cancelled(Refusal::Dismissed),
+            Event::Handoff(handoff) => {
+                if let Some(on_token) = &mut self.on_token {
+                    on_token(handoff.token);
+                }
+                Reply {
+                    quit: true,
+                    ..Default::default()
+                }
+            }
             Event::Wake => {
                 let landed = (self.job.as_ref())
                     .and_then(|j| j.landed.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -673,6 +691,7 @@ mod tests {
             on_change: None,
             job: None,
             fit: None,
+            on_token: None,
             answered: false,
         };
         let mut ctx = test_ctx(175);
@@ -710,6 +729,7 @@ mod tests {
                 Box::new(|f: &mut Form| f.set_text("note", "done"))
             })),
             fit: None,
+            on_token: None,
             answered: false,
         };
         let mut ctx = test_ctx(100);

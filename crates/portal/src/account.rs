@@ -102,6 +102,7 @@ fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::In
                 .map(|p| p.to_string_lossy().into_owned()),
         }),
         launcher: None,
+        opens: false,
     }
 }
 
