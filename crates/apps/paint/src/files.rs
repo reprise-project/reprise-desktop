@@ -6,6 +6,7 @@ use super::*;
 use crate::file::Said;
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
+use reprisefs::exif::Fate;
 use reprisefs::pictures::is_picture;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
@@ -440,6 +441,8 @@ impl Paint {
             );
             return Reply::redraw_all();
         }
+        let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
+        self.exif_unread = unread && !own && how != Still::Bmp && matches!(to, Dest::File(..));
         let (img, said) = match &to {
             Dest::Copy(_, pic) => (pic, Said::default()),
             _ => (&self.doc.img, Said::of(&self.doc)),
@@ -474,9 +477,9 @@ impl Paint {
             Dest::Zip(_) if close => Dest::Zip(Some(Then::Quit)),
             to => to,
         };
-        let refused = bytes.as_ref().is_ok_and(|coded| coded.profile_refused);
+        let boxed = (bytes.as_ref()).is_ok_and(|coded| coded.profile_refused || self.exif_unread);
         let landed = self.encoded(bytes, to);
-        Some(match close && !refused && !self.zip_save.running() {
+        Some(match close && !boxed && !self.zip_save.running() {
             true => landed.and(self.confirm(Then::Quit)),
             false => landed,
         })
@@ -534,14 +537,22 @@ impl Paint {
     }
 
     /// The picture landed in its file or zip: `then` runs. When the encoder refused its color
-    /// profile a box says so first, and Paint does not quit under it.
+    /// profile, or its Exif could not be read, a box says so first, and Paint does not quit under
+    /// it.
     fn saved(&mut self, then: Option<Then>) -> Reply {
         let refused = std::mem::take(&mut self.profile_refused);
-        if refused {
-            self.error(tr!("saved-without-profile"));
+        let unread = std::mem::take(&mut self.exif_unread);
+        let said = [
+            refused.then(|| tr!("saved-without-profile")),
+            unread.then(|| tr!("saved-without-exif")),
+        ];
+        let said: Vec<String> = said.into_iter().flatten().collect();
+        let boxed = !said.is_empty();
+        if boxed {
+            self.error(said.join("\n\n"));
         }
         match then {
-            Some(Then::Quit) if refused => Reply::redraw_all(),
+            Some(Then::Quit) if boxed => Reply::redraw_all(),
             Some(then) => self.run(then),
             None => Reply::redraw_all(),
         }

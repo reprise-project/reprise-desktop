@@ -4880,7 +4880,7 @@ fn a_recovered_photo_still_has_its_date_taken() {
 }
 
 #[test]
-fn a_photo_whose_exif_is_broken_says_so_before_the_first_save_drops_it() {
+fn a_photo_whose_exif_is_broken_says_so_before_a_save_over_it_and_after_one_beside_it() {
     use image::ImageEncoder as _;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("photo.jpg");
@@ -4895,6 +4895,31 @@ fn a_photo_whose_exif_is_broken_says_so_before_the_first_save_drops_it() {
         enc.write_image(&[9; 12], 2, 2, image::ExtendedColorType::Rgb8)
             .unwrap();
         std::fs::write(&path, bytes).unwrap();
+        let (copy, bmp) = (dir.path().join("copy.png"), dir.path().join("copy.bmp"));
+        let _ = (std::fs::remove_file(&copy), std::fs::remove_file(&bmp));
+        let mut p = Paint::new(Some(path.clone()));
+        p.saveas_dialog();
+        p.saveas_driven(Driven::Picked(bmp.clone()));
+        assert_eq!(prompt_text(&p), None, "a BMP never has any");
+        assert!(bmp.exists());
+        let mut p = Paint::new(Some(path.clone()));
+        p.doc.dirty = true;
+        p.confirm(Then::Quit);
+        let what = p.prompt.close().unwrap();
+        p.answered(what, Some(0));
+        assert!(prompt_text(&p).unwrap().contains("Its Exif is dropped."));
+        let mut p = Paint::new(Some(path.clone()));
+        p.saveas_dialog();
+        p.saveas_driven(Driven::Picked(copy.clone()));
+        let said = "Paint saved the picture without its Exif, such as the date taken and the \
+                    camera, which cannot be read.";
+        assert_eq!(prompt_text(&p).as_deref(), Some(said));
+        assert!(copy.exists());
+        p.prompt.close();
+        p.doc.dirty = true;
+        p.save();
+        assert_eq!(prompt_text(&p), None, "said once");
+
         let mut p = Paint::new(Some(path.clone()));
         p.doc.dirty = true;
         p.save();

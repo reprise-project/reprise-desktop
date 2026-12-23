@@ -177,6 +177,8 @@ delete-failed = Cannot delete { $name }: { $error }
 save-failed = Cannot save { $name }: { $error }
 # After Save As wrote a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = { $name } was saved without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
+# After a save under a new name of a picture whose Exif is broken.
+saved-without-exif = { $name } was saved without its Exif, such as the date taken and the camera, which cannot be read.
 # Another program changed the file after it opened, so a rotate or flip wrote nothing.
 file-changed = { $name } changed after it was opened, so it was not turned. It now shows as it is.
 # Save As's error when the picture's file changed after it opened and no longer decodes.

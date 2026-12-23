@@ -2773,6 +2773,37 @@ mod saving {
     }
 
     #[test]
+    fn a_copy_of_a_picture_whose_exif_is_broken_or_gone_says_so_and_a_close_waits_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ctx = test_ctx();
+        let (good, broken) = (exif_png(&orientation_tiff(1)), png_with(false, "eXIf"));
+        for (name, bytes, gone, filter, lost) in [
+            ("good.png", &good, false, 0, false),
+            ("gone.png", &good, true, 0, true),
+            ("broken.png", &broken, false, 0, true),
+            ("broken.jpg", &broken, false, 1, true),
+            ("broken.bmp", &broken, false, 3, false),
+        ] {
+            let path = dir.path().join("shown.png");
+            std::fs::write(&path, bytes).unwrap();
+            let mut v = opened(path.clone());
+            if gone {
+                std::fs::remove_file(&path).unwrap();
+            }
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(filter);
+            v.saveas_picked(dir.path().join(name));
+            v.event(MAIN, Event::CloseRequest, &mut ctx);
+            assert_eq!(land(&mut v, &mut ctx).quit, !lost, "{name}");
+            let said = format!(
+                "{name} was saved without its Exif, such as the date taken and the camera, which \
+                 cannot be read."
+            );
+            assert_eq!(error(&v), lost.then_some(said));
+        }
+    }
+
+    #[test]
     fn save_as_over_the_png_shown_names_its_exif_only_when_the_copy_loses_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut ctx = test_ctx();
