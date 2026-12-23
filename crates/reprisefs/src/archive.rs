@@ -1501,17 +1501,25 @@ impl Listings {
     /// leave out and extracting the whole archive brings out; those with a dot name only with
     /// `hidden`.
     pub fn links_in(&self, archive: &Path, inner: &Path, hidden: bool) -> usize {
-        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((_, links)) = state.links.iter().find(|(p, _)| p == archive) else {
-            return 0;
-        };
         let dotted = |p: &Path| {
             p.file_name()
                 .is_some_and(|n| n.as_bytes().starts_with(b"."))
         };
-        (links.iter())
-            .filter(|p| p.parent() == Some(inner) && (hidden || !dotted(p)))
-            .count()
+        self.count_links(archive, |p| {
+            p.parent() == Some(inner) && (hidden || !dotted(p))
+        })
+    }
+
+    /// The links below the entries `picked` of `archive` as last listed, which a copy of those
+    /// leaves out ([`copy_job`]).
+    pub fn links_below(&self, archive: &Path, picked: &[PathBuf]) -> usize {
+        self.count_links(archive, |p| picked.iter().any(|top| p.starts_with(top)))
+    }
+
+    fn count_links(&self, archive: &Path, counts: impl Fn(&Path) -> bool) -> usize {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let links = state.links.iter().find(|(p, _)| p == archive);
+        links.map_or(0, |(_, links)| links.iter().filter(|p| counts(p)).count())
     }
 
     #[cfg(test)]
@@ -2028,6 +2036,14 @@ fn open_dir(path: &Path) -> Option<std::fs::File> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
         .ok()
+}
+
+/// The box after a copy out of `archive` that left `links` of them out ([`Listings::links_below`]):
+/// its title and text; None for no links.
+pub fn links_left(archive: &Path, links: usize) -> Option<(String, String)> {
+    let name = archive.file_name().unwrap_or_default().to_string_lossy();
+    let text = || tr!("archive-links-left", links = links, name = name.as_ref());
+    (links > 0).then(|| (tr!("left-out-copy-title"), text()))
 }
 
 /// [`copy_tree_out`] into the empty folder of `scratch` on a job, which holds it while it runs,
@@ -3065,6 +3081,8 @@ pub(crate) mod tests {
         assert_eq!(l.links_in(&zip, top, true), 2, "the dot name too");
         assert_eq!(l.links_in(&zip, Path::new("d"), false), 2);
         assert_eq!(l.links_in(&tar, top, false), 2, "a hard link is one");
+        assert_eq!(l.links_below(&zip, &["a".into(), "d".into()]), 2);
+        assert_eq!(l.links_below(&zip, &["a".into()]), 0);
         std::fs::remove_file(&zip).unwrap();
         bsdtar(t.path(), &["-a", "-cf", "t.zip", "a"]);
         l.entries(&zip).unwrap();

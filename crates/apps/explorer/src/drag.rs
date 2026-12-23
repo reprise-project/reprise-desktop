@@ -308,6 +308,8 @@ pub(crate) struct DragCopy {
     staged: Staged,
     scratch: reprisefs::archive::Scratch,
     archive: PathBuf,
+    /// The box about the links the copies leave out, for a drop that took them.
+    links_left: Option<(String, String)>,
     landed: bool,
     failed: Option<String>,
     /// Whether the copies came out, once the job ended.
@@ -477,6 +479,7 @@ impl Explorer {
             key,
             entries,
             picked,
+            links,
         } = picks;
         let to = (scratch.clone(), None);
         let most = Some(self.drag_most);
@@ -487,6 +490,7 @@ impl Explorer {
             job,
             staged: staged.clone(),
             scratch,
+            links_left: reprisefs::archive::links_left(&archive, links),
             archive,
             landed: false,
             failed: None,
@@ -523,11 +527,20 @@ impl Explorer {
                 }
             }
         }
-        (self.drag_copies)
-            .retain(|d| matches!((d.staged.ended(), d.out), (None, _) | (Some(true), None)));
-        (failed.into_iter())
+        let mut left = Vec::new();
+        self.drag_copies.retain_mut(|d| {
+            let ended = (d.staged.ended(), d.out);
+            if ended == (Some(true), Some(true)) {
+                left.extend(d.links_left.take());
+            }
+            matches!(ended, (None, _) | (Some(true), None))
+        });
+        let failed: Vec<Reply> = (failed.into_iter())
             .map(|(archive, why)| self.copy_out_failed(&archive, why, ctx))
-            .reduce(Reply::and)
+            .collect();
+        let left =
+            (left.into_iter()).map(|(title, text)| self.warning_over(None, &title, text, ctx));
+        failed.into_iter().chain(left).reduce(Reply::and)
     }
 
     /// The dragged entries' image drawn at `scale`, and the point of it the pointer holds. An

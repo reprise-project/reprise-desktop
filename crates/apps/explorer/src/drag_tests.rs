@@ -3089,6 +3089,29 @@ fn a_drag_out_of_a_compressed_folder_past_its_most_sends_nothing_and_says_what_t
 }
 
 #[test]
+fn a_drop_that_took_a_folder_out_of_a_compressed_folder_says_how_many_links_stayed() {
+    for taken in [true, false] {
+        let mut ctx = test_ctx();
+        let (_dir, mut ex, at) = archive_view(&mut ctx);
+        let out = drag_out(&mut ex, &mut ctx, at, 5000);
+        let staged = out.staged.expect("staged");
+        let tar = ex.drag_copies[0].archive.clone();
+        ex.drag_copies[0].links_left = reprisefs::archive::links_left(&tar, 3);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies[0].out.is_some());
+        assert!(ex.dialog().is_none(), "no box covers the drag");
+        staged.end(taken);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.drag_copies.is_empty());
+        let said = match ex.dialog() {
+            Some(crate::dialogs::Dialog::Message { text, .. }) => Some(text.to_string()),
+            _ => None,
+        };
+        let three = "3 links among the items were not copied. Extract All brings out everything \
+                     that pack.tar.gz holds.";
+        assert_eq!(said, taken.then(|| three.to_string()));
+    }
+}
+
+#[test]
 fn closing_during_a_drag_copy_out_keeps_the_program_until_its_target_took_the_copies() {
     let mut ctx = test_ctx();
     let (_dir, mut ex, at) = archive_view(&mut ctx);

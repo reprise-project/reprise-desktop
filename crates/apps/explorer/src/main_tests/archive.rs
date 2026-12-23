@@ -952,6 +952,56 @@ fn copy_to_folder_out_of_a_compressed_folder_lets_go_of_its_copies_once_put() {
     );
 }
 
+/// The text of the box about links that a copy out left out, once one is up.
+fn links_box(ex: &mut Explorer, ctx: &mut Ctx) -> String {
+    wake_until(ex, ctx, |ex| ex.dialog().is_some());
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Message { text, .. }) => text.to_string(),
+        _ => panic!("a message box"),
+    }
+}
+
+#[test]
+fn a_copy_out_of_a_compressed_folder_says_how_many_links_it_left_out() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let d = dir.path();
+    std::fs::create_dir_all(d.join("docs/deep")).expect("mkdir");
+    std::fs::write(d.join("docs/a.txt"), "a").expect("write");
+    for link in ["docs/one", "docs/deep/two"] {
+        std::os::unix::fs::symlink("a.txt", d.join(link)).expect("symlink");
+    }
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(d)
+        .args(["-a", "-cf", "links.zip", "docs"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let (zip, to) = (d.join("links.zip"), d.join("to"));
+    std::fs::create_dir(&to).expect("mkdir");
+    let mut ctx = test_ctx();
+    let all = "2 links among the items were not copied. Extract All brings out everything that \
+               links.zip holds.";
+
+    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    let picks = ex.archive_picks(&[zip.join("docs")]).expect("picked");
+    ex.copy_out(picks, crate::extracting::Then::Into(to.clone()), &mut ctx);
+    assert_eq!(links_box(&mut ex, &mut ctx), all);
+    wake_until(&mut ex, &mut ctx, |_| to.join("docs/a.txt").exists());
+
+    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
+    ex.select_paths(&[zip.join("docs/a.txt")]);
+    ex.run(Command::Copy, &mut ctx);
+    finish_copies(&mut ex, &mut ctx);
+    assert!(ex.dialog().is_none(), "no link is below the file");
+    ex.select_paths(&[zip.join("docs/deep")]);
+    ex.run(Command::Copy, &mut ctx);
+    assert_eq!(
+        links_box(&mut ex, &mut ctx),
+        "1 link among the items was not copied. Extract All brings out everything that links.zip \
+         holds."
+    );
+}
+
 #[test]
 fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dates() {
     use std::os::unix::fs::MetadataExt;
