@@ -9,6 +9,7 @@ use reprisekit::classic::widgets::{CheckState, draw_label};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::iconview;
 use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::replacebox;
 use reprisekit::controls::{
     colorbutton, combo, filesheet, shellview, switcher, taskpreview, updown,
 };
@@ -999,6 +1000,41 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             px,
         );
         c.blit_canvas(10, band_y + 8, &sheet_c);
+
+        let side = |size: &str, dims| {
+            Box::new(replacebox::Side {
+                size: size.into(),
+                dims: Some(dims),
+                modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
+                icon: None,
+                picture: None,
+            })
+        };
+        let fields = replacebox::Fields {
+            op: replacebox::Op::Put,
+            name: "Beach.jpg".into(),
+            folder: Some("Album".into()),
+            subject: replacebox::Subject::File {
+                existing: side("0.98 MB", (2000, 1500)),
+                incoming: side("3.41 MB", (4000, 3000)),
+            },
+            icon: None,
+            for_all: Some(false),
+            skip_same: Some(replacebox::SkipSame {
+                ticked: true,
+                moves: true,
+            }),
+            comparing: None,
+            pictures: true,
+            same: false,
+            cancels: Some(replacebox::Work::Move),
+            keep_both: true,
+        };
+        let (w, h) = replacebox::client(&fields, text, px, theme.text);
+        let mut box_c = Canvas::new(w as u32, h as u32);
+        let f = replacebox::form(&fields, text, px, theme.text);
+        replacebox::draw(&mut box_c, text, &Paint { s, ..theme.paint() }, &f, px);
+        c.blit_canvas(400, band_y + 8, &box_c);
     }
 
     c

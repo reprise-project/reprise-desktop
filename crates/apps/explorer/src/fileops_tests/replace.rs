@@ -590,6 +590,8 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
             select_landed: false,
             cut: None,
             zip: None,
+            same: Vec::new(),
+            kind: Kind::Copy,
         };
         let ops = pending.ops();
         ex.start_put(pending, ops, &ctx);
@@ -1009,4 +1011,200 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
         Some(reprisefs::undo::Label::Copy),
         "the numbered copy can be undone"
     );
+}
+
+/// A folder `src` pasted into `dest`, both holding `Album` with `names`, the first of them with
+/// other bytes of the same number, `cut` or copied, up to the question about that file.
+fn merging_albums(
+    names: &[&str],
+    cut: bool,
+    ctx: &mut repriseapp::Ctx,
+) -> (tempfile::TempDir, [std::path::PathBuf; 2], Explorer) {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let albums = ["src", "dest"].map(|d| t.path().join(d).join("Album"));
+    for (d, first) in albums.iter().zip(["new", "old"]) {
+        std::fs::create_dir_all(d).expect("mkdir");
+        for (i, name) in names.iter().enumerate() {
+            let body = if i == 0 { first } else { "one" };
+            std::fs::write(d.join(name), body).expect("write");
+        }
+    }
+    let dest = t.path().join("dest");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dest), ctx);
+    ex.run(Command::Paste, ctx);
+    let paths = [albums[0].clone()].into();
+    ex.pasted(FileClip { cut, paths }, ctx);
+    ex.dialog_event(key_event_alt('y'), ctx);
+    assert_eq!(
+        asked(&ex),
+        Some(("Confirm File Replace".to_string(), names[0].to_string()))
+    );
+    (t, albums, ex)
+}
+
+fn skip_same(ex: &Explorer) -> Option<(bool, bool)> {
+    match ex.dialog() {
+        Some(Dialog::Replace(r)) => r.fields.skip_same.map(|s| (s.ticked, s.moves)),
+        _ => panic!("the replace prompt is up"),
+    }
+}
+
+fn there(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<_> = (std::fs::read_dir(dir).expect("a folder"))
+        .map(|e| {
+            let e = e.expect("an entry");
+            let body = std::fs::read_to_string(e.path()).expect("a file");
+            format!("{}: {body}", e.file_name().to_string_lossy())
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// With "Skip later files with the same contents" ticked, Keep both for all makes no double of a
+/// file that is the same, from the keyboard and from the pointer, and no box follows.
+#[test]
+fn keep_both_for_all_makes_no_double_of_the_same_files() {
+    use reprisekit::controls::replacebox;
+    let mut ctx = test_ctx();
+    for pointer in [false, true] {
+        let names = ["a.txt", "b.txt", "c.txt"];
+        let (_t, [_, dest], mut ex) = merging_albums(&names, false, &mut ctx);
+        assert_eq!(skip_same(&ex), Some((false, false)), "unticked at first");
+        if pointer {
+            for id in [replacebox::ALL, replacebox::SAME, replacebox::KEEP_BOTH] {
+                click_box(&mut ex, id, &mut ctx);
+            }
+        } else {
+            for key in ['a', 'l', 'k'] {
+                ex.dialog_event(key_event_alt(key), &mut ctx);
+            }
+        }
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+        ex.finish_puts(&mut ctx);
+        assert!(ex.dialog().is_none(), "a skipped same file is no failure");
+        let kept = ["a (2).txt: new", "a.txt: old", "b.txt: one", "c.txt: one"];
+        assert_eq!(there(&dest), kept);
+    }
+}
+
+/// The answer given is for the file asked about alone: the later ones that differ are asked about,
+/// without the check box, the same ones are not, and in a move those stay where they were. One that
+/// changes before the last answer is named in a box at the end.
+#[test]
+fn the_same_files_are_skipped_and_the_others_asked_about() {
+    let mut ctx = test_ctx();
+    for changes in [false, true] {
+        let names = ["a.txt", "b.txt", "c.txt", "d.txt"];
+        let (_t, [src, dest], mut ex) = merging_albums(&names, true, &mut ctx);
+        std::fs::write(src.join("c.txt"), "two").expect("write");
+        assert_eq!(skip_same(&ex), Some((false, true)), "it moves");
+        ex.dialog_event(key_event_alt('l'), &mut ctx);
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
+        assert_eq!(skip_same(&ex), None, "they are skipped already");
+        if changes {
+            std::fs::write(src.join("d.txt"), "new").expect("write");
+        }
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let d = if changes { "d.txt: new" } else { "d.txt: one" };
+        assert_eq!(there(&src), ["b.txt: one", d], "they stay");
+        assert_eq!(
+            there(&dest),
+            ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]
+        );
+        match ex.dialog() {
+            Some(Dialog::Message { title, text, .. }) if changes => {
+                assert_eq!(title, "Some Files May Differ");
+                assert!(text.contains("Album/d.txt was skipped"), "{text}");
+                assert!(!text.contains("b.txt"), "{text}");
+            }
+            None if !changes => {}
+            _ => panic!("another box, or none"),
+        }
+    }
+}
+
+/// While the later files are compared the prompt stays, saying how many are done: Yes and an Enter
+/// typed ahead do nothing, Cancel puts nothing, and a comparison that ends carries out the answer
+/// given.
+#[test]
+fn the_prompt_waits_for_the_comparison_and_cancel_ends_it() {
+    let mut ctx = test_ctx();
+    for cancel in [false, true] {
+        let (_t, [_, dest], mut ex) = merging_albums(&["a.txt", "b.txt"], false, &mut ctx);
+        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+        let reading = gate.write().expect("lock");
+        ex.held = Some(gate.clone());
+        ex.dialog_event(key_event_alt('l'), &mut ctx);
+        ex.dialog_event(key_event_alt('k'), &mut ctx);
+        let comparing = |ex: &Explorer| match ex.dialog() {
+            Some(Dialog::Replace(r)) => r.fields.comparing,
+            _ => None,
+        };
+        assert_eq!(comparing(&ex), Some((0, 1)));
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.dialog_event(enter(), &mut ctx);
+        assert_eq!(comparing(&ex), Some((0, 1)), "only Cancel is live");
+        if cancel {
+            ex.dialog_event(key_event_escape(), &mut ctx);
+            assert!(ex.dialog().is_none());
+        }
+        drop(reading);
+        ex.held = None;
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+        ex.finish_puts(&mut ctx);
+        let kept: &[&str] = match cancel {
+            true => &["a.txt: old", "b.txt: one"],
+            false => &["a (2).txt: new", "a.txt: old", "b.txt: one"],
+        };
+        assert_eq!(there(&dest), kept);
+    }
+}
+
+/// The question that comes up by itself once the later files are compared has the focus on Cancel:
+/// an Enter typed before it is seen replaces nothing. A box raised by then waits behind it.
+#[test]
+fn the_question_after_the_comparison_has_the_focus_on_cancel() {
+    let mut ctx = test_ctx();
+    let names = ["a.txt", "b.txt", "c.txt"];
+    let (_t, [src, dest], mut ex) = merging_albums(&names, false, &mut ctx);
+    std::fs::write(src.join("c.txt"), "two").expect("write");
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    let reading = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+    ex.dialog_event(key_event_alt('l'), &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    drop(reading);
+    ex.held = None;
+    let next = Some(("Confirm File Replace".to_string(), "c.txt".to_string()));
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| asked(ex) == next);
+    ex.message_box("Error Copying File or Folder", "Cannot copy x", &mut ctx);
+    assert_eq!(asked(&ex), next, "the box waits its turn");
+    ex.dialog_event(enter(), &mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "Cannot copy x"),
+        "the paste is cancelled"
+    );
+    ex.finish_puts(&mut ctx);
+    assert_eq!(there(&dest), ["a.txt: old", "b.txt: one", "c.txt: one"]);
+}
+
+/// Skip for all leaves every later file out, so nothing is compared for it.
+#[test]
+fn skip_for_all_ends_the_prompt_without_a_comparison() {
+    let mut ctx = test_ctx();
+    let (_t, [_, dest], mut ex) = merging_albums(&["a.txt", "b.txt"], false, &mut ctx);
+    let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+    let _reading = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+    for key in ['a', 'l', 's'] {
+        ex.dialog_event(key_event_alt(key), &mut ctx);
+    }
+    assert!(ex.dialog().is_none());
+    ex.held = None;
+    ex.finish_puts(&mut ctx);
+    assert_eq!(there(&dest), ["a.txt: old", "b.txt: one"]);
 }

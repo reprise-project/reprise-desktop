@@ -490,6 +490,7 @@ impl Explorer {
             self.take_drives(ctx),
             clashed,
             self.take_asking(ctx),
+            self.take_compared(ctx),
             self.take_drag_art(ctx),
             drag_copied,
             self.take_due_sheet(ctx),

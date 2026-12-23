@@ -8,6 +8,7 @@
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
+use crate::replace::Same;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,6 +37,21 @@ impl PutItem {
         self.sub
             .as_ref()
             .map_or_else(|| dir.into(), |s| dir.join(s))
+    }
+}
+
+/// What a [`PutJob`] puts.
+pub struct Batch {
+    pub items: Vec<PutItem>,
+    /// Files left out as the ones there hold the same contents: at its end the job tells of each
+    /// that is no longer so ([`PutEvent::Differs`]).
+    pub same: Vec<Same>,
+}
+
+impl From<Vec<PutItem>> for Batch {
+    fn from(items: Vec<PutItem>) -> Batch {
+        let same = Vec::new();
+        Batch { items, same }
     }
 }
 
@@ -73,8 +89,16 @@ pub enum PutEvent {
         merged: bool,
         inside: bool,
     },
+    /// `src` of [`Batch::same`] and the file holding its name no longer have the same contents, or
+    /// that could not be found out.
+    Differs {
+        src: PathBuf,
+    },
+    /// The files of [`Batch::same`] were not all looked at again, as one stopped answering. Comes
+    /// just before [`PutEvent::Finished`].
+    Unchecked,
     /// The drive did not confirm writing what landed: a flush of it failed or stopped answering.
-    /// Comes just before [`PutEvent::Finished`].
+    /// Comes after the last item's event.
     Unflushed {
         error: ops::PutError,
     },
@@ -189,14 +213,14 @@ impl PutJob {
     /// [`Self::start`], failing after `deadline` without headway instead of [`ACTION_DEADLINE`],
     /// and holding a failed item for the host's [`Decision`] ([`Meter::decide`]).
     pub fn start_asking(
-        items: Vec<PutItem>,
+        batch: impl Into<Batch>,
         dir: PathBuf,
         deadline: Duration,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
         let meter = Arc::new(Meter::default());
         meter.ask_on_failure();
-        Self::start_until(items, dir, Vec::new(), meter, deadline, Clock::Real, wake)
+        Self::start_until(batch, dir, Vec::new(), meter, deadline, Clock::Real, wake)
     }
 
     /// [`Self::start`], with `taken` counted among `dir`'s names when a copy or shortcut is named.
@@ -213,7 +237,7 @@ impl PutJob {
     /// [`Self::start_past`], counting on `meter` and failing after `deadline` of `clock` without
     /// headway, so a test can pause it before the thread runs or hold the time.
     fn start_until(
-        items: Vec<PutItem>,
+        batch: impl Into<Batch>,
         dir: PathBuf,
         taken: Vec<String>,
         meter: Arc<Meter>,
@@ -221,6 +245,7 @@ impl PutJob {
         clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
+        let Batch { items, same } = batch.into();
         let order = Arc::new(OnceLock::new());
         let turn_order = order.clone();
         let (tx, events) = mpsc::channel();
@@ -232,10 +257,14 @@ impl PutJob {
             give_up: Arc::default(),
         });
         let (watch_tx, watch_wake, give_up) = (tx.clone(), wake.clone(), failures.give_up.clone());
+        // Whether what runs is the closing look at `same`.
+        let checking = Arc::new(AtomicBool::new(false));
+        let watch_checking = checking.clone();
         progress::watch(&meter, &ended, deadline, clock, "put", move |m| {
             let mut give_up = give_up.lock().unwrap_or_else(PoisonError::into_inner);
             let error = ops::PutError::NotResponding;
             let _ = watch_tx.send(match m.phase() {
+                _ if watch_checking.load(Ordering::Acquire) => PutEvent::Unchecked,
                 Phase::Finishing => PutEvent::Unflushed { error },
                 _ => PutEvent::Failed {
                     index: m.at(),
@@ -276,19 +305,49 @@ impl PutJob {
                 let _settle = settle;
                 let stop = &m.cancel;
                 ops::collect_left();
-                let finish = |unflushed: Option<ops::PutError>| {
+                let finish = || {
                     let paths = progress::metered(&m, || ops::settle_left(stop));
                     if !paths.is_empty() {
                         let _ = tx.send(PutEvent::Unfinished { paths });
                     }
                     if !ended.swap(true, Ordering::AcqRel) {
-                        if let Some(error) = unflushed {
-                            let _ = tx.send(PutEvent::Unflushed { error });
-                        }
                         let _ = tx.send(PutEvent::Finished);
                         (*wake)();
                     }
                 };
+                let tell_changed = || {
+                    if same.is_empty() || m.cancelled() {
+                        return;
+                    }
+                    // A hang here is no item's.
+                    m.set_phase(Phase::Finishing);
+                    checking.store(true, Ordering::Release);
+                    let read = |_: &Path, read: crate::replace::PartRead| {
+                        m.stir();
+                        read()
+                    };
+                    for s in &same {
+                        m.stir();
+                        #[cfg(test)]
+                        crate::testfs::dead::at("same", &s.src);
+                        // FAT gives an unchanged file a new inode number, and a hard link moved by
+                        // this job a new ctime: only the bytes tell.
+                        let is_same = s.still() || Same::of(&s.src, &s.dest, stop, read).is_some();
+                        if m.cancelled() {
+                            break;
+                        }
+                        if !is_same {
+                            let src = s.src.clone();
+                            let _ = tx.send(PutEvent::Differs { src });
+                        }
+                    }
+                    checking.store(false, Ordering::Release);
+                };
+                if items.is_empty() {
+                    tell_changed();
+                    finish();
+                    return;
+                }
                 let Some(sizes) = items
                     .iter()
                     .enumerate()
@@ -300,7 +359,7 @@ impl PutJob {
                     })
                     .collect::<Option<Vec<Totals>>>()
                 else {
-                    finish(None);
+                    finish();
                     return;
                 };
                 m.set_phase(Phase::Copying);
@@ -429,7 +488,7 @@ impl PutJob {
                         false => tx.send(ev).is_ok(),
                     };
                     if !sent {
-                        finish(None);
+                        finish();
                         return;
                     }
                     (*wake)();
@@ -449,10 +508,17 @@ impl PutJob {
                     }
                     at += 1;
                 }
+                // Before the look at the skipped files, which a Cancel or a hung drive may end.
                 let unflushed = (wrote && !m.cancelled())
                     .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
                     .flatten();
-                finish(unflushed);
+                if let Some(error) = unflushed
+                    && !ended.load(Ordering::Acquire)
+                {
+                    let _ = tx.send(PutEvent::Unflushed { error });
+                }
+                tell_changed();
+                finish();
             });
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn the put thread: {e}");
@@ -1063,6 +1129,144 @@ mod tests {
             "the first fails, the second lands: {got:?}"
         );
         assert!(dest.join("ok.txt").exists());
+    }
+
+    /// `name` in the folders `src` and `dest`, compared as they are now.
+    fn compared(src: &Path, dest: &Path, name: &str) -> Same {
+        let go = AtomicBool::new(false);
+        let read = |_: &Path, read: crate::replace::PartRead| read();
+        Same::of(&src.join(name), &dest.join(name), &go, read).expect("equal bytes")
+    }
+
+    /// Files left out as the same are told of at the put's end when either changed since they were
+    /// compared, with items to put and with none. One whose bytes are the same is not, whatever its
+    /// inode number and times are by then.
+    #[test]
+    fn a_put_tells_of_the_files_left_out_as_the_same_that_changed_since() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        let write = |name: &str, body: &str| {
+            for d in [&src, &dest] {
+                std::fs::create_dir_all(d).unwrap();
+                std::fs::write(d.join(name), body).unwrap();
+            }
+        };
+        for items in [false, true] {
+            let names = ["kept.txt", "changed.txt", "linked.txt", "renewed.txt"];
+            for n in names {
+                write(n, "one");
+            }
+            let same = names.map(|n| compared(&src, &dest, n));
+            std::fs::write(src.join("changed.txt"), "two").unwrap();
+            let twin = t.path().join(format!("twin{items}"));
+            std::fs::hard_link(src.join("linked.txt"), twin).unwrap();
+            let renewed = dest.join("renewed.txt");
+            std::fs::write(t.path().join("new"), "one").unwrap();
+            std::fs::rename(t.path().join("new"), &renewed).unwrap();
+            assert!(!same[2].still() && !same[3].still());
+            let new = src.join("new.txt");
+            std::fs::write(&new, "new").unwrap();
+            let batch = Batch {
+                items: items.then(|| item(new, DropOp::Copy)).into_iter().collect(),
+                same: same.into(),
+            };
+            let (wtx, woke) = channel();
+            let mut job = PutJob::start_asking(batch, dest.clone(), ACTION_DEADLINE, move || {
+                let _ = wtx.send(());
+            });
+            let mut got = Vec::new();
+            while !job.is_finished() {
+                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                got.extend(job.poll());
+            }
+            let told: Vec<_> = (got.iter())
+                .filter_map(|ev| match ev {
+                    PutEvent::Differs { src } => Some(src.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(told, [src.join("changed.txt")], "{got:?}");
+            assert_eq!(dest.join("new.txt").exists(), items);
+            let there = std::fs::read_to_string(dest.join("changed.txt")).unwrap();
+            assert_eq!(there, "one", "never written");
+        }
+    }
+
+    #[test]
+    fn a_hang_in_the_closing_look_at_the_same_files_is_told_as_such() {
+        use crate::testfs::dead;
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        for d in [&src, &dest] {
+            std::fs::create_dir(d).unwrap();
+            std::fs::write(d.join("a.txt"), "one").unwrap();
+        }
+        let same = compared(&src, &dest, "a.txt");
+        let batch = Batch {
+            items: Vec::new(),
+            same: vec![same],
+        };
+        dead::hold("same", &src.join("a.txt"));
+        let (wtx, woke) = channel();
+        let clock = Clock::held();
+        let job = PutJob::start_until(
+            batch,
+            dest,
+            Vec::new(),
+            Arc::default(),
+            ACTION_DEADLINE,
+            clock.clone(),
+            move || {
+                let _ = wtx.send(());
+            },
+        );
+        dead::reached("same", &src.join("a.txt"));
+        let got = run_held(job, woke, &clock, |_, _| true);
+        dead::let_go("same", &src.join("a.txt"));
+        assert!(
+            matches!(got.as_slice(), [PutEvent::Unchecked, PutEvent::Finished]),
+            "{got:?}"
+        );
+    }
+
+    /// What landed is flushed before the skipped files are looked at, so a Cancel meanwhile keeps
+    /// the flush and what it told.
+    #[test]
+    fn a_cancel_in_the_closing_look_comes_after_the_flush() {
+        use crate::testfs::dead;
+        ONTO_A_DRIVE.set(Some(true));
+        progress::FLUSH_FAULT.set(Some(progress::FlushFault::Eio));
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        for d in [&src, &dest] {
+            std::fs::create_dir(d).unwrap();
+            std::fs::write(d.join("a.txt"), "one").unwrap();
+        }
+        std::fs::write(src.join("new.txt"), "new").unwrap();
+        let same = vec![compared(&src, &dest, "a.txt")];
+        std::fs::write(src.join("a.txt"), "two").unwrap();
+        let items = vec![item(src.join("new.txt"), DropOp::Copy)];
+        dead::hold("same", &src.join("a.txt"));
+        let (wtx, woke) = channel();
+        let batch = Batch { items, same };
+        let job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, move || {
+            let _ = wtx.send(());
+        });
+        dead::reached("same", &src.join("a.txt"));
+        job.cancel();
+        dead::let_go("same", &src.join("a.txt"));
+        let got = run(job, woke);
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Landed { .. },
+                    PutEvent::Unflushed { .. },
+                    PutEvent::Finished
+                ]
+            ),
+            "{got:?}"
+        );
     }
 
     #[test]
