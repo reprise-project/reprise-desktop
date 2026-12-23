@@ -181,9 +181,11 @@ impl Explorer {
         self.photos_picked().is_some()
     }
 
-    /// Whether the folder shown holds a picture to sort.
+    /// Whether the folder shown holds a picture to sort. Not while the Search field narrows it: a
+    /// sort of the folder takes the photos out of view too.
     pub(crate) fn offers_sort_photos_here(&self) -> bool {
-        (self.sorted_folder()).is_some_and(|dir| self.items.iter().any(|it| sorts(it, dir)))
+        self.narrow.applied.is_empty()
+            && (self.sorted_folder()).is_some_and(|dir| self.items.iter().any(|it| sorts(it, dir)))
     }
 
     /// The folder shown. None under a search's results: a sort would leave out those of its
@@ -214,13 +216,14 @@ impl Explorer {
         }
     }
 
-    /// The photos picked, else all of the folder shown, never those of a folder picked in it. With
-    /// the Folders tree focused its menus leave the selection out.
+    /// The photos picked, else all of the folder shown unless the Search field narrows it, never
+    /// those of a folder picked in it. The focused Folders tree's menus leave the selection out.
     pub(crate) fn photos_here(&self) -> Option<Photos> {
         let dir = self.sorted_folder()?;
         let picked = (self.photos_picked())
             .filter(|p| matches!(p, Photos::Picked(..)) && self.focus != crate::Focus::Tree);
-        Some(picked.unwrap_or_else(|| Photos::In(dir.to_path_buf())))
+        let all = || Photos::In(dir.to_path_buf());
+        picked.or_else(|| self.narrow.applied.is_empty().then(all))
     }
 
     /// Opens the dialog on `photos` and starts reading their dates.
@@ -592,6 +595,22 @@ pub(crate) mod tests {
             ex.run(cmd, &mut ctx);
             assert!(ex.dialog().is_none());
         }
+    }
+
+    #[test]
+    fn a_folder_the_search_field_narrows_sorts_only_the_photos_picked() {
+        let mut ctx = test_ctx();
+        let (_t, mut ex) = folder(&mut ctx);
+        ex.narrow.applied = "a".into();
+        assert!(!ex.offers_sort_photos_here());
+        ex.run(Command::SortPhotosHere, &mut ctx);
+        assert!(ex.dialog().is_none(), "nothing is picked");
+        pick(&mut ex, &["b.jpg", "c.jpg"]);
+        assert!(ex.offers_sort_photos());
+        assert_eq!(
+            sorted_by(&mut ex, Command::SortPhotos, &mut ctx),
+            ["2023: 1 photo", "2024: 1 photo"]
+        );
     }
 
     #[test]
