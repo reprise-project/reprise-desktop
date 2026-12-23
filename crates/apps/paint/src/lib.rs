@@ -82,6 +82,10 @@ enum Prompt {
     Update(Option<Then>),
     /// A recovery file; Yes opens its picture.
     Recovered(PathBuf),
+    /// The picture has no file the desktop background can show; OK opens Save As.
+    SaveForBackground,
+    /// The background-to-be has to grow a lot to cover the screen: its own size, or enlarged.
+    SmallBackground(PathBuf),
 }
 
 /// What runs once the picture is saved or its changes are let go.
@@ -166,6 +170,10 @@ struct Paint {
     drawer_clicks: DoubleClick<u32>,
     /// The colour box's wells, which Edit Colors can change.
     wells: Vec<reprisekit::theme::Color>,
+    /// The config file that takes the desktop background.
+    config: PathBuf,
+    /// The largest screen's logical size, once known.
+    screen: Option<(i32, i32)>,
     /// The main window's client size at its last event, for a key the Fonts bar passes on: `Ctx`
     /// holds the bar's own size then.
     main_size: (i32, i32),
@@ -316,6 +324,8 @@ impl Paint {
             wells: art::PALETTE.iter().map(|&(c, _)| c).collect(),
             custom: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
+            config: repriseconf::config_path(),
+            screen: None,
             main_size: view::INITIAL_SIZE,
             state_path: None,
             custom_late: Arc::default(),
@@ -392,6 +402,7 @@ impl Paint {
 
     fn follow(&mut self, ctx: &Ctx) {
         self.forms = ctx.forms();
+        self.screen = ctx.output_size;
         self.dialog_px = ctx.base_px();
         self.forms.fonts.size_px = self.forms.text.px(self.dialog_px);
     }
