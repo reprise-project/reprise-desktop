@@ -79,6 +79,39 @@ fn create_shortcut_writes_a_launcher_beside_the_file() {
     assert!(text.contains(&format!("Exec=xdg-open {exec}\n")), "{text}");
 }
 
+#[test]
+fn a_scripts_shortcut_wears_the_icon_of_a_program() {
+    use reprisekit::icontheme::{IconCache, IconTheme};
+    let themes = tempfile::tempdir().expect("a temp dir");
+    let icons = themes.path().join("test/scalable/mimetypes");
+    std::fs::create_dir_all(&icons).expect("mkdir");
+    let index = "[Icon Theme]\nName=Test\nDirectories=scalable/mimetypes\n\n\
+                 [scalable/mimetypes]\nSize=48\nType=Scalable\nMinSize=8\nMaxSize=512\n";
+    std::fs::write(themes.path().join("test/index.theme"), index).expect("write");
+    std::fs::write(icons.join("application-x-executable.svg"), "<svg/>").expect("write");
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let script = dir.path().join("lamp.py");
+    std::fs::write(&script, "#!/usr/bin/python3\n").expect("write");
+    let mut ctx = test_ctx();
+    ctx.icons = IconCache::new(IconTheme::load("test", &[themes.path().to_path_buf()]));
+    let mut icon_with = |mode| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        let place = Place::Folder(dir.path().to_path_buf());
+        let mut ex = crate::tests::test_explorer(place, &mut ctx);
+        ex.sv.selection.set_only(ex.index_of(&script));
+        ex.run(Command::CreateShortcut, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let made = dir.path().join("Shortcut to lamp.py.desktop");
+        let l = reprisefs::launcher::Launcher::read(&made).expect("the shortcut");
+        std::fs::remove_file(made).expect("remove");
+        l.icon
+    };
+    let runs = Some("application-x-executable".to_string());
+    assert_eq!(icon_with(0o755), runs);
+    assert_ne!(icon_with(0o644), runs, "a text file");
+}
+
 /// A rename joins the undo stack: Edit's first row offers it and Undo restores the old name.
 #[test]
 fn undo_reverses_a_rename() {

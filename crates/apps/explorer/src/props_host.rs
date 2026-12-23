@@ -2038,15 +2038,16 @@ pub(crate) fn menu_entry_in<'a>(
 }
 
 /// Puts the description a read landed (None: the generic type) into the sheet's blank Type line
-/// or, for a symlink, its Target type.
+/// or, for a symlink or a document's shortcut, its Target type.
 pub(crate) fn fill_type(p: &mut Props, described: Option<String>) -> bool {
     use reprisefs::launcher::Kind;
     use reprisekit::text::escape_mnemonic;
     let generic = reprisefs::props::generic_type_name;
     p.info.describing = None;
-    let target = (p.info.launcher.as_mut()).filter(|l| l.kind == Kind::Symlink);
+    let target = (p.info.launcher.as_mut()).filter(|l| l.kind != Kind::Web);
     if let Some(l) = target {
-        l.target_type = described.unwrap_or_else(|| generic(Path::new(&l.target)));
+        let to = l.opens().unwrap_or_else(|| PathBuf::from(&l.target));
+        l.target_type = described.unwrap_or_else(|| generic(&to));
         let shown = escape_mnemonic(&l.target_type);
         for page in &mut p.sheet.pages {
             page.set_text("sc_type", &shown);

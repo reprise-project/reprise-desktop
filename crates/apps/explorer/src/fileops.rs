@@ -422,9 +422,20 @@ impl Pending {
 /// `into_itself` is the first item that would land inside its own tree, which refuses the whole
 /// batch.
 pub struct Checked {
-    puts: Vec<(PathBuf, DropOp, bool, bool, Option<apps::DesktopId>)>,
+    puts: Vec<CheckedPut>,
     clashes: Vec<Option<replace::Found>>,
     into_itself: Option<usize>,
+}
+
+/// One item of a batch: the program an entry's copy stands for in place of `src`, with its id.
+struct CheckedPut {
+    src: PathBuf,
+    op: DropOp,
+    is_dir: bool,
+    /// Its shortcut stands for a file that runs when opened.
+    runs: bool,
+    is_app: bool,
+    id: Option<apps::DesktopId>,
 }
 
 /// What a paste does with one path, or `None` to ignore it (a cut file pasted back into its own
@@ -1221,17 +1232,24 @@ impl Explorer {
                         .flatten();
                     let is_app = program.is_some();
                     let id = (program.as_deref()).and_then(|p| apps::program_id(&apps_dirs, p));
-                    (program.unwrap_or(src), op, is_dir, is_app, id)
+                    CheckedPut {
+                        runs: op == DropOp::Shortcut
+                            && std::fs::metadata(&src)
+                                .is_ok_and(|m| reprisefs::program::is_program(&src, &m)),
+                        src: program.unwrap_or(src),
+                        op,
+                        is_dir,
+                        is_app,
+                        id,
+                    }
                 })
                 .collect();
-            let into_itself = (puts.iter()).position(|(src, op, _, is_app, _)| {
-                reprisefs::ops::into_own_tree(src, &into, *op, *is_app)
-            });
+            let into_itself = (puts.iter())
+                .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, p.op, p.is_app));
             Checked {
                 into_itself,
                 clashes: replace::clashes(
-                    puts.iter()
-                        .map(|(src, op, _, is_app, _)| (src.as_path(), *op, *is_app)),
+                    puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)),
                     &into,
                 ),
                 puts,
@@ -1305,24 +1323,35 @@ impl Explorer {
         c: Checked,
         ctx: &mut Ctx,
     ) -> Reply {
-        if let Some((src, op, ..)) = c.into_itself.and_then(|i| c.puts.get(i)) {
-            let (title, text) = op.failure(&file_label(src), &reprisefs::ops::PutError::Subfolder);
+        if let Some(p) = c.into_itself.and_then(|i| c.puts.get(i)) {
+            let (title, text) =
+                (p.op).failure(&file_label(&p.src), &reprisefs::ops::PutError::Subfolder);
             return self.message_box(&title, text, ctx);
         }
         let folders = c
             .puts
             .iter()
-            .map(|&(_, op, is_dir, ..)| is_dir && op != DropOp::Shortcut)
+            .map(|p| p.is_dir && p.op != DropOp::Shortcut)
             .collect();
-        if c.puts.iter().any(|p| p.4.is_some()) {
+        if c.puts.iter().any(|p| p.id.is_some()) {
             self.app_index.ready();
         }
         let items = c
             .puts
             .into_iter()
-            .map(|(src, op, is_dir, is_app, id)| {
-                let icon = self.icon_name_as(&src, is_dir, ctx);
-                let command = apps::open_command_as(&src, is_dir);
+            .map(|p| {
+                let icon = match p.runs {
+                    true => self.program_icon_name(&p.src, ctx),
+                    false => self.icon_name_as(&p.src, p.is_dir, ctx),
+                };
+                let CheckedPut {
+                    src,
+                    op,
+                    is_app,
+                    id,
+                    ..
+                } = p;
+                let command = apps::open_command_as(&src, p.is_dir);
                 let index = &self.app_index;
                 let entry = id.and_then(|id| index.iter().find(|a| a.id == id));
                 PutItem {
@@ -3597,11 +3626,19 @@ impl Explorer {
         if is_dir {
             return "folder".to_string();
         }
-        let mime = path
-            .file_name()
-            .and_then(|n| self.globs.mime_of_name(&n.to_string_lossy()));
         let has = |n: &str| ctx.icons.has_unread(n);
-        reprisefs::icons::pick_icon(mime.as_deref(), path, &has)
+        reprisefs::icons::pick_icon(self.mime_of_name(path).as_deref(), path, &has)
+    }
+
+    /// [`Explorer::icon_name_as`] for a file that runs when opened.
+    fn program_icon_name(&self, path: &Path, ctx: &mut Ctx) -> String {
+        let has = |n: &str| ctx.icons.has_unread(n);
+        reprisefs::icons::pick_program_icon(self.mime_of_name(path).as_deref(), path, &has)
+    }
+
+    fn mime_of_name(&self, path: &Path) -> Option<String> {
+        let name = path.file_name()?;
+        self.globs.mime_of_name(&name.to_string_lossy())
     }
 }
 
