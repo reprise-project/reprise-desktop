@@ -2128,6 +2128,8 @@ mod tests {
         let popup = h.map_x11_override(&x, 120, 80, None);
         let [main_xid, tools_xid, popup_xid] = [main, tools, popup].map(|w| h.x11_id(w));
         h.state.focus_window(main);
+        // The moves come over another connection, which the X server may serve first.
+        assert_eq!(x_answer(&mut h, &x, &main_xid, x_focus), main_xid);
         for (to, picked) in [(tools_xid, main_xid), (popup_xid, popup_xid)] {
             move_x_focus(&x, to);
             h.run_for(SETTLED_MS);
@@ -2140,7 +2142,9 @@ mod tests {
         // A window of another process embedded in the focused one.
         h.state.win_mut(main).expect("the editor").x11_pid = Some(OTHER);
         h.state.focus_window(tools);
+        assert_eq!(x_answer(&mut h, &x, &tools_xid, x_focus), tools_xid);
         h.state.focus_window(main);
+        assert_eq!(x_answer(&mut h, &x, &main_xid, x_focus), main_xid);
         let plug = x.conn().generate_id().expect("an X id");
         (x.conn())
             .create_window(
