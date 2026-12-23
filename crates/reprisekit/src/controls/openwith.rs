@@ -27,6 +27,8 @@ const FILE_NAME_X: i32 = 90;
 /// How much narrower a link is counted than drawn, so its lines still fit at another scale's glyph
 /// widths.
 const LINK_SLACK: i32 = 6;
+/// Between the label of a link's host and the host.
+const HOST_GAP: i32 = 4;
 /// The most lines a link takes; a longer one ends in "...".
 const LINK_LINES: i32 = 8;
 const GROUP_R: Rect = Rect::new(9, 66, 368, 288);
@@ -174,6 +176,9 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenWith {
     pub file: String,
+    /// The host a link leads to, on a line of its own under it, as a long link can hide it; empty
+    /// for none.
+    pub host: String,
     pub target: Target,
     pub list: GroupList<Program>,
     pub always: Check,
@@ -269,6 +274,18 @@ pub fn icon_name(row: &Row<Program>) -> Option<&str> {
     }
 }
 
+/// `host` cut from its start to `width` px: whose it is stands at its end.
+fn keep_end(text: &TextRenderer, host: &str, width: i32, px: u32) -> String {
+    let fits = |t: &str| text.measure(t, false, px) <= width;
+    if fits(host) {
+        return host.into();
+    }
+    (host.char_indices().skip(1))
+        .map(|(i, _)| format!("...{}", &host[i..]))
+        .find(|t| fits(t))
+        .unwrap_or_default()
+}
+
 fn redraw_if(changed: bool) -> Event {
     if changed { Event::Redraw } else { Event::None }
 }
@@ -279,6 +296,7 @@ impl OpenWith {
     pub fn new(file: &str, recommended: Vec<Program>, others: Vec<Program>) -> OpenWith {
         OpenWith {
             file: file.into(),
+            host: String::new(),
             target: Target::File,
             list: programs_list(recommended, others),
             always: Check {
@@ -587,8 +605,9 @@ impl OpenWith {
         let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
         let room = (u.rect(LIST).height - keep) / u.len(LINE_H) + 1;
         let width = u.rect(FILE_AT).right() - u.len(FILE_NAME_X) - LINK_SLACK;
-        let max = room.clamp(1, LINK_LINES) as usize;
-        wrap_capped(text, &self.file, width, px, false, max).len() as i32
+        let host = i32::from(!self.host.is_empty());
+        let max = (room - host).clamp(1, LINK_LINES) as usize;
+        wrap_capped(text, &self.file, width, px, false, max).len() as i32 + host
     }
 
     pub fn layout(
@@ -755,7 +774,8 @@ impl OpenWith {
                 lay.file.width - indent,
                 line.height,
             );
-            let lines = match lay.file.height / line.height.max(1) {
+            let host = i32::from(!self.host.is_empty());
+            let lines = match lay.file.height / line.height.max(1) - host {
                 ..2 => vec![text.ellipsize(&self.file, name_r.width * s, false, px)],
                 n => wrap_capped(text, &self.file, name_r.width * s, px, false, n as usize),
             };
@@ -770,6 +790,18 @@ impl OpenWith {
                     Align::Left,
                     px,
                 );
+            }
+            if host > 0 {
+                let y = line.y + lines.len() as i32 * line.height;
+                let label = tr!("openwith-host");
+                let gap = p.text.len(HOST_GAP);
+                let x = (line.x + text.measure(&label, false, px) / s + gap).max(name_r.x);
+                let value = Rect::new(x, y, line.right() - x, line.height);
+                let host = keep_end(text, &self.host, value.width * s, px);
+                for (r, words) in [(Rect { y, ..line }, label), (value, host)] {
+                    let color = cs.button_text;
+                    text.draw(c, r.scaled(s), &words, false, color, Align::Left, px);
+                }
             }
         }
         let label = label_rect(lay.group_label, s);
@@ -873,6 +905,10 @@ impl OpenWith {
             ),
         };
         tree.push(root, "text", access::static_text(at, &words, true));
+        if !self.host.is_empty() {
+            let line = format!("{} {}", tr!("openwith-host"), self.host);
+            tree.push(root, "host", access::static_text(lay.file, &line, true));
+        }
         let name = crate::text::split_mnemonic(&group()).0;
         let group = tree.push(
             root,
@@ -1203,6 +1239,21 @@ mod tests {
         assert!(more.file.bottom() <= more.group_label.y, "{more:?}");
         let endless = lay(&long.repeat(40), Target::Link);
         assert!(endless.list.visible >= MIN_ROWS as usize, "{endless:?}");
+        let mut hosted = OpenWith::new(&long.repeat(40), vec![], vec![]);
+        (hosted.target, hosted.host) = (Target::Link, "evil.example".into());
+        let l = hosted.layout(&text, px, (0, 0), &cm);
+        assert_eq!(
+            l.file.height,
+            endless.file.height + LINE_H,
+            "a line for the host"
+        );
+        let host = format!("{}evil.example", "bank.example.".repeat(30));
+        let cut = keep_end(&text, &host, 200, px);
+        assert!(
+            cut.starts_with("...") && cut.ends_with(".evil.example"),
+            "{cut}"
+        );
+        assert!(text.measure(&cut, false, px) <= 200);
         assert_eq!(
             lay(&long, Target::File).file,
             FILE_AT,

@@ -117,6 +117,7 @@ fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> Ope
     let mut ow = OpenWith::new(&input.file, rec, oth);
     if input.link {
         ow.target = openwith::Target::Link;
+        ow.host = input.host.clone();
     }
     if let Some(id) = default.and_then(|d| row_for(&input.choices, apps, d)) {
         ow.select_id(id);

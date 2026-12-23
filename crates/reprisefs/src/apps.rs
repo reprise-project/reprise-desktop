@@ -359,6 +359,18 @@ fn refuse_quoted_codes(entry: &AppEntry) -> Result<(), ExecRefused> {
     refuse_quoted(&entry.exec_line, &entry.id, &entry.name)
 }
 
+/// An AppImage's entry refused for a file: it takes none, and only a host that can ask its question
+/// opens one in it ([`crate::appimage::open_in`]).
+pub fn refuse_asking(entry: &AppEntry) -> Result<(), ExecRefused> {
+    match crate::appimage::of_entry(entry) {
+        None => Ok(()),
+        Some(_) => Err(ExecRefused {
+            name: entry.name.clone(),
+            why: Box::new(Refusal::AsksFirst),
+        }),
+    }
+}
+
 /// `exec` refused as [`refuse_quoted_codes`] refuses an entry's, the box naming `name`.
 fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefused> {
     if quotes_a_field_code(exec) {
@@ -1065,7 +1077,14 @@ pub fn program_entry_in(
         .to_str()
         .filter(|_| program.is_absolute())
         .ok_or_else(|| refuse("not an absolute UTF-8 path"))?;
-    let exec = exec_value(&exec_arg(prog)).ok_or_else(|| refuse("a character Exec cannot hold"))?;
+    // An AppImage's opens it as its Start menu entry does, so its question comes first.
+    let (opener, code) = match crate::appimage::is_image(program) {
+        true => ("xdg-open ", ""),
+        false => ("", " %f"),
+    };
+    let exec = exec_value(&format!("{opener}{}", exec_arg(prog)))
+        .map(|exec| format!("{exec}{code}"))
+        .ok_or_else(|| refuse("a character Exec cannot hold"))?;
     let name = program
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1073,7 +1092,7 @@ pub fn program_entry_in(
     let entry_text = |mimes: &[String]| {
         let mut text = format!(
             "[Desktop Entry]\nType=Application\nName={}\nIcon=application-x-executable\n\
-             Exec={exec} %f\nNoDisplay=true\n",
+             Exec={exec}\nNoDisplay=true\n",
             label_value(&name)
         );
         if !mimes.is_empty() {
@@ -2040,7 +2059,8 @@ pub fn chooser_groups_in(
 /// bytes in the first `%f`/`%F` and its `file://` URI in a `%u`/`%U`. An
 /// entry with neither code takes no file, as the spec says. A
 /// `Terminal=true` entry runs under [`in_terminal`]. A field code fills a whole argument as
-/// exactly the path, never shell text; one inside quotes refuses the entry.
+/// exactly the path, never shell text; one inside quotes refuses the entry, and so does an
+/// AppImage's entry, whose question comes first ([`crate::appimage::open_in`]).
 pub fn open_argv(
     entry: &AppEntry,
     terminal: &str,
@@ -2056,6 +2076,7 @@ pub(crate) fn open_address_argv(
     path: &Path,
     part: &str,
 ) -> Result<Vec<OsString>, ExecRefused> {
+    refuse_asking(entry)?;
     refuse_quoted_codes(entry)?;
     // The spec allows one file code per line; any after the first drop.
     let mut used = false;
@@ -2079,6 +2100,7 @@ pub fn open_args_argv(
     terminal: &str,
     args: Vec<OsString>,
 ) -> Result<Vec<OsString>, ExecRefused> {
+    refuse_asking(entry)?;
     refuse_quoted_codes(entry)?;
     let mut args = Some(args);
     let argv = split_exec(&entry.exec_line, |code| match code {
@@ -2095,6 +2117,7 @@ pub fn reopen_argv(
     terminal: &str,
     arg: &str,
 ) -> Result<Vec<OsString>, ExecRefused> {
+    refuse_asking(entry)?;
     refuse_quoted_codes(entry)?;
     let mut arg = Some(OsString::from(arg));
     let mut argv = split_exec(&entry.exec_line, |code| match code {

@@ -876,18 +876,24 @@ impl Explorer {
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
             return self.no_player(&tr!("play-no-player-title"), mime, ctx);
         };
+        if let Some(image) = reprisefs::appimage::of_entry(&app) {
+            return self.open_in_image(image, paths.to_vec(), run_question(), ctx);
+        }
         let terminal = repriseconf::current().terminal.clone();
         let plan = match apps::launch_plan(&app, &terminal) {
             Ok(plan) => plan,
             Err(refused) => return self.exec_refused(&refused, ctx),
         };
-        let argvs = play_argvs(&app, &plan, paths, || {
+        let played = play_argvs(&app, &plan, paths, || {
             let runtime = (std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))
                 .filter(|d| d.is_absolute())
                 .ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
             write_playlist(&runtime, paths)
         });
-        self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name)
+        match played {
+            Ok(argvs) => self.start_app(argvs, Some(plan.app_id()), plan.dir.clone(), &app.name),
+            Err(refused) => self.exec_refused(&refused, ctx),
+        }
     }
 
     /// The one item selected, when it is an AppImage at a local path.
@@ -2947,7 +2953,9 @@ impl Explorer {
         let mime = self.items.get(i).and_then(|it| {
             let name = || it.path.file_name().map(|n| n.to_string_lossy());
             // Only files get the submenu, so the name decides without a stat.
-            (it.mime.clone()).or_else(|| self.globs.mime_of_name(&name()?))
+            (it.mime.clone())
+                .or_else(|| self.globs.mime_of_name(&name()?))
+                .or_else(|| reprisefs::apps::ending_type(&it.path))
         });
         self.open_with_apps = match mime {
             Some(m) => {
@@ -2964,11 +2972,7 @@ impl Explorer {
         let names = reprisefs::apps::shown_names(&self.app_index, &apps);
         (apps.iter().zip(names))
             .filter_map(|(&a, name)| Some((self.app_index.get(a)?.clone(), name)))
-            .map(|(app, name)| {
-                let icon = app.icon.as_deref();
-                let icon = icon.and_then(|n| waits.first(&mut ctx.icons, &[n], px));
-                (name, icon)
-            })
+            .map(|(app, name)| (name, waits.first(&mut ctx.icons, &[app.listed_icon()], px)))
             .collect()
     }
 
@@ -3009,7 +3013,9 @@ impl Explorer {
                     .open_with_apps
                     .get(*i)
                     .and_then(|&a| self.app_index.get(a));
-                app.and_then(|a| a.icon.clone()).into_iter().collect()
+                app.map(|a| a.listed_icon().to_string())
+                    .into_iter()
+                    .collect()
             }
             Command::SendTo(i) => (self.send_to.get(*i)).map_or(Vec::new(), |r| {
                 r.icons.iter().map(|n| n.to_string()).collect()
@@ -3030,12 +3036,7 @@ impl Explorer {
             return Reply::none();
         };
         if let Some(image) = reprisefs::appimage::of_entry(app) {
-            return self.open_in_image(
-                image,
-                vec![path],
-                reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts),
-                ctx,
-            );
+            return self.open_in_image(image, vec![path], run_question(), ctx);
         }
         match reprisefs::apps::open_argv(app, &repriseconf::current().terminal, &path) {
             Ok(argv) => {
@@ -3092,6 +3093,9 @@ impl Explorer {
         let Some(app) = found.map(|i| self.app_index[i].clone()) else {
             return self.choose_program_for(&paths[0], None, ctx);
         };
+        if let Some(image) = reprisefs::appimage::of_entry(&app) {
+            return self.open_in_image(image, paths, run_question(), ctx);
+        }
         let terminal = repriseconf::current().terminal.clone();
         let mut argvs = Vec::new();
         for path in &paths {
@@ -3165,9 +3169,10 @@ impl Explorer {
                 Some(_) => std::fs::canonicalize(&path).unwrap_or(path),
                 None => path,
             };
-            let mime = reprisefs::apps::mime_of_file(&globs, &path)
+            let kept = reprisefs::apps::mime_of_in(&globs, &path)
                 .or_else(|| reprisefs::apps::ending_type(&path));
-            (path, mime)
+            let seen = (kept.clone()).or_else(|| reprisefs::apps::mime_of_file(&globs, &path));
+            (path, kept, seen)
         };
         let title = match sheet {
             Some(_) => tr!("fileops-choose-program-for-properties"),
@@ -3177,32 +3182,35 @@ impl Explorer {
             sheet,
             ..Action::reads(title)
         };
-        self.act(ctx, action, work, move |ex, (path, mime), ctx| {
+        self.act(ctx, action, work, move |ex, (path, kept, seen), ctx| {
             if sheet.is_some_and(|s| !ex.sheet_up(s)) {
                 return Reply::none();
             }
-            ex.open_chooser(path, mime, sheet, ctx)
+            ex.open_chooser(path, kept, seen, sheet, ctx)
         })
     }
 
+    /// `kept` is the type a choice is kept under, told by the name alone, so a choice for one file
+    /// never changes others it is unlike; `seen`, which the contents may tell, picks the programs.
     fn open_chooser(
         &mut self,
         path: PathBuf,
-        mime: Option<String>,
+        kept: Option<String>,
+        seen: Option<String>,
         sheet: Option<SheetId>,
         ctx: &mut Ctx,
     ) -> Reply {
         self.app_index.ready();
         let d = self.defaults(ctx);
         let apps = &self.app_index;
-        let program_default = mime.as_deref().and_then(|m| d.default_app(m, apps));
-        let at = mime.as_deref().map(|m| d.default_type(m, apps));
+        let program_default = seen.as_deref().and_then(|m| d.default_app(m, apps));
+        let at = seen.as_deref().map(|m| d.default_type(m, apps));
         let removed =
             |id: &reprisefs::apps::DesktopId| at.as_ref().is_some_and(|m| d.removed(m, id));
         let (recommended, others, default) = reprisefs::apps::chooser_groups_in(
             apps,
             &d.tree(),
-            mime.as_deref(),
+            seen.as_deref(),
             program_default,
             &removed,
         );
@@ -3230,13 +3238,13 @@ impl Explorer {
                 on: true,
                 enabled: false,
             };
-        } else if mime.is_none() {
+        } else if kept.is_none() {
             ow.target = Target::Untyped;
             ow.always.enabled = false;
         }
         let mut cp = ChooseProgram {
             path,
-            mime,
+            mime: kept,
             ow,
             sheet,
             stand_in,
@@ -3268,6 +3276,13 @@ impl Explorer {
         else {
             if c.sheet.is_some() || !Path::new(&id).is_absolute() {
                 return Reply::redraw_all();
+            }
+            if reprisefs::appimage::is_image(Path::new(&id)) {
+                let opened = self.open_in_image(id.into(), vec![c.path], run_question(), ctx);
+                return Reply {
+                    redraw_all: true,
+                    ..opened
+                };
             }
             return Reply {
                 redraw_all: true,
@@ -3307,12 +3322,7 @@ impl Explorer {
             return Reply::redraw_all();
         }
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
-            let opened = self.open_in_image(
-                image,
-                vec![c.path],
-                reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts),
-                ctx,
-            );
+            let opened = self.open_in_image(image, vec![c.path], run_question(), ctx);
             return Reply {
                 redraw_all: true,
                 ..opened
@@ -3806,20 +3816,22 @@ fn playlist<'a>(
 /// The command lines Play starts `app` (planned as `plan`) with on `paths`, songs in playing order.
 /// One that opens many files gets them all ([`plays_last_handed`] last first), one that opens one
 /// file at a time gets them as one list written by `list` when it takes playlists, else the first
-/// song, and one whose command takes no file starts bare, as Open starts it.
+/// song, and one whose command takes no file starts bare, as Open starts it. An AppImage's entry is
+/// refused as [`reprisefs::apps::open_argv`] refuses it.
 pub(crate) fn play_argvs(
     app: &reprisefs::apps::AppEntry,
     plan: &reprisefs::apps::LaunchPlan,
     paths: &[PathBuf],
     list: impl FnOnce() -> std::io::Result<PathBuf>,
-) -> Vec<Vec<std::ffi::OsString>> {
+) -> Result<Vec<Vec<std::ffi::OsString>>, reprisefs::apps::ExecRefused> {
+    reprisefs::apps::refuse_asking(app)?;
     let mut argvs = match plan.open_argvs(paths) {
-        argvs if argvs.is_empty() => return vec![plan.argv()],
+        argvs if argvs.is_empty() => return Ok(vec![plan.argv()]),
         argvs => argvs,
     };
     if argvs.len() == 1 && plays_last_handed(app) {
         let last_first: Vec<PathBuf> = paths.iter().rev().cloned().collect();
-        return plan.open_argvs(&last_first);
+        return Ok(plan.open_argvs(&last_first));
     }
     let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
     if argvs.len() > 1 && !takes_lists {
@@ -3838,7 +3850,12 @@ pub(crate) fn play_argvs(
             }
         }
     }
-    argvs
+    Ok(argvs)
+}
+
+/// How a program asks before it runs, as `confirm_scripts` says.
+fn run_question() -> reprisefs::program::Confirm {
+    reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts)
 }
 
 /// Rhythmbox, by its desktop id or its program: handed many files it plays the last, so it gets

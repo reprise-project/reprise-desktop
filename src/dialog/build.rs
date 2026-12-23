@@ -445,27 +445,22 @@ impl Dialog {
         )
     }
 
-    /// The question `q` before the AppImage `image` opens `docs`: [`Dialog::ask_run`]'s, or
+    /// The question `q` before the AppImage of `documents` opens them: [`Dialog::ask_run`]'s, or
     /// [`Dialog::ask_allow`]'s for one that lacks the execute bit.
-    pub fn ask_open_in(
-        image: std::path::PathBuf,
-        docs: Vec<std::path::PathBuf>,
-        q: &reprisefs::program::Question,
-    ) -> Dialog {
+    pub fn ask_open_in(documents: super::InImage, q: &reprisefs::program::Question) -> Dialog {
         use reprisefs::program::Asked;
         let run = |allow| Outcome::OpenIn {
-            image: image.clone(),
-            docs: docs.clone(),
+            open: documents.clone(),
             allow,
             how: q.answered(),
         };
-        let open = Default::default();
+        let (image, open) = (&documents.image, Default::default());
         match q.asked {
             Asked::CannotRun { .. } => {
-                Dialog::error(&reprisefs::program::ask_title(), q.text(&image))
+                Dialog::error(&reprisefs::program::ask_title(), q.text(image))
             }
-            Asked::Allow => Dialog::allow_question(&image, open, q, run(Some(q.shown()))),
-            _ => Dialog::run_question(&image, q, open, |_| run(None)),
+            Asked::Allow => Dialog::allow_question(image, open, q, run(Some(q.shown()))),
+            _ => Dialog::run_question(image, q, open, |_| run(None)),
         }
     }
 

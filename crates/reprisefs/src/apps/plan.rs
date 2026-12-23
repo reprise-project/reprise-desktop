@@ -47,6 +47,8 @@ pub enum Refusal {
     OtherComputer(String),
     /// It opens a file where only a program may start ([`super::program_argv`]).
     Document,
+    /// It is an AppImage handed a file where its question can't be asked ([`crate::appimage`]).
+    AsksFirst,
     /// It holds `X-Reprise-Action`, which only Reprise writes.
     BuiltIn,
     /// A lone program holding `=` in a terminal that runs it after `env`.
@@ -73,6 +75,7 @@ impl Refusal {
             Refusal::Terminal(t) => ("terminal", shown_value(t)),
             Refusal::OtherComputer(host) => ("other-computer", shown_value(host)),
             Refusal::Document => ("document", String::new()),
+            Refusal::AsksFirst => ("asks-first", String::new()),
             Refusal::BuiltIn => ("builtin", String::new()),
             Refusal::Equals => ("equals", String::new()),
             Refusal::Unmarked => ("unmarked", String::new()),

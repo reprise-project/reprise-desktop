@@ -3533,3 +3533,51 @@ fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
     assert_eq!(opens("/d/clip.scad"), Some("CAD"));
     assert_eq!(opens("/d/clip.stl"), None);
 }
+
+#[test]
+fn a_kept_ending_wins_over_the_editor_for_a_script_of_that_ending() {
+    let t = tempfile::tempdir().unwrap();
+    let file = t.path().join("clip.scad");
+    std::fs::write(&file, "#!/usr/bin/openscad\n").unwrap();
+    let entry = |name: &str, exec: &str| {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+        parse_desktop(&text, &format!("{exec}.desktop").parse().unwrap()).unwrap()
+    };
+    let apps = [entry("Notepad", "reprise-notepad"), entry("CAD", "cad")];
+    let opens = |list: &str| {
+        let lists = vec![crate::props::MimeList::parse(list)];
+        let defaults = crate::props::Defaults::from_lists(lists);
+        defaults.opener(&file, None, &apps).map(|a| a.name.clone())
+    };
+    let kept = "[Default Applications]\napplication/x-extension-scad=cad.desktop\n";
+    assert_eq!(opens(kept).as_deref(), Some("CAD"));
+    assert_ne!(opens("").as_deref(), Some("CAD"));
+}
+
+/// Nothing hands an AppImage's entry a file but the hosts that ask its question.
+#[test]
+fn an_appimage_picked_in_browse_is_kept_as_an_entry_that_asks() {
+    let t = tempfile::tempdir().unwrap();
+    let (named, bare) = (t.path().join("My CAD.AppImage"), t.path().join("cad"));
+    std::fs::write(&bare, b"\x7fELF\x02\x01\x01\0AI\x02\0").unwrap();
+    for image in [&named, &bare] {
+        let e = program_entry_in(t.path(), image, Some("text/plain")).unwrap();
+        assert_eq!(crate::appimage::of_entry(&e).as_ref(), Some(image));
+        for refused in [
+            open_argv(&e, "foot", Path::new("/d/a.txt")),
+            open_args_argv(&e, "foot", vec!["mailto:a@example.org".into()]),
+            reopen_argv(&e, "foot", "--restore"),
+        ] {
+            assert_eq!(*refused.unwrap_err().why, Refusal::AsksFirst);
+        }
+        let again = program_entry_in(t.path(), image, Some("text/x-c")).unwrap();
+        assert_eq!((again.id, again.mime_types.len()), (e.id, 2), "reused");
+    }
+    let old = "[Desktop Entry]\nType=Application\nName=x\nExec=/d/x.AppImage %f\n";
+    let id: DesktopId = "reprise-userapp-x.AppImage.desktop".parse().unwrap();
+    let old = parse_desktop(old, &id).unwrap();
+    assert_eq!(
+        crate::appimage::of_entry(&old),
+        Some("/d/x.AppImage".into())
+    );
+}

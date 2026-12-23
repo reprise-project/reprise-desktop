@@ -741,8 +741,11 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         (
             "ask_open_in",
             Dialog::ask_open_in(
-                tool.clone(),
-                vec!["/home/u/clip.scad".into()],
+                crate::dialog::InImage {
+                    image: tool.clone(),
+                    docs: vec!["/home/u/clip.scad".into()],
+                    recent: false,
+                },
                 &Question::new(&tool, Asked::Binary),
             ),
         ),

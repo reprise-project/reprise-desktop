@@ -279,10 +279,15 @@ pub fn glance_in(
     // A program runs when opened, so it opens with nothing; its sheet names it instead.
     let program = !is_dir && crate::program::is_program(path, &meta);
     // A type no program opens still gets its row, so Change... can pick one.
-    let typed = !is_dir && !program && mime.is_some();
+    let typed = !is_dir
+        && !program
+        && (mime.is_some() || !is_shortcut && apps::ending_type(path).is_some());
     let opens_with_entry = match defaults {
         Some(d) if !is_dir && !program => {
-            (mime.or(target_mime).as_deref()).and_then(|m| d.opener(path, Some(m), apps))
+            let mime = mime.or(target_mime);
+            (mime.is_some() || typed)
+                .then(|| d.opener(path, mime.as_deref(), apps))
+                .flatten()
         }
         _ => None,
     };
@@ -1382,11 +1387,11 @@ impl Defaults {
         default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    /// The program that opens the file at `path` of type `mime`: for a script that opens as text
+    /// The program that opens the file at `path` of type `mime`: for one of no type the one kept for
+    /// its ending ([`apps::ending_type`]); for a script that opens as text
     /// ([`crate::program::is_script_to_read`]) the one for its type ([`script_app`]), else the text
     /// editor the user's own lists name, else Notepad; for any other file
-    /// [`Defaults::default_app`], one of no type by its ending ([`apps::ending_type`]). Reads the
-    /// file's first bytes.
+    /// [`Defaults::default_app`]. Reads the file's first bytes.
     pub fn opener<'a>(
         &self,
         path: &Path,
@@ -1402,13 +1407,16 @@ impl Defaults {
                 .or_else(editor)
                 .or_else(|| apps.iter().position(is_notepad))
         };
+        if mime.is_none()
+            && let Some(kept) = apps::ending_type(path)
+            && let Some(i) = self.own_default_app(&kept, apps)
+        {
+            return Some(&apps[i]);
+        }
         crate::program::is_script_to_read(path, mime)
             .then(script)
             .flatten()
-            .or_else(|| match mime {
-                Some(mime) => self.default_app(mime, apps),
-                None => self.default_app(&apps::ending_type(path)?, apps),
-            })
+            .or_else(|| self.default_app(mime?, apps))
             .map(|i| &apps[i])
     }
 

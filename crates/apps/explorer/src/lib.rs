@@ -3984,11 +3984,36 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let at = image.clone();
+        let record = self.records_in(&image);
         let read = move || {
             let how = reprisefs::appimage::open_in(&image, &docs, how);
+            record(&docs, &how);
             Opened::in_image(&image, docs, how)
         };
         self.open_off_loop(at, read, ctx)
+    }
+
+    /// Puts a lone document into the recent files once `image` opens it, its question answered; a
+    /// list of songs is left out.
+    fn records_in(
+        &mut self,
+        image: &Path,
+    ) -> impl FnOnce(&[PathBuf], &std::io::Result<reprisefs::appimage::OpenIn>) + Send + 'static
+    {
+        let app = (self.app_index.iter())
+            .find(|a| reprisefs::appimage::of_entry(a).as_deref() == Some(image))
+            .cloned();
+        let globs = self.globs.clone();
+        move |docs, how| {
+            let runs = matches!(how, Ok(reprisefs::appimage::OpenIn::Run(..)));
+            let ([doc], true, true) = (docs, runs, repriseconf::current().recent_files) else {
+                return;
+            };
+            let mime = reprisefs::apps::mime_of_in(&globs, doc);
+            if let Err(e) = reprisefs::recent::record(&[(doc, app.as_ref(), mime.as_deref())]) {
+                log::warn!("recent files: could not record {}: {e}", doc.display());
+            }
+        }
     }
 
     /// [`Explorer::open_in_image`] after Allow and Run on `image` as it was `shown`.
@@ -4000,8 +4025,10 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let at = image.clone();
+        let record = self.records_in(&image);
         let read = move || {
             let how = reprisefs::appimage::allow_and_open_in(&image, &docs, shown);
+            record(&docs, &how);
             Opened::in_image(&image, docs, how)
         };
         self.open_off_loop(at, read, ctx)
