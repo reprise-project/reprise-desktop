@@ -664,7 +664,7 @@ mod tests {
             20,
             &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"),
         );
-        set(21, "/usr/lib/chromium/chromium\0https://example.org/\0");
+        set(21, "/usr/lib/chromium/chromium\0/srv/notes.html\0");
         let mut s = Sampler::new(r, None, HashMap::new());
         let role = |snap: &Snapshot, pid: i32| {
             (snap.procs.iter().find(|p| p.pid == pid))
@@ -673,7 +673,7 @@ mod tests {
         };
         let first = s.sample();
         assert_eq!(role(&first, 20).0, Some(Role::Zygote));
-        assert_eq!(role(&first, 21), (None, Some("example.org".into())));
+        assert_eq!(role(&first, 21), (None, Some("notes.html".into())));
         set(
             20,
             &format!("/usr/lib/chromium/chromium --type=renderer {marks}\0"),

@@ -1855,7 +1855,7 @@ fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after
     let mut t = terminal(&["/bin/sh", "-c", &script]);
     title_until(&mut t, &mut ctx, "the shell's title", "shell");
     std::fs::write(&go, "").unwrap();
-    title_until(&mut t, &mut ctx, "the job names the tab", "cat");
+    title_until(&mut t, &mut ctx, "the job names the tab", "cat fifo");
     until("the job opens the fifo", || {
         use std::os::unix::fs::OpenOptionsExt;
         let opened = (std::fs::OpenOptions::new().write(true))

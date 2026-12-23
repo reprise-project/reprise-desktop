@@ -1,8 +1,9 @@
 //! What a process is for, read off its arguments, for the Applications tree to show after its
 //! name. A Chromium or Electron child names its role in `--type` (and a utility its service in
-//! `--utility-sub-type`); any other process offers a [`hint`], shown only where siblings share a
-//! name and the hints tell them apart.
+//! `--utility-sub-type`); any other process offers a [`hint`](reprisefs::cmdline::hint), shown
+//! only where siblings share a name and the hints tell them apart.
 
+use reprisefs::cmdline::clean;
 use reprisekit::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,49 +89,6 @@ pub fn role(argv: &[&str]) -> Option<Role> {
         },
         other => Role::Other(clean(other)?),
     })
-}
-
-/// The longest hint or unknown role shown, in characters.
-const SHOWN_MAX: usize = 32;
-
-/// `s` without control characters and cut to [`SHOWN_MAX`]; None when nothing is left.
-fn clean(s: &str) -> Option<String> {
-    let s: String = (s.chars().filter(|c| !c.is_control()))
-        .take(SHOWN_MAX)
-        .collect();
-    (!s.trim().is_empty()).then_some(s)
-}
-
-/// What could tell `argv` from a sibling of the same name: its first positional argument (a
-/// path's or URL's file name, without a query), or the start of the script or module a `-c` or
-/// `-m` runs. Only `--flag=value` arguments may come before it, and no flag's value is shown.
-pub fn hint(argv: &[&str]) -> Option<String> {
-    let mut rest = (argv.iter().skip(1)).skip_while(|a| a.starts_with("--") && a.contains('='));
-    let h = match *rest.next()? {
-        // A script's words up to its first flag or assignment, which may hold a secret.
-        "-c" | "-m" => rest
-            .next()?
-            .split(' ')
-            .take_while(|w| !w.starts_with('-') && !w.contains('='))
-            .collect::<Vec<_>>()
-            .join(" "),
-        a if a.starts_with('-') => return None,
-        a => {
-            let a = a.split(['?', '#']).next().unwrap_or(a);
-            a.trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or(a)
-                .to_string()
-        }
-    };
-    if h.contains('@')
-        || h.split_once(':')
-            .is_some_and(|(_, after)| !after.is_empty())
-    {
-        return None;
-    }
-    clean(&h)
 }
 
 #[cfg(test)]
@@ -278,55 +236,5 @@ mod tests {
         );
         assert_eq!(role_of("bash"), None);
         assert_eq!(role_of("/usr/bin/prog --type="), None);
-    }
-
-    #[test]
-    fn a_hint_is_the_first_positional_argument_and_never_a_flags_value() {
-        let hint_of = |line: &str| hint(&argv(line));
-        assert_eq!(
-            hint_of("/usr/bin/node --max-old-space-size=64 /srv/app/server.js"),
-            Some("server.js".into())
-        );
-        assert_eq!(
-            hint_of("/usr/bin/python3 -m http.server 8765"),
-            Some("http.server".into())
-        );
-        assert_eq!(hint_of("/usr/bin/sh -c x"), Some("x".into()));
-        assert_eq!(
-            hint(&["sh", "-c", "mysql --password=x db"]),
-            Some("mysql".into()),
-            "a script is cut before its first flag"
-        );
-        assert_eq!(hint(&["sh", "-c", "TOKEN=x run"]), None);
-        assert_eq!(
-            hint(&["python3", "-c", "import time; time.sleep(3000)"]),
-            Some("import time; time.sleep(3000)".into())
-        );
-        assert_eq!(hint(&["sh", "-c", &"y".repeat(50)]), Some("y".repeat(32)));
-        assert_eq!(
-            hint_of("/usr/bin/foot --server"),
-            None,
-            "a bare flag tells nothing"
-        );
-        assert_eq!(hint_of("bash"), None);
-        assert_eq!(hint_of("/usr/bin/prog --password=hunter2"), None);
-        assert_eq!(
-            hint_of("/usr/bin/prog --token=8f3a00 build"),
-            Some("build".into())
-        );
-        assert_eq!(hint_of("/usr/bin/sshpass -p secret ssh host"), None);
-        assert_eq!(
-            hint_of("/usr/bin/python3 -u serve.py"),
-            None,
-            "a short flag may take a value"
-        );
-        assert_eq!(
-            hint_of("/usr/bin/wget https://host/api/get?token=abc"),
-            Some("get".into()),
-            "a query is cut off"
-        );
-        assert_eq!(hint_of("/usr/bin/curl user:pass@host"), None);
-        assert_eq!(hint_of("/usr/bin/mysql root:secret"), None);
-        assert_eq!(hint(&["prog", "a\u{1b}[31mb"]), Some("a[31mb".into()));
     }
 }

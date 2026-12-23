@@ -30,6 +30,38 @@ pub fn comm(pid: u32) -> Option<String> {
     Some(name.trim_end_matches('\n').to_owned()).filter(|n| !n.is_empty())
 }
 
+/// The most of a command line [`args`] reads, in bytes: a title shows its start alone.
+const ARGS_MAX: u64 = 4096;
+
+/// The first arguments of process `pid`, the program first; none once it has exited.
+pub fn args(pid: u32) -> Vec<String> {
+    let mut line = Vec::new();
+    if let Ok(file) = File::open(format!("/proc/{pid}/cmdline")) {
+        let _ = file.take(ARGS_MAX).read_to_end(&mut line);
+    }
+    let line = String::from_utf8_lossy(&line);
+    let args = line.trim_end_matches('\0').split('\0');
+    args.map(str::to_owned).filter(|a| !a.is_empty()).collect()
+}
+
+/// A process named `comm` with `args` as its title shows it: the name and the first word after
+/// it (`python3 serve.py`), as [`reprisefs::cmdline::hint`] picks one.
+pub fn command(comm: &str, args: &[String]) -> String {
+    let file = |a: &str| a.rsplit('/').next().is_some_and(|f| f.starts_with(comm));
+    // A script's process is named after the script, which follows its interpreter and the one
+    // option a `#!` line holds.
+    let script = match args {
+        [program, rest @ ..] if !file(program) => rest.iter().take(2).position(|a| file(a)),
+        _ => None,
+    };
+    let args = &args[script.map_or(0, |i| i + 1)..];
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match reprisefs::cmdline::hint(&args) {
+        Some(word) => format!("{comm} {word}"),
+        None => comm.to_owned(),
+    }
+}
+
 /// Whether closing a tab asks first: something other than its shell holds the foreground.
 pub fn needs_confirm(fg_pgrp: Option<u32>, shell_pid: u32) -> bool {
     fg_pgrp.is_some_and(|g| g != shell_pid)
@@ -196,6 +228,58 @@ mod tests {
     #[test]
     fn fg_pgrp_of_a_process_without_a_terminal_is_none() {
         assert_eq!(fg_pgrp(u32::MAX), None);
+    }
+
+    #[test]
+    fn only_the_start_of_a_long_command_line_is_read() {
+        let mut child = std::process::Command::new("cat")
+            .args(["-", &"x".repeat(100_000)])
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // spawn returns during the exec: /proc first shows this test's arguments, then none.
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let args = loop {
+            let args = args(child.id());
+            if args.first().is_some_and(|a| a == "cat") || std::time::Instant::now() > end {
+                break args;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(args[..2], ["cat", "-"]);
+        assert_eq!(args[2].len(), 4096 - "cat -\0".len());
+    }
+
+    #[test]
+    fn a_command_is_its_name_and_the_first_word_after_it() {
+        for (comm, args, shown) in [
+            ("sleep", "sleep 300", "sleep 300"),
+            (
+                "python3",
+                "/usr/bin/python3 jobs/serve.py 8000",
+                "python3 serve.py",
+            ),
+            ("top", "top", "top"),
+            ("less", "less -R log.txt", "less"),
+            ("mysql", "mysql -psecret db", "mysql"),
+            ("job.py", "/usr/bin/python3 ./job.py", "job.py"),
+            ("job.py", "/usr/bin/python3 ./job.py a.csv", "job.py a.csv"),
+            (
+                "a-long-job-name",
+                "/bin/sh -e ./a-long-job-name.sh a.csv",
+                "a-long-job-name a.csv",
+            ),
+            ("bash", "-bash", "bash"),
+            ("make", "make DEPLOY_TOKEN=abc deploy", "make"),
+            ("curl", "curl https://hooks.example/T0/SECRET", "curl"),
+            ("sleep", "", "sleep"),
+        ] {
+            let args: Vec<String> = args.split_whitespace().map(str::to_owned).collect();
+            assert_eq!(command(comm, &args), shown, "{args:?}");
+        }
     }
 
     #[test]
