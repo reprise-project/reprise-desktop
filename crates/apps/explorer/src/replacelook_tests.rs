@@ -74,6 +74,40 @@ fn the_prompt_shows_each_files_picture() {
     assert!(!fields(&ex).same);
 }
 
+/// A picture's width and height come into its row off its header; a file whose header states none,
+/// and a link, keep their size alone.
+#[test]
+fn the_prompt_shows_each_pictures_width_and_height() {
+    let mut ctx = test_ctx();
+    let red = png([255, 0, 0]);
+    let measured = |ex: &mut Explorer, ctx: &mut Ctx| {
+        wake_until(ex, ctx, |ex| {
+            matches!(ex.dialog(), Some(Dialog::Replace(r))
+                if r.look.as_ref().is_some_and(|l| l.dims.is_none()))
+        });
+        let replacebox::Subject::File { existing, incoming } = &fields(ex).subject else {
+            panic!("a file clash");
+        };
+        [existing.dims, incoming.dims]
+    };
+    let (t, mut ex) = asked("a.png", &red, b"no picture", &mut ctx);
+    assert_eq!(measured(&mut ex, &mut ctx), [Some((40, 20)), None]);
+    ex.dismiss_up(&mut ctx);
+    let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+    std::fs::remove_file(src.join("a.png")).expect("remove");
+    std::os::unix::fs::symlink(dest.join("a.png"), src.join("a.png")).expect("a link");
+    let copy = |_: &Path| Some(DropOp::Copy);
+    ex.put_all(&[src.join("a.png")], &dest, &copy, false, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        matches!(ex.dialog(), Some(Dialog::Replace(_)))
+    });
+    assert_eq!(
+        measured(&mut ex, &mut ctx),
+        [Some((40, 20)), None],
+        "a link"
+    );
+}
+
 #[test]
 fn the_prompt_says_when_the_files_hold_the_same_bytes() {
     let mut ctx = test_ctx();

@@ -1396,6 +1396,7 @@ impl Explorer {
             let icon = IconSlot::new(&mut ctx.icons, pick, 32);
             let side = replacebox::Side {
                 size: s.size,
+                dims: None,
                 modified: s.modified,
                 icon: icon.icon(),
                 picture: None,

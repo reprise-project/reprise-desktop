@@ -37,6 +37,8 @@ pub const CANCEL: &str = "cancel";
 pub struct Side {
     /// "512 bytes", "1.23 KB".
     pub size: String,
+    /// A picture's width and height, once the host read them.
+    pub dims: Option<(u32, u32)>,
     /// The modified date, "Today, September 28, 2026, 9:41:07 AM"; empty when unknown.
     pub modified: String,
     /// The file's 32 px icon; `None` leaves the slot empty.
@@ -48,12 +50,28 @@ pub struct Side {
 /// The square a [`Side::picture`] fits in.
 pub const PICTURE: i32 = 64;
 
+/// The widest [`Side::dims`] a prompt with [`Fields::pictures`] keeps room for.
+const WIDEST_DIMS: (u32, u32) = (99_999, 99_999);
+
 impl Side {
+    /// The size line: the file's size and, for a picture, its width and height.
+    fn size_line(&self, dims: Option<(u32, u32)>) -> String {
+        match dims.filter(|_| !self.size.is_empty()) {
+            Some((w, h)) => tr!(
+                "replacebox-size-dims",
+                size = self.size.as_str(),
+                w = w,
+                h = h
+            ),
+            None => self.size.clone(),
+        }
+    }
+
     /// The size line of a file holding the same bytes as the other one.
-    fn same_line(&self) -> String {
+    fn same_line(&self, dims: Option<(u32, u32)>) -> String {
         match self.size.is_empty() {
             true => String::new(),
-            false => tr!("replacebox-same", size = self.size.as_str()),
+            false => tr!("replacebox-same", size = self.size_line(dims)),
         }
     }
 
@@ -505,9 +523,10 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
         TEXT_X + u.design(text.measure(&l.text, false, px))
     });
     // The incoming file's size line takes its longer form's room at once: the files are compared
-    // while the prompt is up.
+    // and a picture's width and height read while the prompt is up.
+    let room = f.pictures.then_some(WIDEST_DIMS);
     let facts = p.sides.iter().flat_map(|(_, s)| {
-        [s.same_line(), s.date_line()]
+        [s.same_line(room.or(s.dims)), s.date_line()]
             .map(|t| side_text_x(p.more == TALL) + u.design(text.measure(&t, false, px)))
     });
     let foot = p.foot.iter().map(|(row, _)| {
@@ -593,8 +612,8 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         let x = side_text_x(tall);
         let (ty, tw) = (y + dy + SIDE_TEXT_DY, w - x - MARGIN);
         let size = match f.same && i == 1 {
-            true => side.same_line(),
-            false => side.size.clone(),
+            true => side.same_line(side.dims),
+            false => side.size_line(side.dims),
         };
         items.push(Item::label_at(size_id, x, ty, tw, &size));
         let date = side.date_line();
@@ -653,6 +672,7 @@ mod tests {
     fn side(size: &str) -> Side {
         Side {
             size: size.into(),
+            dims: None,
             modified: "Monday, September 21, 2026, 4:05:12 PM".into(),
             icon: Some(Canvas::new(32, 32)),
             picture: None,
@@ -1093,8 +1113,9 @@ mod tests {
     }
 
     /// Two pictures make each file's row 64 px tall and the prompt 64 px taller; until one
-    /// arrives its icon sits in the middle of the square, and nothing moves when it does. The
-    /// word that both are the same is on the incoming file's size line, its room kept before.
+    /// arrives its icon sits in the middle of the square, and nothing moves when it does. Their
+    /// widths and heights and the word that both are the same are on the size lines, their room
+    /// kept before.
     #[test]
     fn the_file_prompt_shows_both_pictures_and_says_when_they_are_the_same() {
         crate::pins::fonts();
@@ -1113,10 +1134,11 @@ mod tests {
         if let Subject::File { existing, incoming } = &mut shown.subject {
             existing.picture = picture(64, 48, (200, 40, 40));
             incoming.picture = picture(36, 64, (40, 40, 200));
+            (existing.dims, incoming.dims) = (Some((4000, 3000)), Some((99_999, 99_999)));
         }
         shown.same = true;
         let size = client(&waiting, &text, px, TextUnits::ONE);
-        assert_eq!(size, (420, 293));
+        assert_eq!(size, (460, 293));
         assert_eq!(client(&shown, &text, px, TextUnits::ONE), size);
         let built = [&waiting, &shown].map(|f| form(f, &text, px, TextUnits::ONE));
         let rect = |f: &Form, id: &str| {
@@ -1136,15 +1158,15 @@ mod tests {
         assert_eq!(label(&built[0], "incoming_size"), "1.23 KB");
         assert_eq!(
             label(&built[1], "incoming_size"),
-            "1.23 KB, the same contents as the existing file"
+            "1.23 KB, 99999 x 99999, the same contents as the existing file"
         );
-        assert_eq!(label(&built[1], "existing_size"), "512 bytes");
+        assert_eq!(label(&built[1], "existing_size"), "512 bytes, 4000 x 3000");
         let mut got = Vec::new();
         for (what, f) in ["waiting", "shown"].iter().zip(&built) {
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
                 draw(&mut c, &text, &theme.paint(), f, px);
-                got.push((format!("{what} 420x293 @{s}"), crate::pins::fnv(&c)));
+                got.push((format!("{what} 460x293 @{s}"), crate::pins::fnv(&c)));
             }
         }
         crate::pins::check("controls/replacebox_pictures", &got);

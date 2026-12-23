@@ -1,5 +1,6 @@
-//! What Confirm File Replace learns of its two files while it is up, neither of which it waits
-//! for: their pictures, made as the view's thumbnails are, and whether both hold the same bytes
+//! What Confirm File Replace learns of its two files while it is up, none of which it waits
+//! for: their pictures, made as the view's thumbnails are, a picture's width and height, read as
+//! the Dimensions column reads them, and whether both hold the same bytes
 //! ([`reprisefs::replace::same_contents`]). The prompt closing stops the comparison at its next
 //! read and drops the pictures not started.
 
@@ -9,15 +10,22 @@ use crate::fileops::ReadSide;
 use repriseapp::Ctx;
 use repriseapp::listjob::Job;
 use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
+use reprisefs::replace::PartRead;
 use reprisekit::controls::{replacebox, shellview};
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// A picture's width and height.
+type Dims = Option<(u32, u32)>;
 
 /// The files of the prompt up, the one there first, and the comparison under way.
 pub(crate) struct Look {
     paths: [PathBuf; 2],
     same: Option<Job<bool>>,
+    dims: Option<Job<[Dims; 2]>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -61,11 +69,35 @@ impl Explorer {
             }
         }
         let paths = sides.each_ref().map(|s| s.path.clone());
+        let measured = (sides.each_ref())
+            .map(|s| (s.held.is_none() && self.is_image(s)).then(|| s.path.clone()));
         let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let dims = measured.iter().any(Option::is_some).then(|| {
+            self.spawn_read(ctx, move || {
+                measured.map(|path| {
+                    let path = path?;
+                    let at = path.clone();
+                    // A link's size line gives its own size, not that of the picture it leads to.
+                    let head = move || {
+                        let link = std::fs::symlink_metadata(&at)?.is_symlink();
+                        Ok((!link).then(|| reprisefs::media::picture(&at)).flatten())
+                    };
+                    let head = read_in_turn(&path, &stopped, TURN_WITHIN, head).ok()??;
+                    head.dimensions
+                })
+            })
+        });
         let same = (sides[0].size == sides[1].size && sides.iter().all(|s| s.held.is_none()))
             .then(|| compare(paths.clone(), stop.clone(), ctx))
             .flatten();
-        (Some(Look { paths, same, stop }), !wanted.is_empty())
+        let look = Look {
+            paths,
+            same,
+            dims,
+            stop,
+        };
+        (Some(look), !wanted.is_empty())
     }
 
     /// Drops the pictures not started, as the prompt they are for closes.
@@ -75,10 +107,20 @@ impl Explorer {
         }
     }
 
+    /// The type the file's name gives it; none for a folder.
+    fn mime_of_side(&self, side: &ReadSide) -> Option<String> {
+        let name = side.path.file_name().unwrap_or_default().to_string_lossy();
+        self.globs.mime_of_name(&name).filter(|_| !side.is_dir)
+    }
+
+    fn is_image(&self, side: &ReadSide) -> bool {
+        self.mime_of_side(side)
+            .is_some_and(|m| m.starts_with("image/"))
+    }
+
     /// Whether the view would show a thumbnail of the file.
     fn pictured(&self, side: &ReadSide) -> bool {
-        let name = side.path.file_name().unwrap_or_default().to_string_lossy();
-        let Some(mime) = self.globs.mime_of_name(&name).filter(|_| !side.is_dir) else {
+        let Some(mime) = self.mime_of_side(side) else {
             return false;
         };
         let picture = mime.starts_with("image/");
@@ -105,6 +147,11 @@ impl Explorer {
             return false;
         };
         let mut landed = false;
+        if let Some(dims) = look.dims.as_ref().and_then(Job::take) {
+            look.dims = None;
+            [existing.dims, incoming.dims] = dims;
+            landed |= dims.iter().any(Option::is_some);
+        }
         for (path, side) in look.paths.iter().zip([existing, incoming]) {
             if let Some(d) = done.iter().find(|d| d.path == *path) {
                 let side_px = replacebox::PICTURE as u32;
@@ -122,12 +169,45 @@ impl Explorer {
     }
 }
 
+/// How long a read waits for its turn ([`read_in_turn`]).
+const TURN_WITHIN: Duration = Duration::from_secs(2);
+
+/// [`thumbs::named_read`], but where that refuses `call` because as many reads as may run are
+/// running, as while the view's thumbnails are made, it tries again for `within` or until `stop`.
+fn read_in_turn<T: Send + 'static>(
+    path: &Path,
+    stop: &AtomicBool,
+    within: Duration,
+    call: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let end = Instant::now() + within;
+    let call = Arc::new(Mutex::new(Some(call)));
+    loop {
+        let call = call.clone();
+        let once = move || {
+            let call = call.lock().unwrap_or_else(PoisonError::into_inner).take();
+            call.ok_or(io::ErrorKind::TimedOut)?()
+        };
+        match thumbs::named_read(path, once) {
+            Err(e)
+                if thumbs::budget_full(&e)
+                    && !stop.load(Ordering::Relaxed)
+                    && Instant::now() < end =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            answer => return answer,
+        }
+    }
+}
+
 /// Reads both files on a thread of its own until `stop`.
 fn compare([a, b]: [PathBuf; 2], stop: Arc<AtomicBool>, ctx: &Ctx) -> Option<Job<bool>> {
     let (tx, job) = Job::pair();
     let wake = ctx.wake.clone();
     let read = move || {
-        let same = reprisefs::replace::same_contents(&a, &b, &stop, thumbs::named_read);
+        let read = |path: &Path, read: PartRead| read_in_turn(path, &stop, TURN_WITHIN, read);
+        let same = reprisefs::replace::same_contents(&a, &b, &stop, read);
         if tx.send(same).is_ok() {
             wake.wake();
         }
