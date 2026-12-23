@@ -469,6 +469,23 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
 }
 
 #[test]
+fn an_empty_label_over_a_cut_one_leaves_it_its_tip() {
+    let text = tr();
+    let mut form = Form::new(vec![
+        Item::label_at("empty", 10, 20, 120, ""),
+        Item::label_at("long", 10, 26, 120, LONG),
+    ]);
+    let theme = Theme::default();
+    let mut c = Canvas::new(200, 60);
+    draw(&mut c, &text, &theme.paint(), &form, false, PX);
+    let empty = form.rect("empty").unwrap();
+    assert!(empty.contains(20, 28), "both labels lie under the pointer");
+    form.motion(20, 28, None);
+    form.tip_tick();
+    assert_eq!(form.label_tip().as_deref(), Some(LONG));
+}
+
+#[test]
 fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_blink_after_it_closes()
  {
     let text = tr();
