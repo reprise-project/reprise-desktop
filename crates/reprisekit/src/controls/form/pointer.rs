@@ -1150,7 +1150,11 @@ impl Form {
             }
             _ => false,
         };
-        if moved { Event::Redraw } else { Event::None }
+        if !moved {
+            return Event::None;
+        }
+        self.follow_row();
+        Event::Redraw
     }
 
     /// A reader moved the focus to the control at (`x`, `y`), as Tab would: a button is not

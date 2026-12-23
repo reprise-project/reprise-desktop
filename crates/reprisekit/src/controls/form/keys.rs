@@ -245,7 +245,9 @@ impl Form {
     }
 
     pub fn key(&mut self, key: Key) -> Event {
-        self.holding_tip(|f| f.key_now(key))
+        let e = self.holding_tip(|f| f.key_now(key));
+        self.follow_row();
+        e
     }
 
     fn key_now(&mut self, key: Key) -> Event {

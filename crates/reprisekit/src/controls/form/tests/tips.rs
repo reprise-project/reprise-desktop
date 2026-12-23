@@ -388,6 +388,38 @@ fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
 }
 
 #[test]
+fn a_list_scrolled_under_the_pointer_tips_the_row_there_now() {
+    let text = tr();
+    let theme = Theme::default();
+    let rows: Vec<String> = (0..12).map(|n| format!("{n}")).collect();
+    let mut form = list_form();
+    if let Some(Control::ListBox { list, .. }) = form.item_mut("apps").map(|i| &mut i.control) {
+        list.tips = rows.iter().map(|n| format!("row {n}")).collect();
+        list.items = rows;
+    }
+    draw(
+        &mut Canvas::new(200, 100),
+        &text,
+        &theme.paint(),
+        &form,
+        false,
+        PX,
+    );
+    form.motion(40, 36, None);
+    form.tip_tick();
+    assert_eq!(form.label_tip().as_deref(), Some("row 1"));
+    let hit = form.hit(40, 36, &text, PX);
+    assert_eq!(form.wheel(hit, 3), Event::Redraw);
+    assert_eq!(form.label_tip(), None, "a new rest waits for a blink");
+    form.tip_tick();
+    assert_eq!(form.label_tip().as_deref(), Some("row 4"));
+    form.set_focus(Some(0));
+    form.key(Key::End);
+    form.tip_tick();
+    assert_eq!(form.label_tip().as_deref(), Some("row 10"));
+}
+
+#[test]
 fn a_list_row_cut_short_tips_its_whole_text_after_a_blink() {
     let text = tr();
     let theme = Theme::default();
