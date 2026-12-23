@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 
 use reprise_accounts_helper::add::Add;
+use reprise_accounts_helper::expire::Expire;
 use reprise_accounts_helper::remote::LogOn;
 use reprise_accounts_helper::switch::{Switch, Turn};
 use reprise_accounts_helper::{Give, Order, PATH, Task};
@@ -17,15 +18,17 @@ const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
 const ADD_ACTION: &str = "org.reprise.accounts.add";
 const GIVE_ACTION: &str = "org.reprise.accounts.give-files";
 const SWITCH_ACTION: &str = "org.reprise.accounts.switch";
+const EXPIRE_ACTION: &str = "org.reprise.accounts.expire";
 /// The most characters of a full name and of a home the box shows.
 const NAME_MAX: usize = 60;
 const HOME_MAX: usize = 100;
-const ACTIONS: [&str; 5] = [
+const ACTIONS: [&str; 6] = [
     HAND_OVER_ACTION,
     LOG_ON_ACTION,
     ADD_ACTION,
     GIVE_ACTION,
     SWITCH_ACTION,
+    EXPIRE_ACTION,
 ];
 
 /// The text the box shows for `action_id`, one of [`ACTIONS`], in place of polkit's
@@ -75,6 +78,9 @@ fn message_in(
                 Turn::NewPassword => "new-password",
             };
             crate::tr!("polkit-switch", account = named(&login), on = on)
+        }
+        (EXPIRE_ACTION, Some(Task::Expire(Expire { login }))) => {
+            crate::tr!("polkit-expire", account = named(&login))
         }
         (
             GIVE_ACTION,
@@ -190,6 +196,14 @@ mod tests {
         assert_eq!(
             ask("mia", "new-password"),
             "Switch the account of Mia Long (mia) on again, with a new password?"
+        );
+    }
+
+    #[test]
+    fn the_box_names_who_is_asked_for_a_new_password() {
+        assert_eq!(
+            shown_for(EXPIRE_ACTION, &[PATH, "--expire", "mia"], 0),
+            "Ask Mia Long (mia) for a new password at the next log on?"
         );
     }
 

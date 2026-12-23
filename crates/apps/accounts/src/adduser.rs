@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 use crate::acct::Op;
 
-pub const CLIENT: (i32, i32) = (372, 330);
+pub const CLIENT: (i32, i32) = (372, 362);
 
 const FULL: &str = "full";
 const LOGIN: &str = "login";
@@ -21,6 +21,8 @@ const PASSWORD: &str = "password";
 const CONFIRM: &str = "confirm";
 const AT_LOGIN: &str = "at_login";
 const HINT: &str = "hint";
+const STANDARD_D: &str = "standard_d";
+const ADMIN_D: &str = "admin_d";
 const CREATE: &str = "create";
 const CANCEL: &str = "cancel";
 
@@ -32,12 +34,15 @@ const CREATE_X: i32 = CANCEL_X - 6 - BUTTON_W;
 const FIELD_H: i32 = 21;
 /// The hint's line, kept whether or not it shows: tall enough for its ink in every look, and
 /// ending where the view above Create and Cancel ends.
-const HINT_Y: i32 = 272;
+const HINT_Y: i32 = 304;
 const HINT_H: i32 = 16;
 /// The most [`lay`] narrows the form by; past it the view scrolls across too.
 const NARROW_MAX: i32 = 60;
 
 const LOGIN_MAX: usize = 32;
+/// The indent and width of what an account type can do, under its radio.
+const DESC_X: i32 = X + 30;
+const DESC_W: i32 = CLIENT.0 - X - 8 - DESC_X;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -73,6 +78,10 @@ fn field(id: &'static str, y: i32, secret: bool) -> Item {
     )
 }
 
+fn desc(id: &'static str, y: i32, text: &str) -> Item {
+    Item::lines_at(id, DESC_X, y, DESC_W, &[text])
+}
+
 /// Lays the form out `room.0` wide, as far as [`NARROW_MAX`] under [`CLIENT`]: the intro, groups,
 /// fields and hint narrow and Create and Cancel move left by as much.
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
@@ -83,6 +92,7 @@ fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
             "intro" | "kind_g" | "password_g" | HINT => r.width = CLIENT.0 - 2 * X - narrow,
             FULL | LOGIN => r.width = FIELD_W - narrow,
             PASSWORD | CONFIRM => r.width = FIELD_W - 12 - narrow,
+            STANDARD_D | ADMIN_D => r.width = DESC_W - narrow,
             CREATE => r.x = CREATE_X - narrow,
             CANCEL => r.x = CANCEL_X - narrow,
             _ => {}
@@ -128,7 +138,7 @@ pub fn login_problem(login: &str, taken: &[String]) -> Option<String> {
 impl AddUser {
     pub fn new(taken: Vec<String>) -> AddUser {
         let gy = 104;
-        let py = 176;
+        let py = 208;
         let by = CLIENT.1 - X - BUTTON_H;
         let intro = tr!("add-account-intro");
         let items = vec![
@@ -145,7 +155,7 @@ impl AddUser {
             field(LOGIN, 76, false),
             Item::group(
                 "kind_g",
-                Rect::new(X, gy, CLIENT.0 - 2 * X, 62),
+                Rect::new(X, gy, CLIENT.0 - 2 * X, 94),
                 &tr!("add-account-type"),
             ),
             Item::radio(
@@ -156,7 +166,9 @@ impl AddUser {
                 "kind",
             )
             .checked(true),
-            Item::radio(ADMIN, X + 12, gy + 38, &tr!("add-account-admin"), "kind"),
+            desc(STANDARD_D, gy + 36, &tr!("props-standard-desc")),
+            Item::radio(ADMIN, X + 12, gy + 54, &tr!("add-account-admin"), "kind"),
+            desc(ADMIN_D, gy + 72, &tr!("props-admin-desc")),
             Item::group(
                 "password_g",
                 Rect::new(X, py, CLIENT.0 - 2 * X, 92),
