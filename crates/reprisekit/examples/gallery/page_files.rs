@@ -1025,6 +1025,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
             })
         };
         let fields = replacebox::Fields {
+            for_good: true,
             op: replacebox::Op::Put,
             name: "Beach.jpg".into(),
             folder: Some("Album".into()),

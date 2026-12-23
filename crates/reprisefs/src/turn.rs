@@ -422,13 +422,13 @@ mod tests {
         let turned = turn_all(&paths, true);
         undos.push_turned(turned.undos, &turned.replaced);
         std::fs::remove_file(&b).unwrap();
-        let mut errors = Vec::new();
+        let mut left = 0;
         while let Some((undo, running)) = undos.take() {
             let (done, error, reversed) = undo.reverse(None, false);
-            errors.extend(error.as_ref().map(|e| e.to_string()));
+            left += reversed.passed.len();
             undos.put_back(undo, running, done, error.as_ref(), reversed);
         }
-        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(left, 1, "b.jpg is named");
         let upright = Some(Orient::UPRIGHT);
         assert_eq!((facing(&a), facing(&c)), (upright, upright));
     }

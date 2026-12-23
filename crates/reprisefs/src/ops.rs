@@ -43,20 +43,20 @@ pub(crate) use fileio::{
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
-pub(crate) use mounts::mount_points;
+pub(crate) use mounts::{crosses_mounts, mount_points};
 pub use mounts::{
     file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
 };
 pub(crate) use parts::{Part, collect_left, settle_left};
 #[cfg(test)]
-pub(crate) use put::{AFTER_BINNING, FLUSHES, FS_TYPE, IN_FLUSH};
+pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH};
 pub(crate) use put::{
     Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
     merge_restoring, move_as, move_if_free, put_in_until, refuse_stuck_move, remove_moved, rename2,
     sync_landed, unsupported,
 };
 pub use put::{
-    PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_file,
+    Over, PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_file,
     same_folder,
 };
 
@@ -120,7 +120,7 @@ fn shell_plain(c: char) -> bool {
 
 /// How deep [`copy_dir_all`] recurses before giving up: a backstop for a tree
 /// that grows under the walk.
-const MAX_DEPTH: usize = 256;
+pub(crate) const MAX_DEPTH: usize = 256;
 
 /// `path` with `.` and `..` resolved: through the file system when it is
 /// there (which also resolves symlinks), lexically when it is not.

@@ -1033,8 +1033,8 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
     );
 }
 
-/// Undo of a move whose source folder vanished fails, says so, and keeps the batch, so Undo again once
-/// the folder is back finishes the job.
+/// Undo of a move whose source folder vanished names what stays and keeps the batch, so Undo again
+/// once the folder is back finishes the job.
 #[test]
 fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
     let home = tempfile::tempdir().expect("a temp dir");
@@ -1063,9 +1063,8 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
     ex.finish_puts(&mut ctx);
     match ex.dialog().expect("the failure is reported") {
         Dialog::Message { title, text, .. } => {
-            assert_eq!(title, "Error Undoing File Operation");
-            assert!(text.starts_with("Cannot undo: "), "{text}");
-            assert!(text.ends_with('.'), "{text}");
+            assert_eq!(title, "Some Items Were Not Put Back");
+            assert!(text.contains("to/a.txt: ") && text.contains("to/b.txt: "));
         }
         _ => panic!("a message box"),
     }
@@ -1165,10 +1164,20 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
     ex.undos = SharedUndo::at(home.path().join("reprise-undo"));
-    // The copies are never written, so Undo has nothing to recycle and asks nothing.
-    let [a, b] = ["a.txt", "b.txt"].map(|n| home.path().join(n));
-    ex.undos
-        .push_all(vec![Undoable::Copied(a, None), Undoable::Copied(b, None)]);
+    // Their folder is gone, so both moves stay to try again.
+    let moves = ["a.txt", "b.txt"].map(|n| {
+        let to = home.path().join(n);
+        std::fs::write(&to, n).expect("write");
+        Undoable::Move {
+            from: home.path().join("gone").join(n),
+            id: reprisefs::undo::file_id(&to),
+            to,
+            listed: false,
+            left: None,
+            link: None,
+        }
+    });
+    ex.undos.push_all(moves.into());
 
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
@@ -1190,7 +1199,7 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     assert!(!ex.undos.retrying(), "the work ended with the retry");
     assert_eq!(
         ex.undo,
-        Some(reprisefs::undo::Label::Copy),
+        Some(reprisefs::undo::Label::Move),
         "the batch's rest is back"
     );
 }
@@ -1502,6 +1511,8 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         with: None,
     };
     let mut pending = PendingPut {
+        label: None,
+        bins: None,
         items: vec![item("a"), item("b.txt")],
         folders: vec![true, false],
         dir: PathBuf::from("/srv/dest"),
@@ -1535,6 +1546,8 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
     let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
     std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).expect("chmod");
     let pending = PendingPut {
+        label: None,
+        bins: None,
         items: vec![PutItem {
             src: t.path().join("a.txt"),
             display_name: "a.txt".into(),
@@ -1711,8 +1724,8 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
 fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
-    let undo = landed_undo(
-        (&src, DropOp::Move),
+    let undo = Undoable::landed(
+        (&src, true),
         dest.clone(),
         false,
         None,
@@ -1725,8 +1738,8 @@ fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
         "{undo:?}"
     );
     let was = Some(PathBuf::from("../x"));
-    let undo = landed_undo(
-        (&src, DropOp::Move),
+    let undo = Undoable::landed(
+        (&src, true),
         dest,
         false,
         None,
@@ -1773,6 +1786,8 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
     std::fs::write(t.path().join("a.txt"), "a").expect("write");
     let mut ex = crate::tests::test_explorer(Place::Folder(t.path().to_path_buf()), &mut ctx);
     let pending = PendingPut {
+        label: None,
+        bins: None,
         items: vec![PutItem {
             src: t.path().join("a.txt"),
             display_name: "a.txt".into(),

@@ -175,6 +175,8 @@ pub struct Fields {
     /// The host can put the incoming item beside the one there under a numbered name: Keep both
     /// shows.
     pub keep_both: bool,
+    /// Yes deletes the existing file for good, as it cannot go to the Recycle Bin: a line says so.
+    pub for_good: bool,
 }
 
 impl Fields {
@@ -303,6 +305,7 @@ fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
 /// A row between the prompt's text and its buttons.
 #[derive(Clone, Debug, PartialEq)]
 enum Foot {
+    ForGood,
     Others(Others),
     /// How many of them were not compared.
     Unread(usize),
@@ -350,6 +353,7 @@ impl Foot {
     /// Its text, with a check box's access key marked, and where that starts.
     fn label(&self) -> (i32, String) {
         match self {
+            Foot::ForGood => (TEXT_X, tr!("replacebox-for-good")),
             Foot::Others(others) => (TEXT_X, others.line()),
             Foot::Unread(count) => (TEXT_X, tr!("replacebox-others-unread", count = *count)),
             Foot::Cancels(work) => (TEXT_X, cancels_text(*work)),
@@ -403,7 +407,8 @@ fn foot(f: &Fields) -> Vec<Foot> {
     let others = (f.others.count > 0).then(|| Foot::Others(f.others.clone()));
     let unread = f.others.unread;
     let unread = (unread > 0 && !f.others.differ.is_empty()).then_some(Foot::Unread(unread));
-    (others.into_iter())
+    (f.for_good.then_some(Foot::ForGood).into_iter())
+        .chain(others)
         .chain(unread)
         .chain(f.cancels.map(Foot::Cancels))
         .chain(f.for_all.map(Foot::All))
@@ -441,7 +446,8 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
 }
 
 /// The rows at 100%, closed up to fit a client `height` tall. One too short for all the foot rows
-/// does without the line about Cancel, then without the one about the photo's other files.
+/// does without the line about Cancel, then without the one about the photo's other files. The line
+/// about a file gone for good stays: the offer to skip the same files goes for it.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, client: (i32, i32)) -> Plan {
     let over = |p: &Plan| p.button_y + BUTTON_H + MARGIN > client.1;
     let mut f = f.clone();
@@ -454,6 +460,10 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, client: (i32, i3
     }
     if over(&plan) && f.others.count > 0 {
         f.others = Others::default();
+        plan = plan_rows(&f, text, px, u, client);
+    }
+    if over(&plan) && f.for_good && f.skip_same.is_some() {
+        f.skip_same = None;
         plan = plan_rows(&f, text, px, u, client);
     }
     plan
@@ -653,7 +663,11 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
         let (x, label) = row.label();
         let label = match row {
             Foot::All(_) | Foot::Same(_) => crate::text::split_mnemonic(&label).0,
-            Foot::Others(..) | Foot::Unread(_) | Foot::Cancels(_) | Foot::Comparing(..) => label,
+            Foot::ForGood
+            | Foot::Others(..)
+            | Foot::Unread(_)
+            | Foot::Cancels(_)
+            | Foot::Comparing(..) => label,
         };
         x + u.design(text.measure(&label, false, px))
     });
@@ -747,6 +761,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
                 .enabled(asks)
         };
         items.push(match row {
+            Foot::ForGood => line("for-good"),
             Foot::Others(..) => line("others"),
             Foot::Unread(_) => line("unread"),
             Foot::Cancels(_) => line("cancels"),
@@ -819,6 +834,7 @@ mod tests {
             pictures: false,
             same: false,
             keep_both: true,
+            for_good: false,
         }
     }
 
@@ -837,6 +853,7 @@ mod tests {
             pictures: false,
             same: false,
             keep_both: false,
+            for_good: false,
         }
     }
 
@@ -873,6 +890,7 @@ mod tests {
         assert_eq!(one.default_button().map(|i| one.items[i].id), Some(YES));
         let without = Fields {
             keep_both: false,
+            for_good: false,
             ..file()
         };
         assert_eq!(ids(without), [YES, NO, CANCEL]);
@@ -893,6 +911,7 @@ mod tests {
         let one_folder = Fields {
             for_all: None,
             keep_both: true,
+            for_good: false,
             ..folder()
         };
         assert_eq!(ids(one_folder.clone()), [YES, KEEP_BOTH, NO, CANCEL]);
@@ -903,6 +922,7 @@ mod tests {
         );
         let folders = Fields {
             keep_both: true,
+            for_good: false,
             ..folder()
         };
         assert_eq!(ids(folders), [YES, KEEP_BOTH, NO, CANCEL]);
@@ -967,6 +987,7 @@ mod tests {
         let fields = Fields {
             for_all: None,
             keep_both: true,
+            for_good: false,
             ..folder()
         };
         let f = form(&fields, &text, px, TextUnits::ONE);
@@ -1200,6 +1221,30 @@ mod tests {
     /// The line about Cancel sits above the check box and names the work; without either the
     /// buttons keep their place.
     #[test]
+    fn the_prompt_says_first_that_the_existing_file_is_gone_for_good() {
+        let (text, px) = rend();
+        let fields = Fields {
+            for_good: true,
+            for_all: Some(false),
+            cancels: Some(Work::Copy),
+            ..file()
+        };
+        let f = form(&fields, &text, px, TextUnits::ONE);
+        let line = f.item("for-good").expect("the line");
+        let form::Control::Label { text: says, .. } = &line.control else {
+            panic!("a label")
+        };
+        assert_eq!(
+            says,
+            "The existing file is deleted permanently. This and earlier actions cannot be undone."
+        );
+        let y = |id: &str| f.item(id).expect("the item exists").rect.y;
+        assert!(y("incoming_modified") < line.rect.y && line.rect.y < y("cancels"));
+        let (w, _) = client(&fields, &text, px, TextUnits::ONE);
+        assert!(line.rect.x + text.measure(says, false, px) <= w - MARGIN);
+    }
+
+    #[test]
     fn the_prompt_says_what_cancel_leaves_undone() {
         let (text, px) = rend();
         let of = |cancels, for_all| {
@@ -1415,25 +1460,37 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let theme = Theme::default().with_text_size(200);
         let (px, u) = (theme.fonts.size_px, theme.text);
-        let fields = skipping(false, true);
-        let (own_w, own_h) = u.size(client(&fields, &text, px, u));
-        assert!(own_w <= 1000, "{own_w} px wide");
-        for (height, cancels) in [(640, true), (420, false)] {
+        for (height, cancels, for_good) in [
+            (640, true, false),
+            (420, false, false),
+            (640, true, true),
+            (420, false, true),
+        ] {
+            let fields = Fields {
+                for_good,
+                ..skipping(false, true)
+            };
+            let (own_w, own_h) = u.size(client(&fields, &text, px, u));
+            assert!(own_w <= 1000, "{own_w} px wide");
             let f = fitted(&fields, &text, px, u, (own_w, height.min(own_h)));
+            assert_eq!(f.item("for-good").is_some(), for_good, "at {height}");
+            let same = height == 640 || !for_good;
+            assert_eq!(f.item(SAME).is_some(), same, "at {height}");
+            let last = if same { SAME } else { ALL };
             assert_eq!(f.item("cancels").is_some(), cancels, "at {height}");
             let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
             for (above, below) in [
                 ("existing_modified", "line2"),
                 ("line2", "incoming_size"),
                 ("incoming_modified", ALL),
-                (ALL, SAME),
-                (SAME, YES),
+                (last, YES),
             ] {
                 assert!(
                     at(above).bottom() <= at(below).y,
                     "{above} over {below} at {height}"
                 );
             }
+            assert!(!same || at(ALL).bottom() <= at(SAME).y, "at {height}");
             assert!(at(CANCEL).bottom() <= height, "the buttons at {height}");
         }
     }
@@ -1630,6 +1687,7 @@ mod tests {
         let fields = Fields {
             for_all: None,
             keep_both: true,
+            for_good: false,
             ..folder()
         };
         let f = form(&fields, &text, px, TextUnits::ONE);

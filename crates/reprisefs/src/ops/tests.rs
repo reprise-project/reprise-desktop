@@ -2,8 +2,8 @@ use super::fileio::write_in_place;
 use super::mounts::mount_under;
 use super::put::{
     FAIL_KEEP_ASIDE, FAIL_LOOK, FAIL_PUT_BACK, FAIL_SWAP_BACK, FS_TYPE, NO_EXCHANGE, NO_LINK,
-    PLAIN_RENAME, PlainRename, REBORN, Swap, landed_print, preflight_merge,
-    refuse_read_only_folders, refuse_stuck_original, replace_file,
+    PLAIN_RENAME, PlainRename, REBORN, Replace, Swap, landed_print, preflight_merge,
+    refuse_read_only_folders, refuse_stuck_original,
 };
 use super::*;
 use crate::replace::{Replacing, Seen};
@@ -11,6 +11,59 @@ use crate::testfs::mkfifo;
 use std::collections::BTreeMap;
 use std::fs;
 use std::sync::atomic::AtomicBool;
+
+/// [`super::put_in_until`] over what is gone for good once replaced.
+#[allow(clippy::too_many_arguments)]
+fn put_in_until(
+    src: &Path,
+    display_name: &str,
+    is_app: bool,
+    tell: Option<&str>,
+    dir: &Path,
+    op: DropOp,
+    existing: &[String],
+    shortcut: &dyn Fn(&str) -> Option<String>,
+    replace: Option<&Replacing>,
+    with: Option<&Path>,
+    stop: &AtomicBool,
+) -> Result<Landing, Unlanded> {
+    let over = replace.map(Replacing::for_good);
+    super::put_in_until(
+        src,
+        display_name,
+        is_app,
+        tell,
+        dir,
+        op,
+        existing,
+        shortcut,
+        over.as_ref(),
+        None,
+        with,
+        stop,
+    )
+}
+
+/// [`super::put::replace_file`] over a file that is gone for good.
+fn replace_file(
+    src: &Path,
+    dest: &Path,
+    from: &fs::Metadata,
+    link: Option<&links::Link>,
+    moving: bool,
+    expect: (u64, u64),
+    stop: &AtomicBool,
+) -> Result<(Swap, LeftOut), PutError> {
+    let there = Replace {
+        dest,
+        shown: dest,
+        expect,
+        gone: true,
+        bins: None,
+    };
+    let over = &mut Over::default();
+    super::put::replace_file(src, &there, from, link, moving, stop, over)
+}
 
 /// A Yes on the prompt for what `seen` saw, with no file inside a merge answered.
 fn yes(seen: Option<Seen>) -> Option<Replacing> {
@@ -6130,4 +6183,379 @@ fn a_put_that_ends_with_its_drive_gone_names_the_part_and_one_back_in_time_remov
     put().unwrap();
     assert!(settle_left(&AtomicBool::new(false)).is_empty());
     assert_eq!(fs::read(drive.join("big.bin")).unwrap().len(), 3 << 20);
+}
+
+/// A temp folder with `src` and `dest` in it and a bin of its own.
+struct Binned {
+    t: tempfile::TempDir,
+    bins: crate::trash::Bins,
+}
+
+impl Binned {
+    fn new() -> Binned {
+        let t = tempfile::tempdir().unwrap();
+        let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
+        for d in ["src", "dest"] {
+            fs::create_dir(t.path().join(d)).unwrap();
+        }
+        Binned { t, bins }
+    }
+
+    fn p(&self, n: &str) -> PathBuf {
+        self.t.path().join(n)
+    }
+
+    fn write(&self, n: &str, text: &str) {
+        fs::create_dir_all(self.p(n).parent().unwrap()).unwrap();
+        fs::write(self.p(n), text).unwrap();
+    }
+
+    fn read(&self, n: &str) -> String {
+        fs::read_to_string(self.p(n)).unwrap_or_default()
+    }
+
+    /// Puts `src/NAME` into `dest` over all that clashes there.
+    fn put(&self, name: &str, op: DropOp, stop: &AtomicBool) -> Result<Landing, Unlanded> {
+        let (src, dest) = (self.p("src").join(name), self.p("dest"));
+        let at = dest.join(name);
+        let over = Replacing {
+            seen: Seen::of(&at).unwrap(),
+            files: super::merge_clashes(&src, &at, op == DropOp::Move)
+                .into_iter()
+                .collect(),
+            ..Replacing::default()
+        };
+        super::put_in_until(
+            &src,
+            name,
+            false,
+            None,
+            &dest,
+            op,
+            &[],
+            &|_| None,
+            Some(&over),
+            Some(&self.bins),
+            None,
+            stop,
+        )
+    }
+
+    /// The history of `landing`, a put of `src/NAME` by `op`.
+    fn history(&self, name: &str, op: DropOp, landing: Landing) -> crate::undo::UndoStack {
+        use crate::undo::{Undoable, file_id, landed};
+        let (merge, mut steps) = (landing.over.merge, landing.over.steps);
+        let at = self.p("dest").join(&landing.name);
+        if !merge {
+            steps.push(Undoable::landed(
+                (&self.p("src").join(name), op == DropOp::Move),
+                at.clone(),
+                false,
+                file_id(&at),
+                landed(&at),
+                landing.left.stayed,
+                None,
+            ));
+        }
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(steps);
+        u
+    }
+
+    /// Every file under `src` and `dest` with its text, and every folder with its mode.
+    fn tree(&self) -> Vec<(PathBuf, String)> {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut out, mut dirs) = (Vec::new(), vec![self.p("src"), self.p("dest")]);
+        while let Some(dir) = dirs.pop() {
+            let mode = fs::metadata(&dir).unwrap().permissions().mode();
+            for e in fs::read_dir(&dir).unwrap() {
+                let path = e.unwrap().path();
+                match path.is_dir() {
+                    true => dirs.push(path),
+                    false => out.push((path.clone(), fs::read_to_string(&path).unwrap())),
+                }
+            }
+            out.push((dir, format!("{mode:o}")));
+        }
+        out.sort();
+        out
+    }
+
+    fn binned(&self) -> Vec<String> {
+        let mut out: Vec<_> = (fs::read_dir(self.p("Trash/files")).into_iter().flatten())
+            .map(|e| crate::trash::trashed(&e.unwrap().path()).unwrap().original)
+            .map(|p| p.strip_prefix(self.t.path()).unwrap().display().to_string())
+            .collect();
+        out.sort();
+        out
+    }
+}
+
+#[test]
+fn a_replaced_file_goes_to_the_bin_with_its_place_and_undo_and_redo_swap_them() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let before = b.tree();
+        let landing = b.put("a.txt", op, &AtomicBool::new(false)).unwrap();
+        assert!(landing.replaced && !landing.over.gone, "{op:?}");
+        assert_eq!(b.read("dest/a.txt"), "new");
+        assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
+        let after = b.tree();
+        let mut u = b.history("a.txt", op, landing);
+        for _ in 0..2 {
+            u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+            assert_eq!(b.tree(), before, "{op:?}");
+            u.redo_in(Some(&b.bins)).unwrap().unwrap();
+            assert_eq!(b.tree(), after, "{op:?}");
+        }
+    }
+}
+
+#[test]
+fn a_move_to_another_drive_bins_what_it_replaces_after_its_copy() {
+    let b = Binned::new();
+    b.write("src/a.txt", "new");
+    b.write("dest/a.txt", "old");
+    let before = b.tree();
+    crate::trash::CROSS_MOUNTS.set(true);
+    let landing = b.put("a.txt", DropOp::Move, &AtomicBool::new(false));
+    crate::trash::CROSS_MOUNTS.set(false);
+    let landing = landing.unwrap();
+    assert_eq!(
+        (b.read("src/a.txt"), b.read("dest/a.txt")),
+        ("".into(), "new".into())
+    );
+    assert_eq!(b.binned(), ["dest/a.txt"]);
+    let mut u = b.history("a.txt", DropOp::Move, landing);
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(b.tree(), before);
+}
+
+#[test]
+fn undo_of_a_merge_puts_both_folders_back_as_they_were() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/R/a.txt", "new a");
+        b.write("src/R/in/b.txt", "new b");
+        b.write("src/R/in/only.txt", "only");
+        b.write("src/R/whole/w.txt", "whole");
+        b.write("dest/R/a.txt", "old a");
+        b.write("dest/R/in/b.txt", "old b");
+        b.write("dest/R/kept.txt", "kept");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o750);
+        fs::set_permissions(b.p("src/R/in"), mode).unwrap();
+        let before = b.tree();
+        let landing = b.put("R", op, &AtomicBool::new(false)).unwrap();
+        assert_eq!(b.p("src/R").exists(), op == DropOp::Copy);
+        assert_eq!(
+            (b.read("dest/R/a.txt"), b.read("dest/R/in/b.txt")),
+            ("new a".into(), "new b".into())
+        );
+        assert_eq!(b.binned(), ["dest/R/a.txt", "dest/R/in/b.txt"], "{op:?}");
+        let mut u = b.history("R", op, landing);
+        u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+        assert_eq!(b.tree(), before, "{op:?}");
+    }
+}
+
+/// How a file system puts one file over another: by a swap, with a second name for the old one, or
+/// with neither.
+fn each_way(run: impl Fn(&str)) {
+    for (way, swaps, links) in [
+        ("swap", true, true),
+        ("link", false, true),
+        ("bare", false, false),
+    ] {
+        NO_EXCHANGE.set(!swaps);
+        NO_LINK.set(!links);
+        run(way);
+    }
+    NO_EXCHANGE.set(false);
+    NO_LINK.set(false);
+}
+
+/// A bin that refuses the old file, then an end of the program, with the new file at the name and
+/// the old one not in the bin yet.
+#[test]
+fn a_name_always_holds_the_old_file_or_the_new_one() {
+    let looks: fn(&Path, &Path) -> std::io::Result<()> = |at, now| {
+        let read = |p: &Path| fs::read_to_string(p).unwrap();
+        assert!(read(at).starts_with("new"), "{}", at.display());
+        assert!(read(now).starts_with("old"), "{}", now.display());
+        Ok(())
+    };
+    let refuses: fn(&Path, &Path) -> std::io::Result<()> = |_, _| Err(std::io::Error::other("no"));
+    let ends: fn(&Path, &Path) -> std::io::Result<()> =
+        |_, _| std::panic::resume_unwind(Box::new("the end"));
+    each_way(|way| {
+        for (op, name) in [
+            (DropOp::Copy, "a.txt"),
+            (DropOp::Move, "a.txt"),
+            (DropOp::Copy, "R"),
+            (DropOp::Move, "R"),
+        ] {
+            let file = if name == "R" { "R/in/a.txt" } else { name };
+            let b = Binned::new();
+            b.write(&format!("src/{file}"), "new");
+            b.write(&format!("dest/{file}"), "old");
+            let before = b.tree();
+            let go = AtomicBool::new(false);
+            let put = |hook| {
+                super::AFTER_SWAP.set(Some(hook));
+                let put = std::panic::AssertUnwindSafe(|| b.put(name, op, &go));
+                let put = std::panic::catch_unwind(put);
+                super::AFTER_SWAP.set(None);
+                put
+            };
+            if way != "bare" {
+                let refused = put(refuses).unwrap().unwrap_err();
+                assert!(
+                    !refused.over.gone && refused.over.steps.is_empty(),
+                    "{way} {op:?}"
+                );
+                assert_eq!(b.tree(), before, "{way} {op:?} {name}: both are back");
+                assert_eq!(b.binned(), [""; 0], "{way} {op:?} {name}");
+
+                assert!(put(ends).is_err(), "{way} {op:?} {name}");
+                assert_eq!(b.read(&format!("dest/{file}")), "new", "{way} {op:?}");
+                // A later copy sweeps the folder.
+                b.write("src/later.txt", "later");
+                super::put_in(
+                    &b.p("src/later.txt"),
+                    "later.txt",
+                    false,
+                    b.p(&format!("dest/{file}")).parent().unwrap(),
+                    DropOp::Copy,
+                    &[],
+                    &|_| None,
+                )
+                .unwrap();
+                let old = b.tree().iter().filter(|(_, text)| text == "old").count();
+                assert_eq!(old, 1, "{way} {op:?} {name}: the old file is whole");
+                continue;
+            }
+            put(looks).unwrap().unwrap();
+            assert_eq!(b.read(&format!("dest/{file}")), "new", "{way} {op:?}");
+            assert_eq!(b.binned(), [format!("dest/{file}")], "{way} {op:?} {name}");
+        }
+    });
+    each_way(|way| {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let b = Binned::new();
+            b.write("src/R/a.txt", "new a");
+            b.write("src/R/b.txt", "new b");
+            b.write("dest/R/a.txt", "old a");
+            b.write("dest/R/b.txt", "old b");
+            let before = b.tree();
+            super::AFTER_SWAP.set(Some(looks));
+            let landing = b.put("R", op, &AtomicBool::new(false));
+            super::AFTER_SWAP.set(None);
+            let mut u = b.history("R", op, landing.unwrap());
+            assert_eq!(b.binned(), ["dest/R/a.txt", "dest/R/b.txt"], "{way} {op:?}");
+            u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+            assert_eq!(b.tree(), before, "{way} {op:?}");
+        }
+    });
+}
+
+/// The old file is on a drive with its own bin, in a folder reached through a link.
+#[test]
+fn a_second_undo_after_one_that_did_not_get_through_brings_the_old_file_back() {
+    let mut b = Binned::new();
+    fs::remove_dir(b.p("dest")).unwrap();
+    fs::create_dir_all(b.p("drive/real")).unwrap();
+    std::os::unix::fs::symlink(b.p("drive/real"), b.p("dest")).unwrap();
+    let mounts = vec![b.t.path().to_path_buf(), b.p("drive")];
+    b.bins = crate::trash::Bins::new(b.p("Trash"), mounts);
+    b.write("src/a.txt", "new");
+    b.write("dest/a.txt", "old");
+    let landing = b
+        .put("a.txt", DropOp::Move, &AtomicBool::new(false))
+        .unwrap();
+    let mut u = b.history("a.txt", DropOp::Move, landing);
+    b.write("src/a.txt", "in the way");
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(b.read("dest/a.txt"), "new", "nothing went back");
+    fs::remove_file(b.p("src/a.txt")).unwrap();
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(
+        (b.read("src/a.txt"), b.read("dest/a.txt")),
+        ("new".into(), "old".into())
+    );
+}
+
+/// Between the old file's way to the bin and the new one's to its name, where a file system has
+/// neither swaps nor hard links.
+#[test]
+fn a_put_that_ends_between_the_bin_and_its_name_loses_neither_file() {
+    NO_EXCHANGE.set(true);
+    NO_LINK.set(true);
+    let cancel: fn(&Path, &AtomicBool) =
+        |_, stop| stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let taken: fn(&Path, &AtomicBool) = |at, _| fs::write(at, "third").unwrap();
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let before = b.tree();
+        super::AFTER_BINNING.set(Some(cancel));
+        let put = b.put("a.txt", op, &AtomicBool::new(false));
+        super::AFTER_BINNING.set(None);
+        let put = put.unwrap_err();
+        assert!(!put.over.did() && put.over.back.is_some(), "{op:?}");
+        assert_eq!(b.tree(), before, "{op:?}: a cancel, and no part left");
+        assert_eq!(b.binned(), [""; 0], "{op:?}");
+
+        super::AFTER_BINNING.set(Some(taken));
+        let landing = b.put("a.txt", op, &AtomicBool::new(false));
+        super::AFTER_BINNING.set(None);
+        let landing = landing.unwrap();
+        assert_eq!(landing.name, "a (2).txt", "{op:?}");
+        assert_eq!(b.read("dest/a.txt"), "third", "{op:?}");
+        assert_eq!(b.read("dest/a (2).txt"), "new", "{op:?}");
+        assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
+        assert_eq!(landing.over.steps.len(), 1, "{op:?}: its step");
+    }
+    NO_EXCHANGE.set(false);
+    NO_LINK.set(false);
+}
+
+#[test]
+fn a_file_the_bin_refuses_is_replaced_only_when_its_question_said_so() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let mut b = Binned::new();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        b.bins.policy.global.remove_immediately = true;
+        let before = b.tree();
+        let put = b.put("a.txt", op, &AtomicBool::new(false)).unwrap_err();
+        assert!(matches!(put.error, PutError::Io(_)) && !put.over.did());
+        assert_eq!(b.tree(), before, "{op:?}");
+    }
+}
+
+/// While the new file cannot go back the old one waits in the bin with it, and both go once it can.
+#[test]
+fn an_undo_that_cannot_move_the_new_file_back_keeps_the_old_ones_step_too() {
+    let b = Binned::new();
+    b.write("src/a.txt", "new");
+    b.write("dest/a.txt", "old");
+    b.write("src/b.txt", "b");
+    let before = b.tree();
+    let landing = b
+        .put("a.txt", DropOp::Move, &AtomicBool::new(false))
+        .unwrap();
+    let mut u = b.history("a.txt", DropOp::Move, landing);
+    fs::rename(b.p("src"), b.p("away")).unwrap();
+    for _ in 0..2 {
+        u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+        assert_eq!(b.read("dest/a.txt"), "new");
+        assert_eq!(b.binned(), ["dest/a.txt"]);
+    }
+    fs::rename(b.p("away"), b.p("src")).unwrap();
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(b.tree(), before);
+    assert_eq!(u.label(), None);
 }

@@ -1,7 +1,7 @@
 # Explorer. An & marks the next letter as the access key.
 
 ## menu
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file) or restore.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
 menu-undo-row-undo-kind = { $kind ->
     [move] &Undo Move
     [rename] &Undo Rename
@@ -11,6 +11,8 @@ menu-undo-row-undo-kind = { $kind ->
     [new] &Undo New
     [rotate] &Undo Rotate
     [rights] &Undo Permissions
+    [shortcut] &Undo Create Shortcut
+    [sort] &Undo Sort
    *[restore] &Undo Restore
 }
 menu-undo-row-undo = &Undo
@@ -24,6 +26,8 @@ menu-redo-row-redo-kind = { $kind ->
     [new] Red&o New
     [rotate] Red&o Rotate
     [rights] Red&o Permissions
+    [shortcut] Red&o Create Shortcut
+    [sort] Red&o Sort
    *[restore] Red&o Restore
 }
 menu-redo-row-redo = Red&o
@@ -408,6 +412,11 @@ background-failed =
     The picture could not be set as the desktop background.
 
     { $error }
+# Undo of Create Shortcut or Send To > Desktop; $name is the one shortcut's.
+fileops-undo-shortcuts = { $count ->
+    [one] Are you sure you want to send the shortcut '{ $name }' to the Recycle Bin? What it opens stays where it is.
+   *[other] Are you sure you want to send these { NUMBER($count, useGrouping: "false") } shortcuts to the Recycle Bin? What they open stays where it is.
+}
 undo-failed-title = Error Undoing File Operation
 redo-failed-title = Error Redoing File Operation
 # $e is the reason, a sentence without its full stop.

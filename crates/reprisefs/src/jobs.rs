@@ -12,7 +12,10 @@
 use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
-use crate::replace::Same;
+use crate::replace::{Replacing, Same};
+use crate::trash::Bins;
+use crate::undo::{Filled, SharedUndo, Undoable};
+use reprisebus::mutex::lock;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -70,12 +73,21 @@ pub struct Batch {
     /// Files left out as the ones there hold the same contents: at its end the job tells of each
     /// that is no longer so ([`PutEvent::Differs`]).
     pub same: Vec<Same>,
+    /// Where the files the items replace go.
+    pub bins: Option<Bins>,
+    /// Where the host records what the put did. Until it has, nothing in `bins` makes room
+    /// ([`PutJob::filled`]).
+    pub history: Option<SharedUndo>,
 }
 
 impl From<Vec<PutItem>> for Batch {
     fn from(items: Vec<PutItem>) -> Batch {
-        let same = Vec::new();
-        Batch { items, same }
+        Batch {
+            items,
+            same: Vec::new(),
+            bins: None,
+            history: None,
+        }
     }
 }
 
@@ -90,8 +102,9 @@ pub enum PutEvent {
     /// `id` is the landed item's [`crate::undo::file_id`], and `copied` a copy's
     /// [`crate::undo::landed`], or a move's whose source stayed whole ([`ops::Stayed::Whole`]). `left`
     /// is what a copy left out or a move left where it was. `landed` is its path under the put's
-    /// folder, its name alone but for a [`PutItem::sub`]. A landing that `replaced` a file, or a
-    /// move `overtaken` since (another client removed or saved over it), has nothing to undo.
+    /// folder, its name alone but for a [`PutItem::sub`]. `over` is what a landing that `replaced` an
+    /// item went over. A move `overtaken` since (another client removed or saved over it) has nothing
+    /// of its own to undo.
     Landed {
         index: usize,
         landed: OsString,
@@ -101,11 +114,12 @@ pub enum PutEvent {
         overtaken: bool,
         unlisted: bool,
         left: ops::LeftOut,
+        over: ops::Over,
         /// What a moved link said before it got a new text, for its Undo.
         relinked: Option<PathBuf>,
     },
-    /// `merged`: a folder merge had merged part of the item before the error. That part stays, and
-    /// like a landing that `replaced` it has nothing to undo. `inside`: a later event names what the
+    /// `merged`: a folder merge had merged part of the item before the error, and that part stays.
+    /// What it did comes before, as [`PutEvent::Did`]. `inside`: a later event names what the
     /// question is about if it stays: an entry in the item in the item's [`ops::LeftOut`], a file of
     /// a photo that moved in its [`PutEvent::Apart`].
     Failed {
@@ -114,6 +128,9 @@ pub enum PutEvent {
         merged: bool,
         inside: bool,
     },
+    /// What an item that failed or was cancelled did all the same: the part of a merge, or the file
+    /// it was to replace, which could not come back from the bin.
+    Did(ops::Over),
     /// The item at `path` changed after its Yes at the replace prompt, so it stays and the one
     /// coming in is beside it as `name`. Comes after that one's [`PutEvent::Landed`]. Not
     /// `changed`: it stays as another file of its photo found its own name held by something new or
@@ -172,6 +189,8 @@ pub struct PutJob {
     landed: Vec<usize>,
     /// The items in the order they are put, set before the first is ([`ops::links::turns`]).
     order: Arc<OnceLock<Vec<usize>>>,
+    /// Set while a put that may replace files runs, and until the host takes it.
+    filled: Arc<Mutex<Option<Filled>>>,
 }
 
 #[cfg(test)]
@@ -316,7 +335,12 @@ impl PutJob {
         clock: Clock,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> PutJob {
-        let Batch { items, same } = batch.into();
+        let Batch {
+            items,
+            same,
+            bins,
+            history,
+        } = batch.into();
         let order = Arc::new(OnceLock::new());
         let turn_order = order.clone();
         let (tx, events) = mpsc::channel();
@@ -357,6 +381,8 @@ impl PutJob {
             (*watch_wake)();
         });
         let m = meter.clone();
+        let filled: Arc<Mutex<Option<Filled>>> = Arc::default();
+        let fills = filled.clone();
         let settled = Arc::new(AtomicBool::new(false));
         let settle = Settle {
             settled: settled.clone(),
@@ -369,6 +395,8 @@ impl PutJob {
         #[cfg(test)]
         let lost = ops::LOST.get();
         #[cfg(test)]
+        let after_swap = ops::AFTER_SWAP.get();
+        #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
         let spawned = std::thread::Builder::new()
             .name("reprisefs-put".into())
@@ -379,6 +407,8 @@ impl PutJob {
                 ONTO_A_DRIVE.set(onto_a_drive);
                 #[cfg(test)]
                 ops::LOST.set(lost);
+                #[cfg(test)]
+                ops::AFTER_SWAP.set(after_swap);
                 #[cfg(test)]
                 progress::FLUSH_FAULT.set(flush_fault);
                 let _settle = settle;
@@ -461,6 +491,12 @@ impl PutJob {
                     same.iter().map(|s| (s.src.as_path(), s)).collect();
                 // The photo that landed, while its files follow.
                 let mut photo: Option<Photo> = None;
+                if bins.is_some() && items.iter().any(|it| it.replace.is_some()) {
+                    *lock(&fills) = history.as_ref().map(SharedUndo::hold_for_put);
+                }
+                // The item to try again whose replaced file came back from the bin, with that file as
+                // it is since.
+                let mut retaken: Option<(usize, Replacing)> = None;
                 let stays = |photo: &mut Photo, index: usize, why: String| {
                     (following.lock().unwrap_or_else(PoisonError::into_inner))
                         .retain(|&i| i != index);
@@ -535,18 +571,20 @@ impl PutJob {
                             ..Folder::default()
                         }
                     });
-                    let yes = |it: &'_ PutItem| {
-                        let name = it.src.file_name().map(OsString::from);
-                        !folder.ours.contains(&name)
+                    let retook = retaken.take();
+                    let yes = |i: usize| {
+                        let name = items[i].src.file_name().map(OsString::from);
+                        let seen = retook.as_ref().filter(|(at, _)| *at == i).map(|(_, r)| r);
+                        seen.or(items[i].replace.as_ref())
+                            .filter(|_| !folder.ours.contains(&name))
                     };
-                    let over = it.replace.as_ref().filter(|_| yes(it));
+                    let over = yes(index);
                     let unit: Vec<_> = (std::iter::once(index).chain(files.iter().copied()))
-                        .map(|i| &items[i])
-                        .map(|it| (it.src.as_path(), it.replace.as_ref().filter(|_| yes(it))))
+                        .map(|i| (items[i].src.as_path(), yes(i)))
                         .collect();
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
                     let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
-                    let r = progress::asking_entries(ask, || {
+                    let mut r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
                             made.as_ref().map_err(again)?;
                             let put = || {
@@ -560,6 +598,7 @@ impl PutJob {
                                     &folder.existing,
                                     &*it.shortcut,
                                     over,
+                                    bins.as_ref(),
                                     turn.target(&into, &landed_as).as_deref(),
                                     stop,
                                 )
@@ -575,6 +614,25 @@ impl PutJob {
                             }
                         })
                     });
+                    let did = match &r {
+                        Ok(landing) => &landing.over,
+                        Err(unlanded) => &unlanded.over,
+                    };
+                    if let Some(filled) = &mut *lock(&fills) {
+                        filled.add(did.steps.iter().filter_map(Undoable::replaced).cloned());
+                    }
+                    let mut stays_binned = false;
+                    if let Err(ops::Unlanded { over: did, .. }) = &mut r {
+                        let did = std::mem::take(did);
+                        if let (Some(seen), Some(over)) = (did.back, over) {
+                            let over = over.clone();
+                            retaken = Some((index, Replacing { seen, ..over }));
+                        }
+                        if did.did() {
+                            stays_binned = !did.merge;
+                            let _ = tx.send(PutEvent::Did(did));
+                        }
+                    }
                     let why = match &r {
                         Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
                         Ok(_) => Cause::Item,
@@ -645,6 +703,7 @@ impl PutJob {
                             left,
                             relinked,
                             elsewhere,
+                            over,
                         }) => {
                             done = done + sizes[index];
                             m.settle(done);
@@ -669,6 +728,7 @@ impl PutJob {
                                 overtaken,
                                 unlisted,
                                 left,
+                                over,
                                 relinked,
                             };
                             if let (Some(sub), Ok(Some(id))) = (&it.sub, &made) {
@@ -677,15 +737,23 @@ impl PutJob {
                             }
                             landed
                         }
-                        Err(_) if stop.load(Ordering::Relaxed) => {
+                        Err(ops::Unlanded { error, .. }) if stop.load(Ordering::Relaxed) => {
                             unmake(&into, &made);
+                            if stays_binned {
+                                let _ = tx.send(PutEvent::Failed {
+                                    index,
+                                    error: met(error, &into, &it.src, &it.src),
+                                    merged: false,
+                                    inside: false,
+                                });
+                            }
                             break;
                         }
                         Err(ops::Unlanded {
                             error: ops::PutError::Io(e),
                             ..
                         }) if ops::Declined::of(&e) => break,
-                        Err(ops::Unlanded { error, merged }) => {
+                        Err(ops::Unlanded { error, merged, .. }) => {
                             unmake(&into, &made);
                             PutEvent::Failed {
                                 index,
@@ -774,6 +842,7 @@ impl PutJob {
             settled,
             landed: Vec::new(),
             order,
+            filled,
         }
     }
 
@@ -858,6 +927,13 @@ impl PutJob {
         self.settled.load(Ordering::Acquire)
     }
 
+    /// What the put sent to the bins, once it [`Self::settled`], for [`SharedUndo::make_room`] after
+    /// the host recorded all it did, the last of [`Self::late`] too. None for one that could replace
+    /// nothing.
+    pub fn filled(&self) -> Option<Filled> {
+        self.settled().then(|| lock(&self.filled).take()).flatten()
+    }
+
     /// For tests in other crates: a settled put of `items` items whose polls read `events`.
     #[doc(hidden)]
     pub fn replaying(items: usize, events: Vec<PutEvent>) -> PutJob {
@@ -872,6 +948,7 @@ impl PutJob {
             settled: Arc::new(AtomicBool::new(true)),
             landed: Vec::new(),
             order: Arc::new(OnceLock::from((0..items).collect::<Vec<_>>())),
+            filled: Arc::default(),
         }
     }
 }
@@ -973,15 +1050,32 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
 }
 
 /// `e`, met at `from`, which is `src` or in it, or that the server `dir` or `src` is on does not
-/// answer ([`crate::netshare::met`]) or the drive cannot hold its name ([`ops::unfit::met`]).
+/// answer ([`crate::netshare::met`]), the drive cannot hold its name ([`ops::unfit::met`]) or its
+/// Recycle Bin holds room ([`full`]).
 fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
     match e {
         ops::PutError::Io(e) => {
             let e = crate::netshare::met(src, crate::netshare::met(dir, e));
             let name = from.file_name().unwrap_or_default();
-            ops::PutError::Io(ops::unfit::met(e, name, dir))
+            let e = ops::unfit::met(e, name, dir);
+            ops::PutError::Io(full(e, dir, Bins::system))
         }
         e => e,
+    }
+}
+
+/// `e`, met in the folder `dir`, saying what the bin of its drive holds when the drive is full.
+fn full(e: std::io::Error, dir: &Path, bins: impl FnOnce() -> Option<Bins>) -> std::io::Error {
+    if e.raw_os_error() != Some(libc::ENOSPC) {
+        return e;
+    }
+    let bin = bins().and_then(|bins| bins.room_in(dir));
+    match bin.map_or(0, |(root, _)| crate::bincap::used(&root)) {
+        0 => e,
+        held => {
+            let size = crate::props::short_size(held);
+            std::io::Error::new(e.kind(), reprisekit::tr!("drive-full-bin", size = size))
+        }
     }
 }
 
@@ -1168,6 +1262,7 @@ fn again(e: &std::io::Error) -> ops::Unlanded {
     ops::Unlanded {
         error: ops::PutError::Io(e),
         merged: false,
+        over: ops::Over::default(),
     }
 }
 
@@ -1354,6 +1449,7 @@ mod tests {
         let dest = it.folder(t).join(it.src.file_name().unwrap());
         it.replace = Some(crate::replace::Replacing {
             seen: crate::replace::Seen::of(&dest).unwrap(),
+            gone: [PathBuf::new()].into(),
             ..Default::default()
         });
     }
@@ -1599,7 +1695,16 @@ mod tests {
             let photo = items.remove(0).src;
             items[0].with = Some(With::There(vec![photo.clone()]));
             std::fs::write(t.path().join(saved), "saved since").unwrap();
-            let (job, woke) = sort(t.path(), Batch { items, same }, Arc::default());
+            let (job, woke) = sort(
+                t.path(),
+                Batch {
+                    items,
+                    same,
+                    bins: None,
+                    history: None,
+                },
+                Arc::default(),
+            );
             let got = run(job, woke);
             let why = "A file of the photo has changed since it was compared";
             let stay = [0, 1, 2].map(|i| (i, Apart::Stays(why.into())));
@@ -1920,6 +2025,7 @@ mod tests {
             replace: seen.map(|seen| crate::replace::Replacing {
                 seen,
                 files: Default::default(),
+                gone: [PathBuf::new()].into(),
                 ..Default::default()
             }),
             ..item(src, op)
@@ -2065,6 +2171,8 @@ mod tests {
             let batch = Batch {
                 items: items.then(|| item(new, DropOp::Copy)).into_iter().collect(),
                 same: same.into(),
+                bins: None,
+                history: None,
             };
             let (wtx, woke) = channel();
             let mut job = PutJob::start_asking(batch, dest.clone(), ACTION_DEADLINE, move || {
@@ -2119,6 +2227,7 @@ mod tests {
                     "renumbered" => seen.renumbered(),
                     _ => seen,
                 },
+                gone: [PathBuf::new()].into(),
                 ..Default::default()
             });
             match then {
@@ -2167,6 +2276,8 @@ mod tests {
         let batch = Batch {
             items: Vec::new(),
             same: vec![same],
+            bins: None,
+            history: None,
         };
         dead::hold("same", &src.join("a.txt"));
         let (wtx, woke) = channel();
@@ -2210,7 +2321,12 @@ mod tests {
         let items = vec![item(src.join("new.txt"), DropOp::Copy)];
         dead::hold("same", &src.join("a.txt"));
         let (wtx, woke) = channel();
-        let batch = Batch { items, same };
+        let batch = Batch {
+            items,
+            same,
+            bins: None,
+            history: None,
+        };
         let job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, move || {
             let _ = wtx.send(());
         });
@@ -2229,6 +2345,241 @@ mod tests {
             ),
             "{got:?}"
         );
+    }
+
+    /// Three refreshes of a file as large as two fifths of the bin's limit.
+    #[test]
+    fn a_put_makes_room_in_the_bin_but_spares_what_the_history_needs() {
+        for remembered in [false, true] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let mut bins = Bins::new(p("Trash"), Vec::new());
+            bins.policy.global.max_percent = 1;
+            let limit = (bins.policy.global).cap(crate::bincap::drive_size(&bins.home));
+            let history = SharedUndo::at(p("history"));
+            std::fs::create_dir(p("src")).unwrap();
+            std::fs::create_dir(p("dest")).unwrap();
+            let sized = |n: &str, more: u64| {
+                let file = std::fs::File::create(p(n)).unwrap();
+                file.set_len(limit * 2 / 5 + more).unwrap();
+            };
+            // The replaced files still in the bin, by the refresh that wrote them.
+            let held = || -> Vec<u64> {
+                let files = std::fs::read_dir(p("Trash/files")).unwrap();
+                let mut all: Vec<_> = files
+                    .map(|e| e.unwrap().metadata().unwrap().len() - limit * 2 / 5)
+                    .collect();
+                all.sort();
+                all
+            };
+            sized("dest/a.txt", 0);
+            for week in 1..=3 {
+                sized("src/a.txt", week);
+                let batch = Batch {
+                    items: vec![PutItem {
+                        replace: Some(Replacing {
+                            seen: crate::replace::Seen::of(&p("dest/a.txt")).unwrap(),
+                            ..Default::default()
+                        }),
+                        ..item(p("src/a.txt"), DropOp::Move)
+                    }],
+                    same: Vec::new(),
+                    bins: Some(bins.clone()),
+                    history: Some(history.clone()),
+                };
+                let (wtx, woke) = channel();
+                let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
+                    let _ = wtx.send(());
+                });
+                let record = |steps| {
+                    if remembered {
+                        history.push_all(steps);
+                    }
+                };
+                record(end(&mut job, &woke));
+                history.make_room(&bins, job.filled().expect("a put that replaces"));
+                // Bin dates hold whole seconds, and the oldest goes first.
+                for info in std::fs::read_dir(p("Trash/info")).unwrap() {
+                    let info = info.unwrap().path();
+                    let text = std::fs::read_to_string(&info).unwrap();
+                    let (head, date) = text.split_once("DeletionDate=").unwrap();
+                    if !date.starts_with("2001") {
+                        let dated = format!("{head}DeletionDate=2001-01-0{week}T00:00:00\n");
+                        std::fs::write(&info, dated).unwrap();
+                    }
+                }
+            }
+            match remembered {
+                true => assert_eq!(held(), [0, 1, 2], "Undo needs the oldest"),
+                false => assert_eq!(held(), [1, 2], "the oldest made room for the third"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_drive_is_told_with_what_its_recycle_bin_holds() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = Bins::new(t.path().join("Trash"), Vec::new());
+        let said = |errno| {
+            let e = std::io::Error::from_raw_os_error(errno);
+            reprisekit::ioerr::why(&full(e, t.path(), || Some(bins.clone())))
+        };
+        assert_eq!(said(libc::ENOSPC), "The drive is full");
+        let file = t.path().join("old");
+        std::fs::write(&file, [0; 2048]).unwrap();
+        bins.trash_only(&file).unwrap();
+        assert_eq!(
+            said(libc::ENOSPC),
+            "The drive is full. Its Recycle Bin holds 2.00 KB"
+        );
+        assert_eq!(said(libc::EACCES), "Access is denied");
+    }
+
+    /// Runs `job` till it settled, and gives the steps that bring back what it replaced.
+    fn end(job: &mut PutJob, woke: &Receiver<()>) -> Vec<Undoable> {
+        let mut steps = Vec::new();
+        while !(job.is_finished() && job.settled()) {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            for ev in job.poll() {
+                if let PutEvent::Landed { over, .. } = ev {
+                    steps.extend(over.steps);
+                }
+            }
+        }
+        steps
+    }
+
+    /// Two windows replace a file each, together past the limit of the bin, where `older` lies that
+    /// nothing needs. Until both are in the history, clearing the bin could erase the other's.
+    #[test]
+    fn of_two_puts_at_once_the_last_makes_room_and_spares_what_both_replaced() {
+        use crate::testfs::dead;
+        for first_ends_first in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            let mut bins = Bins::new(p("Trash"), Vec::new());
+            bins.policy.global.max_percent = 1;
+            let limit = (bins.policy.global).cap(crate::bincap::drive_size(&bins.home));
+            for d in ["src", "dest"] {
+                std::fs::create_dir(p(d)).unwrap();
+            }
+            for n in ["older", "dest/a", "dest/b"] {
+                let file = std::fs::File::create(p(n)).unwrap();
+                file.set_len(limit * 3 / 5).unwrap();
+            }
+            let older = bins.trash_only(&p("older")).unwrap();
+            let info = std::fs::read_to_string(&older.info).unwrap();
+            let (head, _) = info.split_once("DeletionDate=").unwrap();
+            let dated = format!("{head}DeletionDate=2001-01-01T00:00:00\n");
+            std::fs::write(&older.info, dated).unwrap();
+            let there = || {
+                let files = std::fs::read_dir(p("Trash/files")).unwrap();
+                let mut all: Vec<_> = files.map(|e| e.unwrap().file_name()).collect();
+                all.sort();
+                all
+            };
+            let window = || SharedUndo::at(p("history"));
+            // Each has its old file in the bin and stands still before it tells.
+            let puts = ["a", "b"].map(|n| {
+                std::fs::write(p("src").join(n), "new").unwrap();
+                let at = p("dest").join(n);
+                let batch = Batch {
+                    items: vec![PutItem {
+                        replace: Some(Replacing {
+                            seen: crate::replace::Seen::of(&at).unwrap(),
+                            ..Default::default()
+                        }),
+                        ..item(p("src").join(n), DropOp::Move)
+                    }],
+                    same: Vec::new(),
+                    bins: Some(bins.clone()),
+                    history: Some(window()),
+                };
+                dead::hold("landed", &at);
+                let (wtx, woke) = channel();
+                let job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
+                    let _ = wtx.send(());
+                });
+                dead::reached_soon("landed", &at);
+                (at, job, woke)
+            });
+            let end = |(at, mut job, woke): (PathBuf, PutJob, Receiver<()>)| {
+                dead::let_go("landed", &at);
+                window().push_all(end(&mut job, &woke));
+                window().make_room(&bins, job.filled().expect("a put that replaces"));
+            };
+            let [a, b] = puts;
+            let (first, last) = if first_ends_first { (a, b) } else { (b, a) };
+            end(first);
+            assert_eq!(there(), ["a", "b", "older"], "the other one still runs");
+            end(last);
+            assert_eq!(there(), ["a", "b"], "Undo needs both");
+        }
+    }
+
+    /// The bin refuses the old file once, so it gets its name back; it is still the one the Yes was
+    /// about.
+    #[test]
+    fn a_retry_replaces_the_file_that_its_bin_refused_before() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        for (n, text) in [("src/a.txt", "new"), ("dest/a.txt", "old")] {
+            std::fs::create_dir_all(p(n).parent().unwrap()).unwrap();
+            std::fs::write(p(n), text).unwrap();
+        }
+        ops::AFTER_SWAP.set(Some(|at, _| {
+            let once = at.with_file_name("once");
+            match once.exists() {
+                true => Ok(()),
+                false => {
+                    std::fs::write(once, "")?;
+                    Err(std::io::Error::other("the bin refuses"))
+                }
+            }
+        }));
+        let it = PutItem {
+            replace: Some(Replacing {
+                seen: crate::replace::Seen::of(&p("dest/a.txt")).unwrap(),
+                ..Default::default()
+            }),
+            ..item(p("src/a.txt"), DropOp::Move)
+        };
+        let batch = Batch {
+            items: vec![it],
+            same: Vec::new(),
+            bins: Some(Bins::new(p("Trash"), Vec::new())),
+            history: None,
+        };
+        let (wtx, woke) = channel();
+        let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
+            let _ = wtx.send(());
+        });
+        ops::AFTER_SWAP.set(None);
+        let read = |n: &str| std::fs::read_to_string(p(n)).unwrap();
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            for ev in job.poll() {
+                if matches!(ev, PutEvent::Failed { .. }) {
+                    assert_eq!(read("dest/a.txt"), "old", "it is back");
+                    job.meter().decide(Decision::Retry);
+                }
+                got.push(ev);
+            }
+        }
+        assert!(
+            matches!(
+                got.as_slice(),
+                [
+                    PutEvent::Failed { .. },
+                    PutEvent::Landed { replaced: true, over, .. },
+                    PutEvent::Finished,
+                ] if over.steps.len() == 1 && !over.gone
+            ),
+            "{got:?}"
+        );
+        assert_eq!(read("dest/a.txt"), "new");
+        assert_eq!(read("Trash/files/a.txt"), "old");
     }
 
     #[test]
@@ -2501,6 +2852,7 @@ mod tests {
             replace: Some(crate::replace::Replacing {
                 seen,
                 files: Default::default(),
+                gone: [PathBuf::new()].into(),
                 ..Default::default()
             }),
             ..item(src.clone(), DropOp::Copy)
@@ -2698,6 +3050,7 @@ mod tests {
                 replace: Some(crate::replace::Replacing {
                     seen: crate::replace::Seen::of(&dest.join("src"))
                         .expect("the folder to merge into"),
+                    gone: [PathBuf::new()].into(),
                     ..Default::default()
                 }),
                 ..item(src.clone(), DropOp::Copy)
@@ -2711,10 +3064,21 @@ mod tests {
             let merged = match got.as_slice() {
                 [
                     PutEvent::Failed {
-                        index: 0, merged, ..
+                        index: 0,
+                        merged: false,
+                        ..
                     },
                     PutEvent::Finished,
-                ] => *merged,
+                ] => false,
+                [
+                    PutEvent::Did(over),
+                    PutEvent::Failed {
+                        index: 0,
+                        merged: true,
+                        ..
+                    },
+                    PutEvent::Finished,
+                ] => over.merge && over.steps.len() == 1,
                 _ => panic!("the merge fails: {got:?}"),
             };
             Some((merged, tree(&dest.join("src"))))
@@ -2745,6 +3109,7 @@ mod tests {
             replace: Some(crate::replace::Replacing {
                 seen: crate::replace::Seen::of(&dest.join("src"))
                     .expect("the folder to merge into"),
+                gone: [PathBuf::new()].into(),
                 ..Default::default()
             }),
             ..item(src.clone(), DropOp::Copy)
@@ -2785,6 +3150,7 @@ mod tests {
             matches!(
                 got.as_slice(),
                 [
+                    PutEvent::Did(over),
                     PutEvent::Failed {
                         index: 0,
                         error: ops::PutError::NotResponding,
@@ -2792,7 +3158,7 @@ mod tests {
                         ..
                     },
                     PutEvent::Finished,
-                ]
+                ] if over.steps.len() == 1
             ),
             "only the watch's give-up is heard, saying part merged: {got:?}"
         );
@@ -3401,6 +3767,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        gone: [PathBuf::new()].into(),
                         ..Default::default()
                     }
                 }),
@@ -3433,6 +3800,7 @@ mod tests {
                 settled: Arc::default(),
                 landed: Vec::new(),
                 order: Arc::new(OnceLock::from(order.to_vec())),
+                filled: Arc::default(),
             };
             let landed = PutEvent::Landed {
                 index: 0,
@@ -3443,6 +3811,7 @@ mod tests {
                 overtaken: false,
                 unlisted: false,
                 left: Default::default(),
+                over: Default::default(),
                 relinked: None,
             };
             let not_responding = PutEvent::Failed {
@@ -3503,6 +3872,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        gone: [PathBuf::new()].into(),
                         ..Default::default()
                     }
                 }),
@@ -3722,6 +4092,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
+                        gone: [PathBuf::new()].into(),
                         ..Default::default()
                     }
                 }),

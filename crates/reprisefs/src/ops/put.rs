@@ -10,8 +10,9 @@ use super::{
 };
 use crate::progress::{Decision, shown_as};
 use crate::replace::{Replacing, Seen};
-use crate::trash::Placed;
-use crate::undo::{FileId, MergeStep};
+use crate::trash::Bins;
+use crate::trash::{Placed, Trashed};
+use crate::undo::{FileId, MergeStep, Undoable};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io;
@@ -21,6 +22,190 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
+
+/// What a put went over, for its Undo.
+#[derive(Debug, Default)]
+pub struct Over {
+    /// What the put did, in order, that the landed item alone does not tell: the file it went over,
+    /// sent to the bin, or each step of a merge.
+    pub steps: Vec<Undoable>,
+    /// A folder merged, so `steps` tell all of it.
+    pub merge: bool,
+    /// A file it went over is gone for good, as its question said: the put cannot be undone, and
+    /// nothing from before it.
+    pub gone: bool,
+    /// The file it sent to the bin and took back, as it is since, once the new one failed: a Retry
+    /// puts the new one over it as its Yes did.
+    pub back: Option<Seen>,
+}
+
+impl Over {
+    /// Whether it changed anything a history has to know of.
+    pub fn did(&self) -> bool {
+        self.gone || !self.steps.is_empty()
+    }
+
+    /// Notes that `src` landed at `to`, both as shown, `at` the path it is read through.
+    fn landed(&mut self, (src, moving): (&Path, bool), to: &Path, at: &Path, left: &LeftOut) {
+        let copied = (!moving || left.stayed == Stayed::Whole).then(|| crate::undo::landed(at));
+        self.steps.push(Undoable::landed(
+            (src, moving),
+            to.to_path_buf(),
+            false,
+            crate::undo::file_id(at),
+            copied.flatten(),
+            left.stayed,
+            None,
+        ));
+    }
+}
+
+/// How a put replaces a file.
+pub(super) struct Replace<'a> {
+    /// The file there: the path it is reached through, the one it is known by, and its id.
+    pub dest: &'a Path,
+    pub shown: &'a Path,
+    pub expect: FileId,
+    /// Its question said it is gone for good.
+    pub gone: bool,
+    /// Where it goes otherwise.
+    pub bins: Option<&'a Bins>,
+}
+
+/// The folder of the path, held open, and the name in it.
+fn held_at(path: &Path) -> io::Result<(std::os::fd::OwnedFd, CString)> {
+    use super::at::{c_name, c_path, cwd, open_at};
+    let dir = c_path(path.parent().unwrap_or(Path::new(".")))?;
+    let dir = open_at(cwd(), &dir, libc::O_PATH | libc::O_DIRECTORY)?;
+    Ok((dir, c_name(path.file_name().unwrap_or_default())?))
+}
+
+impl Replace<'_> {
+    /// The bin the file goes to and the path it records, looked up before anything moves.
+    fn bin(&self) -> io::Result<(PathBuf, PathBuf)> {
+        let bins = self.bins.ok_or_else(crate::trash::NoTrash::error)?;
+        let (dir, name) = held_at(self.dest)?;
+        bins.place_for((dir.as_fd(), &name), self.shown)
+    }
+
+    fn step(&self, old: Trashed) -> Undoable {
+        let at = self.shown.to_path_buf();
+        Undoable::Binned { old, at }
+    }
+
+    /// Sends the file, whose name another has by now, from `now` to its `bin`, or removes it for
+    /// good as its question said, and notes that in `over`. One that will not go for good stays
+    /// there with a warning.
+    fn away(
+        &self,
+        now: &Path,
+        bin: Option<&(PathBuf, PathBuf)>,
+        over: &mut Over,
+    ) -> io::Result<()> {
+        if self.gone {
+            if let Err(e) = std::fs::remove_file(now) {
+                log::warn!(
+                    "reprisefs: replaced {}, but the old file stays at {}: {e}",
+                    self.dest.display(),
+                    now.display()
+                );
+            }
+            over.gone = true;
+            return Ok(());
+        }
+        #[cfg(test)]
+        if let Some(then) = AFTER_SWAP.get() {
+            then(self.shown, now)?;
+        }
+        let (bins, (root, from)) = (self.bins.zip(bin)).ok_or_else(crate::trash::NoTrash::error)?;
+        let (dir, name) = held_at(now)?;
+        let old = (bins.trash_beneath(root, (dir.as_fd(), &name), from, self.expect))
+            .map_err(crate::trash::off_drive)?;
+        over.steps.push(self.step(old));
+        Ok(())
+    }
+
+    /// For a file system that can neither swap two files nor hold one by a second name: sends the
+    /// file to its bin, while it is still the one asked about, then has `new` take the name, with
+    /// nothing between the two renames. When another file held the name, or takes it in between,
+    /// `new` lands beside that. A failure or a stop in between puts the old one back; one that
+    /// cannot go back stays in the bin, which the error says, with its step in `over`.
+    fn binned(
+        &self,
+        new: &Path,
+        (root, from): &(PathBuf, PathBuf),
+        stop: &AtomicBool,
+        over: &mut Over,
+    ) -> Result<(Swap, LeftOut), PutError> {
+        let (dir, name) = held_at(self.dest)?;
+        let beside = || {
+            let dir = self.dest.parent().unwrap_or(Path::new("."));
+            let name = self.dest.file_name().unwrap_or_default();
+            nothing_left(Swap::Numbered(move_numbered(new, dir, name, None, stop)?.0))
+        };
+        let bins = self.bins.ok_or_else(crate::trash::NoTrash::error)?;
+        let mut back = false;
+        let put = |old: &Trashed| {
+            #[cfg(test)]
+            if let Some(then) = AFTER_BINNING.get() {
+                then(self.shown, stop);
+            }
+            let Err(e) = go_on(stop).and_then(|()| crate::trash::rename_free(new, self.dest))
+            else {
+                return Ok(true);
+            };
+            if held(&e, self.dest) {
+                return Ok(false);
+            }
+            match crate::trash::put_back_beneath(old, &e, dir.as_fd(), &name) {
+                Ok(()) => {
+                    back = true;
+                    Err(e)
+                }
+                Err(stays) => Err(io::Error::new(e.kind(), stays)),
+            }
+        };
+        let (old, landed) =
+            match bins.trash_then(root, (dir.as_fd(), &name), from, self.expect, put) {
+                Ok(done) => done,
+                Err(_) if id_at(self.dest) != Some(self.expect) => return beside(),
+                Err(e) => return Err(crate::trash::off_drive(e).into()),
+            };
+        if back {
+            over.back = Seen::of(self.dest);
+        } else {
+            over.steps.push(self.step(old));
+        }
+        match landed? {
+            true => nothing_left(Swap::Replaced),
+            false => beside(),
+        }
+    }
+
+    /// Has `new` take the file's name ([`swap_in`]) and the file go where its question said
+    /// ([`Replace::away`]).
+    fn swapped(
+        &self,
+        new: &Path,
+        moved: bool,
+        stop: &AtomicBool,
+        over: &mut Over,
+    ) -> Result<(Swap, LeftOut), PutError> {
+        let there = || id_at(self.dest) == Some(self.expect);
+        let bin = match self.gone {
+            true => None,
+            false => match self.bin() {
+                Err(e) if there() => return Err(e.into()),
+                bin => bin.ok(),
+            },
+        };
+        let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
+        if done.is_err() && !self.gone && over.steps.is_empty() && there() {
+            over.back = Seen::of(self.dest);
+        }
+        done
+    }
+}
 
 /// Why [`put_in`] failed. `Display` is the sentence a host puts after
 /// "Cannot move x: " in its error box ([`DropOp::failure`]).
@@ -398,12 +583,12 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
 /// `expect` names (device and inode). The two are swapped in one
 /// `RENAME_EXCHANGE`; if what came back is not `expect`, they are
 /// swapped back and `new` lands numbered instead, so a file another job
-/// put there meanwhile is never lost. The replaced file is removed.
+/// put there meanwhile is never lost. The replaced file then goes to its `bin`, or for good
+/// ([`Replace::away`]); a bin that refuses it is a reason to swap back like a stop.
 ///
 /// Once the first swap has happened, nothing here removes either file:
 /// a failed swap back leaves `new` holding the name and moves the other
-/// job's file aside ([`Swap::Displaced`]), and a replaced file that will
-/// not go is left under the temporary name with a warning.
+/// job's file aside ([`Swap::Displaced`]).
 ///
 /// `stop` set while the swap was out (the job gave up on it as not responding and said nothing
 /// changed) swaps back, so `dest` holds what it held, and fails with `Interrupted`. A swap back
@@ -415,14 +600,18 @@ fn keep_aside(new: &Path, dir: &Path, name: &OsStr) -> Option<OsString> {
 /// A file system without `RENAME_EXCHANGE` checks `dest` just before a
 /// plain rename: a file landing in the moment between the two is the one
 /// window left. The replaced file keeps a hard link beside it until the rename returns, so a stop
-/// meanwhile can put it back ([`put_back`]).
+/// meanwhile can put it back ([`put_back`]), and that link goes to the bin. Without hard links too,
+/// one for the bin goes there first ([`Replace::binned`]). A move whose folder would not let go of
+/// the replaced file ([`would_stick`]) takes the same way.
 fn swap_in(
     new: &Path,
-    dest: &Path,
-    expect: (u64, u64),
+    there: &Replace,
+    bin: Option<&(PathBuf, PathBuf)>,
     moved: bool,
     stop: &AtomicBool,
+    over: &mut Over,
 ) -> Result<(Swap, LeftOut), PutError> {
+    let (dest, expect) = (there.dest, there.expect);
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().unwrap_or_default();
     go_on(stop)?;
@@ -433,15 +622,15 @@ fn swap_in(
             Err(io::Error::from_raw_os_error(libc::EXDEV))
         }
         true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        false => rename2(new, dest, libc::RENAME_EXCHANGE),
+        false => exchange(new, dest, moved),
     };
     #[cfg(not(test))]
-    let swapped = rename2(new, dest, libc::RENAME_EXCHANGE);
+    let swapped = exchange(new, dest, moved);
     #[cfg(test)]
     crate::testfs::dead::at("exchange", dest);
     match swapped {
         Ok(()) if id_at(new) == Some(expect) => {
-            if let Err(stopped) = go_on(stop) {
+            if let Err(stopped) = go_on(stop).and_then(|()| there.away(new, bin, over)) {
                 match swap_back(new, dest) {
                     Ok(()) if own.is_some() && id_at(new) == own => return Err(stopped.into()),
                     Ok(()) => {
@@ -450,7 +639,7 @@ fn swap_in(
                     }
                     Err(e) => {
                         log::warn!(
-                            "reprisefs: {} cannot be swapped back after its job stopped: {e}",
+                            "reprisefs: {} cannot be swapped back ({stopped}): {e}",
                             dest.display()
                         );
                         if crate::trash::rename_free(new, dest).is_ok() {
@@ -462,13 +651,6 @@ fn swap_in(
                         ));
                     }
                 }
-            }
-            if let Err(e) = std::fs::remove_file(new) {
-                log::warn!(
-                    "reprisefs: replaced {}, but the old file stays at {}: {e}",
-                    dest.display(),
-                    new.display()
-                );
             }
             nothing_left(Swap::Replaced)
         }
@@ -503,7 +685,13 @@ fn swap_in(
                 true => Some(std::time::UNIX_EPOCH),
                 false => born,
             };
-            let aside = link_aside(dest, dir);
+            let mut aside = link_aside(dest, dir);
+            match (&mut aside, bin) {
+                (None, Some(bin)) => return there.binned(new, bin, stop, over),
+                // From here on it may be all that holds the old file.
+                (Some(aside), Some(_)) => aside.unswept(),
+                _ => {}
+            }
             let renamed = go_on(stop).and_then(|()| match plain_rename(new, dest) {
                 Err(_) if went_through(placed, new, dest) => Ok(()),
                 renamed => renamed,
@@ -528,7 +716,14 @@ fn swap_in(
                 }
                 return Err(e.into());
             }
-            match (go_on(stop), aside) {
+            let gone = match &aside {
+                Some(aside) => go_on(stop).and_then(|()| there.away(aside, bin, over)),
+                None => {
+                    over.gone = true;
+                    go_on(stop)
+                }
+            };
+            match (gone, aside) {
                 (Err(stopped), Some(aside)) => {
                     put_back(new, dest, &aside, placed, born, moved, stopped)
                 }
@@ -539,16 +734,34 @@ fn swap_in(
                     );
                     nothing_left(Swap::Replaced)
                 }
-                (Ok(()), aside) => {
-                    if let Some(aside) = &aside {
-                        unlink(aside);
-                    }
-                    nothing_left(Swap::Replaced)
-                }
+                (Ok(()), _) => nothing_left(Swap::Replaced),
             }
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Swaps `new` and `dest`, unless a `moved` file's folder would keep the other one.
+fn exchange(new: &Path, dest: &Path, moved: bool) -> io::Result<()> {
+    match moved && would_stick(new, dest) {
+        true => Err(io::Error::from_raw_os_error(libc::EINVAL)),
+        false => rename2(new, dest, libc::RENAME_EXCHANGE),
+    }
+}
+
+/// Whether the file at `dest` could not leave the folder of `new` again: that has the sticky bit,
+/// and neither of the two is this user's.
+fn would_stick(new: &Path, dest: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Some(Ok(dir)), Ok(old)) = (
+        new.parent().map(std::fs::metadata),
+        std::fs::symlink_metadata(dest),
+    ) else {
+        return false;
+    };
+    // SAFETY: geteuid has no failure mode.
+    let me = unsafe { libc::geteuid() };
+    dir.mode() & libc::S_ISVTX != 0 && ![dir.uid(), old.uid()].contains(&me)
 }
 
 /// A hard link to `dest` under a part name in `dir`, keeping the file a plain rename is about to
@@ -1175,7 +1388,8 @@ fn is_itself(src: &Path, from: &std::fs::Metadata, dest: &std::fs::Metadata) -> 
 
 /// Put `src` where `dest` already is, replacing it: the step behind a
 /// Yes on the replace prompt. A file or a link takes the place of
-/// the file or link at `dest` in one rename, so `dest` is never missing:
+/// the file or link at `dest` in one rename, so `dest` is never missing (but for a moment on a file
+/// system without swaps and hard links, [`Replace::binned`]):
 /// a copy is written beside it under a short hidden name first. A folder
 /// merges into the folder at `dest`, entry by entry; a moved folder is
 /// removed once it is empty, and one still holding an entry the merge
@@ -1207,8 +1421,9 @@ fn replace_into(
     dest: &Path,
     link: Option<&Link>,
     moving: bool,
-    over: &Replacing,
+    (over, bins): (&Replacing, Option<&Bins>),
     stop: &AtomicBool,
+    did: &mut Over,
 ) -> Result<(Swap, LeftOut, Elsewhere), Unlanded> {
     let files = &over.files;
     let from = std::fs::symlink_metadata(src)?;
@@ -1237,24 +1452,34 @@ fn replace_into(
             let run = &mut Merging {
                 beside: over.beside.clone(),
                 skipped: Some(over.skipped.clone()),
+                put: Some((bins.cloned(), over.gone.clone())),
                 ..Merging::default()
             };
             let id = id_of(&from);
             let ids = (id, id_of(&to));
             let top = (files, Path::new(""));
-            let mut left =
-                merge_into((src, dest), ids, moving, top, stop, run).map_err(|error| Unlanded {
-                    error,
-                    merged: run.merged,
-                })?;
+            let merged = merge_into((src, dest), ids, moving, top, stop, run);
+            *did = std::mem::take(&mut run.over);
+            did.merge = true;
+            let mut left = merged.map_err(|error| Unlanded {
+                error,
+                merged: run.merged,
+                over: Over::default(),
+            })?;
             if moving && crate::undo::file_id(src) == Some(id) {
                 left.stayed = Stayed::Part(id);
             }
             Ok((Swap::Replaced, left, std::mem::take(&mut run.elsewhere)))
         }
         (false, false) => {
-            let expect = over.seen.now(dest).unwrap_or(over.seen).id();
-            let (swap, left) = replace_file(src, dest, &from, link, moving, expect, stop)?;
+            let there = Replace {
+                dest,
+                shown: dest,
+                expect: over.seen.now(dest).unwrap_or(over.seen).id(),
+                gone: over.gone.contains(Path::new("")),
+                bins,
+            };
+            let (swap, left) = replace_file(src, &there, &from, link, moving, stop, did)?;
             Ok((swap, left, Elsewhere::new()))
         }
         _ => Err(PutError::Occupied.into()),
@@ -1538,6 +1763,7 @@ fn merge_held(
                             };
                             run.restored.steps.push((under.clone(), step));
                         }
+                        run.came(&shown_from, true, (&shown_to, &to), &left);
                     } else if kind.is_dir() {
                         let copied = || copy_dir_until(&from, Top::is(&meta), &to, stop);
                         left = shown_as(&from, &shown_from, copied).map_err(taken)?;
@@ -1548,6 +1774,9 @@ fn merge_held(
                         let top = Top::is(&meta);
                         let copy = |part: &Part| copy_new(&from, top, part);
                         land_part(&to, copy, |_| Ok(()), stop).map_err(taken)?;
+                    }
+                    if !moving {
+                        run.came(&shown_from, false, (&shown_to, &to), &left);
                     }
                 }
                 Err(e) => return Err(e.into()),
@@ -1594,6 +1823,8 @@ fn merge_held(
                         shown_to.display(),
                         landed.to_string_lossy()
                     );
+                    let at = (dest.shown.join(&landed), dest.at(&landed));
+                    run.came(&shown_from, moving, (&at.0, &at.1), &left);
                     run.elsewhere.insert(under.clone(), Some(landed));
                     kept = !left.is_empty();
                 }
@@ -1652,14 +1883,39 @@ fn merge_held(
                             }
                         };
                     }
-                    let (swap, moved) =
-                        replace_file(&from, &to, &meta, None, moving, seen.id(), stop)?;
+                    let (bins, gone) = match &run.put {
+                        Some((bins, gone)) => (bins.clone(), gone.contains(&under)),
+                        None => (None, false),
+                    };
+                    let there = Replace {
+                        dest: &to,
+                        shown: &shown_to,
+                        expect: seen.id(),
+                        gone,
+                        bins: bins.as_ref(),
+                    };
+                    let put = replace_file(&from, &there, &meta, None, moving, stop, &mut run.over);
+                    if let Some(now) = run.over.back.take() {
+                        run.took_back(under.clone(), seen, Some(now));
+                    }
+                    // The file a failed put sent to the bin and could not put back.
+                    run.merged |= put.is_err() && !run.over.steps.is_empty();
+                    let (swap, moved) = put?;
                     if let Swap::Numbered(name) | Swap::Displaced(name) = &swap {
                         log::info!(
                             "reprisefs: {} changed during the merge; {} is beside it",
                             shown_to.display(),
                             name.to_string_lossy()
                         );
+                    }
+                    let landed = match &swap {
+                        Swap::Overtaken => None,
+                        Swap::Numbered(name) => Some(name.as_os_str()),
+                        Swap::Replaced | Swap::Displaced(_) => Some(name.as_os_str()),
+                    };
+                    if let Some(landed) = landed {
+                        let at = (dest.shown.join(landed), dest.at(landed));
+                        run.came(&shown_from, moving, (&at.0, &at.1), &moved);
                     }
                     if let Swap::Numbered(name) = swap {
                         run.elsewhere.insert(under.clone(), Some(name));
@@ -1693,15 +1949,24 @@ fn merge_held(
     // file appeared in it meanwhile) is left behind rather than failing a
     // merge that happened.
     if moving && !kept {
+        let mode = src.fd.try_clone_to_owned().and_then(|fd| {
+            let meta = std::fs::File::from(fd).metadata()?;
+            Ok(meta.permissions().mode() & 0o7777)
+        });
         let removed = match gone {
             Some(gone) => remove_gone(gone).map_err(|e| reprisekit::ioerr::why(&e)),
             None => Err("its folder could not be held".to_string()),
         };
-        if let Err(why) = removed {
-            log::warn!(
+        match removed {
+            Ok(()) if run.put.is_some() => {
+                let step = Undoable::Emptied(src.shown.to_path_buf(), mode.unwrap_or(0o700));
+                run.over.steps.push(step);
+            }
+            Ok(()) => {}
+            Err(why) => log::warn!(
                 "reprisefs: merged {}, but cannot remove it: {why}",
                 src.shown.display()
-            );
+            ),
         }
     }
     Ok(left)
@@ -1718,7 +1983,7 @@ struct Merging {
     bin: Option<crate::trash::Bins>,
     /// With `bin`, what the merge did, for its Undo.
     restored: Restored,
-    /// Files a restore sent to the bin and took back after the one coming in failed, as they are
+    /// Files sent to the bin and taken back after the one coming in failed, as they are
     /// now, by path under the top: a Retry puts the file over them as their Yes did.
     put_back: BTreeMap<PathBuf, Seen>,
     /// Files inside answered Keep both, by path under the top ([`Replacing::beside`]).
@@ -1727,6 +1992,11 @@ struct Merging {
     /// no prompt asked about.
     skipped: Option<BTreeSet<PathBuf>>,
     elsewhere: Elsewhere,
+    /// For a put, the bins and the files inside that are gone for good once replaced
+    /// ([`Replacing::gone`]).
+    put: Option<(Option<Bins>, BTreeSet<PathBuf>)>,
+    /// With `put`, what the merge did, for its Undo.
+    over: Over,
 }
 
 /// What a Restore's merge did, for its Undo ([`crate::undo::Undoable::Merged`]): what it did at
@@ -1788,13 +2058,18 @@ pub(crate) fn merge_restoring(
 
 #[cfg(test)]
 type AfterBinning = Option<fn(&Path, &AtomicBool)>;
+#[cfg(test)]
+type AfterSwap = Option<fn(&Path, &Path) -> io::Result<()>>;
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: what runs right after a restore, or its merge, sent the file at this path to the bin,
-    /// given the restore's stop flag.
+    /// Tests: what runs right after a restore, or its merge, or a put without swaps and links, sent
+    /// the file at this path to the bin, given the stop flag.
     pub(crate) static AFTER_BINNING: std::cell::Cell<AfterBinning> =
         const { std::cell::Cell::new(None) };
+    /// Tests: what runs once a new file has the name of this first path, and the old one is at the
+    /// second and not in the bin yet; it may fail as the bin would.
+    pub(crate) static AFTER_SWAP: std::cell::Cell<AfterSwap> = const { std::cell::Cell::new(None) };
 }
 
 impl Merging {
@@ -1803,6 +2078,14 @@ impl Merging {
         match self.declined {
             true => Err(declined()),
             false => go_on(stop),
+        }
+    }
+
+    /// Notes for a put's Undo that `src` landed at `to`, as shown and as read
+    /// ([`Over::landed`]).
+    fn came(&mut self, src: &Path, moving: bool, (to, at): (&Path, &Path), left: &LeftOut) {
+        if self.put.is_some() {
+            self.over.landed((src, moving), to, at, left);
         }
     }
 
@@ -2024,7 +2307,8 @@ impl Unmerged {
 }
 
 /// Put file (or link) `src`, whose metadata is `from`, over the file or
-/// link at `dest`, as long as that is still `expect` ([`swap_in`]). A
+/// link `there`, as long as that is still the one asked about: the old one goes to the bin or for
+/// good ([`Replace::swapped`]), which `over` notes. A
 /// link is written as a link, saying `link` or else what it says now. A file
 /// that is `dest` itself (another link to it, or a link that reaches it) is
 /// refused, since the replacement would remove it.
@@ -2034,13 +2318,14 @@ impl Unmerged {
 /// copy is written (and flushed) removes the copy and changes nothing.
 pub(super) fn replace_file(
     src: &Path,
-    dest: &Path,
+    there: &Replace,
     from: &std::fs::Metadata,
     link: Option<&Link>,
     moving: bool,
-    expect: (u64, u64),
     stop: &AtomicBool,
+    over: &mut Over,
 ) -> Result<(Swap, LeftOut), PutError> {
+    let dest = there.dest;
     if is_itself(src, from, &std::fs::symlink_metadata(dest)?) {
         return Err(PutError::SameFile);
     }
@@ -2048,7 +2333,7 @@ pub(super) fn replace_file(
     if moving && rewritten {
         refuse_stuck_original(src)?;
     } else if moving {
-        match swap_in(src, dest, expect, true, stop) {
+        match there.swapped(src, true, stop, over) {
             // Also between two mounts of one drive, which share a device number.
             Err(PutError::Io(e)) if e.raw_os_error() == Some(libc::EXDEV) => {
                 refuse_stuck_original(src)?;
@@ -2088,7 +2373,7 @@ pub(super) fn replace_file(
         part.give_up();
         return Err(e.into());
     }
-    let swap = match swap_in(&part, dest, expect, false, stop) {
+    let swap = match there.swapped(&part, false, stop, over) {
         Ok((swap, _)) => swap,
         Err(e) => {
             // A swap back can bring another writer's file to `part`: only our own copy goes.
@@ -2182,7 +2467,8 @@ pub fn put_in(
 /// a file takes the other file's place, a folder merges into the other, its files
 /// replacing same-named ones ([`replace_into`]). `replace` is what the prompt saw
 /// at that name ([`Seen`]): anything else there by now is not replaced, nor is a
-/// file by a folder of the same name or the reverse; the put is numbered past it.
+/// file by a folder of the same name or the reverse; the put is numbered past it. What it goes over
+/// is gone for good.
 #[allow(clippy::too_many_arguments)]
 pub fn put_in_with(
     src: &Path,
@@ -2204,7 +2490,8 @@ pub fn put_in_with(
         op,
         existing,
         shortcut,
-        replace,
+        replace.map(Replacing::for_good).as_ref(),
+        None,
         None,
         &never,
     )
@@ -2256,6 +2543,7 @@ pub(crate) struct Landing {
     /// What a moved link said before the move gave it a new text ([`Link::rewritten`]).
     pub relinked: Option<PathBuf>,
     pub elsewhere: Elsewhere,
+    pub over: Over,
 }
 
 impl Landing {
@@ -2268,6 +2556,7 @@ impl Landing {
             left: LeftOut::default(),
             relinked: None,
             elsewhere: Elsewhere::new(),
+            over: Over::default(),
         }
     }
 
@@ -2296,6 +2585,8 @@ pub(crate) struct Unlanded {
     pub error: PutError,
     /// A folder merge had merged part of the item before `error`; that part stays.
     pub merged: bool,
+    /// What it did all the same: that part, or a file it sent to the bin that could not go back.
+    pub over: Over,
 }
 
 impl From<PutError> for Unlanded {
@@ -2303,6 +2594,7 @@ impl From<PutError> for Unlanded {
         Unlanded {
             error,
             merged: false,
+            over: Over::default(),
         }
     }
 }
@@ -2354,7 +2646,8 @@ pub(crate) fn move_if_free(
 /// [`put_in_with`], with a folder copy stopped by `stop` as
 /// [`copy_dir_until`] stops it, and a program's launcher tagged with `tell`
 /// ([`crate::apps::with_tell`]). `with` is where the target of link `src` landed, from `dir`, when
-/// it went along ([`links::Turn::target`]).
+/// it went along ([`links::Turn::target`]). A file `replace` goes over goes to `bins`, but for those
+/// it calls gone for good ([`Replacing::gone`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn put_in_until(
     src: &Path,
@@ -2366,6 +2659,48 @@ pub(crate) fn put_in_until(
     existing: &[String],
     shortcut: &dyn Fn(&str) -> Option<String>,
     replace: Option<&Replacing>,
+    bins: Option<&Bins>,
+    with: Option<&Path>,
+    stop: &AtomicBool,
+) -> Result<Landing, Unlanded> {
+    let mut did = Over::default();
+    let put = put_over(
+        src,
+        display_name,
+        is_app,
+        tell,
+        dir,
+        op,
+        existing,
+        shortcut,
+        (replace, bins, &mut did),
+        with,
+        stop,
+    );
+    match put {
+        Ok(landing) => Ok(Landing {
+            over: did,
+            ..landing
+        }),
+        Err(unlanded) => Err(Unlanded {
+            over: did,
+            ..unlanded
+        }),
+    }
+}
+
+/// [`put_in_until`], noting in `did` what it went over.
+#[allow(clippy::too_many_arguments)]
+fn put_over(
+    src: &Path,
+    display_name: &str,
+    is_app: bool,
+    tell: Option<&str>,
+    dir: &Path,
+    op: DropOp,
+    existing: &[String],
+    shortcut: &dyn Fn(&str) -> Option<String>,
+    (replace, bins, did): (Option<&Replacing>, Option<&Bins>, &mut Over),
     with: Option<&Path>,
     stop: &AtomicBool,
 ) -> Result<Landing, Unlanded> {
@@ -2410,7 +2745,7 @@ pub(crate) fn put_in_until(
             let link = Link::of(src, dir, with)?.filter(Link::rewritten);
             let mut landed = if let Some(r) = over(&dest) {
                 let (swap, left, elsewhere) =
-                    replace_into(src, &dest, link.as_ref(), true, r, stop)?;
+                    replace_into(src, &dest, link.as_ref(), true, (r, bins), stop, did)?;
                 Landing {
                     elsewhere,
                     ..landing(swap, file_name).leaving(left)
@@ -2444,7 +2779,7 @@ pub(crate) fn put_in_until(
                 let dest = dir.join(&name);
                 let link = Link::of(src, dir, with)?;
                 let (swap, left, elsewhere) =
-                    replace_into(src, &dest, link.as_ref(), false, r, stop)?;
+                    replace_into(src, &dest, link.as_ref(), false, (r, bins), stop, did)?;
                 return Ok(Landing {
                     elsewhere,
                     ..landing(swap, name).leaving(left)

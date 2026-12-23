@@ -284,6 +284,13 @@ impl Part {
         }
     }
 
+    /// No sweep removes the entry from here on.
+    pub(super) fn unswept(&mut self) {
+        if let Some(r) = self.record.take() {
+            let _ = std::fs::remove_file(r);
+        }
+    }
+
     /// Leaves the entry to a later put: its record stays past this process, and on a gvfs share the
     /// part too, in [`KEPT`].
     fn keep(mut self) {

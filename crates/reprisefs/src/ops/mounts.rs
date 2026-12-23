@@ -74,7 +74,7 @@ pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
 
 /// Whether a rename from `a` to `b` (links not followed) crosses mounts, so a move copies: their
 /// drives differ, or they are two mounts of one drive (a bind mount), which share a device.
-pub(super) fn crosses_mounts(a: &Path, b: &Path) -> io::Result<bool> {
+pub(crate) fn crosses_mounts(a: &Path, b: &Path) -> io::Result<bool> {
     #[cfg(test)]
     if crate::trash::CROSS_MOUNTS.get() {
         return Ok(true);
