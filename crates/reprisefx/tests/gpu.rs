@@ -4,8 +4,8 @@
 //! test says so and passes.
 
 use reprisefx::{
-    FlipCard, FlipCardElement, FlipFx, Glass, GlassElement, GlassFrame, GlassFx, Picture, Quality,
-    Shape, Source, Update, blur, headless,
+    FlipCard, FlipCardElement, FlipFx, Glass, GlassElement, GlassFrame, GlassFx, Lens, Picture,
+    Quality, Shape, Source, Update, blur, headless,
 };
 use reprisekit::flip::{self, Homography};
 use reprisekit::glass::tint::{self, Surface};
@@ -2048,6 +2048,107 @@ fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// `f` as an output's backdrop that holds `area` (output pixels) has it, `d` pixels per texel.
+fn placed_backdrop(
+    r: &mut Rig,
+    d: i32,
+    area: Rectangle<i32, Physical>,
+    f: impl Fn(i32, i32) -> [u8; 3],
+) -> GlesTexture {
+    let (w, h) = ((area.size.w + d - 1) / d, (area.size.h + d - 1) / d);
+    let (x0, y0) = (area.loc.x / d, area.loc.y / d);
+    let bytes: Vec<u8> = (y0..y0 + h)
+        .flat_map(|y| (x0..x0 + w).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            let [r, g, b] = f(x, y);
+            [r, g, b, 255]
+        })
+        .collect();
+    r.renderer
+        .import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
+        .expect("the backdrop uploads")
+}
+
+/// The part ends where what feeds the glass ends: for the bar on three of the output's edges, for
+/// the window on none.
+#[test]
+fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
+    let (w, h) = (960, 600);
+    let Some(mut r) = rig(w, h) else { return };
+    let black = r.backdrop(|_, _| [0; 3]);
+    type Holed = (Rectangle<i32, Physical>, Vec<Rectangle<i32, Physical>>);
+    let glasses: [Holed; 2] = [
+        (rect(0, 560, w, 40), vec![]),
+        (rect(301, 203, 377, 201), vec![rect(309, 233, 361, 163)]),
+    ];
+    let blurs = [
+        (1.0, 2, Quality::Full),
+        (1.0, 5, Quality::Full),
+        (1.0, 3, Quality::Coarse),
+        (2.0, 4, Quality::Full),
+    ];
+    for material in [Material::Frosted, Material::Smoked, Material::Molten] {
+        for ((scale, blur, quality), (shape, holes)) in
+            (blurs.iter()).flat_map(|b| glasses.iter().map(move |g| (*b, g)))
+        {
+            let s = Settings {
+                blur,
+                material,
+                ..Settings::default()
+            };
+            let bend = Lens::new(material, *shape, r.size, scale).map_or(0, |l| l.reach());
+            let keep = match holes.is_empty() {
+                true => 0,
+                false => blur::keep_reach(blur, material, quality, scale),
+            };
+            let g = 2 * blur::reach(blur, material, quality, scale) + bend + keep;
+            let down = |v: i32| (v - g).max(0) / 4 * 4;
+            let up = |v: i32, most: i32| ((v + g + 3) / 4 * 4).min(most);
+            let (x, y) = (down(shape.loc.x), down(shape.loc.y));
+            let right = up(shape.loc.x + shape.size.w, w);
+            let bottom = up(shape.loc.y + shape.size.h, h);
+            let areas = [rect(0, 0, w, h), rect(x, y, right - x, bottom - y)];
+            let [whole, part] = areas.map(|area| {
+                let d = blur::backdrop_downscale(scale);
+                let back = placed_backdrop(&mut r, d, area, detail);
+                let mut picture = Picture::new();
+                picture.place(Some(area));
+                let u = Update {
+                    backdrop: &back,
+                    changed: &[],
+                    settings: &s,
+                    quality,
+                    needed: None,
+                    output: r.size,
+                    scale,
+                    hold: false,
+                };
+                (picture.update(&mut r.renderer, &r.fx, &u)).expect("the picture blurs");
+                let src = picture.source().expect("a drawn picture");
+                let shapes = [Shape::rect(*shape)];
+                let f = GlassFrame {
+                    source: Some(&src),
+                    scale,
+                    quality,
+                    ..r.frame(&shapes, holes, &s)
+                };
+                r.frames = 0;
+                let el = Glass::new().element(&r.fx, &f).unwrap();
+                r.render(vec![el], &black).0
+            });
+            let (d, x, y) = worst(&whole, &part);
+            assert_eq!(
+                d,
+                0,
+                "{material:?} at blur {blur}, {quality:?}, scale {scale}: ({x}, {y}) is {:?}, {:?} \
+                 over the whole output's backdrop",
+                part.at(x, y),
+                whole.at(x, y)
+            );
         }
     }
 }
