@@ -7,7 +7,7 @@
 use crate::bydate::{self, Beside, Date, Part};
 use crate::ops::unfit::{Picky, Unfit, unfit};
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -442,39 +442,65 @@ pub fn ready(rows: &[Row]) -> bool {
     rows.iter().all(|r| r.problem.is_none()) && rows.iter().any(Row::changes)
 }
 
-/// The renames that apply `rows` to `paths` (parallel to them), in order. When a new name is
-/// another item's old one, or differs from one only in the case of its letters, every item first
-/// moves to a temporary name holding `tag` and as much of its old name as fits, so no rename lands
-/// on a name still in use and one left halfway can be told.
+/// The renames that apply `rows` to `paths` (parallel to them), in order. An item whose new name is
+/// another's old one, or differs from it only in the case of its letters, waits until that one has
+/// its own new name. Only where items wait for each other in a ring does one of them go through a
+/// temporary name, which holds `tag` and as much of its old name as fits. So no rename lands on a
+/// name still in use, and one that is killed halfway leaves no other file under a hidden name.
 pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBuf)> {
     let moves: Vec<(&PathBuf, &Row)> = paths
         .iter()
         .zip(rows)
         .filter(|(_, r)| r.changes())
         .collect();
-    let target = |p: &Path, name: &str| p.with_file_name(name);
-    let olds: HashSet<String> = moves.iter().map(|(_, r)| r.old.to_lowercase()).collect();
-    let crossed = (moves.iter()).any(|(_, r)| olds.contains(&r.new.to_lowercase()));
-    if !crossed {
-        return moves
-            .iter()
-            .map(|(p, r)| ((*p).clone(), target(p, &r.new)))
-            .collect();
+    let mut holders: HashMap<(Option<&Path>, String), Vec<usize>> = HashMap::new();
+    for (i, (p, r)) in moves.iter().enumerate() {
+        let held = (p.parent(), r.old.to_lowercase());
+        holders.entry(held).or_default().push(i);
     }
-    let temps: Vec<PathBuf> = moves
+    let before: Vec<Vec<usize>> = moves
         .iter()
-        .enumerate()
-        .map(|(i, (p, r))| target(p, &temporary(&format!(".{tag}-{i}-"), &r.old)))
+        .map(|(p, r)| holders.get(&(p.parent(), r.new.to_lowercase())))
+        .map(|before| before.cloned().unwrap_or_default())
         .collect();
-    let first = moves
-        .iter()
-        .zip(&temps)
-        .map(|((p, _), t)| ((*p).clone(), t.clone()));
-    let then = moves
-        .iter()
-        .zip(&temps)
-        .map(|((p, r), t)| (t.clone(), target(p, &r.new)));
-    first.chain(then).collect()
+    let mut after = vec![Vec::new(); moves.len()];
+    for (i, before) in before.iter().enumerate() {
+        before.iter().for_each(|b| after[*b].push(i));
+    }
+    let mut waits: Vec<usize> = before.iter().map(Vec::len).collect();
+    let mut free: VecDeque<usize> = (0..moves.len()).filter(|i| waits[*i] == 0).collect();
+    let mut from: Vec<PathBuf> = moves.iter().map(|(p, _)| (*p).clone()).collect();
+    let mut left = vec![false; moves.len()];
+    let mut out = Vec::with_capacity(moves.len());
+    for at in 0..=moves.len() {
+        while let Some(i) = free.pop_front() {
+            let (p, r) = moves[i];
+            out.push((from[i].clone(), p.with_file_name(&r.new)));
+            if !std::mem::replace(&mut left[i], true) {
+                release(&after[i], &mut waits, &mut free);
+            }
+        }
+        // One that still has its old name is in a ring.
+        if at < moves.len() && !left[at] {
+            let (p, r) = moves[at];
+            let temp = p.with_file_name(temporary(&format!(".{tag}-{at}-"), &r.old));
+            out.push((std::mem::replace(&mut from[at], temp.clone()), temp));
+            left[at] = true;
+            release(&after[at], &mut waits, &mut free);
+        }
+    }
+    out
+}
+
+/// One of the items that each of `after` waits for has given up its name: those that wait for no
+/// other go to `free`.
+fn release(after: &[usize], waits: &mut [usize], free: &mut VecDeque<usize>) {
+    for i in after {
+        waits[*i] -= 1;
+        if waits[*i] == 0 {
+            free.push_back(*i);
+        }
+    }
 }
 
 /// `mark` and `old` as one name. An `old` too long for it loses the end of its stem.
@@ -1222,9 +1248,8 @@ mod tests {
             steps(&paths[..2], &rows, "t"),
             vec![
                 (dir.join("a"), dir.join(".t-0-a")),
-                (dir.join("b"), dir.join(".t-1-b")),
+                (dir.join("b"), dir.join("a")),
                 (dir.join(".t-0-a"), dir.join("b")),
-                (dir.join(".t-1-b"), dir.join("a")),
             ]
         );
         let case = Row {
@@ -1244,6 +1269,64 @@ mod tests {
         let long = temporary(".t-0-", &format!("{}.jpg", "\u{e9}".repeat(125)));
         let kept = "\u{e9}".repeat(123);
         assert_eq!(long, format!(".t-0-{kept}.jpg"), "254 of 255 bytes");
+    }
+
+    #[test]
+    fn only_names_that_wait_for_each_other_in_a_ring_go_through_a_hidden_one() {
+        let dir = PathBuf::from("/home/u/Pictures");
+        let run = |names: &[(&str, &str)]| {
+            let paths: Vec<PathBuf> = names.iter().map(|(old, _)| dir.join(old)).collect();
+            let rows: Vec<Row> = (names.iter())
+                .map(|(old, new)| Row {
+                    old: (*old).into(),
+                    new: (*new).into(),
+                    problem: None,
+                })
+                .collect();
+            let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+            let steps = steps(&paths, &rows, "t");
+            let mut there: HashMap<String, &str> =
+                names.iter().map(|(old, _)| ((*old).into(), *old)).collect();
+            for (from, to) in &steps {
+                let file = there.remove(&name(from)).expect("a file to rename");
+                let taken = |n: &String| n.to_lowercase() == name(to).to_lowercase();
+                assert!(!there.keys().any(taken), "{to:?} is taken");
+                there.insert(name(to), file);
+            }
+            let want: HashMap<String, &str> = names
+                .iter()
+                .map(|(old, new)| ((*new).into(), *old))
+                .collect();
+            assert_eq!(there, want);
+            steps
+                .iter()
+                .filter(|(_, to)| name(to).starts_with(".t-"))
+                .count()
+        };
+        assert_eq!(run(&[("2", "1"), ("3", "2"), ("4", "3")]), 0, "down by one");
+        assert_eq!(run(&[("1", "2"), ("2", "3"), ("3", "4")]), 0, "up by one");
+        assert_eq!(run(&[("a", "b"), ("b", "c"), ("c", "a")]), 1, "a ring");
+        assert_eq!(run(&[("a", "b"), ("b", "c"), ("c", "b2"), ("d", "a")]), 0);
+        let behind = [("x", "a"), ("a", "b"), ("b", "a2"), ("p", "q"), ("q", "p")];
+        assert_eq!(run(&behind), 1);
+        let case = [("a", "b"), ("A", "c"), ("c", "B2"), ("d", "D")];
+        assert_eq!(run(&case), 1, "d and D may be one name");
+    }
+
+    #[test]
+    fn a_long_chain_of_names_takes_one_rename_each() {
+        let at = |i: usize| PathBuf::from(format!("/home/u/Pictures/x ({i}).jpg"));
+        let paths: Vec<PathBuf> = (2..=50_001).map(at).collect();
+        let rows: Vec<Row> = (2..=50_001)
+            .map(|i| Row {
+                old: format!("x ({i}).jpg"),
+                new: format!("x ({}).jpg", i - 1),
+                problem: None,
+            })
+            .collect();
+        let steps = steps(&paths, &rows, "t");
+        assert_eq!(steps.len(), 50_000);
+        assert_eq!(steps[0], (at(2), at(1)));
     }
 
     #[test]
