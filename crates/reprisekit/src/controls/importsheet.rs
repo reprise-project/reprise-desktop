@@ -9,7 +9,7 @@ use crate::controls::metrics::ControlMetrics;
 use crate::look::Paint;
 use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
-use crate::text::{TextRenderer, escape_mnemonic, wrap};
+use crate::text::{TextRenderer, wrap};
 use crate::theme::{TextUnits, Theme};
 use std::borrow::Cow;
 
@@ -51,6 +51,8 @@ pub struct Line {
     pub now: String,
     pub new: String,
     pub greyed: bool,
+    /// A greyed row that is a keyboard shortcut, which the Shortcuts page sets.
+    pub shortcut: bool,
 }
 
 impl Rows for Vec<Line> {
@@ -76,7 +78,7 @@ impl Rows for Vec<Line> {
     }
 }
 
-/// A desktop whose settings were found, its changes before its greyed rows.
+/// A desktop whose settings were found: its changes, then its shortcuts, then the other greyed rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub name: String,
@@ -150,19 +152,22 @@ impl Sheet {
     fn fill(&mut self, cm: &ControlMetrics) {
         let lines = self.shown().map(|s| s.lines.clone()).unwrap_or_default();
         let changes = lines.iter().take_while(|l| !l.greyed).count();
-        self.list.groups = Vec::new();
-        if changes > 0 {
-            self.list.groups.push(Group {
-                title: tr!("importsheet-changes"),
-                first: 0,
-            });
-        }
-        if changes < lines.len() {
-            self.list.groups.push(Group {
-                title: tr!("importsheet-found-but-reprise-has-no-setting"),
-                first: changes,
-            });
-        }
+        let shortcuts = changes + lines[changes..].iter().take_while(|l| l.shortcut).count();
+        self.list.groups = [
+            (0..changes, tr!("importsheet-changes")),
+            (changes..shortcuts, tr!("importsheet-shortcuts")),
+            (
+                shortcuts..lines.len(),
+                tr!("importsheet-found-but-reprise-has-no-setting"),
+            ),
+        ]
+        .into_iter()
+        .filter(|(rows, _)| !rows.is_empty())
+        .map(|(rows, title)| Group {
+            title,
+            first: rows.start,
+        })
+        .collect();
         self.list.checks = Some(lines.iter().map(|l| !l.greyed).collect());
         self.list.rows = lines;
         self.list.top = 0;
@@ -226,7 +231,7 @@ impl Sheet {
         let lines = |body: &str, max: usize| -> Vec<String> {
             let mut l = wrap(text, body, u.len(WIDE), px);
             l.truncate(max);
-            l.iter().map(|l| escape_mnemonic(&l.text)).collect()
+            l.into_iter().map(|l| l.text.into_owned()).collect()
         };
         let head = lines(&self.headline(), HEAD_LINES);
         let head: Vec<&str> = head.iter().map(String::as_str).collect();

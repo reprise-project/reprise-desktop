@@ -3,7 +3,7 @@
 use super::{Device, Launcher, Setting, other};
 use reprisefs::apps::DesktopId;
 use reprisekit::tr;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A GVariant as `dconf dump` prints it, as far as the keys read here need.
 #[derive(Clone, Debug, PartialEq)]
@@ -195,8 +195,81 @@ const KEYBINDINGS: [&str; 5] = [
     MEDIA_KEYS,
 ];
 
-/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+C`, a key it names that xkb does not as it is.
-fn chord(accel: &str) -> String {
+/// GNOME's actions that Reprise has too, under its name for each.
+pub(super) const ACTIONS: &[(&str, &str)] = &[
+    ("activate-window-menu", "windowmenu"),
+    ("always-on-top", "alwaysontop"),
+    ("close", "close"),
+    ("cycle-group", "cycle-app"),
+    ("maximize", "maximize"),
+    ("minimize", "minimize"),
+    ("move-to-center", "center"),
+    ("move-to-monitor-down", "move-output-down"),
+    ("move-to-monitor-left", "move-output-left"),
+    ("move-to-monitor-right", "move-output-right"),
+    ("move-to-monitor-up", "move-output-up"),
+    ("move-to-workspace-left", "desktop-carry-prev"),
+    ("move-to-workspace-right", "desktop-carry-next"),
+    ("panel-main-menu", "startmenu"),
+    ("panel-run-dialog", "run"),
+    ("show-desktop", "showdesktop"),
+    ("switch-applications", "cycle"),
+    ("switch-group", "cycle-app"),
+    ("switch-input-source", "next-layout"),
+    ("switch-to-workspace-left", "desktop-prev"),
+    ("switch-to-workspace-right", "desktop-next"),
+    ("switch-windows", "cycle"),
+    ("toggle-maximized", "maximize"),
+    ("screenshot-window", "screenshot-window"),
+    ("show-screen-recording-ui", "record-screen"),
+    ("show-screenshot-ui", "screenshot"),
+    ("toggle-message-tray", "notifications"),
+    ("toggle-overview", "overview"),
+    ("toggle-tiled-left", "snap-left"),
+    ("toggle-tiled-right", "snap-right"),
+    ("control-center", "settings"),
+    ("home", "explorer"),
+    ("logout", "exit"),
+    ("magnifier-zoom-in", "zoom-in"),
+    ("magnifier-zoom-out", "zoom-out"),
+    ("mic-mute", "mic-mute"),
+    ("screenreader", "screen-reader"),
+    ("screensaver", "lock"),
+    ("terminal", "terminal"),
+    ("volume-down", "volume-down"),
+    ("volume-mute", "mute"),
+    ("volume-up", "volume-up"),
+];
+
+/// Reprise's name of the action GNOME calls `key`.
+fn action(key: &str) -> Option<&'static str> {
+    ACTIONS.iter().find(|(k, _)| *k == key).map(|(_, a)| *a)
+}
+
+/// What the row calls GNOME's action `key`: Reprise's words for it, else the words of the key.
+fn action_name(key: &str) -> String {
+    use repriseconf::keybind::{DESKTOPS, describe};
+    // Reprise names what it does with desktops for a list under that heading.
+    match action(key).and_then(describe) {
+        Some((heading, name)) if heading != DESKTOPS => return name,
+        _ => {}
+    }
+    let words = key.replace('-', " ");
+    let mut rest = words.chars();
+    let first = rest.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + rest.as_str()
+}
+
+/// Whether Reprise runs `action` for the chord `accel`, as GNOME writes it, unless told otherwise.
+fn is_default(action: &str, accel: &str) -> bool {
+    let (mods, key) = split(accel);
+    let keys = format!("{mods}{key}");
+    (repriseconf::keybind::DEFAULTS.iter())
+        .any(|(k, a)| *a == action && repriseconf::keybind::same(k, &keys))
+}
+
+/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+` and `c`.
+fn split(accel: &str) -> (String, &str) {
     let mut rest = accel;
     let mut out = String::new();
     while let Some((name, after)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
@@ -210,38 +283,72 @@ fn chord(accel: &str) -> String {
         out.push('+');
         rest = after;
     }
+    (out, rest)
+}
+
+/// GNOME's `<Control><Alt>c` as `Ctrl+Alt+C`, a key it names that xkb does not as it is.
+fn chord(accel: &str) -> String {
+    let (mut out, rest) = split(accel);
     let key = reprisekit::keycap::keysym(rest).map(reprisekit::keycap::key_text);
     out.push_str(key.as_deref().unwrap_or(rest));
     reprisekit::keycap::shown_chord(&out)
 }
 
-/// The shortcuts the user changed or added, `action: chords` each, sorted.
+/// The longest name of a custom shortcut a row shows, in characters.
+const NAME_MAX: usize = 60;
+
+/// The shortcuts the user changed or added, `action: chords` each, sorted, without those Reprise
+/// has already. Two of GNOME's keys for one action of Reprise's are one row.
 fn shortcuts(keys: &HashMap<(String, String), Value>) -> Vec<String> {
-    let chords = |v: &Value| {
+    fn accels(v: &Value) -> Option<Vec<&str>> {
         let all: Vec<&str> = match v {
             Value::Str(s) => vec![s],
             Value::List(l) => l.iter().filter_map(Value::str).collect(),
             _ => return None,
         };
-        let all: Vec<String> = (all.into_iter().filter(|a| !a.is_empty()))
-            .map(chord)
-            .collect();
-        Some(match all.is_empty() {
-            true => tr!("import-none"),
-            false => all.join(", "),
-        })
+        Some(all.into_iter().filter(|a| !a.is_empty()).collect())
+    }
+    let chords = |set: &[&str]| match set {
+        [] => tr!("import-none"),
+        set => set.iter().map(|a| chord(a)).collect::<Vec<_>>().join(", "),
     };
     const CUSTOM: &str = "custom-keybindings";
     let get = |dir: &str, key: &str| keys.get(&(dir.to_string(), key.to_string()));
-    let changed = (keys.iter())
-        .filter(|((dir, key), _)| KEYBINDINGS.contains(&dir.as_str()) && key != CUSTOM)
-        .filter_map(|((_, key), v)| Some(format!("{key}: {}", chords(v)?)));
+    // By action: each of GNOME's keys for it with its chords.
+    let mut changed: BTreeMap<&str, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+    for ((dir, key), v) in keys {
+        if KEYBINDINGS.contains(&dir.as_str())
+            && key != CUSTOM
+            && let Some(set) = accels(v)
+        {
+            let of = action(key).unwrap_or(key);
+            changed.entry(of).or_default().insert(key, set);
+        }
+    }
+    let changed = changed.into_iter().filter_map(|(action, keys)| {
+        let here = |set: &Vec<&str>| !set.is_empty() && set.iter().all(|a| is_default(action, a));
+        let name = action_name(keys.keys().next()?);
+        let (same, other): (Vec<_>, Vec<_>) = keys.into_values().partition(here);
+        if !same.is_empty() && other.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let mut set: Vec<&str> = Vec::new();
+        for accel in other.into_iter().flatten() {
+            if !set.contains(&accel) {
+                set.push(accel);
+            }
+        }
+        Some(format!("{name}: {}", chords(&set)))
+    });
     // GNOME leaves a removed shortcut's folder behind, off this list.
     let custom = get(MEDIA_KEYS, CUSTOM).map_or(&[][..], Value::list);
     let added = custom.iter().filter_map(|path| {
         let dir = path.str()?.trim_matches('/');
-        let text = |key| (get(dir, key)?.str()).filter(|t| !t.is_empty());
-        let keys = chords(get(dir, "binding")?)?;
+        let text = |key| {
+            let text = reprisefs::names::shown_line(get(dir, key)?.str()?, NAME_MAX);
+            Some(text).filter(|t| !t.trim().is_empty())
+        };
+        let keys = chords(&accels(get(dir, "binding")?)?);
         Some(match text("name").or_else(|| text("command")) {
             Some(name) => format!("{name}: {keys}"),
             None => keys,
@@ -351,10 +458,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
         out.push(Setting::RepeatDelay(ms.round() as i64));
     }
 
-    for shortcut in shortcuts(&keys) {
-        let why = tr!("import-shortcut-why");
-        out.push(other(&tr!("import-shortcut"), &shortcut, why));
-    }
+    out.extend(shortcuts(&keys).into_iter().map(Setting::Shortcut));
 
     for (dir, dev) in [(MOUSE, Device::Mouse), (TOUCHPAD, Device::Touchpad)] {
         if let Some(v) = get(dir, "speed").and_then(Value::num) {

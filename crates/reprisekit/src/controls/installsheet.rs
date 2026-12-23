@@ -231,8 +231,7 @@ fn wrapped(
     u: TextUnits,
 ) -> Item {
     let lines = crate::text::wrap_capped(text, body, u.len(COL_W), px, false, max);
-    let shown: Vec<String> = lines.iter().map(|l| escape_mnemonic(&l.text)).collect();
-    let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+    let shown: Vec<&str> = lines.iter().map(|l| l.text.as_ref()).collect();
     Item::lines_at(id, TEXT_X, y, COL_W, &shown).lang(lines.first().and_then(|l| l.lang))
 }
 
@@ -353,11 +352,13 @@ pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
     let packed = |t: &str| t.split_whitespace().collect::<String>();
     let whole = |id: &str, text: &str| {
         let shown = match f.item(id).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => packed(text),
-            Some(Control::Lines(lines)) => packed(&lines.concat()),
-            _ => String::new(),
+            Some(Control::Label { text: shown, .. }) => {
+                packed(shown) == packed(&escape_mnemonic(text))
+            }
+            Some(Control::Lines(lines)) => packed(&lines.concat()) == packed(text),
+            _ => false,
         };
-        !text.contains(word) || shown == packed(&escape_mnemonic(text))
+        !text.contains(word) || shown
     };
     (s.facts.iter().zip(FACT_IDS)).all(|((_, value), (_, id))| whole(id, value))
         && whole(NOTE, &s.note)
