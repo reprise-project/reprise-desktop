@@ -15,7 +15,7 @@ date-yesterday = Yesterday
 
 ## Running a program or script from a file view
 script-run = R&un
-script-run-in-terminal = Run in termina&l
+script-run-in-terminal = Run in Termina&l
 # In a terminal once what it ran has ended.
 terminal-script-ended = The script ended with status { $status }.
 terminal-program-ended = The program ended with status { $status }.
@@ -1086,13 +1086,13 @@ rights-new-drive = This drive cannot pass the choice on: others may not be able 
 # Someone set the rights of new items with another program.
 rights-new-own-rules = This folder has rules of its own for new files and folders. A choice here leaves them as they are.
 # Under the choices, when a folder above the item, such as a home folder, is closed. $folder is its name.
-rights-closed = Folder { $folder } above lets no one else in anyway.
+rights-closed = Folder '{ $folder }' above lets no one else in anyway.
 # The same when that folder's group gets in, and it is not the item's group.
-rights-closed-but-own = Folder { $folder } above keeps all but its own group out.
+rights-closed-but-own = Folder '{ $folder }' above keeps all but its own group out.
 # The same when that folder's group gets in, and it is the item's group too.
-rights-closed-others = Folder { $folder } above keeps everyone else out anyway.
+rights-closed-others = Folder '{ $folder }' above keeps everyone else out anyway.
 # The same when that folder lets everyone in but its group.
-rights-closed-group = Folder { $folder } above keeps this group out anyway.
+rights-closed-group = Folder '{ $folder }' above keeps this group out anyway.
 # After "Cannot change NAME: ", with no full stop: NAME was replaced while its Properties were open.
 rights-another = another item has this name now
 

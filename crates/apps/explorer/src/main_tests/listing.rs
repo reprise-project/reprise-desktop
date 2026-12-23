@@ -1053,6 +1053,7 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
         error: None,
         zip_writes: false,
         extract_to: None,
+        hidden: 0,
     };
     let mut narrow = search::Narrow::default();
     narrow.applied = "REP".into();
@@ -1644,6 +1645,58 @@ fn a_narrowing_keeps_the_item_whose_name_is_being_edited() {
     assert_eq!(shown(&ex), ["other.txt", "report.txt"]);
     let i = ex.index_of(&other).expect("the edited item stays");
     assert_eq!(ex.sv.edit.as_ref().map(|(j, _)| *j), Some(i));
+}
+
+#[test]
+fn a_folder_with_only_hidden_items_says_how_many() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let mut ctx = test_ctx();
+    let place = Place::Folder(dir.path().to_path_buf());
+    let ex = test_explorer(place.clone(), &mut ctx);
+    let note = |ex: &Explorer| ex.sv.note.as_ref().map(|n| n.text.clone());
+    assert_eq!(
+        note(&ex).as_deref(),
+        Some("This folder holds only 1 hidden item.")
+    );
+    std::fs::write(dir.path().join(".env"), "").unwrap();
+    let ex = test_explorer(place, &mut ctx);
+    assert_eq!(
+        note(&ex).as_deref(),
+        Some("This folder holds only 2 hidden items.")
+    );
+
+    let zip = dir.path().join("dots.zip");
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(dir.path())
+        .args(["-a", "-cf", "dots.zip", ".env", ".git"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let ex = test_explorer(Place::Archive(zip, PathBuf::new()), &mut ctx);
+    assert_eq!(
+        note(&ex).as_deref(),
+        Some("This folder holds only 2 hidden items.")
+    );
+}
+
+#[test]
+fn a_selected_folder_leaves_the_size_panel_blank() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::create_dir(dir.path().join("letters")).unwrap();
+    std::fs::write(dir.path().join("letters/a.txt"), "abc").unwrap();
+    std::fs::write(dir.path().join("b.txt"), "abcd").unwrap();
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let mut size = |names: &[&str]| {
+        let paths: Vec<_> = names.iter().map(|n| dir.path().join(n)).collect();
+        ex.select_paths(&paths);
+        ex.refresh_chrome(&mut ctx);
+        ex.status.panels[1].text.clone()
+    };
+    assert_eq!(size(&["letters"]), "");
+    assert_eq!(size(&["letters", "b.txt"]), "4 bytes");
+    assert_eq!(size(&["b.txt"]), "4 bytes");
 }
 
 #[test]

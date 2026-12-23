@@ -16,7 +16,7 @@ use reprisekit::textedit::keysym::{self, F2, F5, MENU};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Open,
-    /// Run or Run in terminal on a script, standing in for Open.
+    /// Run or Run in Terminal on a script, standing in for Open.
     Run(reprisefs::program::ScriptOpen),
     OpenWith(usize),
     ChooseProgram,

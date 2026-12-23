@@ -146,7 +146,7 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                         others: choice(0, false),
                         inside: Some(true),
                         folder: None,
-                        notes: vec![("Folder home above lets no one else in anyway.".into(), 0)],
+                        notes: vec![("Folder 'home' above lets no one else in anyway.".into(), 0)],
                     }),
                 }),
             };

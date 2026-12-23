@@ -1427,7 +1427,7 @@ fn a_scripts_menu_runs_it_in_place_of_open_with_the_default_bold() {
     let s = MenuState::default();
     let m = item_menu(&s, ItemKind::Script(Terminal), &[], &[]);
     assert_eq!(label(m.items(), 0), "Run");
-    assert_eq!(label(m.items(), 1), "Run in terminal");
+    assert_eq!(label(m.items(), 1), "Run in Terminal");
     assert_eq!(m.command(&[0]), Command::Run(Run));
     assert_eq!(m.command(&[1]), Command::Run(Terminal));
     assert!(!bold(m.items(), 0) && bold(m.items(), 1));

@@ -751,6 +751,8 @@ pub struct Explorer {
     /// Where the compressed folder shown extracts to, as its listing read it
     /// ([`place::Listed::extract_to`]).
     pub(crate) extract_to: Option<PathBuf>,
+    /// How many hidden items the folder shown leaves out ([`place::Listed::hidden`]).
+    hidden_count: usize,
     /// The drags out of compressed folders whose copies are coming out or not yet taken.
     pub(crate) drag_copies: Vec<drag::DragCopy>,
     /// The most bytes a drag out of a compressed folder copies out ([`drag::DRAG_MOST`]).
@@ -1688,6 +1690,7 @@ impl Explorer {
             },
             zip_writes: false,
             extract_to: None,
+            hidden_count: 0,
             drag_copies: Vec::new(),
             drag_most: drag::DRAG_MOST,
             put_holds: Vec::new(),
@@ -2913,6 +2916,7 @@ impl Explorer {
                     error,
                     zip_writes,
                     extract_to,
+                    hidden,
                     ..
                 },
             icons: read_icons,
@@ -2951,6 +2955,7 @@ impl Explorer {
             self.sv.sort = Some(self.settings.folder_sort());
         }
         self.unread = error.clone();
+        self.hidden_count = hidden;
         self.put_items(&place, items, groups, read_icons, sizes, ctx);
         if matches!(error, Some(place::Unread::Locked | place::Unread::Why(_))) {
             self.show_note(None, NoteAct::None);
@@ -3126,6 +3131,7 @@ impl Explorer {
                 error: None,
                 zip_writes: self.zip_writes,
                 extract_to: self.extract_to.clone(),
+                hidden: self.hidden_count,
             },
             icons: self.looks.keeping(&vec![true; self.items.len()]),
             sizes: shellview::listing_px(self.sv.mode, ctx.theme.text),
@@ -3322,7 +3328,10 @@ impl Explorer {
             ),
             (true, true) if searched => (Some(note(tr!("search-no-results"))), NoteAct::None),
             (true, true) => {
-                let text = unread.unwrap_or_else(|| tr!("folder-empty"));
+                let text = unread.unwrap_or_else(|| match self.hidden_count {
+                    0 => tr!("folder-empty"),
+                    n => tr!("folder-only-hidden", count = n),
+                });
                 (Some(note(text)), NoteAct::None)
             }
         };

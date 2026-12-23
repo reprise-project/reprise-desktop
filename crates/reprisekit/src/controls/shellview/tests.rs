@@ -42,11 +42,22 @@ fn a_tile_thumbnail_fits_and_centres_in_the_tile_icon_square() {
     assert_eq!(
         (
             one.get(0, 7),
-            one.get(0, 8),
-            one.get(47, 39),
+            one.get(1, 9),
+            one.get(46, 38),
             one.get(0, 40)
         ),
         (0, 0xff00_00ff, 0xff00_00ff, 0)
+    );
+    let edge = [(0, 8), (47, 8), (0, 39), (47, 39), (20, 8)].map(|(x, y)| one.get(x, y));
+    assert_eq!(edge, [TILE_EDGE.argb(); 5], "an edge around the picture");
+    let mut clear = pic.clone();
+    clear.pixels[0] = 0;
+    clear.pixels.iter_mut().take(360).for_each(|p| *p = 0);
+    let logo = tile_thumb(&clear, (600, 400), 1);
+    assert_eq!(
+        logo.get(20, 39),
+        0xff00_00ff,
+        "no edge on a cut-out picture"
     );
     let two = tile_thumb(&pic, (600, 400), 2);
     assert_eq!((two.width, two.device_size()), (48, (96, 96)));
@@ -90,7 +101,7 @@ fn a_tile_with_a_thumbnail_draws_it_in_place_of_its_icon() {
                 48 * 48,
                 "only the first tile wears its icon"
             );
-            assert_eq!(count(picture), 48 * 32, "the second its thumbnail");
+            assert_eq!(count(picture), 46 * 30, "the second its thumbnail");
         }
         got.push((format!("@{s}"), fnv(&c)));
     }
