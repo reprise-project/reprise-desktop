@@ -13,6 +13,7 @@ use reprisefs::ops::unfit::Picky;
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::{addressbar, navrow, searchfield, shellview};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
@@ -717,6 +718,7 @@ impl Explorer {
 /// folder's other names, which the preview is planned against.
 pub struct BatchRename {
     pub form: Form,
+    pub(crate) fit: FormScroll,
     /// With whether each is a folder.
     picked: Vec<(PathBuf, bool)>,
     /// The pictures and films among them and in their folders, whose dates are read.
@@ -990,6 +992,7 @@ impl Explorer {
         let stop = Arc::new(AtomicBool::new(false));
         let mut b = BatchRename {
             form,
+            fit: renamebox::fit(),
             picked,
             pictures,
             folders: match dirs.is_empty() {
@@ -1687,6 +1690,32 @@ pub(crate) mod tests {
         ex.run(Command::Undo, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(dir.path()), before);
+    }
+
+    #[test]
+    fn a_dialog_cut_short_keeps_its_buttons_and_takes_rows_of_the_preview() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.selection.set = [0, 1].into();
+        ex.run(Command::Rename, &mut ctx);
+        let win = ex.dialog_win();
+        let full = renamebox::CLIENT;
+        for (height, scrolls) in [(full.1, false), (full.1 - 40, false), (300, true)] {
+            ctx.size = (full.0, height);
+            ex.event(win, repriseapp::Event::Blink, &mut ctx);
+            let Some(Dialog::BatchRename(b)) = ex.dialogs.up() else {
+                panic!("the dialog is up")
+            };
+            assert_eq!(b.fit.scrolls(&b.form), scrolls, "{height}");
+            for id in [renamebox::OK, renamebox::CANCEL] {
+                let r = b.form.item(id).expect("a button").rect;
+                assert!(r.bottom() < height, "{id} {r:?} in {height}");
+            }
+        }
     }
 
     #[test]

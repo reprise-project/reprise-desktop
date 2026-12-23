@@ -143,17 +143,7 @@ pub fn fit_height(f: &mut Form, u: TextUnits, height: i32) {
     let cut = (0..most)
         .find(|&cut| u.len(CLIENT.1 - cut) <= height)
         .unwrap_or(most);
-    let Some(now) = f.item(GRID).map(|it| GRID_H - it.rect.height) else {
-        return;
-    };
-    let by = cut - now;
-    for it in &mut f.items {
-        if it.id == GRID {
-            it.rect.height -= by;
-        } else if it.rect.y > GRID_Y {
-            it.rect.y -= by;
-        }
-    }
+    f.cut_height(GRID, GRID_H, cut);
 }
 
 /// Brings the block list, the name and the code to `map`'s.

@@ -18,6 +18,22 @@ use super::{CHECK, Control, Form, RADIO_ROW};
 const EDITABLE_LEAST: &str = "000";
 
 impl Form {
+    /// Takes `cut` px at 100% off the height of item `id`, built `full` tall, and moves what is under
+    /// it up with its edge; a smaller cut gives them back.
+    pub(crate) fn cut_height(&mut self, id: &str, full: i32, cut: i32) {
+        let Some((top, by)) = (self.item(id)).map(|it| (it.rect.y, cut - (full - it.rect.height)))
+        else {
+            return;
+        };
+        for it in &mut self.items {
+            if it.id == id {
+                it.rect.height -= by;
+            } else if it.rect.y > top {
+                it.rect.y -= by;
+            }
+        }
+    }
+
     /// The rect item `it` is clipped to on the surface: the [`View`](super::View)'s, unless it is kept.
     pub(super) fn clip_of(&self, it: &Item) -> Option<Rect> {
         let v = self.view.filter(|v| !v.keep.contains(&it.id))?;

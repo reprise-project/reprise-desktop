@@ -5,6 +5,7 @@
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
+use crate::controls::formscroll::FormScroll;
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
 
@@ -46,6 +47,10 @@ const NUMBER_Y: i32 = 130;
 const DATE_Y: i32 = 198;
 const LIST_Y: i32 = DATE_Y + 88;
 const LIST_H: i32 = 108;
+/// Three rows.
+const LIST_LEAST: i32 = 56;
+/// What the widest scroll bar takes.
+const NARROW_MOST: i32 = 24;
 const STATUS_Y: i32 = LIST_Y + LIST_H + 4;
 const NOTE_ROW: i32 = 16;
 const BUTTONS_Y: i32 = CLIENT.1 - 34;
@@ -209,6 +214,34 @@ pub fn form(f: &Fields) -> Form {
     let mut form = Form::new(items);
     follow(&mut form);
     form
+}
+
+/// Fits the dialog to a client cut short: the preview gives up rows, and past [`LIST_LEAST`] the
+/// rest scrolls over the buttons.
+pub fn fit() -> FormScroll {
+    FormScroll::new(&[OK, CANCEL], lay)
+        .inset(0, 0)
+        .notes(PREVIEW, &[STATUS, MORE[0], MORE[1], MORE[2]])
+}
+
+/// Lays the form out for `room`, its right edge `room`'s as far as a scroll bar takes, and returns
+/// the size it has then.
+fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
+    let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MOST);
+    let right = CLIENT.0 - MARGIN - narrow;
+    for it in &mut form.items {
+        let r = &mut it.rect;
+        match it.id {
+            FIND | WITH | BASE | FRONT_TEXT | PREVIEW => r.width = right - r.x,
+            id if notes().any(|note| note == id) => r.width = right - r.x,
+            CANCEL => r.x = right - BUTTON_W,
+            OK => r.x = right - 2 * BUTTON_W - BUTTON_GAP,
+            _ => {}
+        }
+    }
+    let cut = (CLIENT.1 - room.1).clamp(0, LIST_H - LIST_LEAST);
+    form.cut_height(PREVIEW, LIST_H, cut);
+    (CLIENT.0 - narrow, CLIENT.1 - cut)
 }
 
 fn scheme(form: &Form) -> Scheme {
@@ -583,6 +616,52 @@ mod tests {
         assert!(rows.contains(&40), "row 40 is in {rows:?}");
         set_preview(&mut f, &many(None), true);
         assert_eq!((shown(&f).0, shown(&f).1), (None, top));
+    }
+
+    #[test]
+    fn a_client_cut_short_takes_rows_of_the_preview_and_then_scrolls_over_the_buttons() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let (mut f, mut fit) = (form(&sample()), fit());
+        let whole: Vec<Rect> = f.items.iter().map(|it| it.rect).collect();
+        for (height, list, scrolls) in [
+            (CLIENT.1 - 30, LIST_H - 30, false),
+            (CLIENT.1 - 100, LIST_LEAST, true),
+            (CLIENT.1, LIST_H, false),
+        ] {
+            fit.fit(&mut f, (CLIENT.0, height), &text, 11);
+            let r = |id| f.item(id).expect("the item").rect;
+            assert_eq!((r(PREVIEW).height, fit.scrolls(&f)), (list, scrolls));
+            assert_eq!((fit.bar(&f).is_some(), fit.hbar(&f)), (scrolls, None));
+            assert_eq!(
+                height - r(OK).bottom(),
+                CLIENT.1 - whole[whole.len() - 2].bottom()
+            );
+            assert_eq!(r(OK).y, r(CANCEL).y);
+            assert_eq!(
+                r(STATUS).y - r(PREVIEW).bottom(),
+                STATUS_Y - LIST_Y - LIST_H
+            );
+        }
+        assert!(f.items.iter().map(|it| it.rect).eq(whole), "all given back");
+    }
+
+    #[test]
+    fn the_notes_come_into_view_with_the_preview_when_the_dialog_scrolls() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&theme.fonts);
+        let (mut f, mut fit) = (form(&sample()), fit());
+        set_preview(&mut f, &dated_rows(), true);
+        set_files(&mut f, 1, 0, 1);
+        fit.fit(&mut f, (CLIENT.0, 270), &text, 11);
+        f.focus_id(PREVIEW);
+        assert!(fit.reveal_focus(&mut f));
+        let clip = fit.clip(&f);
+        for id in [PREVIEW, STATUS, MORE[0], MORE[1]] {
+            let r = f.item(id).expect("the item").rect;
+            assert_eq!(clip.intersect(&r), r, "{id} in {clip:?}");
+        }
+        assert!(!fit.reveal_focus(&mut f), "all is in view");
     }
 
     #[test]

@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use crate::access::{Tree, accesskit::NodeId};
-use crate::controls::form::{Form, Item, View};
+use crate::controls::form::{Control, Form, Item, View};
 use crate::controls::metrics::ControlMetrics;
 use crate::controls::navbuttons;
 use crate::controls::scrollview::{self, Frame, Moved, ScrollView};
@@ -29,6 +29,8 @@ pub type Lay = fn(&mut Form, (i32, i32)) -> (i32, i32);
 pub struct FormScroll {
     keep: &'static [&'static str],
     head: &'static [&'static str],
+    /// A control and the labels that show with it ([`FormScroll::notes`]).
+    notes: (&'static str, &'static [&'static str]),
     lay: Lay,
     /// Where the view starts down the client, and how far above the kept items' row it ends,
     /// at 100%; `orb_top` stands for `top` while Back is the round Back button.
@@ -52,6 +54,7 @@ impl FormScroll {
         FormScroll {
             keep,
             head: &[],
+            notes: ("", &[]),
             lay,
             top: 0,
             orb_top: None,
@@ -68,6 +71,13 @@ impl FormScroll {
     /// their top above the view's.
     pub fn head(mut self, head: &'static [&'static str]) -> FormScroll {
         self.head = head;
+        self
+    }
+
+    /// The labels `notes` show with the control `of` while it has the focus, those that say
+    /// anything: no key reaches a label, and none may come after them but the kept items.
+    pub fn notes(mut self, of: &'static str, notes: &'static [&'static str]) -> FormScroll {
+        self.notes = (of, notes);
         self
     }
 
@@ -164,12 +174,29 @@ impl FormScroll {
             height: r.height + below,
             ..r
         });
-        part.is_none_or(|r| clip.intersect(&r) == r)
+        let u = form.units();
+        let mut parts = (part.into_iter()).chain(self.focus_notes(form).map(|r| u.rect(r)));
+        parts.all(|r| clip.intersect(&r) == r)
     }
 
-    /// [`Form::focus_part`] grown down over what the focused control draws past it.
+    /// The rects of the labels that show with the focused control.
+    fn focus_notes<'a>(&self, form: &'a Form) -> impl Iterator<Item = Rect> + use<'a> {
+        let (of, notes) = self.notes;
+        let focused = form.focus().is_some_and(|i| form.items[i].id == of);
+        let says =
+            |it: &&Item| matches!(&it.control, Control::Label { text, .. } if !text.is_empty());
+        (form.items.iter())
+            .filter(move |it| focused && notes.contains(&it.id))
+            .filter(says)
+            .map(|it| form.flowed(it))
+    }
+
+    /// [`Form::focus_part`] grown down over what the focused control draws past it and its notes.
     fn focus_part(&self, form: &Form) -> Option<Rect> {
-        Some(self.drawn(form, form.focus()?, form.focus_part()?))
+        let part = self.drawn(form, form.focus()?, form.focus_part()?);
+        let bottom = self.focus_notes(form).map(|r| r.bottom()).max();
+        let height = bottom.map_or(part.height, |b| part.height.max(b - part.y));
+        Some(Rect { height, ..part })
     }
 
     /// Lays the form out in `room` with the kept items as `lay` puts them, then moves those to

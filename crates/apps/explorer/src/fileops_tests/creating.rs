@@ -369,9 +369,9 @@ fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_
     );
     let mut c = reprisekit::raster::Canvas::new(cw as u32, 464);
     ex.draw_dialog(&mut c, &ctx);
-    let Some(page) = ex.shortcut_page(&ctx) else {
+    let Some((fit, form)) = ex.tall_box(&ctx) else {
         panic!("the wizard is up")
     };
-    let again = repriseapp::formscroll::follow(&mut page.fit, &mut page.form, &ctx);
+    let again = repriseapp::formscroll::follow(fit, form, &ctx);
     assert!(!again, "a draw leaves the fit as it was");
 }
