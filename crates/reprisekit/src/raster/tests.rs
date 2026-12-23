@@ -1652,3 +1652,24 @@ fn rows_compose_as_device_pixels_do_asking_one_colour_a_row() {
         }
     }
 }
+
+#[test]
+fn the_parts_around_a_hole_cover_the_rest_once() {
+    let r = Rect::new(2, 1, 10, 8);
+    for hole in [
+        Rect::new(4, 3, 5, 2),
+        Rect::new(0, 3, 6, 20),
+        Rect::new(2, 1, 10, 8),
+        Rect::new(20, 0, 4, 4),
+        Rect::default(),
+    ] {
+        let parts = r.around(&hole);
+        for y in 0..12 {
+            for x in 0..14 {
+                let covered = parts.iter().filter(|p| p.contains(x, y)).count();
+                let rest = r.contains(x, y) && !hole.contains(x, y);
+                assert_eq!(covered, usize::from(rest), "({x}, {y}) with {hole:?}");
+            }
+        }
+    }
+}

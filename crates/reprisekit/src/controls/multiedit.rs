@@ -2021,7 +2021,9 @@ pub fn draw(
     // With a preedit nothing is drawn selected; text-input-v3 removes the real selection.
     let preedit = c.preedit().filter(|_| caret.focused()).cloned();
     if !m.flat {
-        c.fill_rect(lay.frame, cs.button_face);
+        for r in lay.frame.around(&lay.inner) {
+            c.fill_rect(r, cs.button_face);
+        }
         draw_edit_frame(c, p, lay.frame, cs.window);
     }
     let inner = lay.inner;

@@ -9,6 +9,7 @@ thread_local! {
     static STRAYS: RefCell<Vec<Box<str>>> = const { RefCell::new(Vec::new()) };
     static CUTS: RefCell<Option<Vec<Cut>>> = const { RefCell::new(None) };
     static SHORTENED: RefCell<Option<Vec<Shortened>>> = const { RefCell::new(None) };
+    static FILLED: Cell<u64> = const { Cell::new(0) };
     static UNFIT: RefCell<Option<Unfit>> = const { RefCell::new(None) };
 }
 
@@ -97,6 +98,22 @@ pub fn clipped_ink<T>(f: impl FnOnce() -> T) -> (T, Vec<Cut>) {
     let r = f();
     let cuts = CUTS.replace(outer).unwrap_or_default();
     (r, cuts)
+}
+
+/// Runs `f`, returning with its result how many device pixels this thread's plain fills wrote in
+/// it, a pixel filled twice counted twice. 0 in a build without debug assertions.
+pub fn filled_px<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    let was = FILLED.get();
+    let r = f();
+    (r, FILLED.get() - was)
+}
+
+/// A fill wrote the device rect `r`.
+#[inline]
+pub(crate) fn filled(r: crate::raster::Rect) {
+    if cfg!(debug_assertions) {
+        FILLED.set(FILLED.get() + r.width as u64 * r.height as u64);
+    }
 }
 
 /// Draws with each look's theme at 100-200% text and scale 1 and 2, `draw` scaling the theme as

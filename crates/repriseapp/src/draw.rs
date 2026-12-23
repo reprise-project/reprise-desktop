@@ -933,26 +933,9 @@ impl Dispatch2<wp_fractional_scale_v1::WpFractionalScaleV1, Host> for SurfaceOf 
 /// `panel`'s border, `border` px wide, as four rects that do not overlap; all of `panel` when the
 /// border leaves nothing inside.
 pub(crate) fn ring(panel: Rect, border: i32) -> Vec<Rect> {
-    let inner = panel.inset(border);
-    if inner.is_empty() {
-        return vec![panel];
-    }
-    vec![
-        Rect::new(panel.x, panel.y, panel.width, inner.y - panel.y),
-        Rect::new(
-            panel.x,
-            inner.bottom(),
-            panel.width,
-            panel.bottom() - inner.bottom(),
-        ),
-        Rect::new(panel.x, inner.y, inner.x - panel.x, inner.height),
-        Rect::new(
-            inner.right(),
-            inner.y,
-            panel.right() - inner.right(),
-            inner.height,
-        ),
-    ]
+    let mut rects = panel.around(&panel.inset(border)).to_vec();
+    rects.retain(|r| !r.is_empty());
+    rects
 }
 
 /// The target every one of `targets` agrees on at `scale`, else grey text at `scale`; `None` is an

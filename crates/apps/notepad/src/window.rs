@@ -230,8 +230,10 @@ impl Notepad {
             s: 1,
             ..ctx.theme.paint()
         };
-        c.fill_rect(self.client(ctx), cs.button_face);
         let el = self.edit_layout(ctx);
+        for r in self.client(ctx).around(&el.frame) {
+            c.fill_rect(r, cs.button_face);
+        }
         multiedit::draw(
             c,
             self.mono.get(),

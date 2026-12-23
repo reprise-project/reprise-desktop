@@ -69,6 +69,21 @@ impl Rect {
         }
     }
 
+    /// The parts outside `hole`: above and below it at full width, then left and right of it. They
+    /// do not overlap; a side `hole` reaches is empty.
+    pub fn around(&self, hole: &Rect) -> [Rect; 4] {
+        let h = self.intersect(hole);
+        if h.is_empty() {
+            return [*self, Rect::default(), Rect::default(), Rect::default()];
+        }
+        [
+            Rect::new(self.x, self.y, self.width, h.y - self.y),
+            Rect::new(self.x, h.bottom(), self.width, self.bottom() - h.bottom()),
+            Rect::new(self.x, h.y, h.x - self.x, h.height),
+            Rect::new(h.right(), h.y, self.right() - h.right(), h.height),
+        ]
+    }
+
     /// Moved by the least that puts it inside `area`; along a side longer than `area`'s it
     /// starts at `area`'s left or top.
     pub fn kept_in(&self, area: Rect) -> Rect {
