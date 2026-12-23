@@ -886,9 +886,10 @@ impl Explorer {
             .filter(|it| !it.is_dir && (it.is_image() || bydate::may_belong(&it.name)))
             .filter_map(|it| it.path.parent().map(Path::to_path_buf))
             .collect();
-        let picked = (picked.iter())
+        let picked: Vec<_> = (picked.iter())
             .map(|it| (it.path.clone(), it.is_dir))
             .collect();
+        let named = crate::sortphotos::stems(picked.iter().map(|(path, _)| path.as_path()));
         let form = renamebox::form(&renamebox::Fields {
             scheme: renamebox::Scheme::Replace,
             find: String::new(),
@@ -917,7 +918,7 @@ impl Explorer {
         if !dirs.is_empty() {
             let globs = self.globs.clone();
             self.spawn_read_job(ctx, move || {
-                let read = crate::sortphotos::folders(dirs, &globs, &stop);
+                let read = crate::sortphotos::folders(dirs, &named, &globs, &stop);
                 Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match read {
                     Some(read) => ex.rename_folders_read(&stop, read, ctx),
                     None => Reply::none(),

@@ -364,9 +364,9 @@ rename-replan-bad-character = { $char ->
 rename-replan-name-in-use = name in use
 # Beside an item that keeps its name when photos are named by the date they were taken.
 rename-replan-no-date = no date
-# Beside a raw file or edits that get their photo's new name.
+# Beside a raw file, edits or a Live Photo's film that get their photo's new name.
 rename-replan-along = with its photo
-# Beside a new name that would put a photo with another photo's raw file or edits.
+# Beside a new name that would put a photo with another photo's raw file, edits or film.
 rename-replan-other-photo = another photo's name
 # Under the empty preview, while the files beside the picked photos are looked up.
 rename-replan-reading-folder = Reading the folder...

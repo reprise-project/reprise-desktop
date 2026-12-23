@@ -16,19 +16,27 @@ const BOXES_MAX: usize = 4096;
 pub(crate) fn top_boxes(
     file: &(impl Source + ?Sized),
 ) -> impl Iterator<Item = ([u8; 4], Range<u64>)> {
-    let mut at = 0u64;
+    boxes_in(file, 0..file.size())
+}
+
+/// The kind and body of each box in `within` of `file`, up to one that runs past its end.
+pub(crate) fn boxes_in(
+    file: &(impl Source + ?Sized),
+    within: Range<u64>,
+) -> impl Iterator<Item = ([u8; 4], Range<u64>)> {
+    let mut at = within.start;
     std::iter::from_fn(move || {
         let head: [u8; 8] = bytes_at(file, at, 8)?.try_into().ok()?;
         let (size, kind) = head.split_at(4);
         let (start, len) = match u32::from_be_bytes(size.try_into().ok()?) {
-            0 => (8, file.size().checked_sub(at)?),
+            0 => (8, within.end.checked_sub(at)?),
             1 => {
                 let long = bytes_at(file, at.checked_add(8)?, 8)?;
                 (16, u64::from_be_bytes(long.try_into().ok()?))
             }
             n => (8, u64::from(n)),
         };
-        let end = at.checked_add(len).filter(|&e| e <= file.size())?;
+        let end = at.checked_add(len).filter(|&e| e <= within.end)?;
         let body = at.checked_add(start)?..end;
         if body.start > end {
             return None;

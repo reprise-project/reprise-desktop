@@ -823,7 +823,7 @@ sample-window-text = Window Text
 ## The dialog that sorts photos into folders by date taken
 sortphotos-by-year = By &year (2024)
 sortphotos-by-month = By year and &month (2024-07)
-# The files are a photo's raw file and its edits.
+# The files are a photo's raw file, its edits and the short film of a Live Photo.
 sortphotos-along = &Take the files that belong to a photo along
 # Over the list of folders; $count below is the photos that go into one.
 sortphotos-folders = The photos move into these &folders:
