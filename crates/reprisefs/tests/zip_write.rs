@@ -654,6 +654,34 @@ fn a_file_the_zip_got_after_the_question_is_not_replaced() {
     }
 }
 
+/// A 7-Zip archive holds a file's exact time in its central directory alone, and a rewrite takes
+/// the entries it keeps from their local headers.
+#[test]
+fn a_file_whose_date_alone_a_rewrite_moved_is_replaced_as_asked() {
+    let dir = fresh(&[("a.txt", b"old"), ("b.txt", b"new")]);
+    let zip = zip_of(&dir, &["a.txt"]);
+    let mut bytes = std::fs::read(&zip).expect("read");
+    let find = |bytes: &[u8], from: usize, what: &[u8]| {
+        let at = bytes[from..].windows(what.len()).position(|w| w == what);
+        from + at.expect("a part of a zip bsdtar made")
+    };
+    let central = find(&bytes, 0, b"PK\x01\x02");
+    let stamp = find(&bytes, central, b"UT\x05\0") + 5;
+    bytes[stamp..stamp + 4].copy_from_slice(&1_000_000_000u32.to_le_bytes());
+    std::fs::write(&zip, bytes).expect("write");
+
+    let asked = shown(&zip);
+    rewrite(&zip, &add(&dir.join("src"), &["b.txt"])).expect("another paste");
+    let now = shown(&zip);
+    let kept = |list: &[Entry]| list.iter().find(|e| e.path == Path::new("a.txt")).cloned();
+    assert_ne!(kept(&now), kept(&asked), "the rewrite moved the date");
+
+    let ours = fresh(&[("a.txt", b"ours")]);
+    let adds = add(&ours.join("src"), &["a.txt"]);
+    wait(&mut ArchiveJob::add_to_zip(zip.clone(), adds, asked, || {}));
+    assert_eq!(read_entry(&zip, "a.txt"), b"ours");
+}
+
 #[test]
 fn a_cancelled_add_leaves_the_zip_as_it_was_and_no_temp_file() {
     let (dir, zip) = big_zip(96);

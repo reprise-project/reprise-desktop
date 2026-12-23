@@ -3775,6 +3775,7 @@ impl Explorer {
                 size: it.size,
                 modified: it.modified,
                 mode: 0o644,
+                crc: None,
             };
             let (file, by_type) = (file.to_path_buf(), self.opening(false, open, to));
             let key = self.archives.key(&file);
