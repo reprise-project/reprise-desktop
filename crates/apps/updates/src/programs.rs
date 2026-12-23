@@ -3,7 +3,7 @@
 //! a command that somebody asked for, that nothing installed names and whose files serve nothing
 //! else.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -483,9 +483,7 @@ fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program
     });
     (apps.into_iter())
         .map(|a| {
-            let icon = (startplace::of_app(at, &a.id).values())
-                .find_map(|f| shown.get(f)?.icon.clone())
-                .or(Some(a.id));
+            let icon = first_icon(&startplace::of_app(at, &a.id), shown).or(Some(a.id));
             Program {
                 name: a.name,
                 kind: Kind::Flatpak(at),
@@ -495,6 +493,12 @@ fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program
             }
         })
         .collect()
+}
+
+/// The icon `shown` has for the first of `entries` by id, so each read of the list picks the same.
+fn first_icon(entries: &startplace::Entries, shown: &HashMap<PathBuf, AppEntry>) -> Option<String> {
+    let files: BTreeMap<_, _> = entries.iter().collect();
+    files.values().find_map(|&f| shown.get(f)?.icon.clone())
 }
 
 fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
@@ -577,6 +581,22 @@ mod tests {
             asked: true,
             wants: wants.iter().map(|w| w.to_string()).collect(),
             ..Package::default()
+        }
+    }
+
+    #[test]
+    fn a_program_with_several_entries_wears_the_first_ones_icon_at_every_read() {
+        let entry = |n: usize| {
+            let id: DesktopId = format!("org.example.Doom.{n}.desktop").parse().unwrap();
+            let text = format!("[Desktop Entry]\nType=Application\nName=D\nExec=d\nIcon=doom{n}\n");
+            (id.clone(), apps::parse_desktop_any(&text, &id).unwrap())
+        };
+        let file = |n: usize| PathBuf::from(format!("/share/{n}.desktop"));
+        let shown = (1..9).map(|n| (file(n), entry(n).1)).collect();
+        for _ in 0..20 {
+            let entries = (0..9).map(|n| (entry(n).0, file(n))).collect();
+            let icon = first_icon(&entries, &shown);
+            assert_eq!(icon.as_deref(), Some("doom1"), "0 is not shown");
         }
     }
 

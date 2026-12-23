@@ -137,6 +137,8 @@ pub struct Found {
     pub icon: Option<String>,
     pub facts: Vec<(String, String)>,
     pub note: String,
+    /// What the last page says in place of `note`, once a package went with the others `note` names.
+    pub gone: String,
     /// The note when it installs only for this user, which the sheet then offers.
     pub mine: Option<String>,
     pub ready: bool,
@@ -858,9 +860,16 @@ fn remove_plan(
         found.refused = true;
         return Plan::Nothing;
     }
-    found.note = match also(&others, Verb::Uninstall) {
-        also if also.is_empty() => tr!("installer-note-kept-files"),
-        also => also,
+    (found.note, found.gone) = match others.is_empty() {
+        true => (
+            tr!("installer-note-kept-files"),
+            tr!("installer-note-kept-files"),
+        ),
+        false => {
+            let (n, list) = named(&others);
+            let gone = tr!("installer-also-uninstalled", count = n, list = list);
+            (also(&others, Verb::Uninstall), gone)
+        }
     };
     found.ready = true;
     Plan::Remove(id)
@@ -1451,6 +1460,7 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         ..found
     };
     let (settings, programs) = (found.settings.clone(), found.programs.clone());
+    let gone = found.gone.clone();
     poster.post(Msg::Found(Box::new(found)));
     // On a thread nothing joins: the package manager may take long to answer. An uninstall that
     // starts before it did says nothing of what it left.
@@ -1505,12 +1515,12 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         }
         let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
         let done = ended.is_ok();
-        let mut kept = tr!("installer-note-kept-files");
-        if done && matches!(plan, Plan::AppImage(_) | Plan::Wine { .. }) {
-            poster.post(Msg::DoneNote(match plan {
-                Plan::AppImage(_) => tr!("installer-done-appimage"),
-                _ => String::new(),
-            }));
+        let mut kept = match gone.is_empty() {
+            true => tr!("installer-note-kept-files"),
+            false => gone.clone(),
+        };
+        if let Some(note) = last_note(&plan, &gone).filter(|_| done) {
+            poster.post(Msg::DoneNote(note));
         }
         if let (true, Some(own)) = (done, &settings) {
             kept = match checked {
@@ -1532,6 +1542,17 @@ fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stoppe
         if !again {
             break;
         }
+    }
+}
+
+/// What the last page of `plan` says in place of the note it asked with, None to keep that; `gone`
+/// is [`Found::gone`].
+fn last_note(plan: &Plan, gone: &str) -> Option<String> {
+    match plan {
+        Plan::AppImage(_) => Some(tr!("installer-done-appimage")),
+        Plan::Wine { .. } => Some(String::new()),
+        Plan::Remove(_) => Some(gone.into()),
+        _ => None,
     }
 }
 
@@ -2536,6 +2557,10 @@ mod tests {
         assert_eq!(
             found.note,
             "Uninstalling it also removes 1 package that needs it: wine32:i386."
+        );
+        assert_eq!(
+            last_note(&plan, &found.gone).unwrap(),
+            "Uninstalling it also removed 1 package that needed it: wine32:i386."
         );
         let mut found = Found::default();
         let plan = remove_plan(

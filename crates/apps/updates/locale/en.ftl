@@ -161,6 +161,12 @@ installer-also-uninstall =
         [one] 1 package that needs
        *[other] { NUMBER($count, useGrouping: "false") } packages that need
     } it: { $list }.
+# The same on the last page, once they are gone.
+installer-also-uninstalled =
+    Uninstalling it also removed { $count ->
+        [one] 1 package that needed
+       *[other] { NUMBER($count, useGrouping: "false") } packages that needed
+    } it: { $list }.
 installer-also-install =
     Installing it also installs or updates { $count ->
         [one] 1 package
