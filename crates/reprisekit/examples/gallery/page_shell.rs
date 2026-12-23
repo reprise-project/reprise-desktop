@@ -1080,7 +1080,7 @@ pub fn page_desk(
             op: replacebox::Op::Put,
             name: "Reports".into(),
             folder: None,
-            subject: replacebox::Subject::Folder,
+            subject: replacebox::Subject::Folder(replacebox::Inside::Asked),
             icon: None,
             others: Default::default(),
             for_all: Some(false),

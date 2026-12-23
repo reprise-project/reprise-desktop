@@ -85,16 +85,26 @@ fn zip_head(head: &[u8; 4]) -> bool {
 }
 
 /// Files of the folder `dir` added into the zip's folder `under` (its top when empty) under
-/// their paths below `dir` (`names`, plain names only). A file replaces the zip's file of its
-/// path, a folder only the folder's own entry, so a folder merges; `fresh` names replace nothing
-/// and are refused on any entry the zip holds. A file over a folder, a folder over a file, two
-/// of one path, or a file, link or device of the zip on the way to `under`, is refused.
+/// their paths below `dir` (`names`, plain names only). A folder replaces only the folder's own
+/// entry, so it merges. A file over a folder, a folder over a file, two of one path, or a file,
+/// link or device of the zip on the way to `under`, is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Adding {
     pub dir: PathBuf,
     pub names: Vec<PathBuf>,
     pub under: PathBuf,
-    pub fresh: bool,
+    pub over: Over,
+}
+
+/// What an [`Adding`] does where the zip holds a file of the path of one of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Over {
+    /// The zip's file goes for good.
+    Replaces,
+    /// The zip's file stays, and the other is left out.
+    Keeps,
+    /// The names are new ones: any entry of the zip at one refuses the rewrite.
+    Fresh,
 }
 
 /// What New makes in a folder of a zip ([`ArchiveJob::make_in_zip`]).
@@ -252,7 +262,7 @@ impl ArchiveJob {
 
     /// New in the folder `under` of the zip `zip` on a thread: `made`, empty and named past what
     /// that folder holds when the job runs, is made in a private folder and added as a fresh
-    /// name ([`Adding::fresh`]). Its events are [`ArchiveJob::add_to_zip`]'s.
+    /// name ([`Over::Fresh`]). Its events are [`ArchiveJob::add_to_zip`]'s.
     pub fn make_in_zip(
         zip: PathBuf,
         under: PathBuf,
@@ -489,7 +499,7 @@ fn make(
             dir: stage.path().to_path_buf(),
             names: vec![name.into()],
             under: under.to_path_buf(),
-            fresh: true,
+            over: Over::Fresh,
         }])
     };
     rewrite_keeping(zip, &mut pick, m, Bound::default(), PLAIN)
@@ -530,7 +540,7 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
         dir: stage.path().to_path_buf(),
         names: vec![inner.to_path_buf()],
         under: PathBuf::new(),
-        fresh: false,
+        over: Over::Replaces,
     };
     let bound = Bound {
         most: Some(UPDATE_MOST),
@@ -1072,8 +1082,7 @@ fn rewrite_watched(
         Some(p) => _ = left_out.insert(p.to_path_buf()),
         None => outside = true,
     })?;
-    let (adds, portal) = beneath_portal(pick(&old, &left_out)?)?;
-    let adds = adds.as_slice();
+    let (mut adds, portal) = beneath_portal(pick(&old, &left_out)?)?;
     let held = held_kinds(&old, &left_out);
     let edit = match writes {
         Writes::Out(added) => edits::Edit {
@@ -1102,6 +1111,9 @@ fn rewrite_watched(
     {
         return Err(archive::refusal(Some(key)));
     }
+    let most_new = MAX_ENTRIES.saturating_sub(old.len() as u64);
+    let walked = walk(&mut adds, &held, m, most_new)?;
+    let adds = adds.as_slice();
     let staged: HashSet<PathBuf> = match keep_modes {
         true => (adds.iter())
             .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
@@ -1116,14 +1128,13 @@ fn rewrite_watched(
         .filter(|e| e.kind == Kind::File && staged.contains(e.path.as_path()))
         .map(|e| (e.path.as_path(), e.mode))
         .collect();
-    let walked = walk(adds, m, MAX_ENTRIES.saturating_sub(old.len() as u64))?;
     let kinds: HashMap<&Path, Kind> = walked.iter().map(|(p, k, _)| (p.as_path(), *k)).collect();
     let clash = (walked.iter()).any(|(p, k, _)| held.get(p.as_path()).is_some_and(|h| h != k));
     // A link or another entry the listing leaves out has no replace prompt, so nothing goes over it.
     let hidden = (walked.iter()).any(|(p, _, _)| left_out.contains(p));
     let through_file =
         (unders.iter()).any(|a| held.get(a) == Some(&Kind::File) || left_out.contains(*a));
-    let taken = (adds.iter().filter(|a| a.fresh))
+    let taken = (adds.iter().filter(|a| a.over == Over::Fresh))
         .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
         .any(|p| held.contains_key(p.as_path()) || left_out.contains(&p));
     if clash || hidden || through_file || taken || kinds.len() != walked.len() {
@@ -1822,43 +1833,54 @@ fn beneath_portal(
 /// sizes and folders, by their paths in the zip. Links are not followed, and links and other
 /// kinds, which the zip keeps but its listing leaves out, are not counted. Refused past `most`
 /// entries or at a name holding a `\`, which zip readers take as a folder separator; cancelling
-/// `m` stops it.
-fn walk(adds: &[Adding], m: &Meter, most: u64) -> Result<Vec<Listed>, String> {
+/// `m` stops it. An adding that keeps the files `held` in the zip gets the name of each item it
+/// still adds, down to the last folder's ([`stages`]).
+fn walk(
+    adds: &mut [Adding],
+    held: &HashMap<&Path, Kind>,
+    m: &Meter,
+    most: u64,
+) -> Result<Vec<Listed>, String> {
     let mut out = Vec::new();
-    let mut todo: Vec<(PathBuf, PathBuf)> = Vec::new();
     for a in adds {
-        if !a.under.as_os_str().is_empty() && !plain(&a.under) {
+        let under = a.under.as_os_str().is_empty() || plain(&a.under);
+        if !under || !a.names.iter().all(|name| plain(name)) {
             return Err(tr!("archive-unread"));
         }
-        for name in &a.names {
-            if !plain(name) {
-                return Err(tr!("archive-unread"));
+        let mut todo = a.names.clone();
+        let mut adding = Vec::new();
+        while let Some(name) = todo.pop() {
+            if m.cancelled() {
+                return Err(Failure::Cancelled.why());
             }
-            todo.push((a.dir.join(name), a.under.join(name)));
-        }
-    }
-    while let Some((path, inner)) = todo.pop() {
-        if m.cancelled() {
-            return Err(Failure::Cancelled.why());
-        }
-        if inner.as_os_str().as_bytes().contains(&b'\\') {
-            return Err(tr!("zip-backslash", entry = inner.display().to_string()));
-        }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            return Err(tr!("archive-missing"));
-        };
-        if meta.is_file() {
-            out.push((inner, Kind::File, meta.len()));
-        } else if meta.is_dir() {
-            let kids = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
-            for kid in kids {
-                let kid = kid.map_err(|e| e.to_string())?;
-                todo.push((kid.path(), inner.join(kid.file_name())));
+            let (path, inner) = (a.dir.join(&name), a.under.join(&name));
+            if inner.as_os_str().as_bytes().contains(&b'\\') {
+                return Err(tr!("zip-backslash", entry = inner.display().to_string()));
             }
-            out.push((inner, Kind::Folder, 0));
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                return Err(tr!("archive-missing"));
+            };
+            if a.over == Over::Keeps {
+                if !meta.is_dir() && held.get(inner.as_path()) == Some(&Kind::File) {
+                    continue;
+                }
+                adding.push(name.clone());
+            }
+            if meta.is_file() {
+                out.push((inner, Kind::File, meta.len()));
+            } else if meta.is_dir() {
+                let kids = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
+                for kid in kids {
+                    todo.push(name.join(kid.map_err(|e| e.to_string())?.file_name()));
+                }
+                out.push((inner, Kind::Folder, 0));
+            }
+            if out.len() as u64 > most {
+                return Err(tr!("archive-too-many", most = MAX_ENTRIES));
+            }
         }
-        if out.len() as u64 > most {
-            return Err(tr!("archive-too-many", most = MAX_ENTRIES));
+        if a.over == Over::Keeps {
+            a.names = adding;
         }
     }
     Ok(out)
@@ -1927,7 +1949,9 @@ pub(crate) fn leaving_out<'a>(
 /// folder of `adds` adding its names, and a last stage writing the zip, with the entries of the
 /// zip `copy` when there are no `adds`. A stage adding into a folder of the zip reads its names through a
 /// link to its folder that it makes at that path in `work`, so they are stored below it.
-/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more.
+/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more. An adding that
+/// keeps the zip's files names each item it adds ([`walk`]), so its stage reads no folder: an
+/// `--exclude` there would leave the zip's own file of that path out of the stream too.
 fn stages(
     work: &Scratch,
     excluded: Option<&[&Path]>,
@@ -1961,6 +1985,9 @@ fn stages(
         let mut argv: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", format]
             .map(os)
             .into();
+        if a.over == Over::Keeps {
+            argv.push(os("-n"));
+        }
         argv.extend([os("-C"), from.into(), os("--null"), os("-T"), list.into()]);
         if !argvs.is_empty() {
             argv.push(os("@-"));
@@ -2250,7 +2277,7 @@ mod tests {
             dir: zip.with_file_name("src"),
             names: names.iter().map(PathBuf::from).collect(),
             under: PathBuf::new(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         rewrite_wrote(zip, &adds, &meter(), Bound::default()).map_err(|e| e.why())
     }
@@ -2470,7 +2497,7 @@ mod tests {
                 dir: src.join(dir),
                 names: vec![name.into()],
                 under: under.into(),
-                fresh: false,
+                over: Over::Replaces,
             }];
             rewrite_wrote(&zip, &adds, &meter(), Bound::default()).map_err(|e| e.why())
         };
@@ -2493,7 +2520,7 @@ mod tests {
             dir: "/d".into(),
             names: vec!["a.txt".into()],
             under: PathBuf::new(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         let reads = |argvs: &[Vec<OsString>]| -> Vec<bool> {
             (argvs.iter())
@@ -3410,7 +3437,7 @@ mod tests {
             dir: zip.with_file_name("src"),
             names: vec!["c.txt".into()],
             under: PathBuf::new(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, || {}));
         let [
@@ -3448,7 +3475,7 @@ mod tests {
             dir: zip.with_file_name("src"),
             names: vec!["d".into()],
             under: PathBuf::new(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, || {}));
         let [

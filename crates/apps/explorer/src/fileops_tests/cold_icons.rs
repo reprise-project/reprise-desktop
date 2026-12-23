@@ -144,7 +144,7 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
                 mid(&existing.icon),
                 mid(&incoming.icon),
             ],
-            replacebox::Subject::Folder => panic!("a file clash shows both files"),
+            replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
         },
         _ => [None; 3],
     };

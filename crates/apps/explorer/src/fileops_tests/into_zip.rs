@@ -157,7 +157,7 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
                 );
                 assert!(r.fields.for_good, "a zip has no Recycle Bin");
             }
-            replacebox::Subject::Folder => panic!("a file clash shows both files"),
+            replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
         },
         _ => panic!("the replace prompt is up"),
     }
@@ -182,6 +182,87 @@ fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     assert!(ex.extracting.is_none(), "no job starts");
     assert_eq!(std::fs::read(&zip).expect("read"), before);
+}
+
+/// What the folder box up says of the files inside, and the folder it is about.
+fn folder_box(ex: &Explorer) -> Option<(replacebox::Inside, &str)> {
+    match ex.dialog() {
+        Some(Dialog::Replace(r)) => match r.fields.subject {
+            replacebox::Subject::Folder(inside) => Some((inside, &r.fields.name)),
+            replacebox::Subject::File { .. } => None,
+        },
+        _ => None,
+    }
+}
+
+/// A folder put into a zip asks one question for all in it: its box says what Yes does with the
+/// zip's files, and Yes does that, by a paste onto the zip and by a drop into a folder of it.
+#[test]
+fn a_folder_put_into_a_zip_replaces_its_files_as_its_box_says() {
+    use replacebox::Inside;
+    let names = ["a.txt", "b.txt", "Reports/r.txt", "Reports/sub/s.txt"];
+    let held = names.map(|n| (format!("docs/{n}"), "old"));
+    let in_zip: Vec<_> = held.iter().map(|(n, body)| (n.as_str(), *body)).collect();
+    // The keys pressed on the boxes of a.txt and b.txt, what the box of Reports then says, and
+    // which of the zip's files hold the new text after its Yes.
+    let cases: [(&str, &[&str], Inside, &[&str]); 5] = [
+        ("Reports alone", &[], Inside::Replaced, &names[2..]),
+        ("two skipped", &["s", "s"], Inside::Replaced, &names[2..]),
+        ("two replaced", &["y", "y"], Inside::Replaced, &names),
+        ("a Skip for all", &["as"], Inside::Answered, &[]),
+        ("a Yes for all", &["ay"], Inside::Replaced, &names),
+    ];
+    for (what, keys, says, replaced) in cases {
+        for dropped in [false, true] {
+            let mut ctx = test_ctx();
+            let (_t, zip, _) = zip_beside(&in_zip, &[], &mut ctx);
+            let from = zip.with_file_name("from");
+            std::fs::create_dir_all(from.join("Reports/sub")).expect("mkdir");
+            for name in names.iter().chain(&["Reports/new.txt"]) {
+                std::fs::write(from.join(name), "newer").expect("write");
+            }
+            let items = match keys.is_empty() {
+                true => &["Reports"][..],
+                false => &["a.txt", "b.txt", "Reports"],
+            };
+            let paths: Vec<_> = items.iter().map(|n| from.join(n)).collect();
+            let mut ex = zip_view(&zip, "docs", &mut ctx);
+            if dropped {
+                ex.drop_into(&paths, &zip.join("docs"), DropOp::Copy, &mut ctx);
+            } else {
+                ex.begin_paste(false);
+                ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+            }
+            let asked = |ex: &Explorer| matches!(ex.dialog(), Some(Dialog::Replace(_)));
+            crate::tests::wake_until(&mut ex, &mut ctx, asked);
+            for keys in keys {
+                for key in keys.chars() {
+                    ex.event(ex.dialog_win(), key_event_alt(key), &mut ctx);
+                }
+                crate::tests::wake_until(&mut ex, &mut ctx, asked);
+            }
+            let at = format!("{what}, dropped: {dropped}");
+            assert_eq!(folder_box(&ex), Some((says, "Reports")), "{at}");
+            ex.event(ex.dialog_win(), key_event_alt('y'), &mut ctx);
+            assert!(ex.dialog().is_none(), "{at}: no question follows");
+            ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+
+            let files = zip_holds(&zip);
+            let body = |name: &str| {
+                let name = format!("docs/{name}");
+                (files.iter().find(|(n, _)| *n == name)).map(|(_, body)| body.as_str())
+            };
+            for name in names {
+                let now = if replaced.contains(&name) {
+                    "newer"
+                } else {
+                    "old"
+                };
+                assert_eq!(body(name), Some(now), "{at}: {name}");
+            }
+            assert_eq!(body("Reports/new.txt"), Some("newer"), "{at}");
+        }
+    }
 }
 
 #[test]
@@ -466,7 +547,7 @@ fn undo_of_a_paste_into_a_zip_refuses_a_folder_that_took_an_entry_since() {
         dir: zip.parent().expect("a parent").to_path_buf(),
         names: vec!["later.txt".into()],
         under: "sub".into(),
-        fresh: false,
+        over: reprisefs::zipwrite::Over::Replaces,
     };
     let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
     reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");

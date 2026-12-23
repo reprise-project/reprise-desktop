@@ -132,6 +132,9 @@ pub struct Found {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Replacing {
     pub seen: Seen,
+    /// Skip stood for all files when the folder was answered: each file inside that has the name of
+    /// one there is left out, also where the clash lists none ([`crate::zipwrite::Over::Keeps`]).
+    pub keeps: bool,
     pub files: BTreeMap<PathBuf, Seen>,
     /// The files inside a merge answered Keep both, by path under the folder: each lands beside
     /// the file there, numbered past its name.
@@ -724,6 +727,22 @@ impl Asker {
         }
     }
 
+    /// The answer for all that stands for the files inside a folder, but for those
+    /// [`Asker::asks_for_good`] tells of.
+    pub fn files_answer(&self) -> Option<Answer> {
+        self.files
+            .filter(|&a| a != Answer::KeepBoth || self.keep == KeepBoth::Always)
+    }
+
+    /// Whether the folder asked about holds a file that is asked about though a Yes for all files
+    /// was given: a Yes deletes it for good, and no question said so yet.
+    pub fn asks_for_good(&self) -> bool {
+        let gone = |(i, found): (usize, &Found)| {
+            files_of(i, found).any(|(at, ..)| self.gone.contains(&at))
+        };
+        self.files == Some(Answer::Yes) && !self.told && self.asking().is_some_and(gone)
+    }
+
     /// Whether a later question of the same kind as the one asked may follow, for an answer for
     /// all to stand for.
     pub fn repeats(&self) -> bool {
@@ -839,6 +858,7 @@ impl Asker {
                 .then(PathBuf::new)
                 .into_iter()
                 .collect(),
+            keeps: found.clash == Clash::Folder && self.files == Some(Answer::No),
             ..Replacing::default()
         };
         let verdict = match &mut self.merging {
@@ -1125,6 +1145,7 @@ mod tests {
             len: 0,
             dir: false,
         },
+        keeps: false,
         files: BTreeMap::new(),
         beside: BTreeSet::new(),
         skipped: BTreeSet::new(),
@@ -1154,6 +1175,7 @@ mod tests {
     fn merged(yes: &[&str], no: &[&str]) -> Verdict {
         Verdict::Replace(Replacing {
             seen: Seen::default(),
+            keeps: false,
             files: yes
                 .iter()
                 .map(|n| (PathBuf::from(n), Seen::default()))
@@ -1534,6 +1556,10 @@ mod tests {
             r.beside.extend(names.iter().map(PathBuf::from));
             Verdict::Replace(r)
         };
+        let keeping = |verdict| match verdict {
+            Verdict::Replace(r) => Verdict::Replace(Replacing { keeps: true, ..r }),
+            other => other,
+        };
         for (all, first, file, last) in [
             (
                 Answer::Yes,
@@ -1545,7 +1571,7 @@ mod tests {
                 Answer::No,
                 merged(&[], &["a.txt", "b.txt", "c.txt"]),
                 Verdict::Skip,
-                merged(&[], &["d.txt"]),
+                keeping(merged(&[], &["d.txt"])),
             ),
             (
                 Answer::KeepBoth,
