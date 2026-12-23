@@ -63,8 +63,10 @@ impl Installed {
                 named.then(|| fold(&a.name)),
             )
         };
-        // Reprise's own programs share plain names (Calculator) with others' that are not installed.
-        let others = apps.iter().filter(|a| !reprisefs::apps::is_own(a));
+        // Reprise's own programs share plain names (Calculator) with others' that are not installed,
+        // and what the user put in Start may have any name.
+        let others = (apps.iter())
+            .filter(|a| !reprisefs::apps::is_own(a) && !a.is_added() && !a.is_browsed());
         Installed(others.map(key).collect())
     }
 
@@ -387,6 +389,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }
     }
 
@@ -491,6 +494,10 @@ mod tests {
             ["Weather (Flatpak)"],
             "another maker's is installed"
         );
+        let mut script = app("start-entry-0a1b.desktop", "openscad-plars", true);
+        assert_eq!(names(&[script.clone()], &[&deb], 3), all[2..], "a script");
+        script.id = "plars.desktop".parse().unwrap();
+        assert!(names(&[script], &[&deb], 3).is_empty(), "a package");
     }
 
     fn meta(clipboard_text: Option<&str>) -> Meta {

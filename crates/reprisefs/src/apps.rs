@@ -41,6 +41,9 @@ pub struct AppEntry {
     /// Start Menu gives it: what tells it from a twin of its name ([`shown_name`]) when no maker
     /// can.
     pub origin: Option<Origin>,
+    /// The file an [`AppEntry::is_added`] entry was made from, which tells it from others of its
+    /// name.
+    pub added_from: Option<PathBuf>,
 }
 
 /// A `[Desktop Action <id>]` group: one without a `Name` or `Exec` is left out.
@@ -71,6 +74,11 @@ impl AppEntry {
 
     pub fn is_browsed(&self) -> bool {
         self.id.as_str().starts_with(BROWSED_PREFIX)
+    }
+
+    /// Whether Add to Start Menu wrote it for the user's own file ([`crate::startentry`]).
+    pub fn is_added(&self) -> bool {
+        self.id.stem().starts_with(crate::startentry::ID_PREFIX)
     }
 
     /// Whether it is offered for the types it names: a shown entry, or Reprise's own for Wine
@@ -581,6 +589,9 @@ fn parse_desktop_on(
         actions: desktop_actions(text, get("Actions"), locales),
         dbus_activatable: get("DBusActivatable") == Some("true"),
         origin: origin(id, &kv),
+        added_from: get(crate::startentry::ADDED_FROM)
+            .filter(|_| id.stem().starts_with(crate::startentry::ID_PREFIX))
+            .map(PathBuf::from),
     })
 }
 
@@ -589,6 +600,9 @@ fn parse_desktop_on(
 fn origin(id: &DesktopId, kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
     if id.stem().starts_with(crate::appimage::ID_PREFIX) {
         return Some(Origin::AppImage);
+    }
+    if id.stem().starts_with(crate::startentry::ID_PREFIX) {
+        return None;
     }
     match (
         kv.contains_key("X-SnapInstanceName"),
@@ -1778,12 +1792,13 @@ pub fn open_with_in(
 }
 
 /// Sorts `picks` (indices into `apps`) as every list of programs shows them: by name,
-/// case-insensitive, then as written; of a name Reprise's own first, then by id.
+/// case-insensitive, then as written; of a name Reprise's own first and what the user added last,
+/// then by id.
 pub fn sort_listed(apps: &[AppEntry], picks: &mut [usize]) {
     picks.sort_by_cached_key(|&i| listing_key(&apps[i]));
 }
 
-fn listing_key(a: &AppEntry) -> (String, String, (bool, DesktopId)) {
+fn listing_key(a: &AppEntry) -> (String, String, (bool, bool, DesktopId)) {
     (a.name.to_lowercase(), a.name.clone(), listing_rank(a))
 }
 
@@ -1804,10 +1819,12 @@ const HOSTS: [&str; 8] = [
 
 /// Who made the program of `id`: Reprise for `reprise-*`, GNOME for `org.gnome.*`, KDE for
 /// `org.kde.*`, else a reverse-DNS id's second part capitalised (`org.mozilla.firefox`: Mozilla).
-/// None for an id of fewer than three parts, a code host's id, a Browse pick or an AppImage.
+/// None for an id of fewer than three parts, a code host's id, a Browse pick, an AppImage or an
+/// entry the user added.
 pub fn maker(id: &DesktopId) -> Option<String> {
     let stem = id.stem();
-    if [BROWSED_PREFIX, crate::appimage::ID_PREFIX]
+    let own = crate::startentry::ID_PREFIX;
+    if [BROWSED_PREFIX, crate::appimage::ID_PREFIX, own]
         .iter()
         .any(|p| stem.starts_with(p))
     {
@@ -1844,17 +1861,19 @@ fn listable(a: &AppEntry) -> bool {
 
 /// What tells `app` from `peers` (the other programs of its name it is listed against), when one
 /// exists: its [`maker`], else its [`AppEntry::origin`], else the file name of an AppImage, else
-/// its id's stem. Each but the last tells only when no peer has it too. The origin goes before the
+/// the folder, then the file an added entry came from, else its id's stem. Each but the last tells only when no peer has it too. The origin goes before the
 /// maker where one of them has no maker to name: "(Snap)" stands beside "(Flatpak)".
 fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
     if peers.is_empty() {
         return None;
     }
-    let mut tells: [fn(&AppEntry) -> Option<String>; 3] = [
+    let mut tells: [fn(&AppEntry) -> Option<String>; 5] = [
         |a| maker(&a.id),
         |a| a.origin.map(Origin::tell),
         appimage_file,
+        |a| shown_path(a.added_from.as_deref()?.parent()?),
+        |a| shown_path(a.added_from.as_deref()?),
     ];
     if (peers.iter().chain([&app])).any(|a| maker(&a.id).is_none()) {
         tells.swap(0, 1);
@@ -1863,6 +1882,11 @@ fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> 
         tell(app).filter(|t| !peers.iter().any(|p| tell(p).as_ref() == Some(t)))
     };
     Some((tells.iter().find_map(own)).unwrap_or_else(|| app.id.stem().to_owned()))
+}
+
+fn shown_path(path: &Path) -> Option<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Some(crate::names::tilde(path, home.as_deref()))
 }
 
 /// The file name of the AppImage `app` opens.
@@ -2719,6 +2743,8 @@ pub struct EntryFile {
     /// Whether `path` is below a folder reached through a link, which only the walk's own thread
     /// reads as its mount may stop answering.
     pub linked: bool,
+    /// Whether a later directory holds a shown entry of the id, which comes back when this one goes.
+    pub covers: bool,
 }
 
 /// `GenericName` in `locales` ([`localized`]), then as written when that differs.
@@ -2757,12 +2783,14 @@ pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryF
 /// One applications directory's entries by id. An excluded entry is kept as `None`, as it still
 /// shadows the same id in later directories ([`merge_dirs`]).
 #[derive(Debug)]
-pub struct DirApps(HashMap<DesktopId, Option<(AppEntry, EntryFile)>>);
+pub struct DirApps(HashMap<DesktopId, Read>);
+
+type Read = Option<(AppEntry, EntryFile)>;
 
 /// `dir`'s entries, a folder's own files over its subfolders'.
 pub fn scan_dir(dir: &Path) -> DirApps {
     let locales = reprisekit::i18n::ui_locales();
-    let mut seen: HashMap<DesktopId, Option<(AppEntry, EntryFile)>> = HashMap::new();
+    let mut seen: HashMap<DesktopId, Read> = HashMap::new();
     for folder in walk(dir) {
         for (id, path, text) in folder.files {
             if seen.contains_key(&id) {
@@ -2785,6 +2813,7 @@ pub fn scan_dir(dir: &Path) -> DirApps {
                     generic_names: generic_names_in(&kv, locales),
                     path,
                     linked: folder.linked,
+                    covers: false,
                 };
                 (app, file)
             });
@@ -2798,16 +2827,18 @@ pub fn scan_dir(dir: &Path) -> DirApps {
 pub fn merge_dirs<'a>(
     dirs: impl IntoIterator<Item = &'a DirApps>,
 ) -> (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) {
-    let mut seen: HashMap<&DesktopId, &Option<(AppEntry, EntryFile)>> = HashMap::new();
+    let mut seen: HashMap<&DesktopId, (&Read, bool)> = HashMap::new();
     for (id, app) in dirs.into_iter().flat_map(|d| &d.0) {
-        seen.entry(id).or_insert(app);
+        let shown = app.as_ref().is_some_and(|(a, _)| a.shown);
+        (seen.entry(id))
+            .and_modify(|(_, covers)| *covers |= shown)
+            .or_insert((app, false));
     }
     let (mut list, files): (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) = seen
         .into_values()
-        .flatten()
-        .cloned()
-        .map(|(app, file)| {
-            let id = app.id.clone();
+        .filter_map(|(app, covers)| app.clone().map(|(app, file)| (app, file, covers)))
+        .map(|(app, file, covers)| {
+            let (id, file) = (app.id.clone(), EntryFile { covers, ..file });
             (app, (id, file))
         })
         .unzip();
@@ -2852,7 +2883,8 @@ pub fn is_own(a: &AppEntry) -> bool {
 }
 
 /// Which of `apps` lead their names: the shown entries, one per name. Of entries that share a
-/// name, Reprise's own program leads, else the one with the lowest id. The menus list it first of
+/// name, Reprise's own program leads, else the one with the lowest id, one the user added only
+/// where there is no other. The menus list it first of
 /// its name, search puts it first and Run starts it.
 pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
     let rank = listing_rank;
@@ -2888,9 +2920,10 @@ pub fn named(apps: &[AppEntry], typed: &str) -> Option<usize> {
         .or_else(|| pick(&|a| a.plain_name.as_deref().is_some_and(|n| folded(n) == typed)))
 }
 
-/// Of entries sharing a name, the lowest leads: Reprise's own program, else the lowest id.
-fn listing_rank(a: &AppEntry) -> (bool, DesktopId) {
-    (!is_own(a), a.id.clone())
+/// Of entries sharing a name, the lowest leads: Reprise's own program, else the lowest id, those
+/// the user added last.
+fn listing_rank(a: &AppEntry) -> (bool, bool, DesktopId) {
+    (!is_own(a), a.is_added(), a.id.clone())
 }
 
 /// Additional categories that say what a program is built with, not what it does.

@@ -2692,6 +2692,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         assert_eq!(
             app_name(&index, "reprise.notepad").as_deref(),

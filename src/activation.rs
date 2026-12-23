@@ -3323,6 +3323,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }
     }
 
@@ -4207,6 +4208,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }
     }
 
@@ -5563,6 +5565,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         };
         let line = |cmd: &str, missing| {
             let word = cmd.split_whitespace().next().unwrap().to_string();
@@ -5617,6 +5620,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         tap(&mut h, ENTER);
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
@@ -5669,6 +5673,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: true,
             origin: None,
+            added_from: None,
         }
     }
 

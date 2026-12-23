@@ -24,6 +24,8 @@ pub enum Command {
     Print,
     /// The selected files in their editor: Paint for a picture it saves, else the text editor.
     Edit,
+    /// The selected shortcuts' own text in Notepad.
+    EditText,
     /// Rotate Clockwise (true) or Counterclockwise on the selected pictures.
     Rotate(bool),
     /// Sort into Folders by Date Taken on the photos or the folder picked.
@@ -754,6 +756,7 @@ impl Explorer {
             Command::ChooseProgram => self.choose_program(ctx),
             Command::Print => self.print_selected(ctx),
             Command::Edit => self.edit_selected(ctx),
+            Command::EditText => self.edit_shortcuts(),
             Command::Rotate(cw) => self.rotate(cw, ctx),
             Command::SortPhotos => self.begin_sort_photos(self.photos_picked(), ctx),
             Command::SortPhotosHere => self.begin_sort_photos(self.photos_here(), ctx),

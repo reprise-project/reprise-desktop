@@ -1529,6 +1529,7 @@ pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     }];
     let bar = h.state.bars[0].tree;
     h.state.toggle_start(bar);

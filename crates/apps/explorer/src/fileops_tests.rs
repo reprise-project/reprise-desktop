@@ -86,6 +86,7 @@ fn app(name: &str, id: &str, mimes: &[&str]) -> AppEntry {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     }
 }
 

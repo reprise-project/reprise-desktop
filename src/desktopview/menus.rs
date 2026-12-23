@@ -350,6 +350,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::DiskUsage => DiskUsage,
                     Verb::Print => Print,
                     Verb::Edit => Edit,
+                    Verb::EditText => EditText,
                     Verb::Rotate(cw) => Rotate(cw),
                     Verb::Play => Play,
                     Verb::Enqueue => Enqueue,

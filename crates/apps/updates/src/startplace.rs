@@ -189,6 +189,7 @@ mod tests {
                     keywords: Vec::new(),
                     generic_names: Vec::new(),
                     linked: false,
+                    covers: false,
                 };
                 (a.id.clone(), read)
             })

@@ -56,6 +56,8 @@ pub enum Verb {
     Extract(ExtractAt),
     ZipPassword(Rekey),
     AllowLaunching,
+    /// A launcher's own text in Notepad.
+    EditText,
     /// Add to Start Menu (true) or Remove from Start Menu.
     StartMenu(bool),
     Compress,
@@ -243,6 +245,9 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if f.edit {
             m.push(row(tr!("item-menu-edit"), Verb::Edit));
+        }
+        if f.kind == Kind::Launcher {
+            m.push(row(tr!("item-menu-edit-text"), Verb::EditText));
         }
         if f.rotate {
             for (label, cw) in [
@@ -501,8 +506,10 @@ mod tests {
             Some((MenuItem::Entry { enabled: false, .. }, _))
         ));
         assert!(!launcher.iter().any(|(_, v)| *v == Some(Verb::OpenWith)));
+        assert!(launcher.iter().any(|(_, v)| *v == Some(Verb::EditText)));
         let file = rows(&Facts::new(Kind::File));
         assert!(!file.iter().any(|(_, v)| *v == Some(Verb::RunAs)));
+        assert!(!file.iter().any(|(_, v)| *v == Some(Verb::EditText)));
     }
 
     #[test]

@@ -175,6 +175,9 @@ impl State {
                     self.spawn_terminal_in(&path);
                 }
             }
+            Dc::EditText => {
+                self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
+            }
             Dc::Print | Dc::Edit => self.print_or_edit(vec![path], cmd == Dc::Print),
             Dc::SetBackground => self.set_background(path),
             Dc::OpenWithApp(app) => self.open_files_with(vec![path], &app),

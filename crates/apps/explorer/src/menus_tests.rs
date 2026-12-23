@@ -1072,6 +1072,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
         [
             "Open",
             "Run as...",
+            "Edit as Text",
             "",
             "Send To",
             "",
@@ -1087,9 +1088,9 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
             "Properties"
         ]
     );
-    assert_eq!(m.command(&[7]), Command::PasteOnItem);
+    assert_eq!(m.command(&[8]), Command::PasteOnItem);
     assert!(
-        enabled(m.items(), 7),
+        enabled(m.items(), 8),
         "Paste opens files, so a read-only place keeps it"
     );
     let file = item_menu(&s, ItemKind::File, &[], &[]);
@@ -1098,9 +1099,9 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
         "a plain file has no Paste"
     );
     let no_files = item_menu(&s, ItemKind::Launcher { takes_files: false }, &[], &[]);
-    assert_eq!(no_files.command(&[7]), Command::PasteOnItem);
+    assert_eq!(no_files.command(&[8]), Command::PasteOnItem);
     assert!(
-        !enabled(no_files.items(), 7),
+        !enabled(no_files.items(), 8),
         "Paste greys on a launcher whose command takes no file"
     );
 }

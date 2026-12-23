@@ -327,7 +327,8 @@ mod tests {
                 "[Desktop Entry]\nType=Application\nName=Vim\nExec=vim\n",
                 &"vim.desktop".parse().unwrap(),
             )
-            .unwrap(),
+            .unwrap()
+            .into(),
             file: PathBuf::from("/usr/share/applications/vim.desktop"),
         }
     }

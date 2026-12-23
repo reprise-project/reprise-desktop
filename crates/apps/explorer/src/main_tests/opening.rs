@@ -688,7 +688,13 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     assert!(ex.dialog().is_none());
     ex.settings.status_bar = false;
     ex.start_menu_changed(path.clone(), added(), &mut ctx);
-    assert!(ex.dialog().is_some(), "no status bar to say it in");
+    assert!(
+        matches!(
+            ex.dialog(),
+            Some(crate::dialogs::Dialog::Message { warning: true, .. })
+        ),
+        "no status bar to say it in, and no error"
+    );
 
     let mut ctx = super::shell::glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -697,7 +703,7 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     ]));
     ex.settings.status_bar = true;
     ex.sv.selection.set_only(Some(0));
-    assert_eq!(ex.lone_appimage().as_ref(), Some(&path));
+    assert_eq!(ex.lone_startable().as_ref(), Some(&path));
     ex.start_menu_changed(path, added(), &mut ctx);
     assert!(ex.dialog().is_some(), "Glass draws no status bar");
 }

@@ -97,10 +97,12 @@ impl DynamicLauncher {
     }
 }
 
-/// Whether `app_id` installs launchers without the prompt: a `reprise-` or `org.reprise.` id with
-/// a desktop entry (`entry`) and no Flatpak app of that id (`flatpak`), which could claim it.
+/// Whether `app_id` installs launchers without the prompt: one of Reprise's programs or an
+/// `org.reprise.` id, with a desktop entry (`entry`) and no Flatpak app of that id (`flatpak`),
+/// which could claim it. Reprise writes `reprise-` ids for other programs too.
 fn own_program(app_id: &str, entry: bool, flatpak: bool) -> bool {
-    let named = app_id.starts_with("reprise-") || app_id.starts_with("org.reprise.");
+    let named =
+        reprisefs::multicall::PROGRAMS.contains(&app_id) || app_id.starts_with("org.reprise.");
     named && entry && !flatpak
 }
 
@@ -408,9 +410,16 @@ mod tests {
             "a Flatpak of that id"
         );
         assert!(
-            !own_program("reprise-gone", false, false),
+            !own_program("reprise-calc", false, false),
             "no desktop entry"
         );
+        for written in [
+            "reprise-appimage-0a1b",
+            "reprise-userapp-tool",
+            "start-entry-0a1b",
+        ] {
+            assert!(!own_program(written, true, false), "{written}");
+        }
     }
 
     #[test]

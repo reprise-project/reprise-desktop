@@ -63,6 +63,7 @@ fn app(name: &str, category: &str) -> AppEntry {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     }
 }
 
@@ -401,6 +402,7 @@ fn entry_file(keywords: &[&str]) -> reprisefs::apps::EntryFile {
         keywords: keywords.iter().map(|k| k.to_string()).collect(),
         generic_names: Vec::new(),
         linked: false,
+        covers: false,
     }
 }
 
