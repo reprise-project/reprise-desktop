@@ -1706,6 +1706,33 @@ mod tests {
         assert_eq!(app(&h, menu), None);
     }
 
+    #[test]
+    fn an_x11_drag_picture_lets_the_pointer_through_wherever_its_program_moves_it() {
+        use crate::input::Hit;
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let picture = h.map_x11_override(&x, 80, 40, Some("_NET_WM_WINDOW_TYPE_DND"));
+        let on_desktop = |h: &crate::harness::Harness| {
+            let w = h.state.win(picture).unwrap();
+            let middle = (f64::from(w.x + 40), f64::from(w.y + 20));
+            matches!(h.state.scene_hit(middle.into()), Hit::Desktop { .. })
+        };
+        assert!(on_desktop(&h), "as it maps");
+        let to = ConfigureWindowAux::new().x(300).y(200);
+        (x.conn().configure_window(h.x11_id(picture), &to)).expect("configure_window");
+        x.conn().flush().expect("X flush");
+        h.until("the picture moves", |s| {
+            s.win(picture).is_some_and(|w| (w.x, w.y) == (300, 200))
+        });
+        assert!(on_desktop(&h), "once moved");
+    }
+
     const TOKEN_PROPERTY: bool = false;
     const TOKEN_MESSAGE: bool = true;
 
