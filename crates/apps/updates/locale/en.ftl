@@ -401,4 +401,4 @@ programs-reading = Looking for installed programs...
 programs-none = No program here can be uninstalled.
 # Two lines under the list.
 programs-system = A command is a program without an entry in Start, listed only if you installed it.
-programs-more = Parts of the system and commands that other programs use are not listed.
+programs-more = Parts of the system and commands that other programs may use are not listed.
