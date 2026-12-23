@@ -218,15 +218,34 @@ fn over_full(snap: &pipewire::Snapshot) -> Vec<u32> {
         .collect()
 }
 
-/// How the popup's columns and the sheet's list name `app`: its program, then what it plays.
+/// What a stream is called when nobody named it, in lower case: by a player for all it plays, or by
+/// a sound library.
+const UNNAMED: [&str; 5] = [
+    "playback",
+    "playback stream",
+    "audio stream",
+    "audiostream",
+    "playstream",
+];
+
+/// How the popup's columns and the sheet's list name `app`: its program, then what it plays, unless
+/// that is [`UNNAMED`].
 fn app_name(app: &pipewire::App) -> String {
-    match &app.media {
-        Some(media) => tr!(
-            "apps-stream",
-            program = app.label.as_str(),
-            media = media.as_str()
-        ),
-        None => app.label.clone(),
+    let program = without_version(&app.label);
+    let named = |m: &&str| !UNNAMED.contains(&m.to_lowercase().as_str());
+    match app.media.as_deref().filter(named) {
+        Some(media) => tr!("apps-stream", program = program, media = media),
+        None => program.to_string(),
+    }
+}
+
+/// `label` without the version at its end: "VLC media player (LibVLC 3.0.24)" is VLC media player.
+fn without_version(label: &str) -> &str {
+    let split = label.strip_suffix(')').and_then(|l| l.rsplit_once(" ("));
+    let version = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.');
+    match split {
+        Some((name, added)) if added.rsplit(' ').next().is_some_and(version) => name,
+        _ => label,
     }
 }
 
@@ -1320,6 +1339,27 @@ mod tests {
         let m = mix(&s, &BTreeMap::new(), false);
         let labels: Vec<_> = m.apps.iter().map(|a| a.label.as_str()).collect();
         assert_eq!(labels, ["firefox", "pw-play: I23tone"]);
+        for (label, media, name) in [
+            ("Audacious", "Playback", "Audacious"),
+            (
+                "VLC media player (LibVLC 3.0.24)",
+                "audio stream",
+                "VLC media player",
+            ),
+            (
+                "VLC media player (LibVLC 3.0.24)",
+                "01 One",
+                "VLC media player: 01 One",
+            ),
+            (
+                "Player (Beta)",
+                "Playback of a tape",
+                "Player (Beta): Playback of a tape",
+            ),
+        ] {
+            (s.apps[1].label, s.apps[1].media) = (label.into(), Some(media.into()));
+            assert_eq!(mix(&s, &BTreeMap::new(), false).apps[1].label, name);
+        }
     }
 
     #[test]
