@@ -47,6 +47,15 @@ pub fn shown_program(name: &str) -> String {
     reprisefs::names::shown_line(name, PROGRAM_NAME_MAX)
 }
 
+/// What the `dlg-pin-*` messages call `pin`.
+fn pinned(pin: &Pin) -> &'static str {
+    match pin {
+        Pin::Button(_) => "button",
+        Pin::Icon(_) => "icon",
+        Pin::Entry(_) | Pin::Leftovers(_) => "entry",
+    }
+}
+
 /// A message box titled `title` with the theme icon `icon`: `t` with its buttons answering
 /// `answers`, left to right.
 pub(super) fn message(
@@ -583,11 +592,7 @@ impl Dialog {
     /// takes it away, Cancel, the default, leaves it.
     pub fn ask_remove_pin(name: &str, gone: &reprisefs::apps::Gone, pin: Pin) -> Dialog {
         let name = shown_program(name);
-        let pinned = match pin {
-            Pin::Button(_) => "button",
-            Pin::Icon(_) => "icon",
-            Pin::Entry(_) => "entry",
-        };
+        let pinned = pinned(&pin);
         let text = match gone {
             reprisefs::apps::Gone::Program => {
                 tr!("dlg-pin-program-gone", name = name.as_str(), pin = pinned)
@@ -612,6 +617,41 @@ impl Dialog {
                 )
             }
         };
+        Dialog::remove_pin_box(name, text, pin)
+    }
+
+    /// [`Dialog::ask_remove_pin`] where the program was uninstalled under Wine
+    /// ([`reprisefs::wine::lacks_shortcut`]), naming the entries [`Pin::Leftovers`] takes.
+    pub fn ask_remove_uninstalled(name: &str, pin: Pin) -> Dialog {
+        const NAMED: usize = 10;
+        let name = shown_program(name);
+        let text = match &pin {
+            Pin::Leftovers(left) => {
+                let names: Vec<String> = (left.iter().take(NAMED))
+                    .map(|l| shown_program(&l.name))
+                    .collect();
+                let more = left.len() - names.len();
+                let names = reprisekit::controls::msgbox::Message::list(&names, more).text;
+                tr!(
+                    "dlg-pin-wine-left",
+                    name = name.as_str(),
+                    count = left.len(),
+                    names = names
+                )
+            }
+            Pin::Button(_) | Pin::Icon(_) | Pin::Entry(_) => {
+                tr!(
+                    "dlg-pin-wine-gone",
+                    name = name.as_str(),
+                    pin = pinned(&pin)
+                )
+            }
+        };
+        Dialog::remove_pin_box(name, text, pin)
+    }
+
+    /// The box titled `name` that asks `text`: Remove for `pin`, and Cancel, the default.
+    fn remove_pin_box(name: String, text: String, pin: Pin) -> Dialog {
         let buttons = vec![tr!("dlg-pin-remove"), kit_tr!("cancel")];
         let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
         let answers = vec![Outcome::RemovePin(pin), Outcome::Close];

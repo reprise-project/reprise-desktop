@@ -988,8 +988,10 @@ impl State {
     }
 
     /// Starts the program of `pin`, a copy of the entry `app`, by `start`; one that is gone gets
-    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin). Off the loop, as it
-    /// stats the program; with no thread to be had it starts unchecked.
+    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin), and a Start menu entry of
+    /// one uninstalled under Wine is asked about together with those left beside it
+    /// ([`reprisefs::wine::leftovers`]). Off the loop, as it stats the program; with no thread to be
+    /// had it starts unchecked.
     pub(crate) fn start_pin(
         &mut self,
         app: reprisefs::apps::AppEntry,
@@ -999,15 +1001,31 @@ impl State {
         if !self.fsjobs.has_start_thread() {
             return start(self);
         }
+        use crate::dialog::{Dialog, Pin};
+        let beside = match &pin {
+            Pin::Entry(_) => self.wine_entries_beside(&app.id),
+            _ => Vec::new(),
+        };
         let start = std::sync::Arc::new(std::sync::Mutex::new(Some(start)));
         let take = |start: &std::sync::Mutex<Option<_>>| reprisebus::mutex::lock(start).take();
         let checked = start.clone();
         let work = move || -> crate::fsjobs::OnLoop {
+            if reprisefs::wine::lacks_shortcut(&app) {
+                let left = reprisefs::wine::leftovers(&app, beside);
+                let pin = match pin {
+                    Pin::Entry(file) if left.len() > 1 && left.iter().any(|l| l.file == file) => {
+                        Pin::Leftovers(left)
+                    }
+                    pin => pin,
+                };
+                return Box::new(move |state: &mut State| {
+                    state.open_dialog(Dialog::ask_remove_uninstalled(&app.name, pin))
+                });
+            }
             let gone = reprisefs::apps::gone(&app);
             Box::new(move |state: &mut State| match gone {
                 Some(gone) => {
-                    let d = crate::dialog::Dialog::ask_remove_pin(&app.name, &gone, pin);
-                    state.open_dialog(d);
+                    state.open_dialog(Dialog::ask_remove_pin(&app.name, &gone, pin));
                 }
                 None => {
                     if let Some(start) = take(&checked) {

@@ -137,6 +137,7 @@ impl State {
                     crate::dialog::Pin::Icon(path) | crate::dialog::Pin::Entry(path) => {
                         self.recycle_icon(path)
                     }
+                    crate::dialog::Pin::Leftovers(left) => self.recycle_leftovers(left),
                 }
             }
             Outcome::UndoErase(entry) => {

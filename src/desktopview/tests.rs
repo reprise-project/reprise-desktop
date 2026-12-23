@@ -2757,6 +2757,89 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     assert!(!said.contains("remove this entry"), "{said}");
 }
 
+/// The start folder stays, as a program in use leaves files there; the uninstaller took the
+/// shortcuts.
+#[test]
+fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
+    use crate::dialog::{Outcome, Pin};
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let prefix = crate::harness::scratch().join("wine-left");
+    let _bin = reprisefs::trash::TempBin::at(&prefix);
+    let menu = prefix.join("drive_c/Menu/PuTTY");
+    std::fs::create_dir_all(&menu).unwrap();
+    std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+    std::os::unix::fs::symlink("../drive_c", prefix.join("dosdevices/c:")).unwrap();
+    std::fs::write(menu.join("Kept.lnk"), "").unwrap();
+    std::fs::write(menu.join("Pageant.lnk"), "").unwrap();
+    let apps = reprisexdg::data_home()
+        .expect("a data home")
+        .join("applications");
+    let folder = apps.join("wine/Programs/PuTTY");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(apps.join("wine/Programs/Other")).unwrap();
+    let write = |file: &str, name: &str| {
+        let (prefix, menu) = (prefix.display(), menu.display());
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nPath={menu}\n\
+             Exec=env WINEPREFIX=\"{prefix}\" sh/../wine C:\\\\\\\\Menu\\\\\\\\PuTTY\\\\\\\\{name}.lnk\n"
+        );
+        std::fs::write(apps.join(file), text).unwrap();
+        apps.join(file)
+    };
+    let psftp = write("wine/Programs/PuTTY/PSFTP.desktop", "PSFTP");
+    let puttygen = write("wine/Programs/PuTTY/PuTTYgen.desktop", "PuTTYgen");
+    let pageant = write("wine/Programs/PuTTY/Pageant.desktop", "Pageant");
+    let kept = write("wine/Programs/PuTTY/Kept.desktop", "Kept");
+    let other = write("wine/Programs/Other/Other.desktop", "Other");
+    let top = write("wine/Programs/Top.desktop", "Top");
+    let by_hand = write("PuTTY-by-hand.desktop", "ByHand");
+    let (index, files) = reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+    h.state.app_index = index;
+    h.state.app_files = files;
+    let named = |h: &crate::harness::Harness, name: &str| {
+        let mut apps = h.state.app_index.iter();
+        apps.find(|a| a.name == name).unwrap().clone()
+    };
+
+    let app = named(&h, "Kept");
+    h.state.launch_app(&app);
+    assert!(h.state.dialogs.views.is_empty(), "its shortcut is there");
+    assert_eq!(crate::spawn::recorded().len(), 1);
+    for (name, file) in [("Top", &top), ("ByHand", &by_hand), ("Other", &other)] {
+        let app = named(&h, name);
+        h.state.launch_app(&app);
+        assert!(last_box(&h).ends_with("remove this entry from the Start menu?"));
+        let alone = Outcome::RemovePin(Pin::Entry(file.clone()));
+        assert_eq!(asked(&h), [alone, Outcome::Close], "{name}");
+        h.state.dismiss_dialog();
+    }
+
+    std::fs::remove_file(menu.join("Pageant.lnk")).unwrap();
+    let app = named(&h, "PSFTP");
+    h.state.launch_app(&app);
+    assert_eq!(crate::spawn::recorded().len(), 1, "nothing starts");
+    let said = last_box(&h);
+    assert!(said.contains("These 3 entries"), "{said}");
+    assert!(said.contains("Pageant\nPSFTP\nPuTTYgen\n"), "{said}");
+    let d = &h.state.dialogs.views.last().unwrap().dialog;
+    assert!(d.message_buttons()[1].2, "Enter cancels");
+    let Outcome::RemovePin(Pin::Leftovers(left)) = asked(&h).remove(0) else {
+        panic!("{:?}", asked(&h));
+    };
+    // Pageant is installed again while the box is up.
+    std::fs::write(menu.join("Pageant.lnk"), "").unwrap();
+    h.state.close_all_dialogs();
+    h.state.recycle_leftovers(left);
+    for gone in [&psftp, &puttygen] {
+        assert!(!gone.exists(), "{}", gone.display());
+    }
+    for stays in [&pageant, &kept, &other, &top, &by_hand] {
+        assert!(stays.exists(), "{}", stays.display());
+    }
+}
+
 /// Quick Launch buttons and desktop icons outlive the program they start.
 #[test]
 fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {

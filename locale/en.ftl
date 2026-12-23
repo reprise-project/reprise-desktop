@@ -402,6 +402,23 @@ dlg-pin-folder-gone =
         [entry] Do you want to remove this entry from the Start menu?
        *[icon] Do you want to remove this icon?
     }
+# The same for a program Wine ran.
+dlg-pin-wine-gone =
+    Cannot start "{ $name }": Wine no longer has this program. It was uninstalled, or its shortcut in Wine was deleted.
+
+    { $pin ->
+        [button] Do you want to remove this button?
+        [entry] Do you want to remove this entry from the Start menu?
+       *[icon] Do you want to remove this icon?
+    }
+# The same with more of its Start menu entries left: $count in all, $names one a line.
+dlg-pin-wine-left =
+    Cannot start "{ $name }": Wine no longer has this program. It was uninstalled, or its shortcut in Wine was deleted.
+
+    These { $count } entries are left in the Start menu:
+    { $names }
+
+    Do you want to remove all of them?
 dlg-pin-remove = &Remove
 # A shortcut or menu entry opens this file.
 dlg-file-gone = Cannot open "{ $file }": the file is not there. It was moved, renamed or deleted, or its drive is not connected.
