@@ -7,12 +7,14 @@ use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use reprisekit::look::widgets::item::{self, Mark};
+use reprisekit::tr;
 use reprisescene::BufferId;
 
 use crate::{
     compositor::State,
     desktop::{self, DesktopEntry, ICON_PX},
     desktopview::{DeskCell, DesktopView, desks},
+    notifyview::OwnAction,
     output::upload_scaled,
     outputset::MonitorId,
     raster::{Rect, Target},
@@ -316,6 +318,19 @@ impl State {
         if pinned {
             view.save();
         }
+        // Counted once the icons are read and the area has settled, and only with an output there.
+        let countable = settling.is_none() && !desks.is_empty() && !view.icons_read.0.is_empty();
+        let past = countable.then(|| {
+            (view.cells.iter().zip(&laid_on))
+                .filter(|&(r, &k)| !desktop::in_grid(grid, desks[k].area, *r))
+                .count()
+        });
+        let full = past.is_some_and(|n| n > 0);
+        let full_changed = past.is_some() && full != view.told_full;
+        if full_changed {
+            view.told_full = full;
+        }
+        let dir = view.dir.clone();
         if let Some(under) = view.laid_under.as_mut() {
             under.strayed = strayed;
         }
@@ -509,6 +524,28 @@ impl State {
             crate::access::frame_changed(self);
         }
         self.water_obstacles();
+        if full_changed {
+            let past = past.unwrap_or_default();
+            self.handle
+                .insert_idle(move |state| state.desktop_full(past, dir));
+        }
+    }
+
+    /// Says that `past` icons do not fit on the desktop and offers its folder `dir`; for 0 the
+    /// notice goes.
+    fn desktop_full(&mut self, past: usize, dir: PathBuf) {
+        let kind = crate::notifyview::Own::Desktop;
+        if past == 0 {
+            return crate::notifyview::withdraw(self, kind);
+        }
+        let body = tr!("desk-full-body", count = past);
+        let open = OwnAction::Open(dir);
+        let default = crate::tray::notify::DEFAULT_ACTION.to_string();
+        let actions = vec![
+            (default, String::new(), open.clone()),
+            ("open".to_string(), tr!("desk-full-open"), open),
+        ];
+        crate::notifyview::notice_with_actions(self, kind, &tr!("desk-full"), &body, actions);
     }
 
     /// Lays the icons out again in `left`, once the area they stand in has settled

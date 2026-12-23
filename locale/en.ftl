@@ -151,6 +151,15 @@ desk-tip-music = Contains music and other audio files.
 desk-tip-videos = Contains movies and other video files.
 desk-tip-downloads = Contains files downloaded from the Internet.
 
+## A desktop with more icons than fit
+desk-full = Desktop full
+desk-full-body =
+    { $count ->
+        [one] One icon does not fit on the desktop.
+       *[other] { $count } icons do not fit on the desktop.
+    } Its folder shows them all.
+desk-full-open = Open Desktop Folder
+
 ## Displays
 desk-display-brightness = { $label }: { $percent }%
 desk-display-not-adjustable = { $label }: not adjustable
