@@ -30,6 +30,23 @@ fn started(dir: &Path) -> Notes {
     n
 }
 
+#[test]
+fn a_blink_draws_the_notes_caret_alone() {
+    for look in [Interface::Classic, Interface::Glass] {
+        let mut ctx = ctx_with(reprisekit::interfaces::theme_for(look));
+        let mut n = Notes::new(None, false);
+        let win = n.add(Saved {
+            id: "1".into(),
+            text: "Milk and apples".into(),
+            colour: Colour::Yellow,
+            size: None,
+        });
+        n.event(win, Event::Focus(true), &mut ctx);
+        let (whole, blink) = repriseapp::check_blink_for_tests(&mut n, win, &mut ctx);
+        assert!(blink * 50 < whole, "{look:?}: {blink} of {whole} px");
+    }
+}
+
 fn typed(text: &str) -> Event {
     Event::Key(KeyInput {
         sym: 0,

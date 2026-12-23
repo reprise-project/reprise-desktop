@@ -2,7 +2,7 @@
 
 use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
-use crate::motion::FrameStart;
+use crate::motion::{Drawn, FrameStart, Only};
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
 use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, motion, shmpool};
@@ -184,12 +184,12 @@ impl Host {
     }
 
     pub(crate) fn draw(&mut self, id: WinId, qh: &QueueHandle<Host>) {
-        self.draw_frame(id, qh, false);
+        self.draw_frame(id, qh, None);
     }
 
-    /// Draws window `id`; a `blink_only` frame answers a caret blink and nothing else
-    /// ([`Canvas::blink_only`]).
-    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, blink_only: bool) {
+    /// Draws window `id`; with `blink` the frame answers a caret blink in that rect and nothing
+    /// else.
+    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, blink: Option<Rect>) {
         let Some(i) = self.slots.iter().position(|s| s.id == id) else {
             return;
         };
@@ -227,8 +227,11 @@ impl Host {
         let mut canvas = std::mem::replace(&mut self.slots[i].canvas, Canvas::new(0, 0));
         let mut fresh =
             (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
-        let start = self.slots[i].motion.start(fresh, keeps, motion_only);
-        let area = start.area();
+        let only = match motion_only {
+            true => Some(Only::Motion),
+            false => blink.map(Only::Blink),
+        };
+        let start = self.slots[i].motion.start(fresh, keeps, only);
         match start {
             FrameStart::New => canvas = Canvas::with_target(w as u32, h as u32, target),
             FrameStart::Clear => canvas.pixels.fill(0),
@@ -254,14 +257,21 @@ impl Host {
             None => s.scaling.layer_scale(),
         };
         canvas.set_preedit(preedit.clone());
-        canvas.set_blink_only(blink_only);
         let kept_motion = motion_only && fresh && keeps;
-        let mut spot = match area {
-            Some(r) => motion::redraw_in(&mut canvas, r, |c| {
-                self.draw_app(i, c, scale, fraction, kept_motion)
-            }),
-            None => self.draw_app(i, &mut canvas, scale, fraction, kept_motion),
-        };
+        let last = blink.map(|caret| Drawn {
+            spot: self.slots[i].spot.clone(),
+            tip: self.slots[i].tip,
+            caret: Some(caret),
+        });
+        let (mut drawn, start) = motion::paint(&mut canvas, start, last.as_ref(), |c| {
+            let spot = self.draw_app(i, c, scale, fraction, kept_motion);
+            Drawn {
+                spot,
+                tip: self.slots[i].tip,
+                caret: c.take_caret(),
+            }
+        });
+        let area = start.area();
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
         if let Err(e) = self.draw_layer(i, fraction, qh) {
@@ -269,10 +279,11 @@ impl Host {
             self.slots[i].layer_failed = Some((w, h));
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
             canvas.set_preedit(preedit);
-            canvas.set_blink_only(blink_only);
             fresh = false;
-            spot = self.draw_app(i, &mut canvas, scale, None, false);
+            drawn.spot = self.draw_app(i, &mut canvas, scale, None, false);
+            drawn.caret = canvas.take_caret();
         }
+        let Drawn { spot, caret, .. } = drawn;
         if self.focus == Some(id) && caret_moved(self.slots[i].spot.as_ref(), spot.as_ref()) {
             self.xkb.end_sequence();
         }
@@ -296,8 +307,11 @@ impl Host {
             self.slots[i].dirty = true;
         }
         self.arm_motion();
-        let damage = frame_damage(canvas.take_damage(), moved, motion_only && !keeps);
-        canvas.set_blink_only(false);
+        let blinked = blink.filter(|_| area.is_some());
+        let damage = canvas.take_damage().or(blinked.map(|r| vec![r]));
+        let damage = frame_damage(damage, moved, motion_only && !keeps);
+        let whole = !fresh || area.is_none() || blinked.is_some();
+        self.slots[i].blink.drawn(caret, whole);
         if let Some(t) = self.text_input.as_mut() {
             t.sync(id, spot);
         }

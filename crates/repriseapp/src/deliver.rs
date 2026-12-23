@@ -90,8 +90,16 @@ impl Host {
         }
     }
 
+    /// The program took an event or answered one, so any window may differ from its last frame.
+    fn heard(&mut self) {
+        for s in &mut self.slots {
+            s.blink.heard();
+        }
+    }
+
     /// `ev` to `win` past the modal gate, for an event the host raises itself.
     pub(crate) fn deliver(&mut self, win: WinId, ev: Event) {
+        self.heard();
         let motion = matches!(ev, Event::Pointer(crate::PointerInput::Motion { .. }));
         self.shape.motion_for = motion.then_some(win);
         match self.slots.iter().find(|s| s.id == win) {
@@ -312,6 +320,7 @@ impl Host {
     }
 
     pub(crate) fn apply(&mut self, win: WinId, reply: Reply) {
+        self.heard();
         let shape = reply.pointer.or(keys::take_pointer());
         if self.shape.motion_for.take() == Some(win)
             && self.shape.on_window

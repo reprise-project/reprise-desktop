@@ -32,6 +32,15 @@ enum Pending {
     Offered(ReportedTip),
 }
 
+/// What a frame tells its host of itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Told {
+    /// What the frame changed ([`Canvas::report_damage`]); `None` is the whole canvas.
+    damage: Option<Vec<Rect>>,
+    /// Where the focused edit's caret blinks ([`Canvas::report_caret`]).
+    caret: Option<Rect>,
+}
+
 /// A canvas has a logical size, which drawing calls measure in, and a
 /// scale: each logical pixel is `scale` x `scale` device pixels of
 /// `pixels`.
@@ -42,7 +51,7 @@ pub struct Canvas {
     /// Row-major premultiplied ARGB, `width * scale` by `height * scale`.
     pub pixels: Vec<u32>,
     /// What drawing may touch, inside the bounds; `None` is the whole canvas.
-    /// Set only inside [`Canvas::with_clip`].
+    /// Set by [`Canvas::with_clip`] and [`Canvas::clip_as_part`].
     clip: Option<Rect>,
     scale: i32,
     /// The input method's preedit, for the focused edit to show at its caret.
@@ -54,10 +63,8 @@ pub struct Canvas {
     tip: Option<Box<Pending>>,
     /// Rows at the top drawn clear for the frame's glass ([`Canvas::report_glass_top`]).
     glass_top: i32,
-    /// What the frame changed ([`Canvas::report_damage`]); `None` is the whole canvas.
-    damage: Option<Vec<Rect>>,
-    /// The frame answers a caret blink and nothing else ([`Canvas::blink_only`]).
-    blink_only: bool,
+    /// Boxed like `spot`; `None` when it would hold nothing.
+    told: Option<Box<Told>>,
     /// The frame changed what the window's reader tree reads ([`Canvas::report_reread`]).
     reread: bool,
     /// The host's clock and what moving parts asked of it ([`Canvas::set_clock`]); boxed, as
@@ -208,8 +215,7 @@ impl Canvas {
             spot: None,
             tip: None,
             glass_top: 0,
-            damage: None,
-            blink_only: false,
+            told: None,
             reread: false,
             motion: None,
             reduce_motion: false,
@@ -238,8 +244,7 @@ impl Canvas {
             spot: None,
             tip: None,
             glass_top: 0,
-            damage: None,
-            blink_only: false,
+            told: None,
             reread: false,
             motion: None,
             reduce_motion: false,
@@ -275,6 +280,16 @@ impl Canvas {
         c.reduce_motion = self.reduce_motion;
         c.text_lcd = self.text_lcd;
         c
+    }
+
+    /// Limits drawing on this canvas to what shows of it once it is blitted over `at` on `onto`, so
+    /// a frame clipped to one rect leaves the rest of a scratch canvas alone too.
+    pub(crate) fn clip_as_part(&mut self, onto: &Canvas, at: Rect) {
+        if let Some(clip) = onto.clip {
+            let seen = clip.intersect(&at);
+            let seen = Rect::new(seen.x - at.x, seen.y - at.y, seen.width, seen.height);
+            self.clip = Some(self.area().intersect(&seen));
+        }
     }
 
     /// The coverage of what `draw` inks into this clear canvas in the colour it is handed, one
@@ -347,28 +362,30 @@ impl Canvas {
         std::mem::take(&mut self.glass_top)
     }
 
-    /// An app that keeps its canvas between frames, or a control on a [`Canvas::blink_only`]
-    /// frame, reports each logical-px rect it redrew; a frame with no report changed the whole
-    /// canvas.
+    /// An app that keeps its canvas between frames reports each logical-px rect it redrew; a
+    /// frame with no report changed the whole canvas.
     pub fn report_damage(&mut self, r: Rect) {
-        self.damage.get_or_insert_with(Vec::new).push(r);
+        let told = self.told.get_or_insert_default();
+        told.damage.get_or_insert_default().push(r);
     }
 
     /// `r` changed too: added to a partial damage report, while a whole-canvas one stays whole.
     pub fn widen_damage(&mut self, r: Rect) {
-        if let Some(d) = self.damage.as_mut() {
+        if let Some(d) = self.told.as_mut().and_then(|t| t.damage.as_mut()) {
             d.push(r);
         }
     }
 
-    /// Whether the host draws this frame only to flip the caret: an edit whose caret is the one
-    /// thing that changed reports its caret bar as the frame's damage.
-    pub fn blink_only(&self) -> bool {
-        self.blink_only
+    /// The focused edit's caret blinks inside `r` (logical px), shown or hidden: the host answers
+    /// a blink by drawing `r` alone again. A caret nobody reports has the whole window drawn.
+    pub fn report_caret(&mut self, r: Rect) {
+        self.told.get_or_insert_default().caret = Some(r);
     }
 
-    pub fn set_blink_only(&mut self, on: bool) {
-        self.blink_only = on;
+    /// The rect reported last, cut to the canvas.
+    pub fn take_caret(&mut self) -> Option<Rect> {
+        let r = self.take_told(|t| t.caret.take())?;
+        Some(r.intersect(&self.bounds()))
     }
 
     /// The host's animation clock: set only while the window has the keyboard and the host
@@ -473,7 +490,16 @@ impl Canvas {
     }
 
     pub fn take_damage(&mut self) -> Option<Vec<Rect>> {
-        self.damage.take()
+        self.take_told(|t| t.damage.take())
+    }
+
+    fn take_told<T>(&mut self, take: impl FnOnce(&mut Told) -> Option<T>) -> Option<T> {
+        let told = self.told.as_deref_mut()?;
+        let out = take(told);
+        if *told == Told::default() {
+            self.told = None;
+        }
+        out
     }
 
     pub fn scale(&self) -> i32 {

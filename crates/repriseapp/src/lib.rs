@@ -158,6 +158,8 @@ pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
 pub use hangup::{compositor_pid, rescue_wait};
 pub use heap::resident;
+#[doc(hidden)]
+pub use motion::check_blink_for_tests;
 
 /// How long a hidden close waits for writes still out before the program quits without them.
 pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -303,6 +305,7 @@ struct Slot {
     parent: Option<WinId>,
     /// The focused field the last frame drew.
     spot: Option<TextSpot>,
+    blink: motion::SlotBlink,
     /// Where the runtime drew a form's label tip on the last frame, for the frame it goes away.
     tip: Option<reprisekit::raster::Rect>,
     /// A form in the window waits to show a label tip, which counts caret blinks.
