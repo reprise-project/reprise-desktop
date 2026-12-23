@@ -4,7 +4,7 @@
 use reprisekit::tr;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 /// The freedesktop trash, `$XDG_DATA_HOME/Trash` (or `~/.local/share/Trash`), holding `files/` and `info/`.
@@ -476,9 +476,9 @@ pub fn usable_drive(top: &Path) -> bool {
     std::fs::metadata(top).is_ok_and(|m| m.is_dir()) && crate::ops::can_write(top)
 }
 
-/// The drives Computer lists ([`drives`]) for a long-lived process, without their sizes:
-/// `listed` reads them again only when the mount table changed. Nothing here touches a drive's
-/// file system, so a drive that never answers cannot hold it.
+/// The drives Computer lists ([`drives`], and the disk images opened) for a long-lived process,
+/// without their sizes: `listed` reads them again only when the mount table changed. Nothing here
+/// touches a drive's file system, so a drive that never answers cannot hold it.
 #[derive(Debug, Default)]
 pub struct ComputerDrives {
     mounts: Option<Vec<u8>>,
@@ -489,7 +489,8 @@ impl ComputerDrives {
     pub fn listed(&mut self) -> &[Drive] {
         let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
         if self.mounts.as_ref() != Some(&mounts) {
-            self.drives = drives_from(&mounts, &sys_removable, &disk_label, &|_| Space::default());
+            let label = |device: &str| disk_label(device).or_else(|| image_name(device));
+            self.drives = drives_and_images(&mounts, &sys_removable, &label);
             self.mounts = Some(mounts);
         }
         &self.drives
@@ -894,8 +895,13 @@ impl Drive {
     }
 
     fn plugged(&self) -> bool {
-        self.mount.starts_with("/run/media") || self.mount.starts_with("/media")
+        in_media(&self.mount)
     }
+}
+
+/// Whether `mount` is where udisks mounts the drives a user plugs in or opens.
+fn in_media(mount: &Path) -> bool {
+    mount.starts_with("/run/media") || mount.starts_with("/media")
 }
 
 /// Sets [`Drive::twin`] on each plugged-in drive of `drives` whose label or kind another one
@@ -935,12 +941,11 @@ fn drive_at_in(
     if let Some(d) = listed.into_iter().find(|d| d.mount == mount) {
         return Some(d);
     }
-    let opened = mount.starts_with("/run/media") || mount.starts_with("/media");
     let (device, fs) = (mount_lines(mounts))
         .filter(|(device, m, _)| device.starts_with(b"/dev/") && mount_path(m) == mount)
         .map(|(device, _, fs)| (mount_device(device), fs))
         .last()
-        .filter(|_| opened)?;
+        .filter(|_| in_media(mount))?;
     let Space { total, free, used } = stat(mount);
     Some(Drive {
         mount: mount.to_path_buf(),
@@ -954,6 +959,38 @@ fn drive_at_in(
         used,
         twin: false,
     })
+}
+
+/// [`drives_from`] and the disk images opened, which it leaves out with every other loop device.
+fn drives_and_images(
+    mounts: &[u8],
+    sys_removable: &dyn Fn(&str) -> bool,
+    labels: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Drive> {
+    let mut drives = drives_from(mounts, sys_removable, labels, &|_| Space::default());
+    let mut seen = HashSet::new();
+    for (device, mount, _) in mount_lines(mounts) {
+        if !device.starts_with(b"/dev/loop") || !in_media(&mount_path(mount)) {
+            continue;
+        }
+        if seen.insert(device) {
+            let image = drive_at_in(mounts, &mount_path(mount), sys_removable, labels, &|_| {
+                Space::default()
+            });
+            drives.extend(image);
+        }
+    }
+    mark_twins(&mut drives);
+    drives
+}
+
+/// The file name of the disk image behind the loop device `device`, or behind the one it is a
+/// partition of.
+fn image_name(device: &str) -> Option<String> {
+    let disk = resolve_disk(device.strip_prefix("/dev/")?);
+    let file = std::fs::read(format!("/sys/block/{disk}/loop/backing_file")).ok()?;
+    let file = Path::new(std::ffi::OsStr::from_bytes(file.trim_ascii_end()));
+    Some(file.file_name()?.to_string_lossy().into_owned())
 }
 
 pub fn drives() -> Vec<Drive> {
@@ -1651,6 +1688,31 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let ds = drives_from(mounts, &|_| false, &|_| None, &|_| Space::default());
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].mount, PathBuf::from("/"));
+    }
+
+    #[test]
+    fn an_opened_disk_image_is_listed_with_the_drives_and_a_system_one_is_not() {
+        let mounts = b"/dev/sda1 / ext4 rw 0 0\n/dev/loop0 /snap/core/1 squashfs ro 0 0\n\
+             /dev/loop1p1 /run/media/u/DISC iso9660 ro 0 0\n\
+             /dev/loop1p1 /run/media/u/DISC1 iso9660 ro 0 0\n\
+             /dev/sdb1 /run/media/u/Tools vfat rw 0 0\n\
+             /dev/loop2 /media/u/Tools1 vfat rw 0 0\n";
+        let label = |device: &str| match device {
+            "/dev/sda1" => None,
+            "/dev/loop1p1" => Some("disc.iso".into()),
+            _ => Some("Tools".into()),
+        };
+        let drives = drives_and_images(mounts, &|d| d == "sdb1", &label);
+        let named: Vec<_> = drives.iter().map(|d| (d.name(), d.kind())).collect();
+        assert_eq!(
+            named,
+            [
+                ("Local Disk (/)".into(), DriveKind::Local),
+                ("Tools".into(), DriveKind::Removable),
+                ("disc.iso".into(), DriveKind::Optical),
+                ("Tools (Tools1)".into(), DriveKind::Removable),
+            ]
+        );
     }
 
     #[test]
