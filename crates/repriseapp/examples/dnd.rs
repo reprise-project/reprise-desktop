@@ -74,6 +74,7 @@ impl Demo {
             kind,
             actions: Actions::ALL,
             preferred: Some(DragAction::Copy),
+            in_place: false,
         });
         let hover = accept.is_some();
         let redraw = hover != self.hover;

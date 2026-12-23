@@ -153,6 +153,18 @@ pub fn answer(
     first(wanted).map(|action| Answer { action, plan })
 }
 
+/// `answer` to a browser's drag ([`dropdata::from_browser`]): a copy where the drive would choose,
+/// as [`State::drop_received`] settles it.
+fn to_browser(answer: Answer, allowed: WlDndAction) -> Answer {
+    match answer.plan {
+        Plan::Put(None) if allows(allowed, COPY) => Answer {
+            action: COPY,
+            ..answer
+        },
+        _ => answer,
+    }
+}
+
 pub fn natural_op(same_device: bool, allowed: WlDndAction) -> DropOp {
     if same_device && allows(allowed, MOVE) || !allows(allowed, COPY) {
         DropOp::Move
@@ -255,6 +267,8 @@ pub struct Receiving {
     mime: &'static str,
     /// The drag offers a URI list: read when a portal key brings no files.
     uris: bool,
+    /// The drag is a browser's ([`dropdata::from_browser`]).
+    browser: bool,
     target: DropTarget,
     answer: Answer,
     allowed: WlDndAction,
@@ -539,6 +553,7 @@ impl State {
         };
         let meta = source.metadata().unwrap_or_default();
         let web_links = (meta.mime_types.iter()).any(|m| WEB_LINK_TYPES.contains(&m.as_str()));
+        let browser = dropdata::from_browser(&meta.mime_types);
         let mime = dropdata::pick_mime(&readable(source, meta.mime_types));
         let allowed = read_as(source_actions(&meta.dnd_actions), mime, source.sandboxed());
         let mods = self.drag_mods();
@@ -556,6 +571,10 @@ impl State {
                 allowed,
             )
         });
+        let answer = match browser {
+            true => answer.map(|a| to_browser(a, allowed)),
+            false => answer,
+        };
         let answer = answer.filter(|_| !self.holds_no_files(source, mime, web_links, &target));
         let now = heard(mime, answer);
         let before = self.dnd.drops.over.take();
@@ -694,9 +713,7 @@ impl State {
             source.refuse();
             return;
         }
-        let uris = source
-            .metadata()
-            .is_some_and(|m| m.mime_types.iter().any(|m| m == dropdata::URI_LIST));
+        let offered = source.metadata().unwrap_or_default().mime_types;
         let pos = self.pointer_location();
         let id = self.dnd.drops.next;
         self.dnd.drops.next += 1;
@@ -705,7 +722,8 @@ impl State {
             id,
             source: source.clone(),
             mime,
-            uris,
+            uris: offered.iter().any(|m| m == dropdata::URI_LIST),
+            browser: dropdata::from_browser(&offered),
             target: over.target,
             answer,
             allowed: over.allowed,
@@ -890,7 +908,8 @@ impl State {
         let settled = if files.is_empty() && links.is_empty() {
             Settle::Refuse
         } else {
-            settle(plan, same, allowed)
+            // A browser's files are moved only where that leaves them as they are.
+            settle(plan, same && (in_place || !r.browser), allowed)
         };
         match settled {
             Settle::Refuse => {
@@ -1610,6 +1629,7 @@ mod tests {
 
     /// An X11 program's drag of a URI list, answering every read with `uris`.
     struct X11List {
+        types: &'static [&'static str],
         uris: String,
         heard: std::sync::Mutex<Vec<&'static str>>,
     }
@@ -1623,7 +1643,7 @@ mod tests {
     impl smithay::input::dnd::Source for X11List {
         fn metadata(&self) -> Option<smithay::input::dnd::SourceMetadata> {
             Some(smithay::input::dnd::SourceMetadata {
-                mime_types: vec![dropdata::URI_LIST.into()],
+                mime_types: self.types.iter().map(|t| t.to_string()).collect(),
                 dnd_actions: [COPY, MOVE].into_iter().collect(),
             })
         }
@@ -1641,6 +1661,71 @@ mod tests {
         }
     }
 
+    /// A census that lets a cleared X11 program's drag answer a read.
+    fn answering_census() -> crate::xwayland::census::Census<crate::xwayland::Asked> {
+        crate::xwayland::census::Census::clearing(|clears, asked| {
+            if let (true, crate::xwayland::Asked::DragRead { drag, mime, fd }) = (clears, asked) {
+                drag.x11_send(&mime, fd);
+            }
+        })
+    }
+
+    #[test]
+    fn a_download_dragged_out_of_a_browser_is_copied_to_the_desktop_unless_shift_is_held() {
+        let at = |mods, allowed| {
+            let answer = answer(URI_LIST, Spot::Place, true, mods, allowed);
+            plan(answer.map(|a| to_browser(a, allowed)))
+        };
+        let shift = (false, true, false);
+        let moves = Some((MOVE, Plan::Put(Some(DropOp::Move))));
+        assert_eq!(at(NO_MODS, ALL), Some((COPY, Plan::Put(None))));
+        assert_eq!(at(shift, ALL), moves);
+        assert_eq!(at(NO_MODS, W_MOVE), Some((MOVE, Plan::Put(None))));
+
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        let root = crate::harness::scratch().join("browser-drop");
+        let desk = root.join("Desktop");
+        std::fs::create_dir_all(&desk).unwrap();
+        crate::desktopview::create(&mut h.state, desk.clone(), Default::default(), None);
+        // The put a plain drop of `file` starts, by its first two arguments.
+        let mut dropped = |types, file: std::path::PathBuf| {
+            std::fs::write(&file, "x").unwrap();
+            let list = std::sync::Arc::new(X11List {
+                types,
+                uris: format!("file://{}\r\n", file.display()),
+                heard: Default::default(),
+            });
+            let census = answering_census();
+            let source = SeatSource::x11(list.clone(), crate::dnd::X11Mark::Cleared, Some(census));
+            over(&mut h.state, &source, (600.0, 400.0).into());
+            let over = h.state.dnd.drops.over.take().expect("over the desktop");
+            // With no button held a drop asks.
+            assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Ask(None)));
+            let answer = answer(URI_LIST, Spot::Place, true, NO_MODS, ALL);
+            h.state.drop_released(source, Over { answer, ..over }, None);
+            h.until("the drop ends", |s| {
+                s.dnd.drops.receiving.is_empty() && !list.heard.lock().unwrap().is_empty()
+            });
+            assert_eq!(*list.heard.lock().unwrap(), ["finished"]);
+            h.run_for(50);
+            let puts = std::mem::take(&mut h.state.filejobs.jobs);
+            let args = |j: &crate::filejobs::Job| -> Vec<String> {
+                (j.args.iter().take(2))
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect()
+            };
+            puts.iter().map(args).collect::<Vec<_>>()
+        };
+        let download = &["application/x-moz-file", URI_LIST];
+        assert_eq!(dropped(download, root.join("a")), [["--put", "copy"]]);
+        assert_eq!(dropped(&[URI_LIST], root.join("b")), [["--put", "move"]]);
+        let none: [[&str; 2]; 0] = [];
+        assert_eq!(dropped(download, desk.join("c")), none, "there already");
+    }
+
     #[test]
     fn a_sandboxed_x11_programs_uri_list_of_host_files_is_refused_on_the_desktop() {
         crate::spawn::record();
@@ -1655,6 +1740,7 @@ mod tests {
             let key = root.join("id_ed25519");
             std::fs::write(&key, "key").unwrap();
             let list = std::sync::Arc::new(X11List {
+                types: &[dropdata::URI_LIST],
                 uris: format!("file://{}\r\n", key.display()),
                 heard: Default::default(),
             });
@@ -1662,12 +1748,7 @@ mod tests {
                 true => crate::dnd::X11Mark::Held,
                 false => crate::dnd::X11Mark::Cleared,
             };
-            let census = crate::xwayland::census::Census::clearing(|clears, asked| {
-                if let (true, crate::xwayland::Asked::DragRead { drag, mime, fd }) = (clears, asked)
-                {
-                    drag.x11_send(&mime, fd);
-                }
-            });
+            let census = answering_census();
             let source = SeatSource::x11(list.clone(), mark, Some(census));
             let marked = source.metadata().unwrap().mime_types;
             assert_eq!(
@@ -1780,12 +1861,7 @@ mod tests {
                 open: Default::default(),
                 ended: Default::default(),
             });
-            let census = crate::xwayland::census::Census::clearing(|clears, asked| {
-                if let (true, crate::xwayland::Asked::DragRead { drag, mime, fd }) = (clears, asked)
-                {
-                    drag.x11_send(&mime, fd);
-                }
-            });
+            let census = answering_census();
             let source = SeatSource::x11(theirs.clone(), mark, Some(census));
             over(&mut h.state, &source, (600.0, 400.0).into());
             let over = h.state.dnd.drops.over.take().expect("over the desktop");

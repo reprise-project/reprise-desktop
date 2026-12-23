@@ -291,7 +291,8 @@ impl Host {
                     .actions
                     .read_as(mime == dnd::FILE_TRANSFER || inc.mark.sandboxed()),
                 ..a
-            };
+            }
+            .answering(&inc.mimes);
             (a.actions != Actions::default()).then_some((a, mime))
         });
         if answer == inc.accept {

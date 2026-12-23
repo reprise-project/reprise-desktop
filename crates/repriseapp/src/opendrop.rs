@@ -15,6 +15,7 @@ fn accept() -> Accept {
             ask: true,
         },
         preferred: Some(DragAction::Copy),
+        in_place: false,
     }
 }
 

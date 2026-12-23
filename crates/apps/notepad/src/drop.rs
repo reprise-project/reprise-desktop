@@ -25,6 +25,7 @@ impl Hover {
                 ask: true,
             },
             preferred: Some(DragAction::Copy),
+            in_place: false,
         }
     }
 }

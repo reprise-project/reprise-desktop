@@ -269,6 +269,13 @@ fn another_programs_drag_is_answered_once_its_files_arrive() {
     let r = ex.drag_files(vec![other.path().join("x.txt")], &ctx);
     let a = r.drag_accept.flatten().expect("taken");
     assert_eq!(a.preferred, Some(DragAction::Move));
+    assert!(!a.in_place);
+
+    ex.drag_leave();
+    ex.drag_enter(at.0, at.1, FILES, false, &ctx);
+    let r = ex.drag_files(vec![dir.path().join("a.txt")], &ctx);
+    let a = r.drag_accept.flatten().expect("taken");
+    assert!(a.in_place, "a file of the folder shown");
 
     // A folder dragged in from elsewhere cannot go into itself: the window shows `dir`.
     let r = ex.drag_files(vec![dir.path().to_path_buf()], &ctx);
@@ -308,12 +315,16 @@ fn what_a_drag_drops_as() {
         ask: false,
     };
     let x = [PathBuf::from("/tmp/x")];
-    assert_eq!(accept_for(link, None, true).actions, copy);
-    let a = accept_for(link, Some(&x), true);
+    let near = Facts {
+        on_device: true,
+        ..Facts::default()
+    };
+    assert_eq!(accept_for(link, None, near).actions, copy);
+    let a = accept_for(link, Some(&x), near);
     assert_eq!(a.actions, copy);
     assert_eq!(a.preferred, Some(DragAction::Copy));
-    assert_eq!(accept_for(FILES, Some(&[]), true).actions, copy);
-    assert_eq!(accept_for(FILES, Some(&x), true).actions, Actions::ALL);
+    assert_eq!(accept_for(FILES, Some(&[]), near).actions, copy);
+    assert_eq!(accept_for(FILES, Some(&x), near).actions, Actions::ALL);
 }
 
 #[test]
@@ -323,12 +334,16 @@ fn a_plain_drop_moves_only_when_every_file_is_on_the_drive() {
     std::fs::write(&here, "x").expect("write");
     let dir = home.path();
     assert!(all_on_device(std::slice::from_ref(&here), dir));
-    let a = accept_for(FILES, Some(std::slice::from_ref(&here)), true);
+    let near = Facts {
+        on_device: true,
+        ..Facts::default()
+    };
+    let a = accept_for(FILES, Some(std::slice::from_ref(&here)), near);
     assert_eq!(a.preferred, Some(DragAction::Move));
     let mixed = [here.clone(), PathBuf::from("/proc/version")];
     assert!(!all_on_device(&mixed, dir));
     assert_eq!(
-        accept_for(FILES, Some(&mixed), false).preferred,
+        accept_for(FILES, Some(&mixed), Facts::default()).preferred,
         Some(DragAction::Copy)
     );
     assert!(!all_on_device(&[], dir));
