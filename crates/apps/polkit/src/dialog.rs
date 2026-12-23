@@ -102,11 +102,28 @@ impl std::fmt::Debug for Outcome {
     }
 }
 
+/// A user polkit offered: the box shows `shown`, and the password goes to `login`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct User {
+    pub login: String,
+    pub shown: String,
+}
+
+#[cfg(test)]
+impl From<&str> for User {
+    fn from(login: &str) -> User {
+        User {
+            login: login.into(),
+            shown: login.into(),
+        }
+    }
+}
+
 /// The dialog's model: the form, and the users polkit offered in combo order.
 pub struct RunAs {
     pub form: Form,
     pub size: (i32, i32),
-    users: Vec<String>,
+    users: Vec<User>,
     /// The prompt the field stands for.
     tag: Tag,
     busy: bool,
@@ -119,7 +136,7 @@ impl RunAs {
     /// starts on `users[selected]`.
     pub fn new(
         message: &[String],
-        users: &[String],
+        users: &[User],
         selected: usize,
         key: Option<Canvas>,
         user_icon: Option<Canvas>,
@@ -130,7 +147,7 @@ impl RunAs {
         let mut combo = Combo::with_items(
             users
                 .iter()
-                .map(|u| ListItem::shell(u.clone(), user_icon.clone(), 0))
+                .map(|u| ListItem::shell(u.shown.clone(), user_icon.clone(), 0))
                 .collect(),
             selected.min(users.len().saturating_sub(1)),
             8,
@@ -148,7 +165,10 @@ impl RunAs {
             Item::label(
                 "following",
                 Rect::new(FOLLOWING_X, FOLLOWING_Y + extra, 200, LINE_H),
-                &tr!("run-as-following-user"),
+                &match users.len() {
+                    0 | 1 => tr!("run-as-only-user"),
+                    _ => tr!("run-as-following-user"),
+                },
             ),
             Item::label(
                 "user_l",
@@ -260,11 +280,12 @@ impl RunAs {
         }
     }
 
+    /// The user name of the picked user.
     pub fn user(&self) -> String {
         self.form
             .combo_selected("user")
             .and_then(|i| self.users.get(i))
-            .cloned()
+            .map(|u| u.login.clone())
             .unwrap_or_default()
     }
 
@@ -447,7 +468,7 @@ mod tests {
     use reprisekit::text::wrap_chars;
 
     fn dialog(users: &[&str]) -> RunAs {
-        let users: Vec<String> = users.iter().map(|s| s.to_string()).collect();
+        let users: Vec<User> = users.iter().map(|&s| s.into()).collect();
         RunAs::new(
             &wrap_chars("Authentication is required to mount the disk.", MSG_COLS),
             &users,
@@ -460,7 +481,7 @@ mod tests {
     fn dialog_with(message: &str) -> RunAs {
         RunAs::new(
             &wrap_chars(message, MSG_COLS),
-            &["root".to_string()],
+            &["root".into()],
             0,
             None,
             None,
@@ -537,7 +558,7 @@ mod tests {
         assert!(c.enabled);
         assert_eq!(c.items[1].text, "alice");
 
-        let users = vec!["root".to_string()];
+        let users = vec![User::from("root")];
         let iconed = RunAs::new(
             &wrap_chars("Authentication is required to mount the disk.", MSG_COLS),
             &users,
@@ -570,8 +591,37 @@ mod tests {
     }
 
     #[test]
+    fn the_box_shows_full_names_and_submits_the_user_name() {
+        let mia = User {
+            login: "mia".into(),
+            shown: "Mia Long (mia)".into(),
+        };
+        let users = [User::from("root"), mia.clone()];
+        let caption = |d: &RunAs| match d.form.item("following").map(|i| &i.control) {
+            Some(Control::Label { text, .. }) => text.clone(),
+            _ => panic!("a caption"),
+        };
+        for (users, asked) in [
+            (&users[..], "The following user:"),
+            (&users[1..], "Type the password of this user:"),
+        ] {
+            let mut d = RunAs::new(&[], users, users.len() - 1, None, None);
+            assert_eq!(caption(&d), asked);
+            let Some(Control::Combo(c)) = d.form.item("user").map(|i| &i.control) else {
+                panic!("a combo")
+            };
+            assert_eq!(c.items[c.selected].text, "Mia Long (mia)");
+            type_into(&mut d, "password", "hunter2");
+            match d.event(form::Event::Default) {
+                Outcome::Submit { user, .. } => assert_eq!(user, "mia"),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn ok_submits_the_preselected_user_untouched() {
-        let users = vec!["alice".to_string(), "bob".to_string()];
+        let users = ["alice", "bob"].map(User::from);
         let mut d = RunAs::new(&wrap_chars("Mount.", MSG_COLS), &users, 1, None, None);
         type_into(&mut d, "password", "hunter2");
         match d.event(form::Event::Default) {
@@ -726,9 +776,7 @@ mod tests {
     /// agent shows, under every interface and text size.
     #[test]
     fn the_box_fits_its_text() {
-        let users: Vec<String> = ["root", "alice", "maintenance-administrator", "backup"]
-            .map(String::from)
-            .into();
+        let users = ["root", "alice", "maintenance-administrator", "backup"].map(User::from);
         let message = "Authentication is required to mount Kingston DataTraveler 3.0 \
             (/dev/sdc1) referenced in the /etc/fstab file as a removable drive";
         let long = "W".repeat(40) + "...";

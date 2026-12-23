@@ -283,12 +283,10 @@ pub fn current_user() -> String {
     name
 }
 
-/// The full name the lock's tile and Start show ([`reprisefs::sysinfo::own_name`]); looked up
-/// once, at startup, as [`current_user`] is. Empty when there is none.
+/// The full name the lock and Start show ([`reprisefs::sysinfo::own_name`]), which is read again
+/// with the user's picture. Empty when there is none.
 pub fn real_name() -> String {
-    reprisefs::sysinfo::own_name()
-        .unwrap_or_default()
-        .to_string()
+    reprisefs::sysinfo::own_name().unwrap_or_default()
 }
 
 /// What `{user}` in a Start menu label stands for: the full name, else the login name.

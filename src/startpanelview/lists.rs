@@ -229,7 +229,11 @@ impl State {
         let Some(v) = self.start_panel.as_mut() else {
             return;
         };
-        if v.places == places {
+        // A label may hold the user's name.
+        let labels = |rows: &[reprisekit::startpanel::PlaceRow]| -> Vec<String> {
+            rows.iter().map(|r| r.label.clone()).collect()
+        };
+        if v.places == places && labels(&v.model.places) == labels(&rows) {
             return;
         }
         let old = std::mem::replace(&mut v.places, places);

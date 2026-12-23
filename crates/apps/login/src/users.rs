@@ -45,9 +45,9 @@ fn switched_off(entry: io::Result<Option<Shadow>>, today: i64) -> bool {
     matches!(entry, Ok(Some(e)) if e.locked && e.expired(today))
 }
 
-/// The first comma field of the GECOS field, or the account name when that is empty.
+/// The full name, or the account name when there is none.
 pub fn real_name(e: &PasswdEntry) -> String {
-    let full = e.gecos.split(',').next().unwrap_or("").trim();
+    let full = e.full_name();
     if full.is_empty() { &e.name } else { full }.to_string()
 }
 

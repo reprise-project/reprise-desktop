@@ -326,7 +326,8 @@ pub struct RemoteSince {
     pub clients: Vec<String>,
 }
 
-/// `name` holds the user the screen is about, typed or the tile's. The host reads `password.text`
+/// `name` holds the user the screen is about, typed or the tile's; on a lock, what the user is
+/// called. The host reads `password.text`
 /// on [`LogonAction::Submit`] and sets `caps_lock`, `layout` (the badge's short name) and `lit`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Logon {
@@ -454,11 +455,22 @@ impl Logon {
             Interface::Classic => Screen::Typed,
             _ => Screen::Tile(0),
         };
-        m.name = TextEdit::new(m.users[0].name.clone(), false);
+        m.name = TextEdit::new(m.users[0].shown(), false);
         m.name.set_read_only(true);
         m.password = m.fresh_password(false);
         m.focus = Part::Password;
         m
+    }
+
+    /// The user of the lock is called `real_name` from now on. True when that changes the screen.
+    pub fn rename(&mut self, real_name: &str) -> bool {
+        if !self.unlocking() || self.users[0].real_name == real_name {
+            return false;
+        }
+        self.users[0].real_name = real_name.into();
+        self.name = TextEdit::new(self.users[0].shown(), false);
+        self.name.set_read_only(true);
+        true
     }
 
     /// `self` as it draws, the password's text never copied: a secret one masked, an echoed answer
@@ -561,15 +573,21 @@ impl Logon {
         }
     }
 
-    /// The user a submit logs on: the name shown, trimmed, unless it is empty or the screen
-    /// only lists the users.
+    /// The user a submit logs on: the lock's own, else the name shown, trimmed, unless it is empty
+    /// or the screen only lists the users.
     pub fn user(&self) -> Option<String> {
-        let name = self.name.text().trim();
+        let name = match self.unlocking() {
+            true => self.users[0].name.as_str(),
+            false => self.name.text().trim(),
+        };
         (self.screen != Screen::Tiles && !name.is_empty()).then(|| name.to_owned())
     }
 
     /// The tile `name` belongs to, if any.
     fn selected(&self) -> Option<usize> {
+        if self.unlocking() {
+            return Some(0);
+        }
         self.users.iter().position(|u| u.name == self.name.text())
     }
 

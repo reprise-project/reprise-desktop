@@ -377,19 +377,32 @@ pub fn read_hardware_model() -> Option<String> {
     )
 }
 
-/// This process's user's [`full_name`], else `$USER`; read once per process, so a rename shows
-/// from the next log on. None when neither is known. A test build gets CI's account name.
-pub fn own_name() -> Option<&'static str> {
-    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    let name = NAME.get_or_init(|| {
-        if reprisekit::i18n::is_test_build() {
-            return Some(TEST_OWN_NAME.to_string());
-        }
-        // SAFETY: getuid cannot fail and touches no memory.
-        let uid = unsafe { libc::getuid() };
-        full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
-    });
-    name.as_deref()
+/// What [`own_name`] gives, once it was read.
+static OWN_NAME: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
+
+/// This process's user's [`full_name`], else `$USER`; read at the first call and by
+/// [`reread_own_name`]. None when neither is known. A test build gets CI's account name.
+pub fn own_name() -> Option<String> {
+    let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
+    name.get_or_insert_with(read_own_name).clone()
+}
+
+/// Reads [`own_name`] again, which an administrator or the user may have changed. True when it is
+/// another. NSS may ask a server: call it off a loop.
+pub fn reread_own_name() -> bool {
+    let read = read_own_name();
+    let mut name = OWN_NAME.lock().unwrap_or_else(|e| e.into_inner());
+    let was = name.replace(read);
+    was.is_some() && was != *name
+}
+
+fn read_own_name() -> Option<String> {
+    if reprisekit::i18n::is_test_build() {
+        return Some(TEST_OWN_NAME.to_string());
+    }
+    // SAFETY: getuid cannot fail and touches no memory.
+    let uid = unsafe { libc::getuid() };
+    full_name(uid).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
 }
 
 /// [`own_name`] in a test build, so a pin that draws it is the same on every machine.
@@ -581,7 +594,8 @@ mod tests {
 
     #[test]
     fn a_test_build_names_its_user_builder_whoever_runs_it() {
-        assert_eq!(own_name(), Some("builder"));
+        assert_eq!(own_name().as_deref(), Some("builder"));
+        assert!(!reread_own_name(), "the same name");
         assert_eq!(crate::places::home_label(), "builder's Home");
     }
 

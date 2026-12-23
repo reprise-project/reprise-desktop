@@ -21,6 +21,13 @@ pub struct PasswdEntry {
     pub shell: String,
 }
 
+impl PasswdEntry {
+    /// The first comma field of the GECOS field; empty when the account has no full name.
+    pub fn full_name(&self) -> &str {
+        self.gecos.split(',').next().unwrap_or_default().trim()
+    }
+}
+
 /// `UID_MIN..=UID_MAX` from login.defs text, each `1000` and `60000` when unset.
 pub fn uid_range(login_defs: &str) -> RangeInclusive<u32> {
     let (mut min, mut max) = (1000, 60000);

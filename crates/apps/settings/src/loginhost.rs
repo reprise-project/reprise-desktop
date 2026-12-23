@@ -11,7 +11,7 @@ use repriselogin::machine::{
     Background, LoginMode, LoginOutput, MACHINE_CONFIG, MAX_OUTPUTS, MAX_PICTURE, MachineConfig,
     MachineRemote, decode_picture, file_tag, picture_magic, save_request,
 };
-use repriselogin::users::Source;
+use repriselogin::users::{PasswdEntry, Source};
 use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
@@ -68,7 +68,7 @@ pub(crate) fn other_manager(units: &Path) -> Option<String> {
 pub(crate) struct Login {
     pub(crate) loaded: MachineConfig,
     pub(crate) want: MachineConfig,
-    users: Vec<String>,
+    users: Vec<pages::AutoUser>,
     fingerprint: Option<pages::Prints>,
     /// The display manager in use when it is not Reprise's login.
     other_manager: Option<String>,
@@ -416,8 +416,10 @@ impl SettingsApp {
         });
         self.show_login();
         let source = self.login_source;
-        self.login_users =
-            Some(self.login_spawn(move || source().listed().into_iter().map(|e| e.name).collect()));
+        self.login_users = Some(self.login_spawn(move || {
+            let user = |e: PasswdEntry| pages::AutoUser::new(e.name.clone(), e.full_name());
+            source().listed().into_iter().map(user).collect()
+        }));
         self.poll_fingerprint();
     }
 
@@ -512,7 +514,7 @@ impl SettingsApp {
                     l.picked = None;
                 }
             } else {
-                pages::read_login(page, id, &mut l.want);
+                pages::read_login(page, id, &mut l.want, &l.users);
             }
         }
         let show_users = match &self.login {

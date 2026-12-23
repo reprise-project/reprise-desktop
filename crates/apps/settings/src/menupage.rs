@@ -233,9 +233,7 @@ pub fn shown_as(e: &Entry, user: &str) -> String {
 }
 
 fn user_name() -> String {
-    reprisefs::sysinfo::own_name()
-        .unwrap_or_default()
-        .to_string()
+    reprisefs::sysinfo::own_name().unwrap_or_default()
 }
 
 fn nodes(entries: &[Entry]) -> Vec<Node> {

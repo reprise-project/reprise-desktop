@@ -1315,9 +1315,10 @@ pub fn reset(l: &mut Lock) {
     l.view.model = Logon::locked(m.interface, user, m.offers_switch_user(), m.offers_power());
 }
 
-/// The user picture landed: both sides' screens show it.
-pub fn picture_read(state: &mut State) {
+/// The user's picture and name were read: both sides' screens show them.
+pub fn user_read(state: &mut State) {
     let picture = state.start_pictures.largest();
+    let name = lock::real_name();
     let mut changed = false;
     for l in [state.lock.console.as_mut(), state.lock.remote.as_mut()]
         .into_iter()
@@ -1327,6 +1328,7 @@ pub fn picture_read(state: &mut State) {
             l.view.model.users[0].picture = picture.clone();
             changed = true;
         }
+        changed |= l.view.model.rename(&name);
     }
     if changed {
         redraw(state);
@@ -2237,6 +2239,17 @@ mod tests {
         );
         assert!(m.name.is_read_only());
         assert!(m.unlocking());
+    }
+
+    #[test]
+    fn a_full_name_read_again_shows_on_the_lock() {
+        let (mut h, _theirs) = linked();
+        let l = h.state.lock.console.as_mut().unwrap();
+        assert!(l.view.model.rename("Before The Change"));
+        user_read(&mut h.state);
+        let m = &h.state.lock.console.as_ref().unwrap().view.model;
+        assert_eq!(m.users[0].real_name, lock::real_name());
+        assert_eq!(m.user(), Some(lock::current_user()));
     }
 
     #[test]
