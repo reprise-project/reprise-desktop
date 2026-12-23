@@ -49,6 +49,12 @@ props-remote-other-group = The login manager asks for the group { $group } inste
 # Under the account type of another person's account. While it is ticked nobody can log on with
 # the account, by any way; its files stay.
 props-off = S&witch this account off, so that nobody can log on with it
+# The same box while the account's password is locked and nothing more is known: a key may still open
+# the account. Clearing it unlocks the password.
+props-locked = This account's pass&word is locked (a key may still open it)
+props-password-intro-locked =
+    This account's password is locked. Setting a new one
+    also unlocks it.
 props-password-intro-off =
     This account is switched off. Setting a new password
     for it also switches it on again.
@@ -90,10 +96,13 @@ accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
 accounts-handing = Handing over the account's files...
 # A row's second line; $on is "yes" while the account has a session open, "off" when it is
-# switched off.
+# switched off, "locked" when its password is known to be locked and nothing more (a key may still
+# open it) and "none" when it opens without a password.
 accounts-caption =
     { $on ->
         [off] { $kind } - { $login } - Switched off
+        [none] { $kind } - { $login } - No password
+        [locked] { $kind } - { $login } - Password locked
         [yes] { $kind } - { $login } - Logged on
        *[no] { $kind } - { $login }
     }
@@ -221,10 +230,12 @@ account-left-files-open =
        *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
     }
 account-hand-refused = The program that changes their owner refused to run.
-# $now is "given" when the folder $home has gone to the account $to, "root" when it stopped before
-# that and root owns it.
+# $now is "whole" when the folder $home has gone to the account $to with all that is in it, "given"
+# when some of that was left, "root" when it stopped before and root owns the folder. $why names what
+# was left, each on a line of its own.
 account-not-all-given =
     { $now ->
+        [whole] The account { $login } was deleted, and its folder { $home } is { $to }'s now with all the files in it. Something outside that folder could not be done.{ $why }
         [given] The account { $login } was deleted and its folder { $home } is { $to }'s now, but not all of the files in it.{ $why }
        *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root. Make { $to } the owner of the folder and of all that is in it.{ $why }
     }
@@ -235,5 +246,6 @@ account-not-made = The account { $login } was not made.{ $why }
 # $why names the folder.
 account-home-there = The account { $login } was not made. The folder its files would go in is there already, and may hold the files of an account that was deleted. Pick another user name, or rename that folder first.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
+account-made-no-home = The account { $login } was made, but the folder for its files is missing or belongs to somebody else. Delete the account again before anybody uses it.{ $why }
 account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }
 account-made-standard = The account { $login } was made as a Standard user, because it could not be made an administrator. Change its type on the General tab of its Properties.{ $why }

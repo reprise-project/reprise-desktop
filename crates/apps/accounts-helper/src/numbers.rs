@@ -75,9 +75,10 @@ impl Numbers {
             })
     }
 
-    /// `why` after the file's name: whoever reads it has to repair the file by hand.
+    /// `why` after the file's name, a sentence of its own: whoever reads it has to repair the file by
+    /// hand.
     fn told(&self, why: &str) -> String {
-        format!("the last account number, {:?}: {why}", self.1)
+        format!("The last account number, {:?}: {why}", self.1)
     }
 
     fn keep(&self, n: u32) -> io::Result<()> {
