@@ -587,8 +587,12 @@ recording-saved = Screen recording saved
 recording-not-finished = Screen recording not finished
 recording-may-not-play = It was stopped while it closed the file and may not play.
 recording-failed = Screen recording failed
-# The recorder's exit reason on the first line; { $reason } is its last stderr line.
-recording-stopped-early = Stopped early: { $reason }
+recording-stopped-early = Screen recording stopped early
+# { $reason } is a whole sentence: the recorder's last stderr line or recording-screen-changed.
+recording-stopped-early-body =
+    { $reason }
+    Saved as { $name }.
+recording-screen-changed = The screen changed its scale or was turned.
 recording-sound-stopped = The sound stopped: { $reason }
 recording-not-started = { $program } did not start: { $error }.
 recording-wait-failed = Waiting for { $program } failed: { $error }.

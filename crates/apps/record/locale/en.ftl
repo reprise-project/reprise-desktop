@@ -17,6 +17,7 @@ no-microphone = No microphone was found.
 microphone-lost = The microphone was disconnected; the rest of the recording has only what played.
 microphone-stopped = The microphone stopped working; the rest of the recording has only what played.
 screen-changed = The screen changed size or format.
+screen-gone = The screen was disconnected or its picture ended.
 encoder-exhausted = No { $codec } encoder could code the screen.
 area-outside = The area is outside the screen.
 

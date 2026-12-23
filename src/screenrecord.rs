@@ -62,6 +62,8 @@ pub struct Recording {
     pidfd: Option<OwnedFd>,
     /// A stop was asked for: the recorder finishes its file, or was not running yet.
     stopping: bool,
+    /// The recorded screen changed under an area recording, which stopped it.
+    screen_changed: bool,
     /// The stopped recorder's [`work`] at the last look.
     work: Option<Work>,
     /// When a stopped recorder is killed however it works, see [`finish_cap`].
@@ -92,6 +94,7 @@ impl Recording {
             pid: Some(i32::MAX as u32),
             pidfd: None,
             stopping: false,
+            screen_changed: false,
             work: None,
             finish_by: None,
             killed: Arc::default(),
@@ -224,6 +227,7 @@ impl State {
             pid: None,
             pidfd: None,
             stopping: false,
+            screen_changed: false,
             work: None,
             finish_by: None,
             killed: Arc::default(),
@@ -379,11 +383,15 @@ impl State {
     /// The recorder `pid` (None: none ran) ended; a recording started since `stop_overdue`
     /// forgot it runs on.
     fn recording_ended(&mut self, pid: Option<u32>, ended: Ended) {
-        if self.recording.as_ref().is_some_and(|r| r.pid == pid) {
-            self.recording = None;
+        let mut screen_changed = false;
+        if let Some(r) = self.recording.take_if(|r| r.pid == pid) {
+            screen_changed = r.screen_changed;
             self.recording_changed();
         }
         match ended {
+            Ended::Exited { made, ok: true, .. } if screen_changed => {
+                stopped_early_notice(self, &made.path, &tr!("recording-screen-changed"))
+            }
             Ended::Exited { made, ok: true, .. } => {
                 saved_notice(self, &tr!("recording-saved"), &made.path, None)
             }
@@ -423,8 +431,7 @@ impl State {
                 ..
             } => {
                 log::warn!("screen recording ended early: {last_line}");
-                let note = tr!("recording-stopped-early", reason = last_line);
-                saved_notice(self, &tr!("recording-saved"), &made.path, Some(&note));
+                stopped_early_notice(self, &made.path, &last_line);
             }
             Ended::Exited {
                 made,
@@ -482,6 +489,9 @@ pub fn outputs_changed(state: &mut State) {
     });
     if moved {
         log::info!("the recorded area's screen changed scale or turned; stopping the recording");
+        if let Some(r) = state.recording.as_mut() {
+            r.screen_changed = true;
+        }
         state.stop_recording();
     }
 }
@@ -707,15 +717,26 @@ fn remove_later(state: &mut State, made: Made) {
     });
 }
 
-/// The notice for a recording kept at `path`, under `summary`, with a `note` below its name; the
-/// file goes in the recent files.
+/// [`file_notice`] under `summary`, with a `note` below the file's name.
 fn saved_notice(state: &mut State, summary: &str, path: &Path, note: Option<&str>) {
-    log::info!("screen recording saved to {}", path.display());
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let body = match note {
         Some(note) => format!("{name}\n{note}"),
         None => name.into_owned(),
     };
+    file_notice(state, summary, &body, path);
+}
+
+/// [`file_notice`] for a recording nobody stopped, which ended for `reason`.
+fn stopped_early_notice(state: &mut State, path: &Path, reason: &str) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let body = tr!("recording-stopped-early-body", reason = reason, name = name);
+    file_notice(state, &tr!("recording-stopped-early"), &body, path);
+}
+
+/// The notice for a recording kept at `path`, which goes in the recent files.
+fn file_notice(state: &mut State, summary: &str, body: &str, path: &Path) {
+    log::info!("screen recording saved to {}", path.display());
     let open = OwnAction::Open(path.to_path_buf());
     let folder = OwnAction::Run(reprisefs::apps::open_location_argv(path));
     let actions = vec![
@@ -727,7 +748,7 @@ fn saved_notice(state: &mut State, summary: &str, path: &Path, note: Option<&str
         ("open".to_string(), tr!("recording-action-open"), open),
         ("folder".to_string(), tr!("recording-action-folder"), folder),
     ];
-    crate::notifyview::notice_with_actions(state, Own::Recording, summary, &body, actions);
+    crate::notifyview::notice_with_actions(state, Own::Recording, summary, body, actions);
     state.record_recent(vec![path.to_path_buf()], None);
 }
 
@@ -1140,10 +1161,10 @@ mod tests {
             .get(crate::notifyview::last_own(&h.state))
             .unwrap()
             .n;
-        assert_eq!(n.summary, "Screen recording saved");
+        assert_eq!(n.summary, "Screen recording stopped early");
         assert_eq!(
             n.body,
-            "Screencast.mp4\nStopped early: The screen changed size or format."
+            "The screen changed size or format.\nSaved as Screencast.mp4."
         );
         assert!(n.actions.iter().any(|(key, _)| key == "folder"));
         std::fs::remove_dir_all(&dir).unwrap();

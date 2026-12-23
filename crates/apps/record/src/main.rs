@@ -281,7 +281,8 @@ fn outcome(
         (false, ..) | (true, false, Ok(_), _) => Err(none()),
         (true, false, Err(e), _) | (true, true, _, Err(e)) => Err(e),
         (true, true, Err(e), Ok(())) => Ok(Outcome::EndedEarly(e)),
-        (true, true, Ok(_), Ok(())) => Ok(match lost {
+        (true, true, Ok(End::StreamEnded), Ok(())) => Ok(Outcome::EndedEarly(tr!("screen-gone"))),
+        (true, true, Ok(End::Stopped), Ok(())) => Ok(match lost {
             (Some(why), _) => Outcome::SoundStopped(why),
             (None, Some(why)) => Outcome::MicrophoneStopped(why),
             (None, None) => Outcome::Saved,
@@ -1467,9 +1468,10 @@ mod tests {
             outcome(true, true, stop(), (None, None), Ok(())),
             Ok(Outcome::Saved)
         );
+        let unplugged = "The screen was disconnected or its picture ended.";
         assert_eq!(
             outcome(true, true, ended(), (None, None), Ok(())),
-            Ok(Outcome::Saved)
+            Ok(Outcome::EndedEarly(unplugged.into()))
         );
         let gone = "PipeWire ended the capture.";
         assert_eq!(
@@ -1485,7 +1487,7 @@ mod tests {
             outcome(
                 true,
                 true,
-                ended(),
+                stop(),
                 (Some(gone.into()), Some(mic.into())),
                 Ok(())
             ),
