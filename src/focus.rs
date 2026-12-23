@@ -438,6 +438,7 @@ impl State {
             if held != surface {
                 self.claim_keyboard(w);
             }
+            self.refocus_x11(w);
             if cleared {
                 self.redraw_taskbars();
             }
@@ -1483,7 +1484,7 @@ mod tests {
             assert_eq!(h.state.focused, Some(heir), "over an X11 one: {x11_heir}");
             if x11_heir {
                 // It names the window in front as its parent.
-                use x11rb::protocol::xproto::{AtomEnum, PropMode};
+                use x11rb::protocol::xproto::PropMode;
                 use x11rb::wrapper::ConnectionExt as _;
                 let xid = h.hide_x11(&x, splash);
                 let parent = [h.x11_id(heir)];
@@ -1549,6 +1550,212 @@ mod tests {
         crate::lockview::unlock(&mut h.state);
         h.dispatch();
         assert_eq!(h.state.focused, None);
+    }
+
+    use crate::harness::x11::{X11Client, x_answer, x_once};
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus};
+
+    /// `x` moves the X input focus to `window`, as XSetInputFocus does.
+    fn move_x_focus(x: &X11Client, window: u32) {
+        use x11rb::connection::Connection;
+        (x.conn())
+            .set_input_focus(InputFocus::NONE, window, x11rb::CURRENT_TIME)
+            .expect("set_input_focus");
+        x.conn().flush().expect("X flush");
+    }
+
+    fn x_focus(c: &x11rb::rust_connection::RustConnection) -> u32 {
+        let asked = c.get_input_focus().expect("get_input_focus");
+        asked.reply().expect("the X focus").focus
+    }
+
+    /// Longer than the X focus takes to go back.
+    const SETTLED_MS: u64 = 300;
+
+    #[test]
+    fn the_x_focus_goes_back_when_another_program_moves_it() {
+        let Some((mut h, x, _term, editor)) = beside_x11(true) else {
+            return;
+        };
+        let editor_xid = h.x11_id(editor);
+        let thief = h.map_x11(&x, "thief", 200, 100);
+        assert_eq!(h.state.focused, Some(editor), "it opens behind");
+        let thief_xid = h.x11_id(thief);
+        assert_eq!(x_answer(&mut h, &x, &editor_xid, x_focus), editor_xid);
+        for (to, what) in [
+            (thief_xid, "another program's window"),
+            (x11rb::NONE, "none"),
+            (x.root(), "the root window"),
+            (thief_xid, "another program's window again"),
+        ] {
+            move_x_focus(&x, to);
+            let at = x_answer(&mut h, &x, &editor_xid, x_focus);
+            assert_eq!(at, editor_xid, "after a move to {what}");
+        }
+        move_x_focus(&x, thief_xid);
+        h.hide_x11(&x, thief);
+        let at = x_answer(&mut h, &x, &editor_xid, x_focus);
+        assert_eq!(at, editor_xid, "the other program's window closed with it");
+    }
+
+    #[test]
+    fn a_program_that_takes_the_x_focus_again_each_time_is_answered_at_a_slow_rate() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::{Event, xproto};
+        const FOR: std::time::Duration = std::time::Duration::from_millis(500);
+        let Some((mut h, x, _term, _)) = beside_x11(true) else {
+            return;
+        };
+        let thief = h.map_x11(&x, "thief", 200, 100);
+        let thief = h.x11_id(thief);
+        let lost = x_once(&mut h, &x, |c| {
+            let events = xproto::ChangeWindowAttributesAux::new()
+                .event_mask(xproto::EventMask::FOCUS_CHANGE);
+            c.change_window_attributes(thief, &events).expect("events");
+            let end = std::time::Instant::now() + FOR;
+            let mut lost = 0;
+            move_x_focus(&x, thief);
+            while std::time::Instant::now() < end {
+                if let Some(Event::FocusOut(_)) = c.poll_for_event().expect("an event") {
+                    lost += 1;
+                    move_x_focus(&x, thief);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            lost
+        });
+        assert!((1..=19).contains(&lost), "{lost} times in {FOR:?}");
+    }
+
+    /// An X11 window of another program that takes the X focus only by itself.
+    fn map_asker(h: &mut crate::harness::Harness, x: &X11Client) -> WindowId {
+        use smithay::xwayland::xwm::WmInputModel;
+        let asker = h.map_x11(x, "asker", 400, 300);
+        let xid = h.x11_id(asker);
+        h.x11_only_asks_for_focus(x, xid);
+        h.until("the window's input model", |s| {
+            let x11 = s.win(asker).and_then(crate::window::Window::x11);
+            x11.is_some_and(|x| x.input_model() == WmInputModel::GloballyActive)
+        });
+        h.state.win_mut(asker).expect("the asker").x11_pid = Some(OTHER);
+        asker
+    }
+
+    #[test]
+    fn a_window_that_only_asks_for_the_x_focus_loses_it_to_no_other_program() {
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let asker = map_asker(&mut h, &x);
+        let asker_xid = h.x11_id(asker);
+        let thief = h.map_x11(&x, "thief", 200, 100);
+        let thief_xid = h.x11_id(thief);
+        h.state.focus_window(heir);
+        move_x_focus(&x, thief_xid);
+
+        h.state.focus_window(asker);
+        let none = x11rb::NONE;
+        let at = x_answer(&mut h, &x, &none, x_focus);
+        assert_eq!(at, none, "before it answers");
+        move_x_focus(&x, thief_xid);
+        let at = x_answer(&mut h, &x, &none, x_focus);
+        assert_eq!(at, none, "taken before it answers");
+        move_x_focus(&x, asker_xid);
+        h.run_for(SETTLED_MS);
+        assert_eq!(x_once(&mut h, &x, x_focus), asker_xid, "its answer");
+    }
+
+    #[test]
+    fn a_window_that_loses_the_x_focus_soon_after_taking_it_is_asked_again() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::Event;
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let asker = map_asker(&mut h, &x);
+        let asker_xid = h.x11_id(asker);
+        h.state.focus_window(heir);
+        h.run_for(SETTLED_MS);
+        let asked = |c: &x11rb::rust_connection::RustConnection| {
+            let events = std::iter::from_fn(|| c.poll_for_event().expect("an event"));
+            events.fold(false, |asked, e| {
+                asked | matches!(e, Event::ClientMessage(m) if m.window == asker_xid)
+            })
+        };
+        x_once(&mut h, &x, asked);
+        h.state.focus_window(asker);
+        assert!(x_answer(&mut h, &x, &true, asked), "asked");
+        move_x_focus(&x, asker_xid);
+        move_x_focus(&x, x11rb::NONE);
+        assert!(x_answer(&mut h, &x, &true, asked), "asked again");
+        h.run_for(SETTLED_MS);
+        assert!(!x_once(&mut h, &x, asked), "once");
+    }
+
+    #[test]
+    fn a_focused_x11_window_that_goes_is_no_longer_the_active_one() {
+        let Some((mut h, x, _term, editor)) = beside_x11(true) else {
+            return;
+        };
+        let editor_xid = h.x11_id(editor);
+        let root = x.root();
+        let active = move |c: &x11rb::rust_connection::RustConnection| {
+            let atom = c.intern_atom(false, b"_NET_ACTIVE_WINDOW");
+            let atom = atom.expect("intern_atom").reply().expect("the atom").atom;
+            let asked = c.get_property(false, root, atom, AtomEnum::WINDOW, 0, 1);
+            let reply = asked.expect("get_property").reply().expect("the property");
+            reply.value32().and_then(|mut v| v.next()).unwrap_or(0)
+        };
+        assert_eq!(x_answer(&mut h, &x, &editor_xid, active), editor_xid);
+        h.hide_x11(&x, editor);
+        h.run_for(SETTLED_MS);
+        assert_eq!(x_once(&mut h, &x, active), x11rb::NONE);
+    }
+
+    #[test]
+    fn a_program_moves_the_x_focus_among_its_own_windows() {
+        use x11rb::connection::Connection;
+        let Some((mut h, x, _term, _)) = beside_x11(false) else {
+            return;
+        };
+        let main = h.map_x11(&x, "editor", 400, 300);
+        let tools = h.map_x11(&x, "tools", 200, 100);
+        let popup = h.map_x11_override(&x, 120, 80, None);
+        let [main_xid, tools_xid, popup_xid] = [main, tools, popup].map(|w| h.x11_id(w));
+        h.state.focus_window(main);
+        for (to, picked) in [(tools_xid, main_xid), (popup_xid, popup_xid)] {
+            move_x_focus(&x, to);
+            h.run_for(SETTLED_MS);
+            assert_eq!(x_once(&mut h, &x, x_focus), to, "it stays");
+            h.state.focus_window(main);
+            h.run_for(SETTLED_MS);
+            assert_eq!(x_once(&mut h, &x, x_focus), picked, "the window picked");
+        }
+
+        // A window of another process embedded in the focused one.
+        h.state.win_mut(main).expect("the editor").x11_pid = Some(OTHER);
+        h.state.focus_window(tools);
+        h.state.focus_window(main);
+        let plug = x.conn().generate_id().expect("an X id");
+        (x.conn())
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                plug,
+                main_xid,
+                0,
+                0,
+                50,
+                50,
+                0,
+                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &Default::default(),
+            )
+            .expect("create_window");
+        x.conn().map_window(plug).expect("map_window");
+        move_x_focus(&x, plug);
+        h.run_for(SETTLED_MS);
+        assert_eq!(x_once(&mut h, &x, x_focus), plug, "it stays");
     }
 
     #[test]

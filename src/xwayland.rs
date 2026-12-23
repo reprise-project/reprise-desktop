@@ -844,17 +844,43 @@ impl State {
         {
             log::debug!("x11 raise: {e}");
         }
+        if let Some(focus) = self.x11_focus(x) {
+            self.xwayland.send(helper::Req::Focus(focus));
+        }
+    }
+
+    /// Focused `w` was picked again: an X11 window whose X input focus went elsewhere gets it back.
+    pub fn refocus_x11(&mut self, w: WindowId) {
+        let x = self.win(w).and_then(crate::window::Window::x11);
+        if let Some(focus) = x.and_then(|x| self.x11_focus(x)) {
+            self.xwayland.send(helper::Req::Refocus(focus));
+        }
+    }
+
+    /// Focused `w` goes: were it an X11 window, its X window is not to be given the X input focus
+    /// again.
+    pub(crate) fn x11_focus_gone(&self, w: WindowId) {
+        if let Some(x) = self.win(w).and_then(crate::window::Window::x11) {
+            self.xwayland.send(helper::Req::Unfocus(x.window_id()));
+        }
+    }
+
+    fn x11_focus(&self, x: &X11Surface) -> Option<helper::Focus> {
         let (input, take) = match x.input_model() {
-            WmInputModel::None => return,
+            WmInputModel::None => return None,
             WmInputModel::Passive => (true, false),
             WmInputModel::LocallyActive => (true, true),
             WmInputModel::GloballyActive => (false, true),
         };
-        self.xwayland.send(helper::Req::Focus {
+        let win = self.window_for_x11(x).and_then(|w| self.win(w));
+        Some(helper::Focus {
             window: x.window_id(),
             input,
             take,
-        });
+            pid: win
+                .and_then(|w| w.x11_pid)
+                .and_then(|p| u32::try_from(p).ok()),
+        })
     }
 
     /// Write the window's maximized and fullscreen state and its desktop back to its X11

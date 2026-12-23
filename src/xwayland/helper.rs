@@ -1,4 +1,4 @@
-//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It moves the X input focus, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary screen, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
+//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It gives the X input focus to the window Reprise focuses and keeps it with that window's program, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary screen, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
 //!
 //! A third connection, on a thread of its own, takes the census an X11 file copy or drag may lose its sandbox mark by (`census`), so no queue of icon reads stands before it.
 
@@ -15,6 +15,7 @@ use super::startup;
 use x11rb::{
     CURRENT_TIME, NONE,
     connection::{Connection, RequestConnection},
+    errors::ConnectionError,
     protocol::{
         Event,
         randr::{self, ConnectionExt as _},
@@ -22,21 +23,33 @@ use x11rb::{
         xkb::{self, ConnectionExt as _},
         xproto::{
             AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt,
-            CreateWindowAux, EventMask, GrabMode, GrabStatus, InputFocus, PropMode, WindowClass,
+            CreateWindowAux, EventMask, GrabMode, GrabStatus, InputFocus, NotifyDetail, NotifyMode,
+            PropMode, WindowClass,
         },
     },
     rust_connection::{DefaultStream, RustConnection},
     wrapper::ConnectionExt as _,
 };
 
+/// An X11 window Reprise focuses, by its ICCCM input model: it gets the X input focus (`input`),
+/// is offered `WM_TAKE_FOCUS` (`take`), or both. `pid` is its program's process by X-Resource.
+#[derive(Clone, Copy, Debug)]
+pub struct Focus {
+    pub window: u32,
+    pub input: bool,
+    pub take: bool,
+    pub pid: Option<u32>,
+}
+
 pub enum Req {
-    /// Give `window` the X input focus (`input`) and offer `WM_TAKE_FOCUS` (`take`), per its ICCCM input model.
-    Focus {
-        window: u32,
-        input: bool,
-        take: bool,
-    },
+    Focus(Focus),
+    /// The user picked the focused window again: it gets the X input focus unless that is in it or
+    /// in a pop-up of its program.
+    Refocus(Focus),
     Unfocus(u32),
+    /// The X input focus moved (the event thread's): it goes back to the focused window unless
+    /// that window's program has it ([`FocusKeeper`]).
+    FocusMoved,
     Icon(u32),
     Property(u32, u32),
     DragActions,
@@ -97,6 +110,19 @@ const RECOUNT_GAP: Duration = Duration::from_millis(250);
 /// Bells closer together than this after a passed-on one are dropped, so a program ringing in a
 /// loop wakes the compositor five times a second at most.
 const BELL_GAP: Duration = Duration::from_millis(200);
+
+/// How long after the X input focus moved to look where it went: one look answers a burst of events.
+const FOCUS_BATCH: Duration = Duration::from_millis(2);
+
+/// So many looks within [`FOCUS_LOOKS_IN`] come that soon; further ones are [`FOCUS_GAP`] apart, so
+/// a program that takes the focus again each time costs little.
+const FOCUS_LOOKS: usize = 8;
+const FOCUS_LOOKS_IN: Duration = Duration::from_secs(1);
+const FOCUS_GAP: Duration = Duration::from_millis(50);
+
+/// How long a window that takes the focus only by itself has to answer `WM_TAKE_FOCUS`, while
+/// nobody has the focus.
+const FOCUS_ANSWER: Duration = Duration::from_secs(1);
 
 /// A one-axis maximize request this soon after one naming the other axis is the same request.
 const AXIS_PAIR_GAP: Duration = Duration::from_millis(100);
@@ -200,7 +226,8 @@ fn run(
     }
     // Destroyed toplevels for the count, and the `_NET_WM_STATE` requests programs send the root;
     // `PROPERTY_CHANGE` is the mask startup messages are sent under.
-    let mask = EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE;
+    let mask =
+        EventMask::SUBSTRUCTURE_NOTIFY | EventMask::PROPERTY_CHANGE | EventMask::FOCUS_CHANGE;
     let events = ChangeWindowAttributesAux::new().event_mask(mask);
     conn.change_window_attributes(root, &events)?.check()?;
     #[cfg(test)]
@@ -224,10 +251,14 @@ fn run(
             .name("x11-events".into())
             .spawn(move || read_events(&conn, root, axes, started, &back, &recount))?;
     }
-    let wm_protocols = atom(b"WM_PROTOCOLS")?;
-    let wm_take_focus = atom(b"WM_TAKE_FOCUS")?;
+    let keeper = FocusKeeper {
+        conn: &conn,
+        root,
+        wm_protocols: atom(b"WM_PROTOCOLS")?,
+        wm_take_focus: atom(b"WM_TAKE_FOCUS")?,
+        net_active_window: atom(b"_NET_ACTIVE_WINDOW")?,
+    };
     let net_wm_icon = atom(b"_NET_WM_ICON")?;
-    let net_active_window = atom(b"_NET_ACTIVE_WINDOW")?;
     let xdnd_selection = atom(b"XdndSelection")?;
     let xdnd_action_list = atom(b"XdndActionList")?;
     let xdnd_actions = [
@@ -235,18 +266,11 @@ fn run(
         (atom(b"XdndActionMove")?, DndAction::Move),
         (atom(b"XdndActionAsk")?, DndAction::Ask),
     ];
-    // EWMH's record of the active window, which Smithay only clears on a focus change it sees as one to nothing.
-    let set_active = |window: u32| {
-        conn.change_property32(
-            PropMode::REPLACE,
-            root,
-            net_active_window,
-            AtomEnum::WINDOW,
-            &[window],
-        )
-        .map(drop)
-    };
-    let mut focused = None;
+    let mut focused: Option<Focus> = None;
+    // When `focused` was last given the focus, and when to look where it went since: after it moved,
+    // and once more where no event may tell.
+    let (mut given, mut look_at, mut later_at) = (Instant::now(), None, None);
+    let mut looks = Looks::default();
     // The `Xft.dpi` value the resources had before the first `Req::Dpi(Some)` wrote one.
     let mut user_dpi: Option<Option<String>> = None;
     let wm_window = conn
@@ -292,7 +316,23 @@ fn run(
     let mut primary: Option<String> = None;
     let (mut counted, mut every) = (Instant::now(), COUNT_EVERY);
     loop {
-        let req = match rx.recv_timeout(every.saturating_sub(counted.elapsed())) {
+        let now = Instant::now();
+        let due = |at: &mut Option<Instant>| at.take_if(|at| *at <= now).is_some();
+        if due(&mut look_at) | due(&mut later_at)
+            && let Some(f) = focused
+        {
+            looks.note(now);
+            match keeper.keep(f, Pick::Kept(given))? {
+                Held::Yes => {}
+                Held::No => given = Instant::now(),
+                Held::Awaited => later_at = Some(given + FOCUS_ANSWER),
+            }
+        }
+        let mut wait = every.saturating_sub(counted.elapsed());
+        if let Some(at) = look_at.into_iter().chain(later_at).min() {
+            wait = wait.min(at.saturating_duration_since(Instant::now()));
+        }
+        let req = match rx.recv_timeout(wait) {
             Ok(req) => Some(req),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
@@ -322,33 +362,31 @@ fn run(
             continue;
         };
         match req {
-            Req::Focus {
-                window,
-                input,
-                take,
-            } => {
-                if input {
-                    conn.set_input_focus(InputFocus::NONE, window, CURRENT_TIME)?;
-                }
-                if take {
-                    let event = ClientMessageEvent::new(
-                        32,
-                        window,
-                        wm_protocols,
-                        [wm_take_focus, CURRENT_TIME, 0, 0, 0],
-                    );
-                    conn.send_event(false, window, EventMask::NO_EVENT, event)?;
-                }
-                set_active(window)?;
+            Req::Focus(f) => {
+                keeper.give(f)?;
                 conn.flush()?;
-                focused = Some(window);
+                (focused, given) = (Some(f), Instant::now());
+                // No event tells of a window that could not take it yet.
+                later_at = Some(given + FOCUS_GAP);
+            }
+            Req::Refocus(f) => {
+                if keeper.keep(f, Pick::Again)? == Held::No {
+                    given = Instant::now();
+                }
+                focused = Some(f);
             }
             Req::Unfocus(window) => {
-                if focused == Some(window) {
+                if focused.is_some_and(|f| f.window == window) {
                     conn.set_input_focus(InputFocus::NONE, NONE, CURRENT_TIME)?;
-                    set_active(NONE)?;
+                    keeper.set_active(NONE)?;
                     conn.flush()?;
-                    focused = None;
+                    (focused, look_at, later_at) = (None, None, None);
+                }
+            }
+            Req::FocusMoved => {
+                if focused.is_some() {
+                    let next = looks.next(Instant::now());
+                    look_at = Some(look_at.map_or(next, |at| at.min(next)));
                 }
             }
             // The drag's source owns `XdndSelection`. A source that lists no actions, or is gone, answers with none.
@@ -482,6 +520,179 @@ fn run(
     }
 }
 
+/// The last looks at where the X input focus went, oldest first, [`FOCUS_LOOKS`] at most.
+#[derive(Default)]
+struct Looks(std::collections::VecDeque<Instant>);
+
+impl Looks {
+    fn note(&mut self, at: Instant) {
+        if self.0.len() == FOCUS_LOOKS {
+            self.0.pop_front();
+        }
+        self.0.push_back(at);
+    }
+
+    /// When to look after the focus moved at `now`.
+    fn next(&self, now: Instant) -> Instant {
+        let soon = now + FOCUS_BATCH;
+        let oldest = self.0.front().filter(|_| self.0.len() == FOCUS_LOOKS);
+        match (oldest, self.0.back()) {
+            (Some(&oldest), Some(&last)) if now.duration_since(oldest) < FOCUS_LOOKS_IN => {
+                soon.max(last + FOCUS_GAP)
+            }
+            _ => soon,
+        }
+    }
+}
+
+/// Why [`FocusKeeper::keep`] looks at the X input focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    /// It moved with the focused window's active caption where it was; it was given at this time.
+    Kept(Instant),
+    /// The user picked the focused window again.
+    Again,
+}
+
+/// Whether the X input focus is where the focused window's program may have it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Yes,
+    No,
+    /// Nobody has it, and the window was asked to take it less than [`FOCUS_ANSWER`] ago.
+    Awaited,
+}
+
+/// Keeps the X input focus with the program of the window Reprise focuses. X11 lets any program
+/// move it; a program may move it among its own windows and into one embedded in the focused one.
+struct FocusKeeper<'a> {
+    conn: &'a RustConnection,
+    root: u32,
+    wm_protocols: u32,
+    wm_take_focus: u32,
+    net_active_window: u32,
+}
+
+impl FocusKeeper<'_> {
+    /// Hears the focus leave `window`. One gone by now answers with an error event, which nothing
+    /// waits for, as for the requests in [`Self::give`].
+    fn watch(&self, window: u32) -> Result<(), ConnectionError> {
+        let events = ChangeWindowAttributesAux::new().event_mask(EventMask::FOCUS_CHANGE);
+        self.conn
+            .change_window_attributes(window, &events)
+            .map(drop)
+    }
+
+    /// EWMH's record of the active window, which Smithay only clears on a focus change it sees as
+    /// one to nothing.
+    fn set_active(&self, window: u32) -> Result<(), ConnectionError> {
+        self.conn
+            .change_property32(
+                PropMode::REPLACE,
+                self.root,
+                self.net_active_window,
+                AtomEnum::WINDOW,
+                &[window],
+            )
+            .map(drop)
+    }
+
+    /// Gives `f` the focus, or offers it: another program's window that has it meanwhile loses it
+    /// first, so the keys go nowhere until `f` answers.
+    fn give(&self, f: Focus) -> Result<(), ConnectionError> {
+        self.watch(f.window)?;
+        let to = if f.input {
+            Some(f.window)
+        } else {
+            let at = self.focus_at().filter(|&at| !self.is_nobody(at));
+            at.filter(|&at| self.is_another(f, at)).map(|_| NONE)
+        };
+        if let Some(to) = to {
+            self.conn
+                .set_input_focus(InputFocus::NONE, to, CURRENT_TIME)?;
+        }
+        if f.take {
+            let event = ClientMessageEvent::new(
+                32,
+                f.window,
+                self.wm_protocols,
+                [self.wm_take_focus, CURRENT_TIME, 0, 0, 0],
+            );
+            self.conn
+                .send_event(false, f.window, EventMask::NO_EVENT, event)?;
+        }
+        self.set_active(f.window)
+    }
+
+    /// Gives `f` the focus again when it is not held; how it was. The server grab keeps a program
+    /// from moving the focus between the look and the give.
+    fn keep(&self, f: Focus, pick: Pick) -> Result<Held, ConnectionError> {
+        self.conn.grab_server()?;
+        let held = self.held(f, pick);
+        let given = match held {
+            Held::No => self.give(f),
+            Held::Yes | Held::Awaited => Ok(()),
+        };
+        self.conn.ungrab_server()?;
+        self.conn.flush()?;
+        given.map(|()| held)
+    }
+
+    /// Looks where the focus is, and watches the window that has it.
+    fn held(&self, f: Focus, pick: Pick) -> Held {
+        let Some(at) = self.focus_at() else {
+            return Held::Yes;
+        };
+        if self.is_nobody(at) {
+            let asked = |given: Instant| !f.input && given.elapsed() < FOCUS_ANSWER;
+            return match pick {
+                Pick::Kept(given) if asked(given) => Held::Awaited,
+                _ => Held::No,
+            };
+        }
+        let _ = self.watch(at);
+        let top = || top_of(self.conn, self.root, at);
+        let own = !self.is_another(f, at)
+            && (pick != Pick::Again || self.is_within(f, at) || self.is_popup(top()));
+        if own { Held::Yes } else { Held::No }
+    }
+
+    fn focus_at(&self) -> Option<u32> {
+        let reply = self.conn.get_input_focus().ok()?.reply().ok()?;
+        Some(reply.focus)
+    }
+
+    fn is_nobody(&self, at: u32) -> bool {
+        [NONE, InputFocus::POINTER_ROOT.into(), self.root].contains(&at)
+    }
+
+    /// Whether `at` is neither in `f` nor its program's.
+    fn is_another(&self, f: Focus, at: u32) -> bool {
+        at != f.window && !self.is_program_of(f, at) && !self.is_within(f, at)
+    }
+
+    /// Whether `at` is `f` or a window in it, also another program's.
+    fn is_within(&self, f: Focus, at: u32) -> bool {
+        let top = |w| top_of(self.conn, self.root, w);
+        at == f.window || top(at) == top(f.window)
+    }
+
+    /// Whether the program of `f` made `window`: by process, or by connection where X-Resource
+    /// named none.
+    fn is_program_of(&self, f: Focus, window: u32) -> bool {
+        let base = |w: u32| w & !self.conn.setup().resource_id_mask;
+        match f.pid {
+            Some(pid) => client_pid(self.conn, window) == Some(pid),
+            None => base(window) == base(f.window),
+        }
+    }
+
+    fn is_popup(&self, window: u32) -> bool {
+        let reply = (self.conn.get_window_attributes(window).ok()).and_then(|c| c.reply().ok());
+        reply.is_some_and(|a| a.override_redirect)
+    }
+}
+
 /// Asks RandR for output and screen changes on `root`; whether the server speaks RandR 1.3, which
 /// has the primary output.
 fn listen_for_outputs(conn: &RustConnection, root: u32) -> bool {
@@ -594,9 +805,10 @@ fn listen_for_bells(conn: &RustConnection) {
 
 /// The connection's events until it closes: each bell goes back as [`Back::Bell`], at most one
 /// per [`BELL_GAP`], a child of the root destroyed asks a count (`recount`), a maximize
-/// request naming one axis goes back as [`Back::Maximize`], and a startup message (`started`: the
-/// types of its first and its other pieces) as [`Back::Started`]. Errors for requests nobody waits
-/// on (a focus on a window that just unmapped) arrive here too and are dropped.
+/// request naming one axis goes back as [`Back::Maximize`], a startup message (`started`: the
+/// types of its first and its other pieces) as [`Back::Started`], and the focus moving asks where
+/// it went (`recount`). Errors for requests nobody waits on (a focus on a window that just
+/// unmapped) arrive here too and are dropped.
 fn read_events(
     conn: &RustConnection,
     root: u32,
@@ -620,6 +832,15 @@ fn read_events(
             Event::XkbBellNotify(bell) => bell,
             Event::DestroyNotify(d) if d.event == root => {
                 if recount.send(Req::Recount).is_err() {
+                    return;
+                }
+                continue;
+            }
+            Event::FocusIn(e) | Event::FocusOut(e)
+                if e.detail != NotifyDetail::POINTER
+                    && !matches!(e.mode, NotifyMode::GRAB | NotifyMode::UNGRAB) =>
+            {
+                if recount.send(Req::FocusMoved).is_err() {
                     return;
                 }
                 continue;
@@ -800,6 +1021,22 @@ mod tests {
         let mut v = vec![w, h];
         v.extend(std::iter::repeat_n(argb, (w * h) as usize));
         v
+    }
+
+    #[test]
+    fn the_focus_is_looked_at_soon_a_few_times_a_second_and_then_slowly() {
+        let (mut looks, t) = (Looks::default(), Instant::now());
+        for _ in 0..FOCUS_LOOKS {
+            assert_eq!(looks.next(t), t + FOCUS_BATCH);
+            looks.note(t);
+        }
+        assert_eq!(looks.next(t), t + FOCUS_GAP);
+        looks.note(t + FOCUS_GAP);
+        let later = t + FOCUS_GAP * 3;
+        assert_eq!(looks.next(later), later + FOCUS_BATCH, "the gap has passed");
+        assert_eq!(looks.next(t + FOCUS_GAP), t + FOCUS_GAP * 2);
+        let calm = t + FOCUS_LOOKS_IN;
+        assert_eq!(looks.next(calm), calm + FOCUS_BATCH);
     }
 
     #[test]
