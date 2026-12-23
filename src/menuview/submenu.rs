@@ -355,7 +355,7 @@ impl State {
             tips.push(None);
         }
         let names: Vec<String> = recent.iter().map(name).collect();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let dirs = self.recent.user_dirs().clone();
         for (file, shown) in recent.iter().zip(&names) {
             // A theme without the type's icon (Adwaita has no application-pdf) shows the generic.
             let looks = [
@@ -364,9 +364,7 @@ impl State {
             ];
             let art = self.menu_icon_first(items.len(), looks, px, &mut icons);
             let twin = names.iter().filter(|n| *n == shown).count() > 1;
-            let folder = (file.parent())
-                .filter(|_| twin)
-                .map(|d| crate::search::tilde(d, home.as_deref()));
+            let folder = (file.parent()).filter(|_| twin).map(|d| dirs.shown(d));
             items.push(MenuItem::entry(shown.clone()).icon(art).detail(folder));
             paths.push(Some(file.clone()));
             tips.push(None);

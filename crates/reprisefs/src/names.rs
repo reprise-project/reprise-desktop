@@ -207,15 +207,6 @@ pub fn shown_line(text: &str, max: usize) -> String {
 
 pub use reprisekit::text::invisible;
 
-/// `path` with `home` written `~`.
-pub fn tilde(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
-}
-
 pub fn new_folder_name(existing: &[String]) -> String {
     unique_name("New Folder", existing)
 }

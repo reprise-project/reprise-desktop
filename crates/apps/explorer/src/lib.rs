@@ -3201,6 +3201,8 @@ impl Explorer {
             .drawing(drawn)
             .unread();
         self.sv.hot = None;
+        // Thousands of hits share a few folders.
+        let mut folders: HashMap<&Path, String> = HashMap::new();
         let entries = items
             .iter()
             .enumerate()
@@ -3234,7 +3236,10 @@ impl Explorer {
                         Some(t) => t.original.parent(),
                         None => it.path.parent().filter(|_| searched),
                     }
-                    .map(|d| d.display().to_string())
+                    .map(|d| {
+                        let shown = folders.entry(d).or_insert_with(|| place::shown(d));
+                        shown.clone()
+                    })
                     .unwrap_or_default(),
                     deleted: it
                         .trashed

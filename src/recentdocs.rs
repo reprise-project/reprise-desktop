@@ -4,6 +4,7 @@
 
 use crate::mutex::lock;
 use reprisefs::apps::AppEntry;
+use reprisefs::places::UserDirs;
 use reprisefs::recent::{Bookmark, RecentFiles};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -56,6 +57,8 @@ pub struct RecentDocs {
     /// The document folders with their icon names as the last check read them from
     /// `user-dirs.dirs`, whether or not they exist.
     dirs: Vec<(PathBuf, &'static str)>,
+    /// `user-dirs.dirs` as the last check read it, not read before one landed.
+    user_dirs: UserDirs,
     /// Wakes for `user-dirs.dirs`, the document folders and the files open lists show
     /// (`recentwatch`).
     pub(crate) folder_watch: Option<crate::dirwatch::DirWatch>,
@@ -83,6 +86,7 @@ impl RecentDocs {
             recheck: false,
             retry_armed: false,
             dirs: Vec::new(),
+            user_dirs: UserDirs::default(),
             folder_watch: None,
             xbel_watch: Default::default(),
         }
@@ -129,6 +133,12 @@ impl RecentDocs {
     /// The document folders the last check read, found or not.
     pub fn document_dir_paths(&self) -> Vec<PathBuf> {
         self.dirs.iter().map(|(d, _)| d.clone()).collect()
+    }
+
+    /// The user's folders for the names a list writes them by ([`UserDirs::shown`]): the loop never
+    /// reads them itself, as the home folder may be on a mount that does not answer.
+    pub fn user_dirs(&self) -> &UserDirs {
+        &self.user_dirs
     }
 
     /// Whether `path` is one of the document folders, found or not.
@@ -365,10 +375,12 @@ impl State {
                 mounts: &mounts,
                 stat: |p| std::fs::metadata(p),
             };
-            let (dirs, asked) =
-                check_with_dirs(paths, &probe, reprisefs::places::document_dir_paths);
+            let user_dirs = UserDirs::read();
+            let (dirs, asked) = check_with_dirs(paths, &probe, || user_dirs.document_dirs());
             Box::new(move |s: &mut State| {
-                s.recent.land_check(id, dirs, asked);
+                if s.recent.land_check(id, dirs, asked) {
+                    s.recent.user_dirs = user_dirs;
+                }
                 if std::mem::take(&mut s.recent.recheck) {
                     s.check_recent();
                 }

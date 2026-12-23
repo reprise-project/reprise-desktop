@@ -8,6 +8,7 @@ use super::spool;
 use reprisebus::instance::Handoff;
 use reprisebus::notify::{self, Balloon};
 use reprisefs::filechild::{self, Answer, Filter, Input, Kind, Pattern};
+use reprisefs::places::UserDirs;
 use reprisekit::controls::printdlg::Range;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
@@ -208,7 +209,12 @@ pub fn follow_saved(app: &str, name: &str, path: &Path) {
     let body = tr!(
         "print-pdf-saved",
         name = name,
-        path = path.display().to_string()
+        file = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        folder = UserDirs::read().shown(path.parent().unwrap_or(path))
     );
     let summary = tr!("print-pdf-saved-title");
     let b = Balloon {

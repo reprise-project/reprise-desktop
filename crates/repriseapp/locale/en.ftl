@@ -122,8 +122,8 @@ print-pdf-dialog-failed = The Save dialog closed unexpectedly, so no PDF was wri
 # The name the Save dialog offers when the document printed is itself a PDF; name is its name without ".pdf".
 print-pdf-printed-name = { $name } (printed)
 print-pdf-saved-title = Document saved as PDF
-# name is the document's title, path where its PDF was written.
-print-pdf-saved = { $name } was saved as { $path }.
+# name is the document's title, file the PDF's name and folder where it was written.
+print-pdf-saved = { $name } was saved as { $file } in { $folder }.
 print-pdf-open = Open
 print-pdf-show-in-folder = Show in Folder
 # pages lists the page numbers as the Print dialog's Pages box takes them ("2, 5-7"); count is how many; more is how many of them pages leaves out.

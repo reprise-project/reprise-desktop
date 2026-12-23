@@ -935,7 +935,10 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
     assert_eq!(files.count_text(), "2 Files, 0 Folders");
     assert_eq!(files.type_text(), format!("All of type {}", a.type_name));
     let loc = base.to_string_lossy();
-    assert_eq!(files.location_text(), format!("All in {loc}"));
+    assert_eq!(
+        files.location_text(crate::netshare::shown_path),
+        format!("All in {loc}")
+    );
     assert_eq!((files.read_only, files.hidden), (Some(false), Some(false)));
 
     let reports = glance(&base.join("Reports"), "Reports", &[]).unwrap();
@@ -956,7 +959,7 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
 
     let x = inspect(&base.join("Reports/x.txt"), "x", &[]).unwrap();
     assert_eq!(
-        glance_set(&[a.clone(), x]).location_text(),
+        glance_set(&[a.clone(), x]).location_text(crate::netshare::shown_path),
         "Various Folders"
     );
 

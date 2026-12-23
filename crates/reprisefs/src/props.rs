@@ -205,9 +205,10 @@ impl SetInfo {
         }
     }
 
-    pub fn location_text(&self) -> String {
+    /// Where the items are, the folder they share as `shown` writes it.
+    pub fn location_text(&self, shown: impl Fn(&Path) -> String) -> String {
         match &self.location {
-            Some(dir) => tr!("props-all-in", dir = dir.as_str()),
+            Some(dir) => tr!("props-all-in", dir = shown(Path::new(dir))),
             None => tr!("props-various-folders"),
         }
     }

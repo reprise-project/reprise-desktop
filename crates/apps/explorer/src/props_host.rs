@@ -509,7 +509,7 @@ impl Explorer {
     ) -> Props {
         let mut info = g.info.clone();
         let is_12h = reprisefs::locale::is_12h();
-        let mut facts = bin_facts(&info, it.trashed.as_deref(), is_12h, &self.shares.shares);
+        let mut facts = bin_facts(&info, it.trashed.as_deref(), is_12h);
         // A bin file takes the type its listing read off its original name (`listing::read_bin`).
         let by_record = it.trashed.is_some() && !it.is_link && it.shortcut.is_none();
         let retyped;

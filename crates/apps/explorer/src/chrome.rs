@@ -573,7 +573,7 @@ impl Explorer {
     pub(crate) fn hit_folder(&self, it: &Item) -> Option<String> {
         self.search.shown()?;
         let dir = it.path.parent()?;
-        Some(tr!("status-in-folder", dir = dir.display().to_string()))
+        Some(tr!("status-in-folder", dir = crate::place::shown(dir)))
     }
 
     /// Where the shortcut at `path` points, for the status bar, read on a listing thread. While a

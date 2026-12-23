@@ -40,7 +40,7 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
         type_name: info.type_name.clone(),
         opens_with: info.opens_with.clone(),
         description: info.description.clone(),
-        location: info.location.clone(),
+        location: crate::place::shown(Path::new(&info.location)),
         size: total(format_size(info.size)),
         on_disk: total(format_size(info.on_disk)),
         contains: match info.contains {
@@ -182,7 +182,7 @@ pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
         has_dir: set.has_dir,
         count: total(set.count_text()),
         type_text: set.type_text(),
-        location: set.location_text(),
+        location: set.location_text(crate::place::shown),
         size: total(at_least_size(format_size(set.size), set.partial)),
         on_disk: total(at_least_size(format_size(set.on_disk), set.partial)),
         read_only: filesheet::shared_state(set.read_only),
@@ -250,17 +250,12 @@ pub struct Props {
     pub(crate) opened: u64,
 }
 
-pub fn bin_facts(
-    info: &FileInfo,
-    t: Option<&Trashed>,
-    is_12h: bool,
-    shares: &[reprisefs::netshare::Share],
-) -> filesheet::BinFacts {
+pub fn bin_facts(info: &FileInfo, t: Option<&Trashed>, is_12h: bool) -> filesheet::BinFacts {
     filesheet::BinFacts {
         type_name: info.type_name.clone(),
         origin: t
             .and_then(|t| t.original.parent())
-            .map(|d| crate::place::Place::from_path(d).title_in(shares))
+            .map(crate::place::shown)
             .unwrap_or_default(),
         size: bin_size(info),
         deleted: t.and_then(|t| t.deleted).map(|s| format_time(s, is_12h)),
