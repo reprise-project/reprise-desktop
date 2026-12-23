@@ -61,7 +61,8 @@ pub(crate) mod row {
     pub const TWO_PAGES: usize = 15;
     pub const ROTATE_LEFT: usize = 16;
     pub const ROTATE_RIGHT: usize = 17;
-    pub const STATUS_BAR: usize = 19;
+    pub const FULL_SCREEN: usize = 19;
+    pub const STATUS_BAR: usize = 20;
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
     pub const MENU_BAR: usize = 0;
 }
@@ -126,6 +127,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                     (title::VIEW, row::ROTATE_RIGHT),
                 ),
                 MenuItem::Separator,
+                mi(&tr!("menu-full-screen"), Some("F11")),
                 mi(&tr!("menu-status-bar"), None).checked(true),
             ],
         ),
@@ -199,6 +201,7 @@ impl Viewer {
             (title::VIEW, row::TWO_PAGES) => self.toggle_spread(ctx),
             (title::VIEW, row::ROTATE_LEFT) => self.rotate(false, ctx),
             (title::VIEW, row::ROTATE_RIGHT) => self.rotate(true, ctx),
+            (title::VIEW, row::FULL_SCREEN) => return self.full_screen(true),
             (title::VIEW, row::STATUS_BAR) => self.status_bar = !self.status_bar,
             (title::HELP, row::ABOUT) => {
                 (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
@@ -243,6 +246,7 @@ impl Viewer {
             (title::VIEW, row::TWO_PAGES, shown),
             (title::VIEW, row::ROTATE_LEFT, shown),
             (title::VIEW, row::ROTATE_RIGHT, shown),
+            (title::VIEW, row::FULL_SCREEN, shown),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {

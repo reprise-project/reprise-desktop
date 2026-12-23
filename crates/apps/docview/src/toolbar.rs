@@ -179,7 +179,7 @@ impl Viewer {
     /// The toolbar's place under the menu bar, the page field among its buttons; none where the
     /// command bar stands in for it.
     pub(crate) fn chrome(&self, ctx: &Ctx) -> Option<Chrome> {
-        if repriseapp::cmdbar::shown(&ctx.theme) {
+        if self.full || repriseapp::cmdbar::shown(&ctx.theme) {
             return None;
         }
         let cm = ctx.theme.controls();

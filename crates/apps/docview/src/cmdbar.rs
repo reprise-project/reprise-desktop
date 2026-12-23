@@ -100,6 +100,7 @@ const COMMANDS: [Command; 6] = [
             Some((title::VIEW, row::ROTATE_LEFT)),
             Some((title::VIEW, row::ROTATE_RIGHT)),
             None,
+            Some((title::VIEW, row::FULL_SCREEN)),
             Some((title::VIEW, row::STATUS_BAR)),
         ],
     ),
@@ -109,12 +110,12 @@ impl Viewer {
     /// The menu bar shows: always in a look without a command bar, else while
     /// [`repriseapp::cmdbar::menu_shown`] shows it.
     pub(crate) fn menu_shown(&self, ctx: &Ctx) -> bool {
-        repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
+        !self.full && repriseapp::cmdbar::menu_shown(&ctx.theme, &self.bar, self.menu_kept)
     }
 
     /// The bar's place under the menu bar, in a look that draws one, with room for the page field.
     pub(crate) fn cmdbar_layout(&self, ctx: &Ctx) -> Option<commandbar::Layout> {
-        if !repriseapp::cmdbar::shown(&ctx.theme) {
+        if self.full || !repriseapp::cmdbar::shown(&ctx.theme) {
             return None;
         }
         let cm = ctx.theme.controls();

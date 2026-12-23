@@ -1416,6 +1416,72 @@ fn a_drawn_window_settles_with_every_page_in_view_drawn() {
 }
 
 #[test]
+fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
+    use reprisekit::interfaces::theme_for;
+    for look in [Interface::Classic, Interface::Glass] {
+        let mut v = opened(fixture::pages(&[(612, 792), (612, 792), (800, 300)]));
+        let mut ctx = test_ctx();
+        ctx.theme = theme_for(look);
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, u32::from(b'2'), true, &mut ctx);
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+        settle(&mut v, &mut ctx, 1);
+        let (zoom, top) = (v.zoom, v.pages.top);
+        let windowed = ctx.size;
+        let r = key(&mut v, keysym::F11, false, &mut ctx);
+        assert_eq!(r.fullscreen, Some(true));
+        ctx.size = (800, 600);
+        // The page's rect on the screen: white in it, black round it.
+        let page = |v: &mut Viewer, ctx: &mut Ctx, s: i32| {
+            let c = settle(v, ctx, s);
+            let (w, h) = (800 * s as usize, 600 * s as usize);
+            let white = |x: usize, y: usize| c.pixels[y * w + x] == 0xffff_ffff;
+            assert_eq!(c.pixels[0], 0xff00_0000, "{look:?}");
+            let across = (0..w).filter(|&x| white(x, h / 2)).count();
+            let down = (0..h).filter(|&y| white(w / 2, y)).count();
+            (across, down)
+        };
+        assert_eq!(v.current, 1);
+        assert_eq!(page(&mut v, &mut ctx, 1), (464, 600));
+        assert_eq!(page(&mut v, &mut ctx, 2), (927, 1200));
+        key(&mut v, keysym::PAGE_DOWN, false, &mut ctx);
+        assert_eq!(v.current, 2);
+        assert_eq!(page(&mut v, &mut ctx, 1), (800, 300));
+        let r = key(&mut v, keysym::SPACE, false, &mut ctx);
+        assert!(!r.redraw, "it stays on the last page");
+        for sym in [keysym::LEFT, keysym::PAGE_UP] {
+            key(&mut v, sym, false, &mut ctx);
+        }
+        assert_eq!(v.current, 0);
+        key(&mut v, u32::from(b'f'), true, &mut ctx);
+        assert!(
+            v.find.is_none(),
+            "the rows with no place on the screen rest"
+        );
+        pointer(
+            &mut v,
+            PointerInput::Press {
+                x: 5,
+                y: 5,
+                button: repriseapp::BTN_LEFT,
+                time: 0,
+                mods: Mods::default(),
+            },
+            &mut ctx,
+        );
+        assert_eq!(v.current, 1, "a click goes on");
+        let r = key(&mut v, keysym::ESCAPE, false, &mut ctx);
+        assert_eq!(r.fullscreen, Some(false));
+        ctx.size = windowed;
+        settle(&mut v, &mut ctx, 1);
+        assert_eq!((v.current, v.zoom, v.pages.top), (1, zoom, top));
+    }
+    let mut v = unopened();
+    let r = key(&mut v, keysym::F11, false, &mut test_ctx());
+    assert_eq!(r.fullscreen, None, "with no document");
+}
+
+#[test]
 fn the_keys_and_the_page_field_go_from_page_to_page() {
     let mut v = opened(fixture::pages(&[(612, 792); 5]));
     let mut ctx = test_ctx();
@@ -2435,6 +2501,7 @@ mod glass {
                 "Rotate Left",
                 "Rotate Right",
                 "-",
+                "Full Screen",
                 "Status Bar",
                 "-",
                 "Exit",

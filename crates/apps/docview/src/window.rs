@@ -31,7 +31,7 @@ impl Viewer {
         let top = (self.chrome(ctx).map(|ch| ch.bottom))
             .or_else(|| self.cmdbar_layout(ctx).map(|l| l.bar.bottom()))
             .unwrap_or(0);
-        let bottom = match self.status_bar {
+        let bottom = match self.status_bar && !self.full {
             true => statusbar::height(&ctx.theme.controls()),
             false => 0,
         };
@@ -132,7 +132,7 @@ impl Viewer {
     }
 
     pub(crate) fn status(&mut self, ctx: &Ctx) -> Option<(StatusBar, Rect)> {
-        if !self.status_bar {
+        if !self.status_bar || self.full {
             return None;
         }
         let [page, zoom] = self.status_texts(ctx);

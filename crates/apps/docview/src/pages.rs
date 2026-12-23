@@ -14,10 +14,13 @@ use reprisekit::access::{self, ROOT, accesskit};
 use reprisekit::controls::imageview::{self, Layout};
 use reprisekit::controls::pagecolumn::{self, Column, Spread};
 use reprisekit::look::widgets::draw_workspace;
+use reprisekit::theme::Color;
 use view::{POINT, held, max_ratio, piece, step};
 
 /// Logical px of ground between pages and round the column, past the pages' frame and shadow.
 const SPACE: i32 = 8;
+/// Round the page, full screen.
+const BLACK: Color = Color::rgb(0, 0, 0);
 /// Device px a wheel row scrolls, at output scale 1.
 const WHEEL_STEP: i32 = 16;
 
@@ -45,6 +48,8 @@ pub(crate) struct Frame {
     /// Device px between two pages.
     pub(crate) gap: i32,
     pub(crate) turn: Turn,
+    /// The one page shown, full screen.
+    pub(crate) only: Option<usize>,
 }
 
 impl Frame {
@@ -55,6 +60,9 @@ impl Frame {
 
     /// The pages any part of which is in view.
     pub(crate) fn shown(&self) -> Range<usize> {
+        if let Some(i) = self.only {
+            return i..i + 1;
+        }
         let b = self.lay.device_view();
         pagecolumn::visible(&self.col, b.y - self.origin.1, b.height)
     }
@@ -211,6 +219,9 @@ impl Viewer {
     /// The page area laid out at the zoom, the scroller sized to the column. When the scale
     /// changed since the last layout, the page under the anchor stays where it was.
     pub(crate) fn frame(&mut self, ctx: &Ctx) -> Option<Frame> {
+        if self.full {
+            return self.full_frame(ctx);
+        }
         let (sizes, turn) = self.doc.as_ref().map(|d| (&d.shown, d.turn))?;
         let area = self.page_area(ctx);
         let d = self.d();
@@ -260,6 +271,7 @@ impl Viewer {
             origin,
             gap,
             turn,
+            only: None,
         })
     }
 
@@ -409,6 +421,9 @@ impl Viewer {
             }
             None => c.with_clip(f.lay.view, |c| self.draw_column(c, ctx, &f, (0, 0))),
         }
+        if self.full {
+            return;
+        }
         let paint = Paint {
             s: 1,
             ..ctx.theme.paint()
@@ -434,7 +449,7 @@ impl Viewer {
         let mut h = std::hash::DefaultHasher::new();
         let b = f.lay.device_view();
         (self.generation, f.origin, f.gap, f.scale.to_bits(), f.turn).hash(&mut h);
-        (b.x, b.y, b.width, b.height, self.chrome_s()).hash(&mut h);
+        (b.x, b.y, b.width, b.height, self.chrome_s(), self.full).hash(&mut h);
         self.find_hits(f.shown());
         for i in f.shown() {
             let page = i as u32;
@@ -525,11 +540,25 @@ impl Viewer {
             s: self.chrome_s(),
             ..ctx.theme.paint()
         };
-        self.find_hits(f.shown());
         let back = |r: Rect| Rect::new(r.x - sx, r.y - sy, r.width, r.height);
-        c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
         let device_px = imageview::device(ctx.theme.fonts.size_px as i32, self.d()) as u32;
         let message = tr!("page-failed");
+        if let Some(i) = f.only {
+            c.in_device_px(|c| c.fill_rect(back(f.lay.device_view()), BLACK));
+            let failed = self.failed.contains(&(i as u32));
+            let msg = failed.then_some((&*ctx.text, message.as_str(), device_px));
+            let picture = match failed {
+                true => None,
+                false => self.picture(f, i).map(|(p, at)| (&p.canvas, back(at))),
+            };
+            // A page still being drawn stays black, so dark slides do not flash white.
+            if failed || picture.is_some() {
+                pagecolumn::draw_sheet(c, &paint, back(f.page(i)), picture, msg);
+            }
+            return;
+        }
+        self.find_hits(f.shown());
+        c.in_device_px(|c| draw_workspace(c, &paint, back(f.lay.device_view())));
         for i in f.shown() {
             let r = f.page(i);
             if self.failed.contains(&(i as u32)) {

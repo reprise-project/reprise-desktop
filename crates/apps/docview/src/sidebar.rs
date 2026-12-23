@@ -79,7 +79,7 @@ impl Viewer {
     /// The sidebar's frame left of the pages, while it is open on a document: at its width, but
     /// never over half the window, so a narrow window keeps room for the pages.
     pub(crate) fn side_layout(&self, ctx: &Ctx) -> Option<BarLayout> {
-        self.side.filter(|_| self.doc.is_some())?;
+        self.side.filter(|_| self.doc.is_some() && !self.full)?;
         let r = self.middle(ctx);
         let w = self.side_bar.width.min(side_most(self.client(ctx).width));
         let w = (w + explorerbar::SPLITTER_W).min(r.width);
