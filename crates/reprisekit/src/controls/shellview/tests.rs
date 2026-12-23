@@ -317,6 +317,26 @@ fn a_face_or_size_change_measures_again() {
     );
 }
 
+#[test]
+fn right_and_left_go_through_all_thumbnails_row_after_row() {
+    let mut sv = view(8);
+    sv.mode = Mode::Thumbnails;
+    let lay = layout(&sv, Rect::new(0, 0, 400, 300), &ControlMetrics::CLASSIC);
+    let across = (lay.cells.iter()).filter(|c| c.y == lay.cells[0].y).count();
+    assert!((2..7).contains(&across), "{across} to a row");
+    sv.selection.set_only(Some(0));
+    for i in 1..8 {
+        assert!(step(&mut sv, IconMove::Right, &lay, Mods::default()));
+        assert_eq!(sv.selection.picked(), Some(i));
+    }
+    assert!(!step(&mut sv, IconMove::Right, &lay, Mods::default()));
+    for i in (0..7).rev() {
+        assert!(step(&mut sv, IconMove::Left, &lay, Mods::default()));
+        assert_eq!(sv.selection.picked(), Some(i));
+    }
+    assert!(!step(&mut sv, IconMove::Left, &lay, Mods::default()));
+}
+
 /// List's wheel, the bar's arrows and a sideways scroll each land on the next column's edge, as
 /// wide as the names fitted it, and back.
 #[test]
