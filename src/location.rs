@@ -715,6 +715,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         let (reply, rx) = async_channel::bounded(1);
         let desktop_id = id.to_string();

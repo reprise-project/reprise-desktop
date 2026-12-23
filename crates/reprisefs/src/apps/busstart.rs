@@ -112,6 +112,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: dbus,
             origin: None,
+            added_from: None,
         }
     }
 

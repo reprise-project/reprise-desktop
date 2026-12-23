@@ -43,7 +43,7 @@ pub enum DragSource {
         name: String,
     },
     App {
-        entry: AppEntry,
+        entry: Box<AppEntry>,
         file: PathBuf,
     },
     File {
@@ -407,7 +407,10 @@ impl State {
         let file = app.as_ref().and_then(|a| self.app_file(&a.id));
         match (app, file) {
             (Some(entry), Some(file)) => self.arm_drag(
-                vec![DragSource::App { entry, file }],
+                vec![DragSource::App {
+                    entry: entry.into(),
+                    file,
+                }],
                 BTN_LEFT,
                 Some(ProgramPress::Menu { depth, row }),
             ),
@@ -423,7 +426,10 @@ impl State {
         file: PathBuf,
     ) {
         self.arm_drag(
-            vec![DragSource::App { entry, file }],
+            vec![DragSource::App {
+                entry: entry.into(),
+                file,
+            }],
             BTN_LEFT,
             Some(ProgramPress::StartPanel(spot)),
         );
@@ -1445,6 +1451,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state
@@ -1498,6 +1505,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         };
         let spot = reprisekit::startpanel::Spot::Program(0);
         h.state
@@ -1531,8 +1539,14 @@ mod tests {
             let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
             h.pointer_to(x, y);
             let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
-            h.state
-                .arm_drag(vec![DragSource::App { entry, file }], BTN_LEFT, row);
+            h.state.arm_drag(
+                vec![DragSource::App {
+                    entry: entry.into(),
+                    file,
+                }],
+                BTN_LEFT,
+                row,
+            );
         };
         arm(&mut h);
         h.pointer_to(x + 30.0, y);
@@ -1561,8 +1575,14 @@ mod tests {
         let file = PathBuf::from("/usr/share/applications/reprise-notepad.desktop");
         h.pointer_to(x, y);
         let row = Some(ProgramPress::Menu { depth: 2, row: 0 });
-        h.state
-            .arm_drag(vec![DragSource::App { entry, file }], BTN_LEFT, row);
+        h.state.arm_drag(
+            vec![DragSource::App {
+                entry: entry.into(),
+                file,
+            }],
+            BTN_LEFT,
+            row,
+        );
         h.pointer_to(x + 30.0, y);
         assert!(h.state.own_menu_drag(), "the drag stayed Reprise's own");
         h.key(KEY_ENTER, true);
@@ -1588,6 +1608,7 @@ mod tests {
             keywords: Vec::new(),
             generic_names: Vec::new(),
             linked: false,
+            covers: false,
         };
         h.state.app_files.insert(id.parse().unwrap(), file);
         let m = &h.state.menus[2];
@@ -1704,7 +1725,8 @@ mod tests {
                 "[Desktop Entry]\nType=Application\nName=Vim\nExec=vim\n",
                 &"vim.desktop".parse().unwrap(),
             )
-            .unwrap(),
+            .unwrap()
+            .into(),
             file: PathBuf::from("/usr/share/applications/vim.desktop"),
         };
         let folder = DropTarget::Folder(PathBuf::from("/d/Reports"));
@@ -1800,7 +1822,8 @@ mod tests {
                 &std::fs::read_to_string(&app_file).unwrap(),
                 &"firefox.desktop".parse().unwrap(),
             )
-            .unwrap(),
+            .unwrap()
+            .into(),
             file: app_file.clone(),
         };
         assert_eq!(
@@ -1871,7 +1894,8 @@ mod tests {
                 &std::fs::read_to_string(&app_file).unwrap(),
                 &"firefox.desktop".parse().unwrap(),
             )
-            .unwrap(),
+            .unwrap()
+            .into(),
             file: app_file.clone(),
         };
         put_in(&app, None, &desk, DropOp::Copy, &[], None).unwrap();

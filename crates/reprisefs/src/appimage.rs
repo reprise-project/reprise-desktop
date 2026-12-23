@@ -41,7 +41,7 @@ const READ_CPU_SECS: u64 = 8;
 /// The side of the icon a Start menu entry gets, px.
 const ENTRY_ICON: u32 = 256;
 
-const NAME_CHARS: usize = 80;
+pub(crate) const NAME_CHARS: usize = 80;
 
 /// Whether the listed `it` is an AppImage.
 pub fn is(it: &crate::listing::Item) -> bool {

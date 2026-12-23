@@ -318,6 +318,7 @@ pub enum DesktopCommand {
     EmptyBin,
     BinProperties,
     Edit,
+    EditText,
     /// Set as Desktop Background on a lone picture.
     SetBackground,
     OpenWithApp(reprisefs::apps::DesktopId),

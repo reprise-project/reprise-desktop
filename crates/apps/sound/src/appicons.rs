@@ -424,6 +424,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }
     }
 

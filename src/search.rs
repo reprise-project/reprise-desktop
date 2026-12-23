@@ -147,7 +147,7 @@ fn terms<'a>(
             .chain(&f.keywords)
             .map(String::as_str)
     });
-    (words.chain(job_words(a))).chain(with_id.then(|| id_words(&a.id)))
+    (words.chain(job_words(a))).chain((with_id && !a.is_added()).then(|| id_words(&a.id)))
 }
 
 /// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
@@ -909,13 +909,7 @@ fn search_root() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-pub(crate) fn tilde(dir: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| dir.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => dir.display().to_string(),
-    }
-}
+pub(crate) use reprisefs::names::tilde;
 
 pub(crate) fn file_icon_name(
     p: &Path,
@@ -1312,6 +1306,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }
     }
 
@@ -1355,6 +1350,7 @@ mod tests {
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
             generic_names: Vec::new(),
             linked: false,
+            covers: false,
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file(&["math", "arithmetic"])),
@@ -1380,6 +1376,7 @@ mod tests {
             keywords: Vec::new(),
             generic_names: vec![generic.to_string()],
             linked: false,
+            covers: false,
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file("Text Editor")),
@@ -1572,6 +1569,7 @@ mod tests {
             keywords: vec![keyword.to_string()],
             generic_names: Vec::new(),
             linked: false,
+            covers: false,
         };
         let files = HashMap::from([
             (apps[0].id.clone(), file("Text")),

@@ -1429,7 +1429,7 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
             ..
         }
     ));
-    assert_eq!(&commands[..3], &[Some(Open), None, None]);
+    assert_eq!(&commands[..3], &[Some(Open), None, Some(EditText)]);
     let (items, _) = icon_menu(IconMenu::default());
     assert!(
         items
@@ -1454,6 +1454,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
             Some(Open),
             None,
             Some(Edit),
+            Some(EditText),
             None,
             Some(SendTo),
             None,
@@ -1470,7 +1471,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
         ]
     );
     assert!(matches!(
-        &items[8],
+        &items[9],
         MenuItem::Entry { label, enabled: true, mnemonic: Some(0), .. } if label == "Paste"
     ));
 }
@@ -2477,6 +2478,20 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     assert_eq!(h.state.playable(at), None, "a link to nothing");
 }
 
+#[test]
+fn edit_as_text_opens_only_the_launchers_of_a_mixed_selection() {
+    let names = ["photo.jpg", "stuff.zip"];
+    let entry = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
+    let (mut h, desk) = desktop_in("edit-text", &names);
+    reprisefs::apps::write_launcher(&desk.join("tool.desktop"), entry).unwrap();
+    h.state.rescan_desktop();
+    let view = h.state.desktop.as_mut().unwrap();
+    view.selection.set = (0..view.entries.len()).collect();
+    let at = icon(&h, "tool.desktop");
+    assert!(h.state.aimed_files(at).contains(&desk.join("photo.jpg")));
+    assert_eq!(h.state.aimed_launchers(at), [desk.join("tool.desktop")]);
+}
+
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
 /// an error box with the reason, and nothing runs.
 #[test]
@@ -2725,13 +2740,23 @@ fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::write(shared.join("all.desktop"), text("Shared")).unwrap();
     std::os::unix::fs::symlink(&shared, apps.join("wine/shared")).unwrap();
-    let (index, files) = reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+    let packaged = crate::harness::scratch().join("usr-apps");
+    std::fs::create_dir_all(&packaged).unwrap();
+    std::fs::write(packaged.join("tool.desktop"), text("Tool")).unwrap();
+    std::fs::write(apps.join("tool.desktop"), text("My Tool")).unwrap();
+    let (index, files) = reprisefs::apps::scan_files(&[apps.clone(), packaged]);
     let named = |name: &str| index.iter().find(|a| a.name == name).unwrap().clone();
     let (npp, own, shared) = (named("Npp"), named("Own"), named("Shared"));
     let offers = crate::startmenu::uninstall_offers(&files);
     assert_eq!(offers[&npp.id], Uninstall::Entry, "Remove from Start Menu");
-    assert_eq!(offers[&own.id], Uninstall::Absent, "written by hand");
+    assert_eq!(offers[&own.id], Uninstall::Entry, "written by hand");
     assert_eq!(offers[&shared.id], Uninstall::Absent, "below a link");
+    let changed = named("My Tool").id;
+    assert_eq!(
+        offers[&changed],
+        Uninstall::Absent,
+        "the packaged one would come back"
+    );
     h.state.app_files = files;
     assert_eq!(h.state.own_entry(&npp.id), Some(file.clone()));
     assert_eq!(
@@ -4858,7 +4883,9 @@ fn a_start_menu_program_dropped_on_the_desktop_is_copied_there_without_explorer(
     std::fs::write(&file, text).unwrap();
     create(&mut h.state, desk.clone(), Default::default(), None);
     let app = DragSource::App {
-        entry: reprisefs::apps::parse_desktop(text, &"vim.desktop".parse().unwrap()).unwrap(),
+        entry: reprisefs::apps::parse_desktop(text, &"vim.desktop".parse().unwrap())
+            .unwrap()
+            .into(),
         file,
     };
     let target = DropTarget::Desktop((0, 0).into());

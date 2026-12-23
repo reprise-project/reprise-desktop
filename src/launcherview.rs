@@ -923,6 +923,7 @@ mod tests {
                 actions: Vec::new(),
                 dbus_activatable: false,
                 origin: None,
+                added_from: None,
             }];
             h.state.toggle_launcher();
             typed(&mut h, "chess");
@@ -957,6 +958,7 @@ mod tests {
                 actions: Vec::new(),
                 dbus_activatable: false,
                 origin: None,
+                added_from: None,
             })
             .collect()
     }
@@ -1061,6 +1063,7 @@ mod tests {
                 actions: Vec::new(),
                 dbus_activatable: false,
                 origin: None,
+                added_from: None,
             })
             .collect();
         for interface in ["classic", "blue", "glass"] {

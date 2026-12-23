@@ -469,11 +469,17 @@ pub fn uninstall_offers(
             if reprisefs::wine::wrote_entry(f) {
                 return (id.clone(), Uninstall::Entry);
             }
+            // The user's own data folder also holds launchers apps installed, uninstalled as such.
+            let own = reprisefs::apps::is_users_entry(f);
             let remover = match f.linked {
                 true => remover_unread(&f.path, &installs),
                 false => remover_among(&f.path, &installs),
             };
-            (id.clone(), Uninstall::of(remover, packagekit, flatpak))
+            let offer = match Uninstall::of(remover, packagekit, flatpak) {
+                Uninstall::Absent if own && !f.covers => Uninstall::Entry,
+                offer => offer,
+            };
+            (id.clone(), offer)
         })
         .collect()
 }
@@ -1010,6 +1016,7 @@ mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         let offered = |h: &crate::harness::Harness| {
             let (_, rows) = h.state.program_menu_of(0, false).unwrap();

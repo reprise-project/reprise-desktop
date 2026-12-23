@@ -562,6 +562,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";
@@ -605,6 +606,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         }];
         let mut icons = IconCache::new(IconTheme::load("none", &[]));
         let app = "org.example.Viewer";
@@ -638,6 +640,7 @@ pub(crate) mod tests {
             actions: Vec::new(),
             dbus_activatable: false,
             origin: None,
+            added_from: None,
         };
         let giraffe = "/srv/icons/giraffe.png";
         let mut index = vec![entry("giraffe_giraffe.desktop", "Giraffe", giraffe)];

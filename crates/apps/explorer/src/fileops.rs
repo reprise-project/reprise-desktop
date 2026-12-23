@@ -905,21 +905,21 @@ impl Explorer {
         }
     }
 
-    /// The one item selected, when it is an AppImage at a local path.
-    pub(crate) fn lone_appimage(&self) -> Option<PathBuf> {
+    /// The one item selected, when Add to Start Menu takes it and it is at a local path.
+    pub(crate) fn lone_startable(&self) -> Option<PathBuf> {
         let picked = self.selected_local().filter(|items| items.len() == 1)?;
-        (reprisefs::appimage::is(picked[0])).then(|| picked[0].path.clone())
+        (reprisefs::startentry::takes(picked[0])).then(|| picked[0].path.clone())
     }
 
-    /// Add to Start Menu (`add`) or Remove from Start Menu on the AppImage selected.
+    /// Add to Start Menu (`add`) or Remove from Start Menu on the item selected.
     pub(crate) fn put_in_start_menu(&mut self, add: bool, ctx: &mut Ctx) -> Reply {
-        let Some(path) = self.lone_appimage() else {
+        let Some(path) = self.lone_startable() else {
             return Reply::none();
         };
         self.spawn_job(ctx, move || {
             let done = match add {
-                true => reprisefs::appimage::add(&path).map(Some),
-                false => reprisefs::appimage::remove(&path).map(|()| None),
+                true => reprisefs::startentry::add(&path).map(Some),
+                false => reprisefs::startentry::remove(&path).map(|()| None),
             };
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| match done {
                 Ok(added) => ex.start_menu_changed(path, added, ctx),
@@ -951,9 +951,9 @@ impl Explorer {
         match said {
             Some(text)
                 if self.layout(ctx).status.is_none()
-                    || self.lone_appimage().as_ref() != Some(&path) =>
+                    || self.lone_startable().as_ref() != Some(&path) =>
             {
-                return self.message_box(&tr!("start-menu-added-title"), text, ctx);
+                return self.warning_over(None, &tr!("start-menu-added-title"), text, ctx);
             }
             Some(text) => self.start_menu_said = Some((path, text)),
             None => {}
@@ -3137,6 +3137,18 @@ impl Explorer {
                 }
             }
             Err(refused) => self.exec_refused(&refused, ctx),
+        }
+    }
+
+    /// Opens the text of each shortcut selected in Notepad; none is launched.
+    pub(crate) fn edit_shortcuts(&self) -> Reply {
+        let picked = self.selected_local().unwrap_or_default();
+        let shortcuts = picked.into_iter().filter(|it| it.shortcut.is_some());
+        Reply {
+            spawn: shortcuts
+                .map(|it| reprisefs::program::notepad_argv(&it.path))
+                .collect(),
+            ..Reply::none()
         }
     }
 

@@ -453,4 +453,16 @@ impl State {
             .map(|i| view.entries[i].path.clone())
             .collect()
     }
+
+    /// The launchers of [`State::aimed_files`]: Notepad saving any other file as text would damage
+    /// it.
+    pub(super) fn aimed_launchers(&self, index: usize) -> Vec<PathBuf> {
+        let mut files = self.aimed_files(index);
+        let entries = self.desktop.as_ref().map_or(&[][..], |v| &v.entries);
+        files.retain(|f| {
+            (entries.iter())
+                .any(|e| e.path == *f && matches!(e.target, crate::desktop::Target::Launch(_)))
+        });
+        files
+    }
 }

@@ -1288,6 +1288,7 @@ fn group_files_apps_by_first_matching_category() {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     };
     let apps = [
         app("Zed", &["Development", "Utility"]),
@@ -1332,6 +1333,7 @@ fn reprise_s_own_paint_files_in_accessories_and_a_third_party_graphics_utility_a
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     };
     let apps = [
         app(
@@ -1562,6 +1564,7 @@ fn control_panel_apps() -> Vec<AppEntry> {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     };
     vec![
         app(
@@ -1827,6 +1830,7 @@ fn open_with_lists_the_handlers_by_name_and_text_editors_for_text() {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     };
     let apps = vec![
         app("Vim", &["text/plain", "text/x-c"]),
@@ -1894,6 +1898,7 @@ fn typed_entry(id: &str, name: &str, mimes: &[&str]) -> AppEntry {
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     }
 }
 
@@ -2455,6 +2460,7 @@ fn chooser_groups_put_the_type_s_programs_and_default_first_and_the_rest_by_name
         actions: Vec::new(),
         dbus_activatable: false,
         origin: None,
+        added_from: None,
     };
     let apps = vec![
         e("Zed", "zed.desktop", &[]),

@@ -1165,6 +1165,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Enqueue => Command::AddToPlaylist,
         Verb::Print => Command::Print,
         Verb::Edit => Command::Edit,
+        Verb::EditText => Command::EditText,
         Verb::Rotate(cw) => Command::Rotate(cw),
         Verb::SortPhotos => Command::SortPhotos,
         Verb::Background => Command::SetBackground,

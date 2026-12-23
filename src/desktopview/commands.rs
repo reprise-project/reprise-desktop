@@ -1104,6 +1104,14 @@ impl State {
                 };
                 self.open_files_with(self.aimed_files(i), &app);
             }
+            Dc::EditText => {
+                let Some(i) = target else {
+                    return;
+                };
+                for path in self.aimed_launchers(i) {
+                    self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
+                }
+            }
             Dc::Print | Dc::Edit => {
                 let Some(i) = target else {
                     return;
