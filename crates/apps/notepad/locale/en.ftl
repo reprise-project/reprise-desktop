@@ -123,8 +123,8 @@ show-other-text = &Show Other Text
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.
-# $why is a sentence with no full stop: "The server nas no longer answers".
-save-no-server =
+# $why is a sentence with no full stop: "The server nas no longer answers", "The drive is read-only".
+save-failed-why =
     { $name } was not saved.
     { $why }.
 # Save As named the file Notepad keeps the recovered text in: nothing was written or removed.
@@ -164,6 +164,10 @@ recycle-failed = The unsaved text of { $name } could not go to the Recycle Bin: 
 read-only =
     { $name } is read-only.
     Click OK to save your changes under another name or in another folder.
+# The same for a file on a read-only drive.
+read-only-drive =
+    The drive { $name } is on is read-only.
+    Click OK to save your changes on another drive.
 update-archive =
     { $name } came out of the compressed folder { $archive }.
     Do you want to update { $archive } with your changes?

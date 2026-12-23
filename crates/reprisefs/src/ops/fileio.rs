@@ -294,17 +294,22 @@ fn dangling_target(path: &Path) -> io::Result<PathBuf> {
 /// Whether `path` is a file this process may not write, which [`write_document`] refuses, so a
 /// save over it goes through Save As.
 pub fn is_read_only(path: &Path) -> bool {
+    write_refused(path).is_some()
+}
+
+/// Why [`is_read_only`]: `ReadOnlyFilesystem` for the drive the file is on, else `PermissionDenied`.
+pub fn write_refused(path: &Path) -> Option<io::ErrorKind> {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     // SAFETY: `c` is NUL-terminated.
-    let refused = path.is_file() && unsafe { libc::access(c.as_ptr(), libc::W_OK) } != 0;
-    refused
-        && matches!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(libc::EACCES | libc::EPERM | libc::EROFS)
-        )
+    if !path.is_file() || unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0 {
+        return None;
+    }
+    match io::Error::last_os_error().raw_os_error()? {
+        libc::EROFS => Some(io::ErrorKind::ReadOnlyFilesystem),
+        libc::EACCES | libc::EPERM => Some(io::ErrorKind::PermissionDenied),
+        _ => None,
+    }
 }
 
 /// Write `bytes` over a file a user edits by a synced unnamed file renamed over it, keeping mode,

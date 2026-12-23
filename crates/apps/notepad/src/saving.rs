@@ -57,7 +57,8 @@ pub(crate) enum Found {
     /// Another program wrote the file, which is now as seen here, or removed it.
     Changed(Option<Seen>),
     Recovery,
-    ReadOnly,
+    /// What refuses the write: the drive (`ReadOnlyFilesystem`) or the file's mode.
+    ReadOnly(io::ErrorKind),
     Taken,
     /// No look stopped it and it had nothing to write.
     Clear,
@@ -119,8 +120,9 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if cancelled() {
         return Found::Cancelled;
     }
-    if l.read_only && reprisefs::ops::is_read_only(p) {
-        return Found::ReadOnly;
+    let refused = || reprisefs::ops::write_refused(p);
+    if let Some(why) = l.read_only.then(refused).flatten() {
+        return Found::ReadOnly(why);
     }
     if cancelled() {
         return Found::Cancelled;

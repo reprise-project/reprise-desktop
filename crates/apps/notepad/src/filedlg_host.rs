@@ -271,8 +271,8 @@ impl Notepad {
                     .sounding(repriseapp::sound::Event::Warning);
                 self.asks.ask_over(SAVEAS, b, Ask::Error);
             }
-            Found::ReadOnly => {
-                let b = self.read_only_box(&path);
+            Found::ReadOnly(why) => {
+                let b = self.read_only_box(&path, why);
                 self.asks.ask_over(SAVEAS, b, Ask::Error);
             }
             // A removed file leaves nothing to write over, unless it is back by now.

@@ -4282,6 +4282,32 @@ fn a_save_that_failed_with_its_drive_gone_says_why_without_the_errno() {
 }
 
 #[test]
+fn a_save_to_a_read_only_or_full_drive_says_so() {
+    for (errno, why) in [
+        (libc::EROFS, "The drive is read-only."),
+        (libc::ENOSPC, "The drive is full."),
+    ] {
+        let mut np = Notepad::new(None);
+        let e = std::io::Error::from_raw_os_error(errno);
+        np.save_failed(Path::new("/run/media/ann/DISC/notes.txt"), &e);
+        let (b, _) = np.asks.up().expect("a box");
+        assert_eq!(b.fields.text, format!("notes.txt was not saved.\n{why}"));
+    }
+}
+
+#[test]
+fn saving_a_file_on_a_read_only_drive_gives_the_drive_as_the_reason() {
+    let mut np = Notepad::new(None);
+    let path = PathBuf::from("/run/media/ann/DISC/notes.txt");
+    let found = crate::saving::Found::ReadOnly(std::io::ErrorKind::ReadOnlyFilesystem);
+    assert!(!np.save_found(path, np.format, found));
+    let (b, ask) = np.asks.up().expect("a box");
+    assert!(matches!(ask, Ask::ReadOnly), "OK opens Save As");
+    let first = b.fields.text.lines().next();
+    assert_eq!(first, Some("The drive notes.txt is on is read-only."));
+}
+
+#[test]
 fn a_save_over_a_removed_file_asks_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notes.txt");
