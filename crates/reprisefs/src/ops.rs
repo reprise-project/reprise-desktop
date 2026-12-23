@@ -44,7 +44,9 @@ pub(crate) use fileio::{
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
 pub(crate) use mounts::mount_points;
-pub use mounts::{is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point};
+pub use mounts::{
+    file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
+};
 pub(crate) use parts::{Part, collect_left, settle_left};
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, FLUSHES, FS_TYPE, IN_FLUSH};

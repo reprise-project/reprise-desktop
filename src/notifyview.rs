@@ -733,6 +733,15 @@ pub fn close(state: &mut State, id: u32, reason: u32) {
     changed(state);
 }
 
+/// The connection `sender` closes its resident notification `id` again after the user closed it:
+/// the news no longer holds, so its row leaves the history too. A row of any other stays.
+pub fn take_back(state: &mut State, id: u32, sender: &str) {
+    let row = state.notify.log.get(id).map(|e| &e.n);
+    if row.is_some_and(|n| n.resident && n.sender == sender) {
+        close(state, id, REASON_CLOSED);
+    }
+}
+
 /// Take notification `id` out of the history (Delete on its row): its balloon goes, and it is
 /// dismissed if it was still open.
 pub fn forget(state: &mut State, id: u32) {

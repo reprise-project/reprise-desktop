@@ -627,12 +627,23 @@ pub(crate) fn mount_points(mountinfo: &[u8], dev: u64) -> impl Iterator<Item = P
 /// The mount point of the mount with id `id` (a line's first field, `statx`'s `stx_mnt_id`) in
 /// `mountinfo`. Exact where a device number is not: every btrfs subvolume has a dev of its own.
 pub(crate) fn mount_point_by_id(mountinfo: &[u8], id: u64) -> Option<PathBuf> {
+    Some(mount_by_id(mountinfo, id)?.1)
+}
+
+/// [`mount_point_by_id`] with the device number of the mount's file system before it.
+pub(crate) fn mount_by_id(mountinfo: &[u8], id: u64) -> Option<(u64, PathBuf)> {
     let want = id.to_string();
     mountinfo.split(|&b| b == b'\n').find_map(|line| {
         let mut fields = line.split(|&b| b == b' ');
         let mount_id = fields.next()?;
-        let mount = fields.nth(3)?;
-        (mount_id == want.as_bytes()).then(|| mount_path(mount))
+        let numbers = fields.nth(1)?;
+        let mount = fields.nth(1)?;
+        if mount_id != want.as_bytes() {
+            return None;
+        }
+        let (major, minor) = std::str::from_utf8(numbers).ok()?.split_once(':')?;
+        let dev = libc::makedev(major.parse().ok()?, minor.parse().ok()?);
+        Some((dev, mount_path(mount)))
     })
 }
 
@@ -1320,6 +1331,10 @@ mod tests {
             "an id is matched whole, not as a prefix of 36"
         );
         assert_eq!(point(1), None, "the parent id is not the mount's");
+        let dev = |id| mount_by_id(info, id).map(|(dev, _)| dev);
+        assert_eq!(dev(36), Some(libc::makedev(0, 35)));
+        assert_eq!(dev(40), dev(36));
+        assert_ne!(dev(95), dev(36));
         assert!(drive_mount(&point(95).unwrap()));
         assert!(!drive_mount(&point(40).unwrap()));
     }

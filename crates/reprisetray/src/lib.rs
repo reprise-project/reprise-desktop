@@ -482,14 +482,15 @@ impl TrayHandle {
         });
     }
 
-    /// [`TrayHandle::notify_clickable`] for news [`TrayHandle::withdraw`] takes back: a click
-    /// leaves it open in the server's list, so the withdraw still finds it.
-    pub fn notify_resident(&self, summary: &str, body: &str, tag: u32) {
+    /// [`TrayHandle::notify_clickable`], or [`TrayHandle::notify_buttons`] with `buttons`, for
+    /// news [`TrayHandle::withdraw`] takes back: a click leaves it open in the server's list, so
+    /// the withdraw still finds it.
+    pub fn notify_resident(&self, summary: &str, body: &str, tag: u32, buttons: &[&str]) {
         let _ = self.commands.send_blocking(Cmd::Notify {
             summary: summary.into(),
             body: escape_markup(body),
             tag: Some(tag),
-            buttons: Vec::new(),
+            buttons: buttons.iter().map(|b| b.to_string()).collect(),
             icon: None,
             art: None,
             expire: None,
@@ -533,8 +534,8 @@ impl TrayHandle {
         });
     }
 
-    /// Takes down the balloons sent with `tag` that are still open, and out of the server's list:
-    /// for news that no longer holds.
+    /// Takes down the balloons sent with `tag` that are still open, and out of the server's list,
+    /// a resident one also after the user closed it: for news that no longer holds.
     pub fn withdraw(&self, tag: u32) {
         let _ = self.commands.send_blocking(Cmd::Withdraw(tag));
     }
@@ -1058,6 +1059,8 @@ enum BalloonSignal {
     ActivationToken(u32, String),
     ActionInvoked(u32, String),
     Closed(u32),
+    /// Another server has the name, or none: the ids of the one before mean nothing to it.
+    ServerChanged,
 }
 
 fn balloon_signal(m: &zbus::Message) -> Option<BalloonSignal> {
@@ -1105,9 +1108,11 @@ impl Clickable {
             }
             BalloonSignal::ActionInvoked(id, key) => {
                 let i = key.strip_prefix(BUTTON_KEY)?.parse().ok()?;
-                self.0
-                    .remove(&id)
-                    .map(|(tag, _)| Msg::BalloonButton(tag, i))
+                let (tag, resident) = *self.0.get(&id)?;
+                if !resident {
+                    self.0.remove(&id);
+                }
+                Some(Msg::BalloonButton(tag, i))
             }
             BalloonSignal::Closed(id) => {
                 self.0.remove(&id);
@@ -1118,22 +1123,25 @@ impl Clickable {
     }
 }
 
-/// The tagged balloons the server has not closed, by server id, with their tag: what
-/// [`TrayHandle::withdraw`] closes.
+/// The tagged balloons the server lists, by server id, with their tag and whether they are
+/// resident: what [`TrayHandle::withdraw`] closes. A resident one the user closed stays, as the
+/// server's history may still show it.
 #[derive(Debug, Default)]
-struct Open(HashMap<u32, u32>);
+struct Open(HashMap<u32, (u32, bool)>);
 
 impl Open {
     fn on(&mut self, signal: &BalloonSignal) {
-        if let BalloonSignal::Closed(id) = signal {
-            self.0.remove(id);
+        match signal {
+            BalloonSignal::Closed(id) => self.0.retain(|i, (_, resident)| i != id || *resident),
+            BalloonSignal::ServerChanged => self.0.clear(),
+            _ => {}
         }
     }
 
     /// The ids of the balloons sent with `tag`, which leave the map.
     fn take(&mut self, tag: u32) -> Vec<u32> {
         let ids: Vec<u32> = (self.0.iter())
-            .filter(|&(_, t)| *t == tag)
+            .filter(|(_, (t, _))| *t == tag)
             .map(|(id, _)| *id)
             .collect();
         for id in &ids {
@@ -1164,7 +1172,9 @@ async fn balloon_signals(conn: &Connection) -> futures_util::stream::BoxStream<'
         .filter_map(|s| {
             std::future::ready(match s {
                 reprisebus::Signal::Message(m) => balloon_signal(&m).map(Wakeup::Balloon),
-                reprisebus::Signal::OwnerChanged => None,
+                reprisebus::Signal::OwnerChanged => {
+                    Some(Wakeup::Balloon(BalloonSignal::ServerChanged))
+                }
             })
         })
         .boxed()
@@ -1265,7 +1275,7 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 .await;
                 if let (Some(id), Some(tag)) = (id, tag) {
                     clickable.0.insert(id, (tag, resident));
-                    open.0.insert(id, tag);
+                    open.0.insert(id, (tag, resident));
                 }
             }
             Wakeup::Cmd(Cmd::Withdraw(tag)) => {
@@ -1849,7 +1859,8 @@ mod tests {
     #[test]
     fn a_withdraw_closes_the_open_balloons_of_its_tag() {
         let mut open = Open::default();
-        open.0.extend([(4, 2), (5, 2), (6, 0), (7, 2)]);
+        open.0
+            .extend([(4, 2), (5, 2), (6, 0), (7, 2)].map(|(id, tag)| (id, (tag, false))));
         open.on(&BalloonSignal::Closed(7));
         open.on(&BalloonSignal::ActionInvoked(5, "default".into()));
         let mut ids = open.take(2);
@@ -1857,6 +1868,22 @@ mod tests {
         assert_eq!(ids, [4, 5], "a click alone leaves it open");
         assert!(open.take(2).is_empty(), "each closes once");
         assert_eq!(open.take(0), [6]);
+    }
+
+    #[test]
+    fn a_withdraw_closes_a_resident_balloon_the_user_closed_unless_the_server_changed() {
+        let mut open = Open::default();
+        open.0.insert(4, (2, true));
+        open.on(&BalloonSignal::Closed(4));
+        assert_eq!(open.take(2), [4], "its row in the history");
+        open.0.insert(4, (2, true));
+        open.on(&BalloonSignal::Closed(4));
+        open.on(&BalloonSignal::ServerChanged);
+        assert!(open.take(2).is_empty(), "4 is another program's by now");
+        open.0.insert(4, (2, true));
+        open.on(&BalloonSignal::Closed(4));
+        open.0.insert(4, (3, false));
+        assert!(open.take(2).is_empty(), "4 is a later balloon of ours");
     }
 
     #[test]
@@ -1884,6 +1911,14 @@ mod tests {
             None,
             "a balloon answers once"
         );
+        c.0.insert(6, (9, true));
+        for _ in 0..2 {
+            assert_eq!(
+                c.on(BalloonSignal::ActionInvoked(6, "button0".into()), &token),
+                Some(Msg::BalloonButton(9, 0)),
+                "a resident one until it closes"
+            );
+        }
     }
 
     fn prop(row: &OwnedVariant, key: &str) -> Option<OwnedVariant> {

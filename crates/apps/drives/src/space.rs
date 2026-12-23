@@ -1,9 +1,9 @@
 //! The low disk space warning: the disks of `$HOME` and `/` are read every [`INTERVAL`] on a
 //! thread of their own and warn once when one falls below its [`limit`], again only after it
-//! has climbed a point of its size past the limit and fallen back.
+//! has climbed a point of its size past the limit and fallen back; that climb also takes the
+//! warning down.
 
 use std::collections::HashSet;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ pub const PATHS_ENV: &str = "REPRISE_LOW_SPACE_PATHS";
 /// One disk as last read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
+    /// Its file system's device number ([`reprisefs::ops::file_system_of`]).
     pub dev: u64,
     pub mount: PathBuf,
     pub free: u64,
@@ -37,24 +38,35 @@ pub fn limit(total: u64, percent: u8) -> Option<u64> {
 #[derive(Default)]
 pub struct Warned(HashSet<u64>);
 
+/// What a round of readings changes.
+#[derive(Debug, Default, PartialEq)]
+pub struct Round<'a> {
+    /// The disks to warn about now.
+    pub warn: Vec<&'a Reading>,
+    /// The disks (by [`Reading::dev`]) whose warning no longer holds.
+    pub over: Vec<u64>,
+}
+
 impl Warned {
-    /// The readings to warn about now.
-    pub fn feed<'a>(&mut self, readings: &'a [Reading], percent: u8) -> Vec<&'a Reading> {
-        let mut warn = Vec::new();
+    pub fn feed<'a>(&mut self, readings: &'a [Reading], percent: u8) -> Round<'a> {
+        let mut round = Round::default();
+        if percent == 0 {
+            round.over = self.0.drain().collect();
+            return round;
+        }
         for r in readings {
             let Some(low) = limit(r.total, percent) else {
-                self.0.clear();
                 continue;
             };
             if r.free < low {
                 if self.0.insert(r.dev) {
-                    warn.push(r);
+                    round.warn.push(r);
                 }
-            } else if r.free >= low + r.total / 100 {
-                self.0.remove(&r.dev);
+            } else if r.free >= low + r.total / 100 && self.0.remove(&r.dev) {
+                round.over.push(r.dev);
             }
         }
-        warn
+        round
     }
 }
 
@@ -97,18 +109,6 @@ fn watched() -> Vec<PathBuf> {
     }
 }
 
-/// The root of the file system `path` is on: the last ancestor on its device.
-fn mount_of(path: &Path, dev: u64) -> PathBuf {
-    let mut at = path;
-    while let Some(up) = at.parent() {
-        match std::fs::metadata(up) {
-            Ok(m) if m.dev() == dev => at = up,
-            _ => break,
-        }
-    }
-    at.to_path_buf()
-}
-
 fn bin_has_items() -> bool {
     reprisefs::trash::Bins::system()
         .map(|b| b.files_dirs())
@@ -117,30 +117,40 @@ fn bin_has_items() -> bool {
         .any(|f| !reprisefs::places::trash_empty(f))
 }
 
-/// Each watched disk once, in the order watched.
-fn read() -> Vec<Reading> {
-    let bin = bin_has_items();
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for path in watched() {
-        let Ok(dev) = std::fs::metadata(&path).map(|m| m.dev()) else {
+/// Each of `paths`' file systems once, in order, named by the outermost of the mounts the paths are
+/// on: `/` where it and `/home` are subvolumes of one btrfs.
+fn disks(
+    paths: &[PathBuf],
+    file_system: impl Fn(&Path) -> Option<(u64, PathBuf)>,
+) -> Vec<(u64, PathBuf, &Path)> {
+    let mut out: Vec<(u64, PathBuf, &Path)> = Vec::new();
+    for path in paths {
+        let Some((dev, mount)) = file_system(path) else {
             continue;
         };
-        if !seen.insert(dev) {
-            continue;
+        match out.iter_mut().find(|(d, ..)| *d == dev) {
+            Some((_, m, _)) if m.starts_with(&mount) => *m = mount,
+            Some(_) => {}
+            None => out.push((dev, mount, path)),
         }
-        let Some((total, free)) = reprisefs::places::statvfs_totals(&path) else {
-            continue;
-        };
-        out.push(Reading {
-            dev,
-            mount: mount_of(&path, dev),
-            free,
-            total,
-            bin,
-        });
     }
     out
+}
+
+fn read() -> Vec<Reading> {
+    let bin = bin_has_items();
+    (disks(&watched(), reprisefs::ops::file_system_of).into_iter())
+        .filter_map(|(dev, mount, path)| {
+            let (total, free) = reprisefs::places::statvfs_totals(path)?;
+            Some(Reading {
+                dev,
+                mount,
+                free,
+                total,
+                bin,
+            })
+        })
+        .collect()
 }
 
 /// Read the disks now and every [`INTERVAL`], posting each round.
@@ -190,7 +200,7 @@ mod tests {
     #[test]
     fn a_disk_warns_once_per_fall_and_again_after_it_climbs_a_point() {
         let mut w = Warned::default();
-        let at = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5).len();
+        let at = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5).warn.len();
         assert_eq!(at(&mut w, 6 * GB), 0);
         assert_eq!(at(&mut w, 4 * GB), 1, "it fell below 5 %");
         assert_eq!(at(&mut w, 3 * GB), 0, "still low: once");
@@ -205,12 +215,41 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_is_over_once_its_disk_climbs_a_point() {
+        let mut w = Warned::default();
+        let over = |w: &mut Warned, free| w.feed(&[disk(1, free, 100 * GB)], 5).over;
+        assert!(over(&mut w, 7 * GB).is_empty(), "nothing was warned about");
+        assert!(over(&mut w, 4 * GB).is_empty());
+        assert!(over(&mut w, 5 * GB + GB / 2).is_empty());
+        assert_eq!(over(&mut w, 6 * GB), [1]);
+        assert!(over(&mut w, 7 * GB).is_empty(), "told once");
+    }
+
+    #[test]
     fn each_disk_warns_for_itself_and_0_forgets_them() {
         let mut w = Warned::default();
         let both = [disk(1, GB, 100 * GB), disk(2, GB, 100 * GB)];
-        assert_eq!(w.feed(&both, 5).len(), 2);
-        assert_eq!(w.feed(&both, 0).len(), 0);
-        assert_eq!(w.feed(&both, 5).len(), 2, "turned back on, both warn");
+        assert_eq!(w.feed(&both, 5).warn.len(), 2);
+        let mut off = w.feed(&both, 0);
+        off.over.sort();
+        assert_eq!((off.warn.len(), off.over), (0, vec![1, 2]));
+        assert_eq!(w.feed(&both, 5).warn.len(), 2, "turned back on, both warn");
+    }
+
+    #[test]
+    fn subvolumes_of_one_file_system_are_one_disk_named_by_the_outermost() {
+        let paths = ["/home/u", "/", "/data"].map(PathBuf::from);
+        let fs = |p: &Path| match p.to_str()? {
+            "/home/u" => Some((35, "/home".into())),
+            "/" => Some((35, "/".into())),
+            _ => None,
+        };
+        assert_eq!(
+            disks(&paths, fs),
+            [(35, PathBuf::from("/"), Path::new("/home/u"))]
+        );
+        let apart = |p: &Path| Some((p.as_os_str().len() as u64, p.to_path_buf()));
+        assert_eq!(disks(&paths, apart).len(), 3);
     }
 
     #[test]
@@ -225,17 +264,6 @@ mod tests {
                 "Low Disk Space".to_string(),
                 "The disk of / has only 812 MB free of 20.0 GB.".to_string()
             )
-        );
-    }
-
-    #[test]
-    fn a_path_s_mount_is_its_highest_ancestor_on_the_same_device() {
-        let dev = std::fs::metadata("/").unwrap().dev();
-        assert_eq!(mount_of(Path::new("/"), dev), Path::new("/"));
-        let proc_dev = std::fs::metadata("/proc/self").unwrap().dev();
-        assert_eq!(
-            mount_of(Path::new("/proc/self"), proc_dev),
-            Path::new("/proc")
         );
     }
 

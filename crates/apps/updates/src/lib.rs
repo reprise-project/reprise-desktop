@@ -130,7 +130,7 @@ impl UpdatesApp {
         self.push_state();
         if let Some(t) = &self.tray {
             if tag == tray::NEWS_BALLOON {
-                t.notify_resident(&summary, &body, tag);
+                t.notify_resident(&summary, &body, tag, &[]);
             } else {
                 t.notify_clickable(&summary, &body, tag);
             }
