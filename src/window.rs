@@ -304,7 +304,7 @@ pub struct Window {
     /// neither drawn nor given input (`State::set_shaded`).
     pub shaded: bool,
     /// The client asked for fullscreen: no chrome; its tree sits in `layers.fullscreen` while
-    /// focused. `maximized` keeps its value underneath.
+    /// it keeps its screen. `maximized` keeps its value underneath.
     pub fullscreen: bool,
     pub saved: Option<Rect>,
     pub saved_fullscreen: Option<Rect>,

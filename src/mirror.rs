@@ -368,6 +368,40 @@ mod tests {
     }
 
     #[test]
+    fn a_window_over_a_fullscreen_one_shows_when_the_copy_comes_first() {
+        let text = "[[outputs]]\nname = \"DP-2\"\nprimary = true\n";
+        let config = crate::config::Config::parse(text).unwrap();
+        let mut h = Harness::with_config(config);
+        let copy = h.head("DP-1", 1920, 1080);
+        let own = h.head("DP-2", 1920, 1080);
+        at(&mut h, &copy, (0, 0));
+        at(&mut h, &own, (0, 0));
+        assert_eq!(h.state.copy_source(&copy), Some(&own));
+        assert_eq!(h.state.scene.outputs().first(), Some(&copy));
+        let mut c = h.connect();
+        let full = h.map_toplevel(&mut c, "show", 300, 200);
+        h.state.set_fullscreen(full.id, true);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.fit_output(full.id), Some(own));
+        let question = h.map_modal(&mut c, "show", full, (200, 100));
+        let other = h.map_toplevel(&mut c, "other", 300, 200);
+        for w in [question.id, other.id] {
+            h.state.focus_window(w);
+            h.roundtrip(&mut c);
+            assert_eq!(h.state.focused, Some(w));
+            let r = h.state.win(w).unwrap().frame_rect();
+            let middle = (r.x + r.width / 2, r.y + r.height / 2);
+            let hit = h
+                .state
+                .scene_hit((f64::from(middle.0), f64::from(middle.1)).into());
+            assert!(
+                matches!(hit, crate::input::Hit::Surface { window: Some(x), .. } if x == w),
+                "{hit:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_copy_moved_away_shows_its_own_box_again() {
         let (mut h, a, b) = copied((1280, 1024));
         at(&mut h, &b, (1920, 0));

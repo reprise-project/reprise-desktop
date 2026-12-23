@@ -940,6 +940,7 @@ impl State {
     fn caption_under(&self, skip: &[WindowId], x: f64, y: f64) -> Option<WindowId> {
         let m = &self.config.theme.metrics;
         for layer in [
+            self.layers.fullscreen,
             self.layers.prompts,
             self.layers.popups,
             self.layers.on_top,

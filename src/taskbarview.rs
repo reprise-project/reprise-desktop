@@ -934,14 +934,7 @@ impl State {
     }
 
     pub(crate) fn under_fullscreen(&self, bar: &Bar) -> bool {
-        let Some(w) = self.bind_window().and_then(|w| self.win(w)) else {
-            return false;
-        };
-        if !w.fullscreen {
-            return false;
-        }
-        let r = self.bar_placement(&bar.output).shown;
-        !w.frame_rect().intersect(&r).is_empty()
+        self.fullscreen_on(self.bar_placement(&bar.output).shown)
     }
 }
 

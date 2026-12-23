@@ -306,6 +306,7 @@ impl State {
             self.follow_tabs(w, !sizing);
             self.keep_own_size(w);
             self.follow_task_screen(w);
+            self.refresh_kept_screens();
         }
         // The commit for the last requested size usually lands after release, so the anchor
         // outlives the drag until then.
@@ -1110,11 +1111,11 @@ impl State {
     }
 
     /// Focused `w`, leaving, puts its shown owner next in `focus_order`, so the keyboard goes back
-    /// to the window it stood over and not to one that came in line behind it since.
+    /// to the window it stood over and not to one that came in line behind it since. An owner on
+    /// another screen leaves that to a fullscreen window which keeps it ([`State::queue_chain`]).
     fn owner_next(&mut self, w: WindowId) {
         if let Some(o) = self.owner(w).filter(|&o| self.shown_here(o)) {
-            self.focus_order.retain(|&p| p != o);
-            self.focus_order.push(o);
+            self.queue_chain(&[w, o]);
         }
     }
 

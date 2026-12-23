@@ -154,6 +154,7 @@ impl State {
         self.place_x11(w);
         self.follow_tabs(w, false);
         self.follow_task_screen(w);
+        self.refresh_kept_screens();
         self.overview_rows_changed();
     }
 
