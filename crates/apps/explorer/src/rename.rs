@@ -606,11 +606,13 @@ impl Explorer {
         reply
     }
 
-    /// Selects the item renamed to `to` in the listing just asked for, which kept the selection
-    /// by path and so lost it.
+    /// Selects the item renamed to `to` in the listing or search just asked for, which kept the
+    /// selection by path and so lost it.
     pub(crate) fn select_renamed(&mut self, to: PathBuf, ctx: &mut Ctx) {
         if self.reading.is_some() {
             self.select_once_listed(self.place.clone(), vec![to], ctx);
+        } else if self.search_job.is_some() {
+            self.renamed = Some((to, self.selection_paths()));
         } else if let Some(j) = self.index_of(&to) {
             self.sv.selection.set_only(Some(j));
             self.refresh_chrome(ctx);
