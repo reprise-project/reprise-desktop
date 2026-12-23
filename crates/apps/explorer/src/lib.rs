@@ -4948,7 +4948,7 @@ impl Explorer {
             Some(Alone::Delete { paths, erase }) => {
                 self.confirm_delete_paths(paths.clone(), *erase, ctx)
             }
-            Some(Alone::EmptyBin) => self.confirm_empty_bins(ctx),
+            Some(Alone::EmptyBin) => self.confirm_empty_bin(ctx),
             Some(Alone::Rotate { paths, cw }) => self.rotate_paths(paths.clone(), *cw, ctx),
             Some(Alone::Play { paths, enqueue }) => self.play_paths(paths.clone(), *enqueue, ctx),
             Some(Alone::Zip(paths)) => self.zip_paths(paths.clone(), ctx),

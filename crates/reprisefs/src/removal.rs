@@ -8,7 +8,7 @@ use crate::deadline::ACTION_DEADLINE;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use crate::replace::Replacing;
 use crate::rights;
-use crate::trash::{self, Bins, Trashed};
+use crate::trash::{self, Arrival, Bins, CountedBin, Emptied, Trashed};
 use crate::undo::{Filled, SharedUndo, Undoable};
 use reprisekit::tr;
 use std::io;
@@ -28,10 +28,12 @@ pub enum Removal {
     },
     /// For good, file by file.
     Erase(PathBuf),
-    /// A Recycle Bin entry for good, once it is still the item `record` lists.
+    /// A Recycle Bin entry for good while it is still the item its question asked about, `counted`
+    /// ([`Arrival::of`]); `record` names it.
     EraseTrashed {
         files: PathBuf,
         record: Option<Trashed>,
+        counted: Option<Arrival>,
     },
     /// A Recycle Bin entry back where it came from, or into folder `into` (a paste of a cut bin
     /// item), once it is still the item `record` lists: over what holds its name as `over` says
@@ -42,8 +44,8 @@ pub enum Removal {
         over: Option<Box<Replacing>>,
         into: Option<PathBuf>,
     },
-    /// Everything in the trash at this root ([`trash::empty_in`]).
-    Empty(PathBuf),
+    /// What a question counted in one trash ([`trash::Counted`]).
+    Empty(Arc<CountedBin>),
     /// A picture a quarter turn in its file, clockwise when `cw`, once per file of the job
     /// ([`Removal::turns`]).
     Turn {
@@ -78,8 +80,8 @@ pub enum Removed {
         /// Part of it is still in the bin, listed as before.
         stays: bool,
     },
-    /// That many entries went.
-    Emptied(usize),
+    /// An Empty of one bin, also one that failed or was cancelled part of the way.
+    Emptied(Emptied),
     /// Turned, with its undo and the file that replaced; None for a file the job turned before
     /// under another name.
     Turned(Option<Box<(Undoable, crate::undo::Replaced)>>),
@@ -132,7 +134,7 @@ impl Removal {
         let path = match self {
             Removal::Trash { path, .. } | Removal::Erase(path) => path.clone(),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files.clone(),
-            Removal::Empty(root) => root.join("files"),
+            Removal::Empty(counted) => counted.root().join("files"),
             Removal::Allow { path, picked, room } => {
                 if let Some(room) = room {
                     room.count(path, picked, m);
@@ -190,7 +192,7 @@ impl Removal {
                 record: Some(t), ..
             } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
-            Removal::Empty(root) => root,
+            Removal::Empty(counted) => counted.root(),
             Removal::Undo(undo) => match &undo.step {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
                 Undoable::Trash(t) | Undoable::Binned { old: t, .. } => &t.original,
@@ -263,8 +265,8 @@ impl Removal {
             Removal::Erase(path) => {
                 trash::erase_with_record(path, Some(m)).map(|()| Removed::Erased)
             }
-            Removal::EraseTrashed { files, record } => {
-                trash::erase_trashed_with(files, record.as_ref(), Some(m)).map(|()| Removed::Erased)
+            Removal::EraseTrashed { files, counted, .. } => {
+                trash::erase_counted(files, counted.as_ref(), Some(m)).map(|()| Removed::Erased)
             }
             Removal::Restore {
                 files,
@@ -326,7 +328,7 @@ impl Removal {
                 let undo = undo.map(Box::new);
                 Ok(Removed::Restored { back, undo, stays })
             }
-            Removal::Empty(root) => trash::empty_with(root, Some(m)).map(Removed::Emptied),
+            Removal::Empty(counted) => Ok(Removed::Emptied(trash::empty(counted, Some(m)))),
             Removal::Turn { path, cw, seen } => match crate::turn::turn_once(path, *cw, seen) {
                 Ok(done) => Ok(Removed::Turned(done.map(Box::new))),
                 Err(crate::turn::NotTurned::Io(e)) if m.cancelled() => Err(e),
@@ -1052,7 +1054,7 @@ mod tests {
                     over: None,
                     into: None,
                 },
-                Removal::Empty(root.clone()),
+                Removal::Empty(Bins::new(root.clone(), Vec::new()).counted().bins()[0].clone()),
             ],
             None,
             move || {
@@ -1065,9 +1067,9 @@ mod tests {
                 got.as_slice(),
                 [
                     RemoveEvent::Done { index: 0, removed: Removed::Restored { back, undo: Some(_), .. } },
-                    RemoveEvent::Done { index: 1, removed: Removed::Emptied(1) },
+                    RemoveEvent::Done { index: 1, removed: Removed::Emptied(Emptied { went, failed: None }) },
                     RemoveEvent::Finished,
-                ] if back.to == keep
+                ] if back.to == keep && went.len() == 2
             ),
             "{got:?}"
         );

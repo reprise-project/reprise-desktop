@@ -2,12 +2,13 @@
 //! Recycle Bin, on a thread of their own, at session start and then daily ([`start`]).
 
 use crate::bincap::Policy;
+use crate::bindir::{Arrival, BinDir};
 use crate::trash::{self, Bins};
 use reprisebus::mutex::lock;
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DAY: Duration = Duration::from_secs(86_400);
 
@@ -24,26 +25,42 @@ pub fn purge_in(root: &Path, days: u16, now: i64) -> usize {
     if days == 0 {
         return 0;
     }
-    let Ok(bin) = crate::bindir::BinDir::open(root) else {
+    let Ok(bin) = BinDir::open(root) else {
         return 0;
     };
-    let mut count = 0;
-    for name in bin.infos() {
-        let Some(stem) = name.as_bytes().strip_suffix(b".trashinfo") else {
+    erase_old(root, &bin, &old_in(&bin, days, now))
+}
+
+/// The records in `bin` that [`expired`] at `now`, each with the arrival whose date it was.
+fn old_in(bin: &BinDir, days: u16, now: i64) -> Vec<(OsString, Arrival)> {
+    let mut old = Vec::new();
+    for record in bin.infos() {
+        // Read before the date, which is then this arrival's.
+        let Ok(arrival) = bin.record_arrival(&record) else {
             continue;
         };
-        let body = bin.read_info(&name).unwrap_or_default();
-        if !trash::deletion_date(&body).is_some_and(|d| expired(d, now, days)) {
+        let body = bin.read_info(&record).unwrap_or_default();
+        if trash::deletion_date(&body).is_some_and(|d| expired(d, now, days)) {
+            old.push((record, arrival));
+        }
+    }
+    old
+}
+
+/// Erases what [`old_in`] found in `bin`, the trash at `root`, each item while it still is that
+/// arrival. Returns how many items went.
+fn erase_old(root: &Path, bin: &BinDir, old: &[(OsString, Arrival)]) -> usize {
+    let mut count = 0;
+    for (record, arrival) in old {
+        let Some(name) = trash::item_of(record) else {
+            continue;
+        };
+        if bin.stat(name).is_none() {
+            let _ = trash::forget_record(bin, record, arrival);
             continue;
         }
-        let stem = std::ffi::OsStr::from_bytes(stem);
-        if bin.stat(stem).is_none() {
-            let _ = bin.unlink_info(&name);
-            continue;
-        }
-        let files = root.join("files").join(stem);
-        let listed = trash::trashed(&files).ok();
-        match trash::erase_trashed(&files, listed.as_ref()) {
+        let files = root.join("files").join(name);
+        match trash::erase_counted(&files, Some(arrival), None) {
             Ok(()) => count += 1,
             Err(e) => log::warn!("recycle bin: kept {}: {e}", files.display()),
         }
@@ -64,29 +81,44 @@ fn live_roots_with(
     probe: impl Fn(&Path) -> Vec<PathBuf> + Clone + Send + 'static,
 ) -> Vec<PathBuf> {
     let mut out = vec![bins.home.clone()];
-    for top in bins.mounts.iter().filter(|m| !bins.unlisted.contains(*m)) {
-        let (tx, rx) = mpsc::channel();
-        let (probe, t) = (probe.clone(), top.clone());
-        let spawned = std::thread::Builder::new()
-            .name("bin-age-probe".into())
-            .spawn(move || {
-                let _ = tx.send(probe(&t));
-            });
-        if spawned.is_err() {
-            continue;
-        }
-        match rx.recv_timeout(within(top)) {
-            Ok(roots) => {
-                for r in roots {
-                    if !out.contains(&r) {
-                        out.push(r);
-                    }
-                }
-            }
-            Err(_) => log::info!("recycle bin: {} is not answering, skipped", top.display()),
+    let answered = ask_drives(bins, within, probe).filter_map(|(_, roots)| roots);
+    for root in answered.flatten() {
+        if !out.contains(&root) {
+            out.push(root);
         }
     }
     out
+}
+
+/// What `ask` answers for the top of each drive that `bins` lists, all asked at once, each on a
+/// thread of its own. The iterator waits for them; None for a drive that does not answer `within`
+/// its time from now (a dead mount).
+pub(crate) fn ask_drives<T: Send + 'static>(
+    bins: &Bins,
+    within: impl Fn(&Path) -> Duration,
+    ask: impl Fn(&Path) -> T + Clone + Send + 'static,
+) -> impl Iterator<Item = (PathBuf, Option<T>)> {
+    let start = Instant::now();
+    let tops = bins.mounts.iter().filter(|m| !bins.unlisted.contains(*m));
+    let asked: Vec<_> = tops
+        .map(|top| {
+            let (tx, rx) = mpsc::channel();
+            let (ask, t) = (ask.clone(), top.clone());
+            // One that cannot start drops `tx`, which reads as no answer.
+            let _ = std::thread::Builder::new()
+                .name("bin-ask-drive".into())
+                .spawn(move || tx.send(ask(&t)));
+            (top.clone(), start + within(top), rx)
+        })
+        .collect();
+    asked.into_iter().map(|(top, until, rx)| {
+        let answer = rx
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .inspect_err(|_| {
+                log::info!("recycle bin: {} is not answering, skipped", top.display());
+            });
+        (top, answer.ok())
+    })
 }
 
 /// One pass over every trash `bins` keeps, by its policy's `older_than_days`.
@@ -328,6 +360,34 @@ mod tests {
         assert_eq!(purge_in(&root, 30, NOW), 1);
         assert!(!dir.exists());
         assert!(!root.join("info/orphan.trashinfo").exists());
+    }
+
+    #[test]
+    fn a_pass_leaves_an_item_that_took_an_old_ones_name_after_its_date_was_read() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        for name in ["old", "again", "alone"] {
+            aged(&root, name, 31);
+            let record = root.join("info").join(format!("{name}.trashinfo"));
+            (fs::File::open(record).unwrap().set_modified(hour_ago)).unwrap();
+        }
+        fs::remove_file(root.join("files/alone")).unwrap();
+        let bin = BinDir::open(&root).unwrap();
+        let old = old_in(&bin, 30, NOW);
+        assert_eq!(old.len(), 3);
+
+        aged(&root, "again", 0);
+        aged(&root, "alone", 0);
+        fs::remove_file(root.join("files/alone")).unwrap();
+        erase_old(&root, &bin, &old);
+
+        assert!(!root.join("files/old").exists());
+        assert!(root.join("files/again").exists());
+        for kept in ["again", "alone"] {
+            let record = root.join("info").join(format!("{kept}.trashinfo"));
+            assert!(record.exists(), "the record of {kept} stays");
+        }
     }
 
     #[test]

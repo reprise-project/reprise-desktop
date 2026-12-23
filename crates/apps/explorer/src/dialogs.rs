@@ -53,12 +53,12 @@ pub struct Confirm {
     pub erase: bool,
     /// Per path of a Delete: Yes erases it rather than sending it to its Recycle Bin.
     pub erase_each: Vec<bool>,
-    /// The Recycle Bin's Empty task raised it: Yes empties the trash
+    /// The Recycle Bin's Empty task raised it: Yes erases what it counted
     /// rather than deleting `paths`.
-    pub empty_bin: bool,
+    pub empty_bin: Option<reprisefs::trash::Counted>,
     /// Raised in the Recycle Bin: Yes deletes these items for good, as
-    /// they were listed when the prompt went up.
-    pub bin: Option<Vec<crate::fileops::BinItem>>,
+    /// they were when the prompt went up.
+    pub bin: Option<Vec<crate::fileops::AskedItem>>,
     /// The button Tab and the arrows moved the focus to, which each
     /// event's new form gets back; `None` ([`Confirm::default_button`]) when the prompt opens.
     pub focus: Option<&'static str>,
@@ -803,24 +803,7 @@ impl Explorer {
         self.raise(Dialog::About(form, icon))
     }
 
-    /// Raise a delete prompt over `paths` ([`Explorer::delete_question`]).
-    #[allow(clippy::too_many_arguments)]
-    pub fn confirm_box(
-        &mut self,
-        kind: ConfirmKind,
-        name: &str,
-        paths: Vec<PathBuf>,
-        erase: bool,
-        no_bin: reprisefs::bincap::BinLack,
-        icon: IconSlot,
-        empty_bin: Option<usize>,
-        bin: Option<Vec<crate::fileops::BinItem>>,
-    ) -> Reply {
-        let c = self.delete_question(kind, name, paths, erase, no_bin, icon, empty_bin, bin);
-        self.raise(Dialog::Confirm(c))
-    }
-
-    /// A delete prompt over `paths` on the template its kind takes (see [`dlgtemplate`]). `no_bin` leads with the drive having no Recycle Bin for some or all of `paths` ([`reprisefs::bincap::delete_prompt`]). `empty_bin` is the Recycle Bin's Empty task over that many items, since it has no paths; `bin` is the picked items of a prompt raised in the Recycle Bin, which Yes deletes for good.
+    /// A delete prompt over `paths` on the template its kind takes (see [`dlgtemplate`]). `no_bin` leads with the drive having no Recycle Bin for some or all of `paths` ([`reprisefs::bincap::delete_prompt`]). `empty_bin` is what the Recycle Bin's Empty task counted, since it has no paths; `bin` is the picked items of a prompt raised in the Recycle Bin, which Yes deletes for good.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn delete_question(
         &self,
@@ -830,10 +813,10 @@ impl Explorer {
         erase: bool,
         no_bin: reprisefs::bincap::BinLack,
         icon: IconSlot,
-        empty_bin: Option<usize>,
-        bin: Option<Vec<crate::fileops::BinItem>>,
+        empty_bin: Option<reprisefs::trash::Counted>,
+        bin: Option<Vec<crate::fileops::AskedItem>>,
     ) -> Confirm {
-        let count = empty_bin.unwrap_or(paths.len());
+        let count = empty_bin.as_ref().map_or(paths.len(), |c| c.count());
         let (title, text) = reprisefs::bincap::delete_prompt(kind, name, count, erase, no_bin);
         let min_text_h = (kind == ConfirmKind::Folder).then_some(FOLDER_TEXT_H);
         Confirm {
@@ -848,7 +831,7 @@ impl Explorer {
             erase_each: vec![erase; paths.len()],
             paths,
             erase,
-            empty_bin: empty_bin.is_some(),
+            empty_bin,
             bin,
             focus: None,
             too_big: None,
@@ -898,7 +881,7 @@ impl Explorer {
             paths: Vec::new(),
             erase: false,
             erase_each: Vec::new(),
-            empty_bin: false,
+            empty_bin: None,
             bin: None,
             focus: None,
             too_big: None,
@@ -973,7 +956,7 @@ impl Explorer {
             paths: vec![path.to_path_buf()],
             erase: false,
             erase_each: Vec::new(),
-            empty_bin: false,
+            empty_bin: None,
             bin: None,
             focus: None,
             too_big: None,
@@ -1003,7 +986,7 @@ impl Explorer {
             paths: Vec::new(),
             erase: false,
             erase_each: Vec::new(),
-            empty_bin: false,
+            empty_bin: None,
             bin: None,
             focus: None,
             too_big: None,
@@ -1082,7 +1065,7 @@ impl Explorer {
             paths: std::iter::once(path.to_path_buf()).chain(docs).collect(),
             erase: false,
             erase_each: Vec::new(),
-            empty_bin: false,
+            empty_bin: None,
             bin: None,
             focus: None,
             too_big: None,
@@ -1913,7 +1896,10 @@ impl Explorer {
             Answer::Stay => Reply::redraw(),
             Answer::Close => self.dismiss_up(ctx),
             Answer::Accept => match self.take_up() {
-                Some(Dialog::Confirm(c)) if c.empty_bin => self.empty_bin_now(ctx),
+                Some(Dialog::Confirm(Confirm {
+                    empty_bin: Some(counted),
+                    ..
+                })) => self.empty_bin_now(&counted, ctx),
                 Some(Dialog::Confirm(c)) if c.mount => match c.paths.first() {
                     Some(path) => self.mount_image_at(path.clone(), ctx),
                     None => Reply::redraw_all(),

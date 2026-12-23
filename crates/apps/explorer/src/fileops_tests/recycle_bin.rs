@@ -495,7 +495,7 @@ fn the_recycle_bin_holds_every_drives_trash() {
     ex.delete_now(&[drive.join("d.txt")], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(ex.items.len(), 2, "the bin re-listed with it");
-    ex.empty_bin_now(&mut ctx);
+    empty_now(&mut ex, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.items.is_empty());
     assert_eq!(std::fs::read_dir(&drive_files).expect("files").count(), 0);
@@ -719,7 +719,9 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     let items = c
         .bin
         .expect("raised in the bin, it keeps the items as listed");
-    assert_eq!(items, vec![ex.bin_item(b).expect("b")]);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].0, ex.bin_item(b).expect("b"));
+    assert!(items[0].1.is_some());
     ex.erase_from_bin(items, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(std::fs::symlink_metadata(&files).is_err() && !info.exists());
@@ -865,7 +867,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
         std::fs::set_permissions(&files, std::fs::Permissions::from_mode(m)).expect("chmod")
     };
     mode(0o500);
-    ex.empty_bin_now(&mut ctx);
+    empty_now(&mut ex, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(
         matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { .. })),
@@ -880,7 +882,7 @@ fn emptying_the_bin_drops_only_the_trash_undos() {
 
     mode(0o700);
     ex.take_up();
-    ex.empty_bin_now(&mut ctx);
+    empty_now(&mut ex, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert_eq!(std::fs::read_dir(&files).expect("the trash").count(), 0);
@@ -905,7 +907,7 @@ fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).expect("chmod");
 
-    ex.empty_bin_now(&mut ctx);
+    empty_now(&mut ex, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("the failure is reported");
@@ -916,21 +918,323 @@ fn a_failed_empty_names_the_entry_by_its_path_in_the_bin() {
     );
 }
 
+/// Empty Recycle Bin of all that the bins hold, answered with Yes at once.
+fn empty_now(ex: &mut Explorer, ctx: &mut Ctx) {
+    let counted = reprisefs::trash::Bins::system().expect("a bin").counted();
+    ex.empty_bin_now(&counted, ctx);
+}
+
+/// Emptying a bin whose question stands: `a.txt` was deleted, `meanwhile` runs, then Yes. What is
+/// left in the bin's folder `files`, by name, and in `info`.
+fn emptied_after(
+    home: &Path,
+    ctx: &mut Ctx,
+    meanwhile: impl FnOnce(&mut Explorer, &mut Ctx),
+) -> (Explorer, [Vec<String>; 2]) {
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.to_path_buf()), ctx);
+    std::fs::write(home.join("a.txt"), "a").expect("write");
+    ex.delete_now(&[home.join("a.txt")], &[], ctx);
+    ex.finish_puts(ctx);
+    // Deleted an hour ago: a delete in the test then never falls on the same clock tick.
+    let record = std::fs::File::open(home.join("Trash/info/a.txt.trashinfo")).expect("a record");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    record.set_modified(hour_ago).expect("set the time");
+    ex.run(Command::GoTo(Place::RecycleBin), ctx);
+    ex.run(Command::EmptyRecycleBin, ctx);
+    ex.finish_puts(ctx);
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(c)) if c.text.contains("'a.txt'")));
+    meanwhile(&mut ex, ctx);
+    ex.dialog_event(key_event_alt('y'), ctx);
+    ex.finish_puts(ctx);
+    let left = ["files", "info"].map(|of| {
+        let mut names: Vec<String> = std::fs::read_dir(home.join("Trash").join(of))
+            .expect("the trash")
+            .map(|e| e.expect("an entry").file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    });
+    (ex, left)
+}
+
 #[test]
-fn the_empty_bin_prompt_counts_the_bin() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    for name in ["a.txt", "b.txt", "c.txt"] {
-        std::fs::write(dir.path().join(name), "1").expect("write");
+fn what_another_program_deletes_while_the_empty_question_stands_stays() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let late = home.path().join("late.txt");
+    std::fs::write(&late, "late").expect("write");
+    let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
+        reprisefs::trash::trash(&late, None).expect("trash");
+    });
+    assert_eq!(
+        (files, info),
+        (vec!["late.txt".into()], vec!["late.txt.trashinfo".into()])
+    );
+    assert!(ex.dialog().is_none(), "no error box");
+    assert_eq!(ex.items.len(), 1, "the window lists it");
+}
+
+#[test]
+fn a_delete_while_the_empty_question_stands_keeps_its_undo() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let late = home.path().join("late.txt");
+    std::fs::write(&late, "late").expect("write");
+    let (mut ex, _) = emptied_after(home.path(), &mut ctx, |ex, ctx| {
+        ex.delete_now(std::slice::from_ref(&late), &[], ctx);
+        ex.finish_puts(ctx);
+    });
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(std::fs::read_to_string(&late).expect("back"), "late");
+    assert_eq!(ex.undo, None, "a.txt's went with it");
+}
+
+/// The same file, restored and deleted again, is in the bin for a second time.
+#[test]
+fn an_item_restored_and_deleted_again_while_the_empty_question_stands_stays() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let a = home.path().join("a.txt");
+    let entry = home.path().join("Trash/files/a.txt");
+    let (ex, [files, info]) = emptied_after(home.path(), &mut ctx, |_, _| {
+        let listed = reprisefs::trash::trashed(&entry).expect("a record");
+        reprisefs::trash::restore_free(&listed).expect("put back");
+        reprisefs::trash::trash(&a, None).expect("trash");
+    });
+    assert_eq!(
+        (files, info),
+        (vec!["a.txt".into()], vec!["a.txt.trashinfo".into()])
+    );
+    assert!(ex.dialog().is_none(), "no error box");
+}
+
+#[test]
+fn an_item_that_went_while_the_question_stood_is_no_error() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let a = home.path().join("a.txt");
+    let entry = home.path().join("Trash/files/a.txt");
+    let back = || {
+        let listed = reprisefs::trash::trashed(&entry).expect("a record");
+        reprisefs::trash::restore_free(&listed).expect("put back");
+    };
+    let (mut ex, _) = emptied_after(home.path(), &mut ctx, |_, _| back());
+    assert!(ex.dialog().is_none(), "Empty");
+    assert!(a.exists());
+
+    ex.delete_now(std::slice::from_ref(&a), &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.sv.selection.set_only(Some(0));
+    ex.run(Command::Delete { erase: false }, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    back();
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "Delete on the picked item");
+    assert!(a.exists());
+}
+
+/// Items that a program moved into the bin without a record: the name is all they share.
+#[test]
+fn a_picked_item_without_a_record_goes_only_while_it_is_the_one_picked() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let files = home.path().join("Trash/files");
+    std::fs::create_dir_all(&files).expect("mkdir");
+    let mut ctx = test_ctx();
+    for other in [true, false] {
+        std::fs::write(files.join("x"), "one").expect("write");
+        let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+        ex.sv.selection.set_only(Some(0));
+        ex.run(Command::Delete { erase: false }, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        if other {
+            std::fs::write(home.path().join("two"), "two").expect("write");
+            std::fs::rename(home.path().join("two"), files.join("x")).expect("rename");
+        }
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(files.join("x").exists(), other);
+        assert_eq!(ex.dialog().is_some(), other, "the box says that it changed");
+    }
+}
+
+/// The new file has the path in the bin that the history knows the erased one by.
+#[test]
+fn a_file_deleted_under_an_erased_items_name_before_the_empty_ends_keeps_its_undo() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let a = home.path().join("a.txt");
+    std::fs::write(&a, "old").expect("write");
+    ex.delete_now(std::slice::from_ref(&a), &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    // The window hears of the end of the job in `finish_puts`.
+    empty_now(&mut ex, &mut ctx);
+    while std::fs::symlink_metadata(home.path().join("Trash/info/a.txt.trashinfo")).is_ok() {
+        std::thread::yield_now();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::fs::write(&a, "new").expect("write");
+    let (again, _) = reprisefs::trash::trash(&a, None).expect("trash");
+    ex.undos.push(Undoable::Trash(again));
+    ex.finish_puts(&mut ctx);
+
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(std::fs::read_to_string(&a).expect("back"), "new");
+}
+
+#[test]
+fn an_empty_that_fails_drops_the_undos_of_what_went_and_keeps_that_of_what_stayed() {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
+    let (stuck, a) = (home.path().join("stuck"), home.path().join("a.txt"));
+    std::fs::create_dir_all(stuck.join("sub/f")).expect("mkdir");
+    std::fs::write(&a, "a").expect("write");
+    for path in [&stuck, &a] {
+        ex.delete_now(std::slice::from_ref(path), &[], &mut ctx);
+        ex.finish_puts(&mut ctx);
+    }
+    let sub = home.path().join("Trash/files/stuck/sub");
+    let _writable_again = Mode0700(sub.clone());
+    std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    empty_now(&mut ex, &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    assert!(matches!(ex.dialog(), Some(Dialog::Message { .. })));
+    assert!(!home.path().join("Trash/files/a.txt").exists());
+    let top = ex.undos.top(|_, u| match u {
+        Undoable::Trash(t) => t.original.clone(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(top, Some(stuck));
+}
+
+#[test]
+fn a_picked_item_of_a_drive_that_went_is_told_and_keeps_its_undo() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let drive = home.path().join("STICK");
+    std::fs::create_dir(&drive).expect("mkdir");
+    std::fs::write(drive.join("d.txt"), "d").expect("write");
+    let table = home.path().join("mounts");
+    let row = |at: &Path| format!("/dev/b {} vfat rw 0 0\n", at.display());
+    std::fs::write(&table, row(home.path()) + &row(&drive)).expect("write");
+    reprisefs::trash::set_mount_table(Some(table.clone()));
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(drive.clone()), &mut ctx);
+    ex.delete_now(&[drive.join("d.txt")], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    let d = ex.bin_item(0).expect("d.txt");
+    let now = reprisefs::trash::Arrival::of(&d.path, d.record.as_ref());
+    std::fs::rename(&drive, home.path().join("away")).expect("rename");
+    std::fs::write(&table, row(home.path())).expect("write");
+    ex.erase_from_bin(vec![(d, now)], &mut ctx);
+    ex.finish_puts(&mut ctx);
+
+    let (_, text) = ex
+        .answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)
+        .expect("a box says so");
+    assert_eq!(
+        text,
+        "Cannot delete d.txt: the drive STICK is not connected"
+    );
+    ex.finish_puts(&mut ctx);
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
+}
+
+/// STICK's bin holds an item and cannot be opened.
+#[test]
+fn an_empty_names_a_drive_whose_bin_could_not_be_read_with_and_without_other_items() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let drive = home.path().join("STICK");
+    let uid = std::fs::metadata(home.path()).expect("stat").uid();
+    let own = drive.join(format!(".Trash-{uid}"));
+    std::fs::create_dir_all(own.join("files/kept")).expect("mkdir");
+    let table = home.path().join("mounts");
+    std::fs::write(&table, format!("/dev/b {} vfat rw 0 0\n", drive.display())).expect("write");
+    reprisefs::trash::set_mount_table(Some(table));
+    let _readable_again = Mode0700(own.clone());
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    let left_out = "The Recycle Bin of STICK could not be read, so its items stay.";
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+
+    ex.run(Command::EmptyRecycleBin, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.take_up() else {
+        panic!("a box says why nothing happens");
+    };
+    assert_eq!(text.replace('\n', " "), left_out);
+
+    std::fs::write(home.path().join("a.txt"), "a").expect("write");
+    reprisefs::trash::trash(&home.path().join("a.txt"), None).expect("trash");
+    ex.run(Command::EmptyRecycleBin, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let Some(Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("Empty asks first");
+    };
+    let asked = c.text.replace('\n', " ");
+    assert_eq!(
+        asked,
+        format!("{left_out} Are you sure you want to permanently delete 'a.txt'?")
+    );
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the question said it already");
+    assert!(!home.path().join("Trash/files/a.txt").exists());
+}
+
+/// The question counts what goes, also what the view hides, and says so.
+#[test]
+fn the_empty_question_counts_hidden_items_too() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    for name in [".hidden", "seen"] {
+        std::fs::write(home.path().join(name), "x").expect("write");
+        reprisefs::trash::trash(&home.path().join(name), None).expect("trash");
     }
     let mut ctx = test_ctx();
-    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.confirm_empty_bin(&mut ctx);
-    match ex.dialog() {
-        Some(Dialog::Confirm(c)) => assert_eq!(
-            c.text.replace('\n', " "),
-            "Are you sure you want to permanently delete these 3 items?"
-        ),
-        other => panic!("no confirm box: {:?}", other.is_some()),
+    let mut ex = crate::tests::test_explorer(Place::RecycleBin, &mut ctx);
+    assert_eq!(ex.items.len(), 1);
+    let question = "Are you sure you want to permanently delete these 2 items?";
+    let hidden = "1 item in the Recycle Bin is hidden.";
+    for (shown, asks) in [
+        (false, format!("{hidden} {question}")),
+        (true, question.to_string()),
+    ] {
+        ex.folders.show_hidden = shown;
+        ex.run(Command::EmptyRecycleBin, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let Some(Dialog::Confirm(c)) = ex.take_up() else {
+            panic!("Empty asks first");
+        };
+        assert_eq!(c.text.replace('\n', " "), asks);
     }
 }
 
@@ -995,7 +1299,9 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     shut(&two, 0o700);
 
     shut(&numbered.join("sub"), 0o500);
-    ex.erase_from_bin(vec![ex.bin_item(at(&ex)).expect("d.2")], &mut ctx);
+    let d2 = ex.bin_item(at(&ex)).expect("d.2");
+    let now = reprisefs::trash::Arrival::of(&d2.path, d2.record.as_ref());
+    ex.erase_from_bin(vec![(d2, now)], &mut ctx);
     ex.finish_puts(&mut ctx);
     let (_, text) = ex.answer_failed(Decision::Abort, &mut ctx).expect("a box");
     assert_eq!(text, "Cannot delete d: sub/locked: Access is denied");
@@ -1010,11 +1316,12 @@ fn a_numbered_duplicate_is_shown_under_its_original_name() {
     assert!(one.join("d").is_dir(), "the first is back");
     assert_eq!(ex.items.len(), 1);
     ex.confirm_empty_bin(&mut ctx);
+    ex.finish_puts(&mut ctx);
     let Some(Dialog::Confirm(c)) = ex.take_up() else {
         panic!("Empty asks first");
     };
     assert!(c.text.contains("'d'"), "{}", c.text);
-    ex.empty_bin_now(&mut ctx);
+    empty_now(&mut ex, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("the failure is reported");

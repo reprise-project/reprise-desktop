@@ -244,6 +244,30 @@ fn emptying_the_recycle_bin_takes_every_item() {
 }
 
 #[test]
+fn emptying_the_recycle_bin_leaves_what_came_after_the_count() {
+    let t = tempfile::tempdir().unwrap();
+    let bin = t.path().join("Trash");
+    fs::create_dir(&bin).unwrap();
+    let delete = |name: &str| {
+        fs::write(t.path().join(name), "x").unwrap();
+        crate::trash::trash_in(&bin, &t.path().join(name)).unwrap();
+    };
+    let p = Places {
+        bins: Some(Bins::new(bin.clone(), Vec::new())),
+        ..places(&t.path().join("cache"))
+    };
+    delete("a");
+    let counted = p.count(Part::RecycleBin);
+    delete("late");
+    p.clean(Part::RecycleBin, &counted).unwrap();
+    let left: Vec<_> = (fs::read_dir(bin.join("files")).unwrap())
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["late"]);
+    assert!(bin.join("info/late.trashinfo").exists());
+}
+
+#[test]
 fn crash_dumps_count_the_users_own_that_are_still_there() {
     let json = r#"[{"time":1,"pid":10,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/usr/bin/a","size":4000},
         {"time":2,"pid":11,"uid":1000,"gid":1000,"sig":11,"corefile":"missing","exe":"/usr/bin/a","size":9000},

@@ -4,11 +4,14 @@
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use crate::bincap::{self, Fate, Policy, Rule};
 use crate::bindir::{self, BinDir};
@@ -20,6 +23,7 @@ use crate::replace::Replacing;
 use crate::undo::{Filled, SharedUndo};
 
 mod unmerge;
+pub use crate::bindir::Arrival;
 pub use unmerge::MERGE_UNDO_MAX;
 pub(crate) use unmerge::{Stays, Unmerged, unmerge};
 
@@ -805,21 +809,204 @@ impl Bins {
             .collect()
     }
 
-    /// Empty every trash ([`empty_in`] each of [`Bins::roots`]), returning
-    /// how many items went. One that fails does not stop the rest; the
-    /// error is the first failure.
-    pub fn empty(&self) -> io::Result<usize> {
-        let mut count = 0;
-        let mut first = None;
-        for root in self.roots() {
-            match empty_in(&root) {
-                Ok(n) => count += n,
-                Err(e) => {
-                    first.get_or_insert(e);
+    /// What the trashes of [`Bins::roots`] hold now, for a question about erasing it. A drive that
+    /// does not answer in time, and a trash that cannot be read, is left out, so that what it holds
+    /// stays ([`Counted::left_out`]).
+    pub fn counted(&self) -> Counted {
+        let bins = self.clone();
+        self.counted_with(|_| COUNT_WITHIN, move |top| bins.count_drive(top))
+    }
+
+    fn counted_with(
+        &self,
+        within: impl Fn(&Path) -> Duration,
+        read: impl Fn(&Path) -> Vec<ReadBin> + Clone + Send + 'static,
+    ) -> Counted {
+        // Asked before the home trash is read, which may take a while too.
+        let drives = crate::binage::ask_drives(self, within, read);
+        let mut counted = Counted::default();
+        counted.add(CountedBin::read(&self.home), || tr!("bin-of-home"));
+        let mut seen: HashSet<(u64, u64)> = self.home_key().into_iter().collect();
+        for (top, found) in drives {
+            let silent = || vec![(Err(io::ErrorKind::TimedOut.into()), None)];
+            for (bin, key) in found.unwrap_or_else(silent) {
+                if key.is_none_or(|key| seen.insert(key)) {
+                    counted.add(bin, || drive_name(&top));
                 }
             }
         }
+        counted
+    }
+
+    /// The trashes at `top` as [`CountedBin::read`] finds them, each with its device and inode.
+    fn count_drive(&self, top: &Path) -> Vec<ReadBin> {
+        (self.top_roots(top).into_iter())
+            .map(|(root, key)| (CountedBin::read(&root), Some(key)))
+            .collect()
+    }
+}
+
+/// A trash as [`CountedBin::read`] found it, with the device and inode that tell it from the same
+/// one under another mount; None for a drive that did not answer.
+type ReadBin = (io::Result<CountedBin>, Option<(u64, u64)>);
+
+/// The drive mounted at `top` as a text names it.
+fn drive_name(top: &Path) -> String {
+    let name = top.file_name().unwrap_or(top.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// How long [`Bins::counted`] waits for a drive: under [`crate::deadline::ACTION_DEADLINE`], past
+/// which the question is given up.
+const COUNT_WITHIN: Duration = Duration::from_secs(10);
+
+/// What the trashes held when a question counted it, which is all that its Yes erases.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counted {
+    bins: Vec<Arc<CountedBin>>,
+    /// The names of the drives whose trash could not be read.
+    left_out: Vec<String>,
+}
+
+/// One trash of a [`Counted`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct CountedBin {
+    root: PathBuf,
+    items: Vec<(OsString, Arrival)>,
+    /// Records without an item, by their own names. No list shows them.
+    lone: Vec<(OsString, Arrival)>,
+    /// How many of `items` a list leaves out unless it shows hidden files.
+    hidden: usize,
+}
+
+impl Counted {
+    /// Adds a trash, or `name`, the drive's, when it could not be read.
+    fn add(&mut self, bin: io::Result<CountedBin>, name: impl FnOnce() -> String) {
+        match bin {
+            Ok(bin) => self.bins.push(Arc::new(bin)),
+            Err(_) => {
+                let name = name();
+                if !self.left_out.contains(&name) {
+                    self.left_out.push(name);
+                }
+            }
+        }
+    }
+
+    /// Says which drives' trashes could not be read, so that their items stay; None when all were.
+    pub fn left_out(&self) -> Option<String> {
+        let (count, drives) = (self.left_out.len(), self.left_out.join(", "));
+        (count > 0).then(|| tr!("bin-left-out", count = count, drives = drives))
+    }
+
+    /// The `question` of Empty Recycle Bin, led by what it leaves out and by how many of the items
+    /// it counts are hidden, unless hidden files are `shown`.
+    pub fn lead(&self, question: String, shown: bool) -> String {
+        let hidden = self.hidden();
+        let hidden = (hidden > 0 && !shown).then(|| tr!("delete-hidden-in-bin", hidden = hidden));
+        let leads = [hidden, self.left_out()].into_iter().flatten();
+        leads.fold(question, |question, lead| {
+            tr!(
+                "delete-prompt-lead",
+                lead = lead.as_str(),
+                question = question.as_str()
+            )
+        })
+    }
+
+    /// How many items it lists.
+    pub fn count(&self) -> usize {
+        self.bins.iter().map(|bin| bin.items.len()).sum()
+    }
+
+    /// How many of them are hidden files.
+    fn hidden(&self) -> usize {
+        self.bins.iter().map(|bin| bin.hidden).sum()
+    }
+
+    /// The one item it lists, by its `files/` path.
+    pub fn only(&self) -> Option<PathBuf> {
+        let mut paths = (self.bins.iter())
+            .flat_map(|bin| (bin.items.iter()).map(|(name, _)| bin.root.join("files").join(name)));
+        paths.next().filter(|_| paths.next().is_none())
+    }
+
+    pub fn bins(&self) -> &[Arc<CountedBin>] {
+        &self.bins
+    }
+
+    /// Empties each trash as [`empty`] does, returning how many items went. One that fails does
+    /// not stop the rest; the error is the first failure.
+    pub fn erase(&self) -> io::Result<usize> {
+        let mut count = 0;
+        let mut first = None;
+        for bin in &self.bins {
+            let Emptied { went, failed } = empty(bin, None);
+            count += went.len();
+            if let Some(e) = failed {
+                first.get_or_insert(e);
+            }
+        }
         first.map_or(Ok(count), Err)
+    }
+}
+
+impl CountedBin {
+    /// The trash at `root` now; one that is gone holds nothing. An item that cannot be told from a
+    /// later one is left out.
+    fn read(root: &Path) -> io::Result<CountedBin> {
+        let mut counted = CountedBin {
+            root: root.to_path_buf(),
+            items: Vec::new(),
+            lone: Vec::new(),
+            hidden: 0,
+        };
+        let bin = match BinDir::open(root) {
+            Ok(bin) => bin,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(counted),
+            Err(e) => {
+                log::warn!("trash: cannot count {}: {e}", root.display());
+                return Err(e);
+            }
+        };
+        let told = |name: &std::ffi::OsStr, now: io::Result<Arrival>| match now {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            now => now
+                .inspect_err(|e| log::warn!("trash: cannot count {}: {e}", name.display()))
+                .ok(),
+        };
+        let files = bin.files();
+        let held: HashSet<&std::ffi::OsStr> = files.iter().map(OsString::as_os_str).collect();
+        for record in bin.infos() {
+            if !item_of(&record).is_some_and(|name| held.contains(name))
+                && let Some(now) = told(&record, bin.record_arrival(&record))
+            {
+                counted.lone.push((record, now));
+            }
+        }
+        for name in files {
+            if let Some(now) = told(&name, bin.arrival(&name)) {
+                counted.items.push((name, now));
+            }
+        }
+        let listed = crate::hidden::Listed::read(&root.join("files"));
+        let hidden = |(name, _): &&(OsString, Arrival)| listed.hides(name);
+        counted.hidden = counted.items.iter().filter(hidden).count();
+        Ok(counted)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}
+
+impl Arrival {
+    /// The item at `files`, an entry of a trash's `files/`, for a question about erasing it. None
+    /// when it is not the one `listed` records ([`check_listed`]).
+    pub fn of(files: &Path, listed: Option<&Trashed>) -> Option<Arrival> {
+        let bin = BinDir::open(bin_root(files).ok()?).ok()?;
+        let now = bin.arrival(item_name(files).ok()?).ok()?;
+        check_listed(files, listed).is_ok().then_some(now)
     }
 }
 
@@ -1185,27 +1372,53 @@ pub(crate) fn info_name(name: &std::ffi::OsStr) -> std::ffi::OsString {
     info
 }
 
-/// Delete trashed item `files` for good through [`BinDir`], once [`check_listed`] finds it is
-/// still `expected`. The bin lists `files/`, so a record left behind is only logged.
-pub fn erase_trashed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> {
-    erase_trashed_with(files, expected, None)
+/// The item that the record named `record` stands for.
+pub(crate) fn item_of(record: &std::ffi::OsStr) -> Option<&std::ffi::OsStr> {
+    let name = record.as_bytes().strip_suffix(b".trashinfo")?;
+    Some(std::ffi::OsStr::from_bytes(name))
 }
 
-/// [`erase_trashed`], each file counted on `meter` when given.
-pub(crate) fn erase_trashed_with(
+/// The trash at `root`; None when it is gone. An error when its drive is not connected: what it
+/// holds is still there.
+fn open_bin(root: &Path) -> io::Result<Option<BinDir>> {
+    match BinDir::open(root) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if !unmerge::drive_away(root, read_mount_table) {
+                return Ok(None);
+            }
+            let drive = drive_name(topdir_of(root).unwrap_or(root));
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                tr!("bin-drive-away", drive = drive),
+            ))
+        }
+        bin => bin.map(Some),
+    }
+}
+
+/// Delete `files`, an item of a trash, for good through [`BinDir`] while it still is `counted`,
+/// each file counted on `meter` when given. One that went meanwhile is no error, one whose drive
+/// is not connected is; another with its name stays and fails with `Other`. The bin lists
+/// `files/`, so a record left behind is only logged.
+pub(crate) fn erase_counted(
     files: &Path,
-    expected: Option<&Trashed>,
+    counted: Option<&Arrival>,
     meter: Option<&Meter>,
 ) -> io::Result<()> {
     let (name, root) = (item_name(files)?, bin_root(files)?);
-    check_listed(files, expected)?;
-    let bin = BinDir::open(root)?;
     if let Some(m) = meter {
         m.hold()?;
     }
-    if erase_listed(&bin, name, files, meter)?
-        && let Err(e) = bin.unlink_info(&info_name(name))
-        && e.kind() != io::ErrorKind::NotFound
+    let Some(bin) = open_bin(root)? else {
+        return Ok(());
+    };
+    match erase_arrival(&bin, files, counted, meter)? {
+        Went::Gone => return Ok(()),
+        Went::Other => return Err(io::Error::other(tr!("restore-changed-since-listed"))),
+        Went::Erased => {}
+    }
+    if let Some(counted) = counted
+        && let Err(e) = forget_record(&bin, &info_name(name), counted)
     {
         log::warn!("trash: left the record of {} behind: {e}", files.display());
     }
@@ -1213,17 +1426,58 @@ pub(crate) fn erase_trashed_with(
     Ok(())
 }
 
-/// Erases `name`, at `files` in `bin`, in place. False for one that a clearing took meanwhile, whose
-/// record that takes too: another item may have the name by now.
-fn erase_listed(
+/// Removes the record `info/RECORD` while it is the one of `counted`, whose item is gone. Another
+/// delete may have the name by now.
+pub(crate) fn forget_record(
     bin: &BinDir,
-    name: &std::ffi::OsStr,
+    record: &std::ffi::OsStr,
+    counted: &Arrival,
+) -> io::Result<()> {
+    if bin.record_arrival(record).ok().as_ref() != Some(counted) {
+        return Ok(());
+    }
+    match bin.unlink_info(record) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
+}
+
+/// Tests: [`erase_counted`] of the item that `expected` records.
+#[cfg(test)]
+pub(crate) fn erase_trashed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> {
+    erase_counted(files, Arrival::of(files, expected).as_ref(), None)
+}
+
+enum Went {
+    Erased,
+    /// It had gone, its record with it or on its way: another item may have the name by now.
+    Gone,
+    /// Another item has the name.
+    Other,
+}
+
+/// Erases `files`, an entry of `bin`, in place while it is `counted`; its record stays. Nothing
+/// waits between the look and the erase.
+fn erase_arrival(
+    bin: &BinDir,
     files: &Path,
+    counted: Option<&Arrival>,
     meter: Option<&Meter>,
-) -> io::Result<bool> {
+) -> io::Result<Went> {
+    let name = item_name(files)?;
+    let now = match bin.arrival(name) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Went::Gone),
+        now => now?,
+    };
+    if Some(&now) != counted {
+        return Ok(match bin.stat(name) {
+            Some(_) => Went::Other,
+            None => Went::Gone,
+        });
+    }
     match bin.erase(name, files, meter) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound && bin.stat(name).is_none() => Ok(false),
-        done => done.map(|()| true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound && bin.stat(name).is_none() => Ok(Went::Gone),
+        done => done.map(|()| Went::Erased),
     }
 }
 
@@ -1238,7 +1492,7 @@ pub fn bin_entry(path: &Path) -> Option<PathBuf> {
 }
 
 /// Erase `path` for good: an entry of a trash's `files/` ([`bin_entry`]) with its record, as
-/// [`erase_trashed`], anything else as [`crate::ops::erase`]. Each file counts on `meter` when
+/// [`erase_counted`], anything else as [`crate::ops::erase`]. Each file counts on `meter` when
 /// given.
 pub(crate) fn erase_with_record(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     let Some(files) = bin_entry(path) else {
@@ -1247,8 +1501,8 @@ pub(crate) fn erase_with_record(path: &Path, meter: Option<&Meter>) -> io::Resul
             None => crate::ops::erase(path),
         };
     };
-    let record = trashed(&files).ok();
-    erase_trashed_with(&files, record.as_ref(), meter)
+    let now = Arrival::of(&files, trashed(&files).ok().as_ref());
+    erase_counted(&files, now.as_ref(), meter)
 }
 
 /// Move `t` back to its original path, making gone folders and numbering a taken name, and
@@ -1468,57 +1722,84 @@ pub(crate) fn put_back_beneath(
     ))
 }
 
-/// Delete everything in the trash at `root` through [`BinDir`], returning how many items went.
-/// What a clearing did not erase to the end goes too. A failed item keeps its record and the rest
-/// carry on; the error carries the first failure, named by its path in the bin.
-pub fn empty_in(root: &Path) -> io::Result<usize> {
-    empty_with(root, None)
+/// Tests: [`empty`] of all that the trash at `root` holds, returning how many items went.
+#[cfg(test)]
+pub(crate) fn empty_in(root: &Path) -> io::Result<usize> {
+    let Emptied { went, failed } = empty(&CountedBin::read(root)?, None);
+    failed.map_or(Ok(went.len()), Err)
 }
 
-/// [`empty_in`], each file counted on `meter` when given; a cancel stops at once.
-pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize> {
-    let bin = match BinDir::open(root) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
-        bin => bin?,
+/// What [`empty`] did with one trash.
+#[derive(Debug, Default)]
+pub struct Emptied {
+    /// The `files/` paths of the counted items that are gone, also when others failed.
+    pub went: Vec<PathBuf>,
+    /// The first failure, or [`io::ErrorKind::Interrupted`] for a cancel.
+    pub failed: Option<io::Error>,
+}
+
+/// Delete what `counted` lists through [`BinDir`], each item while it still is that arrival, and
+/// what a clearing did not erase to the end. An item that came since stays with its record. A
+/// failed item keeps its record and the rest carry on; the first failure is named by its path in
+/// the bin. Each file counts on `meter` when given; a cancel stops at once.
+pub(crate) fn empty(counted: &CountedBin, meter: Option<&Meter>) -> Emptied {
+    let root = counted.root();
+    let mut went = Vec::new();
+    let bin = match open_bin(root) {
+        Ok(Some(bin)) => bin,
+        Ok(None) => return Emptied::default(),
+        // Nothing of a drive that is away was asked about.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && counted.items.is_empty() => {
+            return Emptied::default();
+        }
+        Err(e) => {
+            let failed = Some(e);
+            return Emptied { went, failed };
+        }
     };
-    let mut count = 0;
+    // Records that may name nothing any more.
+    let mut records = Vec::new();
     let mut failed = 0;
     let mut first: Option<io::Error> = None;
     let mut fail = |e: io::Error| {
         failed += 1;
         first.get_or_insert(e);
     };
-    let gone = |r: io::Result<()>| match r {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        r => r,
-    };
-    for name in bin.files() {
-        let path = root.join("files").join(&name);
+    for (name, arrival) in &counted.items {
+        let path = root.join("files").join(name);
         let erased = (|| {
             if let Some(m) = meter {
-                m.set_current(&listed_name(&bin, root, &name));
+                m.set_current(&listed_name(&bin, root, name));
                 m.hold()?;
             }
-            let erased = erase_listed(&bin, &name, &path, meter)
-                .map_err(|e| crate::ops::in_tree(Path::new(&listed_name(&bin, root, &name)), e))?;
-            match erased {
-                true => gone(bin.unlink_info(&info_name(&name))),
-                false => Ok(()),
-            }
+            erase_arrival(&bin, &path, Some(arrival), meter)
+                .map_err(|e| crate::ops::in_tree(Path::new(&listed_name(&bin, root, name)), e))
         })();
         match erased {
-            Ok(()) => count += 1,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
-            Err(e) => fail(e),
+            Ok(Went::Other) => continue,
+            Ok(Went::Gone) => records.push((info_name(name), arrival)),
+            Ok(Went::Erased) => {
+                if let Err(e) = forget_record(&bin, &info_name(name), arrival) {
+                    fail(e);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                let failed = Some(e);
+                return Emptied { went, failed };
+            }
+            Err(e) => {
+                fail(e);
+                continue;
+            }
         }
+        went.push(path);
     }
-    let left: HashSet<std::ffi::OsString> = bin.files().into_iter().collect();
-    for name in bin.infos() {
-        let stem = name.as_bytes().strip_suffix(b".trashinfo");
-        if stem.is_some_and(|s| left.contains(std::ffi::OsStr::from_bytes(s))) {
-            continue;
-        }
-        if let Err(e) = gone(bin.unlink_info(&name)) {
+    records.extend((counted.lone.iter()).map(|(record, arrival)| (record.clone(), arrival)));
+    let left: HashSet<OsString> = bin.files().into_iter().collect();
+    for (record, arrival) in records {
+        if !item_of(&record).is_some_and(|name| left.contains(name))
+            && let Err(e) = forget_record(&bin, &record, arrival)
+        {
             fail(e);
         }
     }
@@ -1534,17 +1815,12 @@ pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize
             root.display()
         );
     }
-    match first {
-        None => Ok(count),
-        Some(e) => Err(io::Error::new(
-            e.kind(),
-            tr!(
-                "empty-bin-not-deleted",
-                failed = failed,
-                error = reprisekit::ioerr::why(&e)
-            ),
-        )),
-    }
+    let failed = first.map(|e| {
+        let why = reprisekit::ioerr::why(&e);
+        let text = tr!("empty-bin-not-deleted", failed = failed, error = why);
+        io::Error::new(e.kind(), text)
+    });
+    Emptied { went, failed }
 }
 
 /// The name entry `name` of the trash at `root` shows under ([`Trashed::name`]), read from its
@@ -2884,7 +3160,7 @@ mod tests {
         assert_eq!(bins.roots(), [bins.home.clone()]);
         bins.unlisted.clear();
 
-        assert_eq!(bins.empty().unwrap(), 2);
+        assert_eq!(bins.counted().erase().unwrap(), 2);
         assert_eq!(fs::read_dir(own.join("files")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(bins.home.join("files")).unwrap().count(), 0);
     }
@@ -4298,7 +4574,7 @@ mod tests {
         let old = [("a.txt", "a"), ("r.txt", "old r")];
         let (dir, put, back) =
             restore_merge(&bins, t.path(), &old, &[("r.txt", "new r")], &["r.txt"]);
-        bins.empty().unwrap();
+        bins.counted().erase().unwrap();
 
         let (error, reversed) = undo_merge(back, &bins);
 
@@ -5078,6 +5354,260 @@ mod tests {
         assert_eq!(left("files"), ["locked"]);
         assert_eq!(left("info"), ["locked.trashinfo"]);
         assert!(!root.join("directorysizes").exists());
+    }
+
+    /// Each bin's list is its own, and a bin that came since is in none.
+    #[test]
+    fn a_count_of_several_bins_erases_those_items_and_no_bin_that_came_later() {
+        let t = tempfile::tempdir().unwrap();
+        let mounts = ["one", "two"].map(|n| t.path().join(n));
+        let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
+        let bin = |top: &Path| top.join(format!(".Trash-{}", uid()));
+        let delete = |dir: &Path, name: &str| {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(name), name).unwrap();
+        };
+        delete(t.path(), "home");
+        trash_in(&bins.home, &t.path().join("home")).unwrap();
+        delete(&mounts[0], "first");
+        create_bin(&bin(&mounts[0])).unwrap();
+        trash_in(&bin(&mounts[0]), &mounts[0].join("first")).unwrap();
+        let counted = bins.counted();
+        assert_eq!((counted.count(), counted.only()), (2, None));
+
+        delete(&mounts[0], "late");
+        trash_in(&bin(&mounts[0]), &mounts[0].join("late")).unwrap();
+        delete(&mounts[1], "plugged in");
+        create_bin(&bin(&mounts[1])).unwrap();
+        trash_in(&bin(&mounts[1]), &mounts[1].join("plugged in")).unwrap();
+        fs::remove_dir_all(&bins.home).unwrap();
+        counted.erase().expect("a bin that went is no error");
+
+        assert_eq!(names(&bin(&mounts[0]).join("files")), ["late"]);
+        assert_eq!(names(&bin(&mounts[0]).join("info")), ["late.trashinfo"]);
+        assert_eq!(names(&bin(&mounts[1]).join("files")), ["plugged in"]);
+    }
+
+    /// What a pulled stick held is still in its bin, so its Undo has to stay too.
+    #[test]
+    fn a_drive_that_went_fails_the_erase_of_what_it_holds() {
+        let (t, bins, drive) = drives();
+        let x = drive.join("x.txt");
+        fs::write(&x, "x").unwrap();
+        let (put, _) = bins.trash(&x).unwrap();
+        let picked = Arrival::of(&put.files, Some(&put));
+        assert!(picked.is_some());
+        let full = CountedBin::read(bin_root(&put.files).unwrap()).unwrap();
+        let nothing = CountedBin {
+            items: Vec::new(),
+            root: full.root.clone(),
+            ..CountedBin::read(t.path()).unwrap()
+        };
+        let away = t.path().join("away");
+        fs::rename(&drive, &away).unwrap();
+
+        let picked = erase_counted(&put.files, picked.as_ref(), None);
+        let emptied = empty(&full, None);
+
+        for failed in [picked.err(), emptied.failed] {
+            let text = failed.expect("an error").to_string();
+            assert!(text.contains("STICK is not connected"), "{text}");
+        }
+        assert!(emptied.went.is_empty());
+        assert!(empty(&nothing, None).failed.is_none(), "it held nothing");
+        fs::rename(&away, &drive).unwrap();
+        assert!(put.files.exists());
+        fs::remove_dir_all(full.root()).unwrap();
+        fs::create_dir(full.root()).unwrap();
+        assert!(empty(&full, None).failed.is_none(), "its bin was cleared");
+    }
+
+    #[test]
+    fn a_count_leaves_out_a_drive_that_does_not_answer_and_an_empty_leaves_what_it_holds() {
+        let t = tempfile::tempdir().unwrap();
+        let mounts = ["SILENT", "LIVE"].map(|n| t.path().join(n));
+        let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
+        let own = mounts
+            .each_ref()
+            .map(|m| m.join(format!(".Trash-{}", uid())));
+        for (root, dir) in [
+            (&bins.home, t.path()),
+            (&own[0], &mounts[0]),
+            (&own[1], &mounts[1]),
+        ] {
+            fs::create_dir_all(dir).unwrap();
+            create_bin(root).unwrap();
+            fs::write(dir.join("x"), "x").unwrap();
+            trash_in(root, &dir.join("x")).unwrap();
+        }
+        let within = |top: &Path| match top.ends_with("SILENT") {
+            true => Duration::from_millis(200),
+            false => Duration::from_secs(30),
+        };
+        let (_hold, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Arc::new(std::sync::Mutex::new(wait));
+        let drives = bins.clone();
+        let counted = bins.counted_with(within, move |top| {
+            if top.ends_with("SILENT") {
+                let _ = lock(&wait).recv_timeout(Duration::from_secs(20));
+            }
+            drives.count_drive(top)
+        });
+
+        assert_eq!(counted.count(), 2);
+        assert_eq!(
+            counted.lead("Empty it?".into(), false),
+            "The Recycle Bin of SILENT could not be read, so its items stay. Empty it?"
+        );
+        assert_eq!(counted.erase().unwrap(), 2);
+        assert_eq!(names(&own[0].join("files")), ["x"]);
+        assert!(names(&own[1].join("files")).is_empty());
+    }
+
+    #[test]
+    fn a_count_names_each_bin_that_cannot_be_opened_once() {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let mounts = ["ONE", "TWO"].map(|n| t.path().join(n));
+        let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
+        let own = mounts
+            .each_ref()
+            .map(|m| m.join(format!(".Trash-{}", uid())));
+        let shut = |root: &Path, mode| {
+            fs::set_permissions(root, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        for root in [&bins.home, &own[0], &own[1]] {
+            fs::create_dir_all(root).unwrap();
+        }
+        assert_eq!(bins.counted().left_out(), None);
+        shut(&own[0], 0);
+        let one = bins.counted().left_out();
+        shut(&own[1], 0);
+        shut(&bins.home, 0);
+        let all = bins.counted().left_out();
+        for root in [&bins.home, &own[0], &own[1]] {
+            shut(root, 0o700);
+        }
+
+        assert_eq!(
+            one.as_deref(),
+            Some("The Recycle Bin of ONE could not be read, so its items stay.")
+        );
+        assert_eq!(
+            all.as_deref(),
+            Some(
+                "The Recycle Bins of your home folder, ONE, TWO could not be read, so their items stay."
+            )
+        );
+    }
+
+    /// What it reports as gone is gone, and what it does not is there, however it ends.
+    #[test]
+    fn an_empty_that_fails_or_is_cancelled_tells_what_went() {
+        // SAFETY: geteuid takes no arguments and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, root) = root();
+        for name in ["a", "b", "c"] {
+            let dir = t.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            (0..2000).for_each(|i| fs::write(dir.join(i.to_string()), "").unwrap());
+            trash_in(&root, &dir).unwrap();
+        }
+        let files = |n: &str| root.join("files").join(n);
+        let told = |counted: &CountedBin, went: &[PathBuf]| {
+            for (name, _) in &counted.items {
+                let path = root.join("files").join(name);
+                assert_eq!(went.contains(&path), !path.exists(), "{}", path.display());
+            }
+        };
+        let counted = CountedBin::read(&root).unwrap();
+        let first = files(counted.items[0].0.to_str().unwrap());
+        let meter = Meter::default();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while first.exists() {
+                    std::thread::yield_now();
+                }
+                meter.cancel();
+            });
+            let cancelled = empty(&counted, Some(&meter));
+            assert!(cancelled.went.contains(&first));
+            told(&counted, &cancelled.went);
+        });
+
+        fs::create_dir_all(files("stuck/shut/f")).unwrap();
+        fs::write(files("z"), "").unwrap();
+        let shut = |mode| {
+            let to = fs::Permissions::from_mode(mode);
+            fs::set_permissions(files("stuck/shut"), to).unwrap();
+        };
+        shut(0o500);
+        let counted = CountedBin::read(&root).unwrap();
+        let failed = empty(&counted, None);
+        shut(0o700);
+        assert!(failed.failed.is_some());
+        assert!(failed.went.contains(&files("z")));
+        assert!(!failed.went.contains(&files("stuck")));
+        told(&counted, &failed.went);
+    }
+
+    /// A delete makes the record first, then moves its item in.
+    #[test]
+    fn an_empty_takes_an_old_record_without_an_item_and_leaves_that_of_a_delete_on_its_way() {
+        let (t, root) = root();
+        for name in ["a", "lost"] {
+            fs::write(t.path().join(name), "x").unwrap();
+            trash_in(&root, &t.path().join(name)).unwrap();
+        }
+        fs::remove_file(root.join("files/lost")).unwrap();
+        let record = |name: &str| root.join("info").join(format!("{name}.trashinfo"));
+        fs::write(record("early"), "").unwrap();
+        let counted = CountedBin::read(&root).unwrap();
+        assert_eq!(counted.items.len(), 1);
+
+        fs::write(root.join("files/early"), "its item landed").unwrap();
+        fs::write(record("late"), "").unwrap();
+        let gone = empty(&counted, None).went;
+
+        assert_eq!(gone, [root.join("files/a")]);
+        assert_eq!(names(&root.join("files")), ["early"]);
+        assert_eq!(
+            names(&root.join("info")),
+            ["early.trashinfo", "late.trashinfo"]
+        );
+    }
+
+    /// The new item may have the old one's inode number and even its date to the second.
+    #[test]
+    fn an_empty_leaves_the_same_file_deleted_again_and_one_that_took_an_unrecorded_items_name() {
+        let (t, root) = root();
+        let a = t.path().join("a");
+        fs::write(&a, "x").unwrap();
+        let first = trash_in(&root, &a).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        (fs::File::open(&first.info).unwrap().set_modified(hour_ago)).unwrap();
+        let long = "n".repeat(250);
+        for name in ["bare", "gone", &long] {
+            fs::write(root.join("files").join(name), "x").unwrap();
+        }
+        let counted = CountedBin::read(&root).unwrap();
+        assert_eq!(counted.items.len(), 4);
+
+        restore_free(&first).unwrap();
+        trash_in(&root, &a).unwrap();
+        fs::write(t.path().join("other"), "y").unwrap();
+        fs::rename(t.path().join("other"), root.join("files/bare")).unwrap();
+        let mut gone = empty(&counted, None).went;
+
+        gone.sort();
+        assert_eq!(gone, ["gone", &long].map(|n| root.join("files").join(n)));
+        assert_eq!(names(&root.join("files")), ["a", "bare"]);
+        assert_eq!(names(&root.join("info")), ["a.trashinfo"]);
     }
 
     #[test]

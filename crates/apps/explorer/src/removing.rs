@@ -3,7 +3,7 @@
 
 use crate::Explorer;
 use crate::copydlg::Progress;
-use crate::fileops::BinItem;
+use crate::fileops::{AskedItem, BinItem};
 use crate::place::Place;
 use repriseapp::{Ctx, CutId, CutMoved, Reply};
 use reprisefs::bincap::Plan;
@@ -12,7 +12,7 @@ use reprisefs::ops::{DropOp, Reason};
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
 use reprisefs::rights::{Picked, Room};
-use reprisefs::trash::Bins;
+use reprisefs::trash::{Bins, Counted, Emptied};
 use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
 use reprisekit::controls::copyprogress::Kind;
@@ -103,6 +103,17 @@ pub(crate) struct Removing {
     cut: Option<(CutId, Vec<PathBuf>)>,
 }
 
+/// The box of an Empty Recycle Bin that could not erase everything.
+fn empty_failure(error: &std::io::Error) -> (String, String) {
+    (
+        tr!("removing-poll-removal-error-deleting-file-or-folder"),
+        tr!(
+            "removing-poll-removal-cannot-empty-the-recycle-bin-error",
+            error = reprisekit::ioerr::why(error)
+        ),
+    )
+}
+
 impl PendingRemoval {
     /// Delete or Shift+Delete of `plan` outside the bin, from the folder titled `from`.
     pub(crate) fn delete(plan: Vec<(PathBuf, Plan)>, bins: Option<Bins>, from: String) -> Self {
@@ -126,12 +137,16 @@ impl PendingRemoval {
     }
 
     /// Delete of the bin's `items`.
-    pub(crate) fn from_bin(items: Vec<BinItem>) -> Self {
+    pub(crate) fn from_bin(items: Vec<AskedItem>) -> Self {
         let (paths, items) = items
             .into_iter()
-            .map(|BinItem { path, record }| {
-                let files = path.clone();
-                (path, Removal::EraseTrashed { files, record })
+            .map(|(BinItem { path, record }, counted)| {
+                let erase = Removal::EraseTrashed {
+                    files: path.clone(),
+                    record,
+                    counted,
+                };
+                (path, erase)
             })
             .unzip();
         PendingRemoval {
@@ -187,12 +202,12 @@ impl PendingRemoval {
         }
     }
 
-    /// Empty every trash `bins` knows.
-    pub(crate) fn empty(bins: Bins) -> Self {
-        let roots = bins.roots();
+    /// Empty Recycle Bin of what its question `counted`.
+    pub(crate) fn empty(counted: &Counted) -> Self {
+        let bins = counted.bins();
         PendingRemoval {
-            items: roots.iter().cloned().map(Removal::Empty).collect(),
-            paths: roots,
+            items: bins.iter().cloned().map(Removal::Empty).collect(),
+            paths: bins.iter().map(|b| b.root().to_path_buf()).collect(),
             bins: None,
             purpose: Purpose::Empty,
             kind: Kind::Empty,
@@ -462,7 +477,15 @@ impl Explorer {
                                 r.left_out.left_out(told, name, left, Reason::Restore);
                             }
                         }
-                        Removed::Emptied(n) => log::info!("explorer: emptied {n} items"),
+                        Removed::Emptied(Emptied { went, failed }) => {
+                            log::info!("explorer: emptied {} items", went.len());
+                            r.gone.extend(went);
+                            // A Cancel is no failure.
+                            if let Some(e) = failed.filter(|_| !r.progress.meter.cancelled()) {
+                                r.done -= 1;
+                                r.failed.get_or_insert(empty_failure(&e));
+                            }
+                        }
                         Removed::Turned(done) => r.turned.turned(done.map(|t| *t)),
                         Removed::NotTurned(why) => {
                             r.done -= 1;
@@ -507,13 +530,7 @@ impl Explorer {
                                 error = reprisekit::ioerr::why(&error)
                             ),
                         ),
-                        Purpose::Empty => (
-                            tr!("removing-poll-removal-error-deleting-file-or-folder"),
-                            tr!(
-                                "removing-poll-removal-cannot-empty-the-recycle-bin-error",
-                                error = reprisekit::ioerr::why(&error)
-                            ),
-                        ),
+                        Purpose::Empty => empty_failure(&error),
                         Purpose::Rights => (
                             tr!("removing-poll-removal-error-changing-permissions"),
                             tr!(
@@ -594,9 +611,7 @@ impl Explorer {
             None => r.progress.ended(first, r.done, told),
         }
         self.publish_task_progress();
-        let emptied =
-            r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled();
-        if emptied {
+        if r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled() {
             repriseapp::sound::event(repriseapp::sound::Event::TrashEmpty);
         }
         let undo = r.undo.take();
@@ -622,7 +637,8 @@ impl Explorer {
                 .map(PathBuf::from)
                 .collect();
         }
-        let (batch, gone, done, erased, cleared) = (r.batch, r.gone, r.done, r.erased, r.cleared);
+        let (batch, mut gone, done, erased) = (r.batch, r.gone, r.done, r.erased);
+        let cleared = r.cleared;
         let restoring = r.purpose == Purpose::Restore;
         let reprisefs::turn::Turned {
             undos: turns,
@@ -636,9 +652,6 @@ impl Explorer {
         let turning = r.turning;
         let filled = (undo.as_ref().map(|u| u.reversed.filled())).or_else(|| r.job.filled());
         self.edit_undos(ctx, move |undos| {
-            if emptied {
-                undos.retain_non_trash();
-            }
             undos.forget_erased(&erased);
             // A Restore erases nothing, so what it freed is forgotten before its own steps: a
             // file it sent to the bin may hold one of those names already.
@@ -660,6 +673,8 @@ impl Explorer {
                 u.error.map(|e| (e, left.map(|id| (id, items))))
             });
             if !restoring {
+                // The history knows an item by its path, which one deleted since may have.
+                gone.retain(|path| std::fs::symlink_metadata(path).is_err());
                 undos.forget_gone(&gone);
             }
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
