@@ -755,7 +755,7 @@ mod tests {
             step(&none, "t", false, &[w("talk", "")]),
             Step::Ask {
                 first: true,
-                new: vec!["talk: no key".into()]
+                new: vec!["talk (no key)".into()]
             }
         );
         assert_eq!(
@@ -785,7 +785,7 @@ mod tests {
             ),
             Step::Ask {
                 first: false,
-                new: vec!["mute: Ctrl+m".into()]
+                new: vec!["Ctrl+M (programs use it too): mute".into()]
             }
         );
     }
@@ -794,7 +794,7 @@ mod tests {
     fn a_sandbox_with_the_app_id_of_a_host_program_s_shortcuts_is_asked_about_all_of_them() {
         assert_eq!(
             step(&bound(), "t", true, &[w("talk", "F5")]),
-            Step::AskAll(vec!["talk: Pause".into()]),
+            Step::AskAll(vec!["Pause: talk".into()]),
             "the host program's chord is listed, not handed over"
         );
         assert_eq!(step(&bound(), "t", true, &[]), Step::Nothing);
@@ -809,7 +809,10 @@ mod tests {
         shortcutconf::bind(&mut d, "t", &[w("record", "CTRL+r")]);
         assert_eq!(
             step(&d, "t", true, &[w("talk", "F5")]),
-            Step::AskAll(vec!["talk: Pause".into(), "record: Ctrl+r".into()]),
+            Step::AskAll(vec![
+                "Pause: talk".into(),
+                "Ctrl+R (programs use it too): record".into()
+            ]),
             "an Allow hands over record too"
         );
     }

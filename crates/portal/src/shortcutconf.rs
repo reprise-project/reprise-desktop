@@ -6,6 +6,7 @@
 //! ("Ctrl+Alt+space"), "" when unassigned. The compositor takes the same entries' chords
 //! (`globalshortcuts`).
 
+use reprisekit::controls::hotkey::Chord;
 use reprisekit::tr;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
@@ -229,19 +230,58 @@ pub fn preview(doc: &DocumentMut, app: &str, wanted: &[Wanted], all: bool) -> Ve
             new
         })
         .map(|e| {
-            let keys = if e.keys.is_empty() {
-                tr!("shortcut-no-key")
-            } else {
-                e.keys
-            };
             let what = if e.description.is_empty() {
                 e.id
             } else {
                 e.description
             };
-            tr!("shortcut-line", what = what, keys = keys)
+            let Some(chord) = Chord::parse(&e.keys) else {
+                return tr!("shortcut-line-no-key", what = what);
+            };
+            let keys = chord.shown();
+            match programs_use(&chord) {
+                Some(command) => tr!(
+                    "shortcut-line-used",
+                    command = command,
+                    keys = keys,
+                    what = what
+                ),
+                None => tr!("shortcut-line", keys = keys, what = what),
+            }
         })
         .collect()
+}
+
+/// What most programs do on `chord`, as `shortcut-line-used` names it; None for keys they leave
+/// alone.
+fn programs_use(chord: &Chord) -> Option<&'static str> {
+    let m = chord.mods;
+    if m.logo || m.ctrl && m.alt {
+        return None;
+    }
+    let key = chord.key.to_ascii_lowercase();
+    let command = match key.as_str() {
+        "a" => "select-all",
+        "c" => "copy",
+        "f" => "find",
+        "n" => "new",
+        "o" => "open",
+        "p" => "print",
+        "s" => "save",
+        "v" => "paste",
+        "w" => "close",
+        "x" => "cut",
+        "y" => "redo",
+        "z" => "undo",
+        _ => "other",
+    };
+    let edits = (m.ctrl || m.alt) && repriseconf::keybind::types_text(&chord.key);
+    let f_key = (key.strip_prefix('f').and_then(|n| n.parse().ok()))
+        .is_some_and(|n: u8| (1..=12).contains(&n));
+    match m.ctrl && !m.shift && command != "other" {
+        true => Some(command),
+        false => (edits || f_key).then_some("other"),
+    }
 }
 
 /// Allow `app` and give it `wanted`: a new id gets its trigger when free,
@@ -547,8 +587,37 @@ mod tests {
                 &[w("talk", "Pause"), w("x", "ALT+Tab"), w("talk", "F5")],
                 false
             ),
-            ["talk desc: Pause", "x desc: no key"]
+            ["Pause: talk desc", "x desc (no key)"]
         );
+    }
+
+    #[test]
+    fn the_prompt_says_which_keys_programs_use_themselves() {
+        for (trigger, line) in [
+            ("CTRL+p", "Ctrl+P (instead of Print): a desc"),
+            ("CTRL+a", "Ctrl+A (instead of Select All): a desc"),
+            ("CTRL+SHIFT+p", "Ctrl+Shift+P (programs use it too): a desc"),
+            ("ALT+f", "Alt+F (programs use it too): a desc"),
+            ("F5", "F5 (programs use it too): a desc"),
+            ("CTRL+Left", "Ctrl+Left (programs use it too): a desc"),
+            ("ALT+Left", "Alt+Left (programs use it too): a desc"),
+            (
+                "CTRL+SHIFT+End",
+                "Ctrl+Shift+End (programs use it too): a desc",
+            ),
+            (
+                "CTRL+BackSpace",
+                "Ctrl+Backspace (programs use it too): a desc",
+            ),
+            ("CTRL+Tab", "Ctrl+Tab (programs use it too): a desc"),
+            ("CTRL+plus", "Ctrl++ (programs use it too): a desc"),
+            ("CTRL+Print", "Ctrl+Print: a desc"),
+            ("CTRL+ALT+p", "Ctrl+Alt+P: a desc"),
+            ("LOGO+F9", "Super+F9: a desc"),
+            ("F13", "F13: a desc"),
+        ] {
+            assert_eq!(preview(&doc(""), "t", &[w("a", trigger)], false), [line]);
+        }
     }
 
     #[test]
@@ -557,20 +626,23 @@ mod tests {
         bind(&mut d, "t", &[w("talk", "Pause")]);
         assert_eq!(
             preview(&d, "t", &[w("talk", "Pause"), w("mute", "CTRL+m")], false),
-            ["mute desc: Ctrl+m"]
+            ["Ctrl+M (programs use it too): mute desc"]
         );
         assert_eq!(
             preview(&d, "t", &[w("talk", "F5"), w("mute", "CTRL+m")], true),
-            ["talk desc: Pause", "mute desc: Ctrl+m"],
+            [
+                "Pause: talk desc",
+                "Ctrl+M (programs use it too): mute desc"
+            ],
             "all of them, keys as they stand"
         );
         bind(&mut d, "t", &[w("record", "CTRL+r")]);
         assert_eq!(
             preview(&d, "t", &[w("mute", "CTRL+m")], true),
             [
-                "talk desc: Pause",
-                "record desc: Ctrl+r",
-                "mute desc: Ctrl+m"
+                "Pause: talk desc",
+                "Ctrl+R (programs use it too): record desc",
+                "Ctrl+M (programs use it too): mute desc"
             ],
             "the entries the bind did not name are listed too"
         );

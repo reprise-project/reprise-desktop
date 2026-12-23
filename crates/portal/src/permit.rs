@@ -1048,7 +1048,7 @@ mod tests {
         Input {
             parent: None,
             app: "Taltos".into(),
-            items: vec!["Hold to talk: Pause".into(), "Mute: no key".into()],
+            items: vec!["Pause: Hold to talk".into(), "Mute (no key)".into()],
             ..Default::default()
         }
     }
@@ -1066,8 +1066,8 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(texts.contains(&"Hold to talk: Pause"), "{texts:?}");
-        assert!(texts.contains(&"Mute: no key"), "{texts:?}");
+        assert!(texts.contains(&"Pause: Hold to talk"), "{texts:?}");
+        assert!(texts.contains(&"Mute (no key)"), "{texts:?}");
         assert_eq!(f.item("allow").unwrap().rect.y, BUTTON_Y + 2 * ITEM_H);
     }
 
@@ -1083,7 +1083,7 @@ mod tests {
     fn the_shortcuts_prompt_says_where_to_change_the_keys() {
         assert_eq!(
             Kind::Shortcuts.prompt("Taltos"),
-            "Taltos wants to use keyboard shortcuts."
+            "Taltos wants keyboard shortcuts in every program."
         );
         assert_eq!(
             Kind::Shortcuts.note(),
@@ -1612,7 +1612,7 @@ mod tests {
         let input = Input {
             offer_remember: true,
             items: (0..8)
-                .map(|i| format!("Shortcut {i}: Ctrl+Alt+F{i}"))
+                .map(|i| format!("Ctrl+Alt+F{i}: Shortcut {i}"))
                 .collect(),
             ..two_shortcuts()
         };
