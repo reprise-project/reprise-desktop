@@ -275,7 +275,7 @@ impl Host {
             return;
         };
         let s = &mut self.slots[i];
-        if !s.access.state.take_rebuild(s.dirty) {
+        if !s.access.state.take_rebuild(s.owes_frame()) {
             return;
         }
         let title = if s.title.is_empty() {

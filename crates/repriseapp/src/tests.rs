@@ -5,8 +5,8 @@ use crate::deliver::{
     stands_beside, takes_blinks, top_modal,
 };
 use crate::draw::{
-    buffer_damage, changed_rects, copy_pixels, copy_rects, frame_damage, last_frame, next_buffer,
-    ring, stale_copy, surface_damage,
+    buffer_damage, changed_rects, copy_pixels, copy_rects, differs_in, frame_damage, last_frame,
+    next_buffer, ring, stale_copy, surface_damage,
 };
 use crate::reply::{TEST_BY_REPRISE, spawn_reported, spawn_then, start_through};
 use crate::runloop::{tool_frame, turn};
@@ -121,25 +121,28 @@ fn damage_rects_scale_to_buffer() {
     assert_eq!(buffer_damage(&rects, 2), vec![(2, 4, 6, 8), (0, 0, 20, 10)]);
 }
 
-/// A partial frame damages what the canvas reported and where moving parts moved; a canvas
-/// reporting nothing changed whole, unless it was redrawn for motion alone.
 #[test]
-fn a_partial_frame_damages_the_canvas_report_and_the_moved_parts() {
-    let (caret, button) = (Rect::new(1, 2, 1, 13), Rect::new(10, 10, 75, 23));
-    assert_eq!(
-        frame_damage(Some(vec![caret]), Some(vec![button]), false),
-        Some(vec![caret, button]),
-        "a blink frame keeps the pulse"
+fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
+    let (a, b) = (Rect::new(0, 0, 9, 9), Rect::new(20, 0, 9, 9));
+    let both = Reply::changed(vec![a]).and(Reply::changed(vec![b]));
+    assert_eq!((both.redraw, &both.changed), (false, &vec![a, b]));
+    assert!(both.draws() && Reply::redraw().draws() && !Reply::none().draws());
+    assert!(
+        crate::deliver::redraws(&both, MAIN, MAIN),
+        "a reader reads it again"
     );
-    assert_eq!(frame_damage(None, Some(vec![button]), false), None);
-    assert_eq!(
-        frame_damage(None, Some(vec![button]), true),
-        Some(vec![button])
-    );
-    assert_eq!(
-        frame_damage(Some(vec![caret]), None, false),
-        Some(vec![caret])
-    );
+    assert!(both.and(Reply::redraw()).redraw);
+}
+
+/// A kept canvas damages what it reported and where moving parts moved; one reporting nothing
+/// changed whole.
+#[test]
+fn a_kept_canvas_damages_its_report_and_the_moved_parts() {
+    let (line, meter) = (Rect::new(1, 2, 80, 13), Rect::new(10, 20, 75, 23));
+    let both = Some(vec![line, meter]);
+    assert_eq!(frame_damage(Some(vec![line]), Some(vec![meter])), both);
+    assert_eq!(frame_damage(None, Some(vec![meter])), None);
+    assert_eq!(frame_damage(Some(vec![line]), None), Some(vec![line]));
 }
 
 #[test]
@@ -2112,6 +2115,24 @@ fn rect_copies_touch_only_the_rects_inside_the_buffer() {
     copy_rects(&mut target, &pixels, 4, None);
     assert_eq!(target[44..], 12u32.to_le_bytes());
     assert_eq!(target[..4], 1u32.to_le_bytes());
+}
+
+#[test]
+fn the_frame_check_finds_a_rect_the_buffer_missed() {
+    let mut whole = Canvas::with_scale(20, 10, 2);
+    let mut buffer = vec![0; whole.pixels.len() * 4];
+    copy_pixels(&mut buffer, &whole.pixels);
+    assert!(differs_in(&buffer, &whole).is_empty());
+    let row = Rect::new(4, 2, 6, 3);
+    whole.fill_rect(row, reprisekit::theme::Color::rgb(1, 2, 3));
+    assert_eq!(differs_in(&buffer, &whole), row);
+    copy_rects(
+        &mut buffer,
+        &whole.pixels,
+        40,
+        Some(&buffer_damage(&[row], 2)),
+    );
+    assert!(differs_in(&buffer, &whole).is_empty());
 }
 
 #[test]

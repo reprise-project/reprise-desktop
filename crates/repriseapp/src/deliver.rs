@@ -90,16 +90,18 @@ impl Host {
         }
     }
 
-    /// The program took an event or answered one, so any window may differ from its last frame.
-    fn heard(&mut self) {
+    /// The program hears something, so any window may differ from its last frame; `quiet` as
+    /// [`SlotChanged::heard`](crate::changed::SlotChanged::heard) has it.
+    pub(crate) fn heard(&mut self, quiet: bool) {
         for s in &mut self.slots {
             s.blink.heard();
+            s.changed.heard(quiet);
         }
     }
 
     /// `ev` to `win` past the modal gate, for an event the host raises itself.
     pub(crate) fn deliver(&mut self, win: WinId, ev: Event) {
-        self.heard();
+        self.heard(quiet(&ev));
         let motion = matches!(ev, Event::Pointer(crate::PointerInput::Motion { .. }));
         self.shape.motion_for = motion.then_some(win);
         match self.slots.iter().find(|s| s.id == win) {
@@ -319,8 +321,17 @@ impl Host {
         );
     }
 
-    pub(crate) fn apply(&mut self, win: WinId, reply: Reply) {
-        self.heard();
+    pub(crate) fn apply(&mut self, win: WinId, mut reply: Reply) {
+        let named = !reply.redraw && !reply.changed.is_empty();
+        for s in &mut self.slots {
+            s.blink.heard();
+            if named {
+                s.changed.named();
+            }
+        }
+        if let Some(s) = self.slot_mut(win) {
+            s.changed.add(std::mem::take(&mut reply.changed));
+        }
         let shape = reply.pointer.or(keys::take_pointer());
         if self.shape.motion_for.take() == Some(win)
             && self.shape.on_window
@@ -558,9 +569,17 @@ pub(crate) fn root_of(win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> Wi
     w
 }
 
+/// Whether an answer to `ev` that asks for nothing is believed to have changed nothing.
+pub(crate) fn quiet(ev: &Event) -> bool {
+    matches!(
+        ev,
+        Event::Tick | Event::Pointer(crate::PointerInput::Motion { .. })
+    )
+}
+
 /// Whether `reply` to window `win` draws window `id` again.
 pub(crate) fn redraws(reply: &Reply, win: WinId, id: WinId) -> bool {
-    (reply.redraw && id == win) || reply.redraw_all || reply.redraw_wins.contains(&id)
+    (reply.draws() && id == win) || reply.redraw_all || reply.redraw_wins.contains(&id)
 }
 
 /// The modal child among `slots` that gates `win`: the newest with the same toplevel, or for a

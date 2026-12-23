@@ -93,19 +93,18 @@ impl Host {
         let target = blink_target(self.focus, self.pointer_in, blinks)
             .and_then(slot)
             .map(|s| {
-                let clean = !s.dirty && !s.frame_pending && s.configured;
+                let clean = !s.owes_frame() && !s.frame_pending && s.configured;
                 (s.id, s.blink.area().filter(|_| clean))
             });
         if let Some((win, caret)) = target {
             let caret = caret.filter(|_| self.menu_popups.is_none());
             self.send(win, Event::Blink);
             let qh = self.qh.clone();
-            if caret.is_some()
-                && self
-                    .slot_mut(win)
-                    .is_some_and(|s| std::mem::take(&mut s.dirty))
+            let alone = |s: &mut crate::Slot| s.changed.is_empty() && std::mem::take(&mut s.dirty);
+            if let Some(caret) = caret
+                && self.slot_mut(win).is_some_and(alone)
             {
-                self.draw_frame(win, &qh, caret);
+                self.draw_frame(win, &qh, Some(&[caret]));
             }
         }
         TimeoutAction::ToDuration(Duration::from_millis(BLINK_MS))
@@ -495,17 +494,16 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 let ready: Vec<WinId> = host
                     .slots
                     .iter()
-                    .filter(|s| s.dirty && s.configured)
+                    .filter(|s| s.owes_frame() && s.configured)
                     .map(|s| s.id)
                     .collect();
                 // Before the draws: an open menu on popups is left out of its window and laid out
                 // where it shows.
                 host.place_menu();
                 for id in ready {
-                    if let Some(s) = host.slot_mut(id) {
-                        s.dirty = false;
+                    if let Some(due) = host.slot_mut(id).and_then(|s| s.take_due()) {
+                        host.draw_due(id, &qh, due);
                     }
-                    host.draw(id, &qh);
                 }
                 host.bind_keyboard(&conn, &qh);
                 // After the draws: a window's draw opens the menu a right press asked for.
@@ -513,7 +511,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 host.sync_menu();
                 // A slot left dirty (its frame pending, not configured yet, hidden) has not redrawn;
                 // a hidden window holds late font bytes until it shows.
-                let put_off = host.slots.iter().any(|s| s.dirty);
+                let put_off = host.slots.iter().any(|s| s.owes_frame());
                 host.unclaimed_fonts.drawn(put_off);
                 host.settle_heap();
                 Ok::<bool, String>(host.exit)
