@@ -2,6 +2,7 @@
 //! Open With, and a window's icon by its app_id (the share picker).
 
 use crate::mimetree::MimeTree;
+use crate::program::{Held, held};
 use reprisebus::mutex::lock;
 use reprisekit::controls::openwith::Origin;
 use reprisekit::tr;
@@ -2156,8 +2157,17 @@ pub fn reopen_argv(
     wrap(entry, terminal, argv)
 }
 
-/// The argument vector that starts `entry` with no file; refused as [`open_argv`] refuses.
+/// The argument vector that starts `entry` with no file; refused as [`open_argv`] refuses. The
+/// terminal of a `Terminal=true` one waits after a short run ([`Held::Launcher`]).
 pub fn launch_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, ExecRefused> {
+    refuse_quoted_codes(entry)?;
+    let argv = split_exec(&entry.exec_line, |code| entry_field(entry, code));
+    wrap_as(entry, terminal, argv, Some(&entry.name))
+}
+
+/// [`launch_argv`] as a person types it, for a command line to read and edit: the terminal of a
+/// `Terminal=true` one runs the program itself and does not wait.
+pub fn typed_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted_codes(entry)?;
     let argv = split_exec(&entry.exec_line, |code| entry_field(entry, code));
     wrap(entry, terminal, argv)
@@ -2178,7 +2188,7 @@ pub fn program_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, E
 
 /// The argument vector that runs `entry`'s `action` with no file: its `Exec` split as
 /// [`launch_argv`] splits the entry's, `%i` and `%c` naming the entry, under the entry's
-/// `Terminal=`; refused as [`open_argv`] refuses.
+/// `Terminal=` as [`launch_argv`] runs it; refused as [`open_argv`] refuses.
 pub fn action_argv(
     entry: &AppEntry,
     action: &DesktopAction,
@@ -2186,7 +2196,7 @@ pub fn action_argv(
 ) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted(&action.exec_line, &entry.id, &action.name)?;
     let argv = split_exec(&action.exec_line, |code| entry_field(entry, code));
-    wrap(entry, terminal, argv)
+    wrap_as(entry, terminal, argv, Some(&action.name))
 }
 
 /// What the field code `code` stands for that names `entry` itself: `%i` is `--icon <Icon>`
@@ -2318,9 +2328,23 @@ fn wrap(
     terminal: &str,
     argv: Vec<OsString>,
 ) -> Result<Vec<OsString>, ExecRefused> {
+    wrap_as(entry, terminal, argv, None)
+}
+
+/// [`wrap`], its terminal titled `title` and waiting as [`Held::Launcher`] says when there is one.
+fn wrap_as(
+    entry: &AppEntry,
+    terminal: &str,
+    argv: Vec<OsString>,
+    title: Option<&str>,
+) -> Result<Vec<OsString>, ExecRefused> {
     let document = document_file(&argv, entry.path.as_deref());
-    let argv = document.and_then(|document| match document {
-        None if entry.terminal => in_terminal(terminal, argv),
+    let argv = document.and_then(|document| match (document, title) {
+        (None, Some(title)) if entry.terminal => {
+            in_terminal(terminal, argv.clone())?;
+            in_terminal(terminal, held(title, Held::Launcher, argv))
+        }
+        (None, None) if entry.terminal => in_terminal(terminal, argv),
         _ => Ok(argv),
     });
     argv.map_err(|why| {

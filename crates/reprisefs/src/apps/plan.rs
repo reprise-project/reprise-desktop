@@ -14,9 +14,11 @@
 //!   A lone program for a terminal that reads a lone argument as shell text holds no `=`: it runs
 //!   after `env`, which would read it as a setting.
 //!
-//! The plan spawns its program by that absolute path, so nothing looks it up again.
+//! The plan spawns its program by that absolute path, so nothing looks it up again. In a terminal
+//! `/bin/sh` runs it, given the path as an argument ([`held`]).
 
 use super::{AppEntry, AppId, DesktopId, ExecRefused, split_exec};
+use crate::program::{Held, held};
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
@@ -317,13 +319,13 @@ impl LaunchPlan {
 
     /// The argument vector that launches it with no file.
     pub fn argv(&self) -> Vec<OsString> {
-        self.wrap(self.command_argv())
+        self.wrap(self.held(&self.name, self.command_argv()))
     }
 
     /// The argument vector that runs its action `id`, None when it has none of that id.
     pub fn action_argv(&self, id: &str) -> Option<Vec<OsString>> {
         let action = self.actions.iter().find(|a| a.id == id)?;
-        Some(self.wrap(self.action_command_argv(action)))
+        Some(self.wrap(self.held(&action.name, self.action_command_argv(action))))
     }
 
     /// The argument vector that opens `path` with it, as [`super::open_argv`] fills the file
@@ -363,6 +365,14 @@ impl LaunchPlan {
             )
         });
         self.wrap(argv)
+    }
+
+    /// `argv` as a `Terminal=true` launcher runs it in its terminal ([`Held::Launcher`]).
+    fn held(&self, title: &str, argv: Vec<OsString>) -> Vec<OsString> {
+        match self.terminal {
+            Some(_) => held(title, Held::Launcher, argv),
+            None => argv,
+        }
     }
 
     fn wrap(&self, argv: Vec<OsString>) -> Vec<OsString> {

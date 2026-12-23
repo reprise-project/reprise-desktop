@@ -1,4 +1,5 @@
 use super::*;
+use crate::program::unheld;
 
 fn no_removals(_: &DesktopId) -> bool {
     false
@@ -436,9 +437,14 @@ fn terminal_entries_wrap_in_terminal() {
     )
     .unwrap();
     assert!(e.terminal);
+    let argv = launch_argv(&e, "alacritty").unwrap();
+    assert_eq!(argv[2..4], ["/bin/sh", "-c"], "it waits after a short run");
+    assert_eq!(argv[5], "htop", "the title");
+    assert_eq!(unheld(argv), ["alacritty", "-e", "htop"]);
     assert_eq!(
-        launch_argv(&e, "alacritty").unwrap(),
-        ["alacritty", "-e", "htop"]
+        open_args_argv(&e, "alacritty", Vec::new()).unwrap(),
+        ["alacritty", "-e", "htop"],
+        "a program that opens files closes with its window"
     );
 }
 
@@ -455,7 +461,7 @@ fn a_menu_entry_whose_lone_program_holds_equals_is_refused_under_xterm() {
         ("Tool", Refusal::Equals)
     );
     assert_eq!(
-        launch_argv(&e, "foot").unwrap(),
+        unheld(launch_argv(&e, "foot").unwrap()),
         ["foot", "-e", "/opt/a=b/tool"],
         "foot runs it with no hop"
     );
@@ -2965,7 +2971,7 @@ fn an_action_runs_its_own_command_with_the_entrys_field_codes_and_terminal() {
     let mut term = e.clone();
     term.terminal = true;
     assert_eq!(
-        action_argv(&term, &e.actions[1], "foot").unwrap(),
+        unheld(action_argv(&term, &e.actions[1], "foot").unwrap()),
         ["foot", "-e", "mail", "-addressbook"]
     );
     let quoted = DesktopAction {

@@ -362,6 +362,15 @@ mod tests {
         }
     }
 
+    /// Starting the `Terminal=true` program htop of `text` in `terminal`.
+    fn in_terminal(text: &str, terminal: &str) -> Action {
+        let app = apps::parse_desktop(text, &"htop.desktop".parse().unwrap()).unwrap();
+        let argv = apps::launch_argv(&app, terminal).unwrap();
+        let argv: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!((argv[0], argv[argv.len() - 1]), (terminal, "htop"));
+        exec(&argv, "htop.desktop")
+    }
+
     fn exec(argv: &[&str], app: &str) -> Action {
         Action::Exec {
             argv: Ok(argv.iter().map(Into::into).collect()),
@@ -480,7 +489,7 @@ mod tests {
         assert_eq!(p.icon, None);
         let text = "[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n";
         let p = parse(text, &"htop.desktop".parse().unwrap(), "foot", false).unwrap();
-        assert_eq!(p.action, exec(&["foot", "-e", "htop"], "htop.desktop"));
+        assert_eq!(p.action, in_terminal(text, "foot"));
         assert!(
             parse(
                 "[Desktop Entry]\nName=Nothing\n",
@@ -646,7 +655,7 @@ mod tests {
         let action = |file: &str| &items.iter().find(|i| i.file == file).unwrap().entry.action;
         assert_eq!(
             *action("htop.desktop"),
-            exec(&["kitty", "-e", "htop"], "htop.desktop")
+            in_terminal(&std::fs::read_to_string(&top).unwrap(), "kitty")
         );
         assert_eq!(
             *action("tool.desktop"),

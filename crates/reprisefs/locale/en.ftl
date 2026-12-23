@@ -16,6 +16,11 @@ date-yesterday = Yesterday
 ## Running a program or script from a file view
 script-run = R&un
 script-run-in-terminal = Run in termina&l
+# In a terminal once what it ran has ended.
+terminal-script-ended = The script ended with status { $status }.
+terminal-program-ended = The program ended with status { $status }.
+# R is the key itself: keep the letter R.
+terminal-ask = Press Enter to close. Press R to run it again.
 open-file-title = Open File
 run-failed = Cannot run { $name }: { $why }
 run-failed-not-found = The program that runs it was not found.
