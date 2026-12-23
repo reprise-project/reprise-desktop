@@ -191,7 +191,7 @@ impl Walk<'_> {
         let answered = run.put_back.get(under).or(self.files.get(under));
         if !answered.is_some_and(|s| s.still_as(Some(seen))) {
             log::info!("reprisefs: merge keeps {}", to.display());
-            return Ok((LeftOut::default(), true));
+            return Ok((run.unreplaced(under, answered.is_some()), true));
         }
         let id = (there.st_dev, there.st_ino);
         let held = self
@@ -214,7 +214,9 @@ impl Walk<'_> {
             // Taken again since it went to the bin: what came in stays.
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 steps.push((under.to_path_buf(), MergeStep::Binned(held)));
-                Ok((LeftOut::default(), true))
+                let mut left = LeftOut::default();
+                left.add(PathBuf::new(), Why::Taken);
+                Ok((left, true))
             }
             Err(e) => match crate::trash::put_back_beneath(&held, &e, dest.fd, name) {
                 Ok(()) => {

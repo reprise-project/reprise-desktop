@@ -17,7 +17,7 @@ fn yes(seen: Option<Seen>) -> Option<Replacing> {
     seen.map(|seen| Replacing {
         seen,
         files: BTreeMap::new(),
-        beside: Default::default(),
+        ..Default::default()
     })
 }
 
@@ -26,7 +26,7 @@ fn yes_all(src: &Path, dest: &Path) -> Option<Replacing> {
     Some(Replacing {
         seen: Seen::of(dest)?,
         files: merge_clashes(src, dest, false).into_iter().collect(),
-        beside: Default::default(),
+        ..Default::default()
     })
 }
 
@@ -550,6 +550,7 @@ fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
             seen: Seen::of(&dest.join("Reports")).unwrap(),
             files: BTreeMap::new(),
             beside: [PathBuf::from("q1/a.txt")].into(),
+            ..Replacing::default()
         };
         let sc = |_: &str| None;
         let put = put_in_with(&src, "Reports", false, &dest, op, &[], &sc, Some(&over));
@@ -571,8 +572,9 @@ fn a_merge_puts_a_file_answered_keep_both_beside_the_one_there() {
 }
 
 /// A merge puts a file over one inside only when the prompt's Yes covered it and it is still
-/// what the prompt saw: a file answered No, or changed since, keeps its contents, and a move
-/// leaves the incoming one in its folder, which it reports as staying.
+/// what the prompt saw: a file answered No, one changed since and one that came after the prompt
+/// keep their contents, and a move leaves the incoming one in its folder, which it reports as
+/// staying. All but the one answered No are named with the reason.
 #[test]
 fn a_merge_replaces_only_the_files_answered_yes() {
     let t = tempfile::tempdir().unwrap();
@@ -582,8 +584,10 @@ fn a_merge_replaces_only_the_files_answered_yes() {
         fs::create_dir_all(dest.join("R/q1")).unwrap();
         for (name, new, old) in [
             ("yes.txt", "new", "old"),
+            ("renumbered.txt", "new", "old"),
             ("q1/no.txt", "new", "old"),
             ("changed.txt", "new", "old"),
+            ("q1/late.txt", "new", "late"),
         ] {
             fs::write(src.join(name), new).unwrap();
             fs::write(dest.join("R").join(name), old).unwrap();
@@ -594,11 +598,16 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             seen: Seen::of(&dest.join("R")).unwrap(),
             files: [
                 (PathBuf::from("yes.txt"), seen("yes.txt")),
+                (
+                    PathBuf::from("renumbered.txt"),
+                    seen("renumbered.txt").renumbered(),
+                ),
                 (PathBuf::from("changed.txt"), seen("changed.txt")),
             ]
             .into_iter()
             .collect(),
-            beside: Default::default(),
+            skipped: [PathBuf::from("q1/no.txt")].into(),
+            ..Default::default()
         };
         fs::write(dest.join("R/changed.txt"), "changed since").unwrap();
         let sc = |_: &str| None;
@@ -624,8 +633,15 @@ fn a_merge_replaces_only_the_files_answered_yes() {
             _ => Stayed::Nothing,
         };
         assert_eq!(landed.left.stayed, stayed, "{op:?}");
+        let named: Vec<_> = (landed.left.named.iter())
+            .map(|l| (l.path.to_str().unwrap(), l.why.clone()))
+            .collect();
+        let told = [("changed.txt", Why::Kept), ("q1/late.txt", Why::Taken)];
+        assert_eq!(named, told, "{op:?}");
         let read = |p: &str| fs::read_to_string(dest.join("R").join(p)).unwrap();
+        assert_eq!(read("q1/late.txt"), "late", "{op:?}");
         assert_eq!(read("yes.txt"), "new", "{op:?}");
+        assert_eq!(read("renumbered.txt"), "new", "{op:?}");
         assert_eq!(read("q1/no.txt"), "old", "{op:?}");
         assert_eq!(read("changed.txt"), "changed since", "{op:?}");
         assert_eq!(read("mine.txt"), "mine", "{op:?}");
@@ -2756,7 +2772,7 @@ fn a_replace_move_to_another_drive_keeps_a_file_changed_during_its_copy() {
                 files: merge_clashes(&folder, &t.path().join("proj"), true)
                     .into_iter()
                     .collect(),
-                beside: Default::default(),
+                ..Default::default()
             }),
         ),
     ] {

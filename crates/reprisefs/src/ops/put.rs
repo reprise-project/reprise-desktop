@@ -1210,7 +1210,7 @@ fn replace_into(
     over: &Replacing,
     stop: &AtomicBool,
 ) -> Result<(Swap, LeftOut, Elsewhere), Unlanded> {
-    let (expect, files) = (over.seen.id(), &over.files);
+    let files = &over.files;
     let from = std::fs::symlink_metadata(src)?;
     let to = std::fs::symlink_metadata(dest)?;
     if is_itself(src, &from, &to) {
@@ -1236,6 +1236,7 @@ fn replace_into(
             preflight_merge(src, Some(dest), moving, crossing, 0)?;
             let run = &mut Merging {
                 beside: over.beside.clone(),
+                skipped: Some(over.skipped.clone()),
                 ..Merging::default()
             };
             let id = id_of(&from);
@@ -1252,6 +1253,7 @@ fn replace_into(
             Ok((Swap::Replaced, left, std::mem::take(&mut run.elsewhere)))
         }
         (false, false) => {
+            let expect = over.seen.now(dest).unwrap_or(over.seen).id();
             let (swap, left) = replace_file(src, dest, &from, link, moving, expect, stop)?;
             Ok((swap, left, Elsewhere::new()))
         }
@@ -1375,7 +1377,8 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
 /// Merge the entries of folder `src` into folder `dest`, `at` (`files`, the path under the top)
 /// telling which files inside are put over the file of the same name. Links are merged as links.
 /// A file not in `files`, or changed since the prompt, stays, and the one coming in stays where it
-/// was; a moved folder holding one is left behind. Returns what a copy left out, or a move to
+/// was, named as left out unless it was answered No ([`Merging::unreplaced`]); a moved folder
+/// holding one is left behind. Returns what a copy left out, or a move to
 /// another drive left where it was, by path under `src`. A stop or a Cancel once part has merged,
 /// at any depth, keeps that part and returns the entries not merged as left out ([`stopped_part`]).
 ///
@@ -1595,14 +1598,13 @@ fn merge_held(
                     kept = !left.is_empty();
                 }
                 Ok(there) if !kind.is_dir() && !there.is_dir() => {
-                    let answered = run.put_back.get(&under).or(files.get(&under));
-                    let Some(seen) = answered.filter(|seen| seen.still(&to)) else {
+                    let answered = run.put_back.get(&under).or(files.get(&under)).copied();
+                    let Some(seen) = answered.and_then(|seen| seen.now(&to)) else {
                         log::info!("reprisefs: merge keeps {}", shown_to.display());
                         run.elsewhere.insert(under.clone(), None);
-                        return Ok((left, true));
+                        return Ok((run.unreplaced(&under, answered.is_some()), true));
                     };
                     if let Some(bins) = &run.bin {
-                        let seen = *seen;
                         // From the held folder, the bin keeping its own path as where it came
                         // from; the id check fails it once another file holds the name.
                         let held = bins.trash_held((dest.fd, entry), &shown_to, seen.id())?;
@@ -1627,6 +1629,7 @@ fn merge_held(
                                 restored
                                     .steps
                                     .push((under.clone(), MergeStep::Binned(held)));
+                                left.add(PathBuf::new(), Why::Taken);
                                 Ok((left, true))
                             }
                             // Told here: a Cancel ends the merge as having landed.
@@ -1720,6 +1723,9 @@ struct Merging {
     put_back: BTreeMap<PathBuf, Seen>,
     /// Files inside answered Keep both, by path under the top ([`Replacing::beside`]).
     beside: BTreeSet<PathBuf>,
+    /// Files inside answered No, by path under the top ([`Replacing::skipped`]); None for a merge
+    /// no prompt asked about.
+    skipped: Option<BTreeSet<PathBuf>>,
     elsewhere: Elsewhere,
 }
 
@@ -1734,14 +1740,14 @@ pub(crate) struct Restored {
 }
 
 /// Merge the Recycle Bin's folder `src` into the folder `dest` holding its original name, as a
-/// Replace merge moves, except that each file `files` lists goes to `bins` before the one coming
+/// Replace merge moves, except that each file `over.files` lists goes to `bins` before the one coming
 /// in takes its name. Refuses before anything moves (`Occupied` when a file inside meets a folder,
 /// or a folder a file); the inner result is the merge's, with what it did ([`Restored`]). From a
 /// drive's trash (`drive`, the trash's root and the drive's top) the merge stays on that drive,
 /// walked by descriptor ([`beneath`]).
 pub(crate) fn merge_restoring(
     (src, dest): (&Path, &Path),
-    files: &BTreeMap<PathBuf, Seen>,
+    over: &Replacing,
     bins: &crate::trash::Bins,
     drive: Option<(&Path, &Path)>,
     stop: &AtomicBool,
@@ -1765,8 +1771,10 @@ pub(crate) fn merge_restoring(
     preflight_merge(src, Some(dest), true, crossing, 0)?;
     let mut run = Merging {
         bin: Some(bins.clone()),
+        skipped: Some(over.skipped.clone()),
         ..Merging::default()
     };
+    let files = &over.files;
     run.restored.mode = bin.permissions().mode() & 0o7777;
     let merged = match drive {
         Some(drive) => beneath::merge((src, dest), drive, (files, bins), stop, &mut run)?,
@@ -1800,6 +1808,21 @@ impl Merging {
 
     fn halted(&self, stop: &AtomicBool) -> bool {
         self.go_on(stop).is_err()
+    }
+
+    /// What a merge left out by not putting its file `under` over the one there, `answered` Yes or
+    /// not: nothing to tell of one answered No.
+    fn unreplaced(&self, under: &Path, answered: bool) -> LeftOut {
+        let mut left = LeftOut::default();
+        let asked = self.skipped.as_ref();
+        let why = match answered {
+            true => Some(Why::Kept),
+            false => (asked.is_some_and(|no| !no.contains(under))).then_some(Why::Taken),
+        };
+        if let Some(why) = why {
+            left.add(PathBuf::new(), why);
+        }
+        left
     }
 
     /// Note the file at `under`, answered as `seen`, taken back from the bin as `now`; a file
