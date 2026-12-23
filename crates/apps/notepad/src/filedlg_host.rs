@@ -270,7 +270,7 @@ impl Notepad {
                 let b = self.overwrite_box(&path);
                 self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
             }
-            Found::Changed | Found::Cancelled => {}
+            Found::Changed { .. } | Found::Cancelled => {}
             Found::Clear if self.paged.is_some() => {
                 return self.saveas_paged(path).unwrap_or_else(Reply::redraw_all);
             }

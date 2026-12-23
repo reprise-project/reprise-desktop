@@ -104,6 +104,9 @@ logout-unsaved = The text has unsaved changes
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?
+# A button beside Yes and No of changed-on-disk: saves nothing and opens the file as it is now in a
+# second window.
+show-other-text = &Show Other Text
 save-failed =
     Cannot create the { $path } file.
     Make sure that the path and file name are correct.

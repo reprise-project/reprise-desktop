@@ -11,14 +11,20 @@ impl Notepad {
         self.save_in(self.format, true)
     }
 
-    fn changed_box(&self, path: &Path) -> MsgBox {
+    /// The box over a save whose file another program wrote, with [`SHOW_OTHER`] unless it is
+    /// `gone`.
+    fn changed_box(&self, path: &Path, gone: bool) -> MsgBox {
         let name = file_label(path);
+        let mut buttons = vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")];
+        if !gone {
+            buttons.push(tr!("show-other-text"));
+        }
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
                 text: tr!("changed-on-disk", name = name),
                 icon: self.warn_icon.clone(),
-                buttons: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+                buttons,
                 default: 1,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()
@@ -28,11 +34,19 @@ impl Notepad {
     }
 
     /// Yes writes over the other program's change and runs the action waiting on the save; No
-    /// keeps the file and drops the action.
+    /// keeps the file and drops the action. [`SHOW_OTHER`] does as No and opens the file in a
+    /// Notepad of its own, so both texts can be read and edited before the next save asks again.
     pub(crate) fn changed_answered(&mut self, answer: Option<usize>) -> Reply {
         if answer != Some(0) {
             self.pending.cancelled();
-            return Reply::redraw_all();
+            let show = self.path.as_ref().filter(|_| answer == Some(SHOW_OTHER));
+            let argv = show
+                .and_then(|p| std::path::absolute(p).ok())
+                .map(|p| vec!["reprise-notepad".into(), p.into()]);
+            return Reply {
+                spawn: argv.into_iter().collect(),
+                ..Reply::redraw_all()
+            };
         }
         let ok = self.save_in(self.format, false);
         self.after_save(ok)
@@ -85,8 +99,8 @@ impl Notepad {
     pub(crate) fn save_found(&mut self, p: PathBuf, format: Format, found: saving::Found) -> bool {
         use saving::Found;
         match found {
-            Found::Changed => {
-                let b = self.changed_box(&p);
+            Found::Changed { gone } => {
+                let b = self.changed_box(&p, gone);
                 self.ask(b, Ask::Changed);
                 false
             }
@@ -908,6 +922,9 @@ impl Notepad {
         }
     }
 }
+
+/// The button of [`Notepad::changed_box`] that opens the file as it is on disk.
+const SHOW_OTHER: usize = 2;
 
 /// The command line of a Notepad that opens the text of recovery file `file` ([`RECOVERED`]).
 pub(crate) fn recovered_argv(file: &Path) -> Vec<std::ffi::OsString> {

@@ -4062,6 +4062,43 @@ fn a_save_over_a_file_changed_on_disk_asks_first() {
 }
 
 #[test]
+fn show_other_text_opens_the_changed_file_in_a_second_window_and_saves_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("list.txt");
+    std::fs::write(&path, "milk").expect("write");
+    let mut np = Notepad::new(Some(path.clone()));
+    np.event(MAIN, Event::Pasted("bread, ".into()), &mut test_ctx());
+    std::fs::write(&path, "milk, eggs").expect("write");
+    np.confirm_then(PendingAction::Quit);
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Changed))));
+
+    let win = box_win(&np);
+    let reply = np.event(win, insert('s'), &mut test_ctx());
+    assert_eq!(
+        reply.spawn,
+        [vec![
+            "reprise-notepad".into(),
+            path.clone().into_os_string()
+        ]]
+    );
+    assert!(
+        !reply.quit && !np.pending.is_waiting(),
+        "Notepad stays open"
+    );
+    assert!(np.asks.is_empty());
+    assert_eq!(np.edit.text(), "bread, milk");
+    assert!(np.dirty());
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "milk, eggs");
+
+    assert!(!np.save());
+    assert!(
+        matches!(np.asks.up(), Some((_, Ask::Changed))),
+        "the next save asks again"
+    );
+}
+
+#[test]
 fn a_save_over_a_file_with_the_bytes_it_was_read_from_asks_nothing() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notes.txt");
@@ -4131,6 +4168,8 @@ fn a_save_over_a_removed_file_asks_first() {
     np.edit.mark_unsaved();
     assert!(!np.save());
     assert!(matches!(np.asks.up(), Some((_, Ask::Changed))));
+    let (b, _) = np.asks.up().expect("the box");
+    assert_eq!(b.fields.buttons.len(), 2, "no other text to show");
 }
 
 #[test]
