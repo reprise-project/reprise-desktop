@@ -3099,6 +3099,7 @@ fn replace_reopens_with_the_last_replace_with() {
     }));
     np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
     assert_eq!(np.edit.lines(), ["W W"]);
+    np.asks.withdraw(|_| true);
     np.event(
         REPLACE_WIN,
         key_with(keysym::ESCAPE, false, false, None),
@@ -5303,4 +5304,25 @@ fn the_encoding_opens_nothing_without_a_file_and_is_a_button_with_one() {
     press_encoding(&mut np, &mut ctx);
     assert!(np.context.is_none());
     assert!(!button(&np, &ctx));
+}
+
+#[test]
+fn replace_all_says_how_many_it_replaced_or_that_there_is_none() {
+    let ctx = test_ctx();
+    for (text, says) in [
+        ("omega Omega omega", "3 occurrences were replaced."),
+        ("omega", "1 occurrence was replaced."),
+        ("alpha", "Cannot find \"omega\""),
+    ] {
+        let mut np = Notepad::new(None);
+        np.edit = MultiEdit::new(text);
+        np.replace = Some(finddlg::replace_form(&finddlg::ReplaceFields {
+            query: "omega".into(),
+            with: "W".into(),
+            match_case: false,
+        }));
+        np.replace_outcome(form::Event::Pressed(finddlg::REPLACE_ALL), &ctx);
+        let (b, _) = np.asks.up().expect("a box");
+        assert_eq!(b.fields.text, says);
+    }
 }

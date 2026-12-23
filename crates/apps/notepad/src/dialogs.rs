@@ -27,6 +27,8 @@ pub(crate) enum Ask {
     /// name, and the action waiting on the save waits on either.
     Update,
     NotFound,
+    /// How many places Replace All changed.
+    Replaced,
     Error,
     /// A walk across the pages of a large file; its Cancel stops it.
     Walk,
@@ -335,7 +337,7 @@ impl Notepad {
                 self.saving_cancelled();
                 Reply::redraw_all()
             }
-            Ask::Overwrite(_) | Ask::NotFound | Ask::Error => Reply::redraw_all(),
+            Ask::Overwrite(_) | Ask::NotFound | Ask::Replaced | Ask::Error => Reply::redraw_all(),
         }
     }
 }

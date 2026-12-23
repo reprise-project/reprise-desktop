@@ -254,16 +254,20 @@ impl Notepad {
                 Reply::redraw_all()
             }
             form::Event::Pressed(finddlg::REPLACE_ALL) => {
-                let mut hit = false;
                 if let Some(f) = &self.replace {
                     let (query, opts) = replace_query(f);
                     let with = Notepad::field(f, finddlg::WITH);
-                    hit = self.replace_every(&query, &with, &opts) > 0;
+                    let count = self.replace_every(&query, &with, &opts);
+                    if count > 0 {
+                        self.scroll_to_caret(ctx);
+                        let b = ok_box(tr!("replaced", count = count), self.info_icon.clone());
+                        self.ask(b, Ask::Replaced);
+                    } else if !self.edit.is_read_only() {
+                        let b = self.notfound_box(&query);
+                        self.ask(b, Ask::NotFound);
+                    }
                     self.last_query = Some((query, opts));
                     self.last_with = with;
-                }
-                if hit {
-                    self.scroll_to_caret(ctx);
                 }
                 Reply::redraw_all()
             }
