@@ -317,17 +317,20 @@ impl State {
 
     /// Drops `w`'s resize anchor once no size asked of it is on its way, or for X11 once a commit
     /// changed its size (`resized`): an X client may settle on a size other than the one asked.
-    /// The caller checks that no drag still sizes `w`.
+    /// A file dialog keeps its size when the drag changed it. The caller checks that no drag still
+    /// sizes `w`.
     pub(crate) fn settle_anchor(&mut self, w: WindowId, resized: bool) {
         let Some(win) = self.win_mut(w) else {
             return;
         };
         let landed = !win.size_pending() || (resized && win.x11().is_some());
-        if win.resize_anchor.is_none() || !landed {
+        let Some(anchor) = win.resize_anchor.take_if(|_| landed) else {
             return;
+        };
+        let frame = win.normal_frame();
+        if anchor.from != (frame.width, frame.height) {
+            self.remember_file_dialog_size(w);
         }
-        win.resize_anchor = None;
-        self.remember_file_dialog(w, false);
         self.user_placed(w);
     }
 
@@ -937,7 +940,6 @@ impl State {
             win.close_asked = None;
         }
         self.remember_window(w, true);
-        self.remember_file_dialog(w, false);
         let over = self.win(w).and_then(|x| x.over_dialog);
         let parks = was_focused && self.keyring_grant.closed == Some(w);
         if (was_focused || was_back) && !parks {
@@ -1148,7 +1150,6 @@ impl State {
             .and_then(|f| self.departure(w, f));
         if self.win(w).is_some_and(|x| x.mapped) {
             self.remember_window(w, true);
-            self.remember_file_dialog(w, false);
             self.window_closing(w);
         }
         self.finish_window_anim(w);

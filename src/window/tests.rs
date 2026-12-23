@@ -760,24 +760,28 @@ fn anchored_position_pins_the_opposite_edge() {
         edges: Edges::LEFT,
         right: right_bottom.0,
         bottom: right_bottom.1,
+        from: (100, 100),
     };
     assert_eq!(anchored_position(&a, (120, 80), (50, 60)), (180, 60));
     let a = ResizeAnchor {
         edges: Edges::TOP,
         right: right_bottom.0,
         bottom: right_bottom.1,
+        from: (100, 100),
     };
     assert_eq!(anchored_position(&a, (120, 80), (50, 60)), (50, 120));
     let a = ResizeAnchor {
         edges: Edges::LEFT | Edges::TOP,
         right: right_bottom.0,
         bottom: right_bottom.1,
+        from: (100, 100),
     };
     assert_eq!(anchored_position(&a, (120, 80), (50, 60)), (180, 120));
     let a = ResizeAnchor {
         edges: Edges::RIGHT,
         right: right_bottom.0,
         bottom: right_bottom.1,
+        from: (100, 100),
     };
     assert_eq!(anchored_position(&a, (120, 80), (50, 60)), (50, 60));
 }

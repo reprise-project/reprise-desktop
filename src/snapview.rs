@@ -516,6 +516,7 @@ impl State {
                     edges,
                     right: start.right(),
                     bottom: start.bottom(),
+                    from: (start.width, start.height),
                 });
             }
             self.request_size(window, cw, ch);
