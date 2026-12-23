@@ -1844,17 +1844,21 @@ fn listable(a: &AppEntry) -> bool {
 
 /// What tells `app` from `peers` (the other programs of its name it is listed against), when one
 /// exists: its [`maker`], else its [`AppEntry::origin`], else the file name of an AppImage, else
-/// its id's stem. Each but the last tells only when no peer has it too.
+/// its id's stem. Each but the last tells only when no peer has it too. The origin goes before the
+/// maker where one of them has no maker to name: "(Snap)" stands beside "(Flatpak)".
 fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
     if peers.is_empty() {
         return None;
     }
-    let tells: [fn(&AppEntry) -> Option<String>; 3] = [
+    let mut tells: [fn(&AppEntry) -> Option<String>; 3] = [
         |a| maker(&a.id),
         |a| a.origin.map(Origin::tell),
         appimage_file,
     ];
+    if (peers.iter().chain([&app])).any(|a| maker(&a.id).is_none()) {
+        tells.swap(0, 1);
+    }
     let own = |tell: &fn(&AppEntry) -> Option<String>| {
         tell(app).filter(|t| !peers.iter().any(|p| tell(p).as_ref() == Some(t)))
     };

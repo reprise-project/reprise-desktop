@@ -275,6 +275,9 @@ start-search-uninstall = Uninstall a program
 start-search-uninstall-detail = Lists what is installed
 # A found section's heading and its row count.
 start-search-found = { $heading } ({ $count })
+# After the name of a program to install that comes as one of the system's packages, as in
+# "GIMP (package)"; others say Snap or Flatpak there.
+start-search-package = package
 # Words people type for a kind of program, comma separated: a search finds a program of that kind
 # by the start of one. Add the everyday words of your language.
 start-search-words-game = games

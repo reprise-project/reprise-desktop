@@ -180,12 +180,21 @@ pub struct WindowName {
     pub app: String,
 }
 
+/// How well a query finds a name: whether it is the whole name, then its
+/// [`reprisekit::fuzzy::tier`].
+pub type Tier = (bool, u32);
+
+pub fn name_tier(query: &str, name: &str) -> Option<Tier> {
+    let tier = reprisekit::fuzzy::tier(query, name)?;
+    Some((fold(query.trim()) == fold(name), tier))
+}
+
 /// The windows `query` finds, best first, at most `max`, each with its tier
-/// ([`reprisekit::fuzzy::tier`]): the better of its title's and its program's.
+/// ([`name_tier`]): the better of its title's and its program's.
 /// Ties keep `wins`' order.
-pub fn rank_windows(query: &str, wins: &[WindowName], max: usize) -> Vec<(usize, u32)> {
-    let tier = |n: &str| reprisekit::fuzzy::tier(query, n);
-    let mut hits: Vec<(usize, u32)> = (wins.iter().enumerate())
+pub fn rank_windows(query: &str, wins: &[WindowName], max: usize) -> Vec<(usize, Tier)> {
+    let tier = |n: &str| name_tier(query, n);
+    let mut hits: Vec<(usize, Tier)> = (wins.iter().enumerate())
         .filter_map(|(i, w)| Some((i, tier(&w.title).max(tier(&w.app))?)))
         .collect();
     hits.sort_by_key(|&(_, t)| std::cmp::Reverse(t));
@@ -194,8 +203,9 @@ pub fn rank_windows(query: &str, wins: &[WindowName], max: usize) -> Vec<(usize,
 }
 
 /// Whether the window rows go above the program rows: the best window matches at
-/// least as well as the best program, so Enter goes back to a program already open.
-pub fn windows_first(best_window: Option<u32>, best_app: Option<u32>) -> bool {
+/// least as well as the best program, so Enter goes back to a program already open. A program's
+/// whole name starts it before another window that only mentions it, as a web page does.
+pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool {
     match (best_window, best_app) {
         (Some(w), Some(a)) => w >= a,
         (w, _) => w.is_some(),
@@ -1110,6 +1120,12 @@ impl State {
         f.cancel = Some(cancel.clone());
         let generation = f.generation;
         let sources = f.asked(query, files);
+        let software =
+            (sources.iter()).any(|(_, s)| matches!(s, Source::Provider(p) if p.offers_software()));
+        let installed = match software {
+            true => providers::Installed::of(&self.app_index),
+            false => providers::Installed::default(),
+        };
         let mut asked = Vec::new();
         for (section, source) in sources {
             let max = source.rows(max);
@@ -1136,7 +1152,7 @@ impl State {
             });
         }
         if let (false, Some(sender)) = (asked.is_empty(), sender) {
-            let asking = providers::ask(asked, query, sender, move |section, found| {
+            let asking = providers::ask(asked, query, installed, sender, move |section, found| {
                 Box::new(move |state: &mut State| {
                     state.files_found(o, generation, section, found, Default::default())
                 })
@@ -1214,14 +1230,29 @@ mod tests {
     fn windows_go_first_when_they_match_at_least_as_well_as_the_best_program() {
         let wins = [win("Reprise - Mozilla Firefox", "Firefox")];
         let w = rank_windows("fire", &wins, 5).first().map(|h| h.1);
-        let app = reprisekit::fuzzy::tier("fire", "Firefox");
+        let app = name_tier("fire", "Firefox");
         assert!(windows_first(w, app), "an open Firefox beats starting one");
         let w = rank_windows("ff", &wins, 5).first().map(|h| h.1);
-        let app = reprisekit::fuzzy::tier("ff", "FF Tool");
+        let app = name_tier("ff", "FF Tool");
         assert!(!windows_first(w, app), "a better program match leads");
-        assert!(windows_first(Some(1), None));
-        assert!(!windows_first(None, Some(1)));
+        assert!(windows_first(app, None));
+        assert!(!windows_first(None, app));
         assert!(!windows_first(None, None));
+    }
+
+    #[test]
+    fn a_programs_whole_name_starts_it_before_a_web_page_that_mentions_it() {
+        let page = win("OpenSCAD - The 3D CAD Modeller - Chromium", "Chromium");
+        let open = win("cube.scad", "OpenSCAD");
+        let app = name_tier("openscad", "OpenSCAD");
+        let best = |wins: &[WindowName]| rank_windows("openscad", wins, 5)[0];
+        assert!(!windows_first(
+            Some(best(std::slice::from_ref(&page)).1),
+            app
+        ));
+        let (first, tier) = best(&[page, open]);
+        assert_eq!(first, 1, "its own window before the page");
+        assert!(windows_first(Some(tier), app));
     }
 
     #[test]
