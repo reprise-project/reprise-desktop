@@ -57,7 +57,8 @@ pub struct Launcher {
     pub comment: String,
     pub icon: Option<String>,
     pub target_type: String,
-    pub location: String,
+    /// The folder its target is in ([`Launcher::folder`]), as [`Launcher::at_typed`] found it.
+    pub location: Option<PathBuf>,
     pub runs: bool,
 }
 
@@ -96,7 +97,7 @@ impl Launcher {
             )
             .map(str::to_string),
             target_type: "Application".to_string(),
-            location: String::new(),
+            location: None,
             runs: false,
         })
     }
@@ -123,7 +124,6 @@ impl Launcher {
             kind: Kind::Symlink,
             target: target.to_string_lossy().into_owned(),
             target_type,
-            location: folder_name(&to),
             runs: meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0),
             ..Launcher::default()
         })
@@ -136,13 +136,7 @@ impl Launcher {
     }
 
     pub fn read(path: &Path) -> Option<Launcher> {
-        Launcher::from_text(&read_desktop_file(path).ok()?)
-    }
-
-    fn from_text(text: &str) -> Option<Launcher> {
-        let mut l = Launcher::parse(text)?;
-        l.location = l.opens().map(|p| folder_name(&p)).unwrap_or_default();
-        Some(l)
+        Launcher::parse(&read_desktop_file(path).ok()?)
     }
 
     /// The trusted launcher (by the text the trust check read), Start menu entry of the user's own
@@ -164,12 +158,16 @@ impl Launcher {
             .ok()
             .and_then(|m| crate::apps::shortcut_text(path, &m));
         let text = (listed.map(|(_, text)| text)).or_else(|| crate::apps::own_entry_text(path));
-        let Some(mut l) = text.and_then(|text| Launcher::from_text(&text)) else {
-            return Launcher::symlink_typed(path, db, kind);
+        let mut l = match text.and_then(|text| Launcher::parse(&text)) {
+            None => Launcher::symlink_typed(path, db, kind)?,
+            Some(mut l) => {
+                if let Some(file) = l.document(&l.target) {
+                    l.target_type = target_type(&file, db, kind).1;
+                }
+                l
+            }
         };
-        if let Some(file) = l.document(&l.target) {
-            l.target_type = target_type(&file, db, kind).1;
-        }
+        l.location = l.folder(path);
         Some(l)
     }
 
@@ -632,6 +630,7 @@ Exec=firefox --new-window %u
         };
         assert_eq!(l.opens(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
         assert_eq!(folder_name(&l.opens().unwrap()), "firefox");
+        assert_eq!(folder_name(Path::new("/etc")), "/");
         assert_eq!(program(""), None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sh.desktop");
@@ -640,13 +639,11 @@ Exec=firefox --new-window %u
             "[Desktop Entry]\nType=Application\nName=Shell\nExec=/bin/sh -l\n",
         )
         .unwrap();
-        assert_eq!(Launcher::read(&path).unwrap().location, "bin");
-        assert_eq!(
-            Launcher::at(&path, &crate::apps::MimeDb::empty())
-                .unwrap()
-                .location,
-            "bin"
-        );
+        let bin = Some(PathBuf::from("/bin"));
+        assert_eq!(Launcher::read(&path).unwrap().folder(&path), bin);
+        let typed = Launcher::at(&path, &crate::apps::MimeDb::empty()).unwrap();
+        assert_eq!(typed.folder(&path), bin);
+        assert_eq!(typed.location, bin, "found by the reader");
     }
 
     #[test]
@@ -667,7 +664,6 @@ Exec=firefox --new-window %u
         };
         let l = at();
         assert_eq!(l.target_type, format!("{} false", file.display()));
-        assert_eq!(l.location, "my scripts");
         assert_eq!(l.folder(&path).as_deref(), file.parent());
         assert_eq!(l.find(&l.target, &path), Some(file.clone()));
         assert_eq!(l.find("/bin/sh", &path), Some("/bin/sh".into()), "retyped");
@@ -742,7 +738,6 @@ Exec=firefox --new-window %u
         assert_eq!(l.target_type, "File Folder");
         assert!(!l.runs);
         let real = std::fs::canonicalize(dir.path()).unwrap();
-        assert_eq!(l.location, real.file_name().unwrap().to_string_lossy());
         assert_eq!(l.find("docs", &link), Some(real.join("docs")));
         assert_eq!(l.find("gone", &link), None);
         assert_eq!(l.find(" ", &link), None);
@@ -767,7 +762,6 @@ Exec=firefox --new-window %u
             Launcher::symlink(&run, &db).unwrap().runs,
             "a link to a program"
         );
-        assert_eq!(folder_name(Path::new("/etc")), "/");
         std::fs::remove_file(&tool).unwrap();
         assert_eq!(
             Launcher::symlink(&run, &db).unwrap().target_type,

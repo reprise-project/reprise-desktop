@@ -1826,6 +1826,8 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     assert_eq!(label(&p.sheet.pages[0], "v_type"), "Shortcut");
     assert_eq!(label(&p.sheet.pages[0], "v_desc"), "Documents");
     assert_eq!(label(p.sheet.open(), "sc_type"), "File Folder");
+    let folder = crate::place::shown(&real);
+    assert_eq!(label(p.sheet.open(), "sc_where"), folder, "the whole path");
 
     let on_page = |ev| reprisekit::controls::propsheet::Event::Page(1, ev);
     let reply = ex.props_outcome(on_page(form::Event::Pressed(FIND_TARGET)), &mut ctx);
