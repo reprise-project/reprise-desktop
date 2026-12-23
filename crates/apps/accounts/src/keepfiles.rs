@@ -2,10 +2,11 @@
 //! another account of the computer.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, Control, Form, Hit, Item, Part};
 use reprisekit::controls::listbox::ListBox;
+use reprisekit::pointer::{Click, DoubleClick};
 use reprisekit::raster::Rect;
-use reprisekit::{kit_tr, tr};
+use reprisekit::{kit_tr, person, tr};
 
 use crate::acct::{Files, Op, User};
 
@@ -31,14 +32,21 @@ pub struct KeepFiles {
     pub uid: u32,
     /// The user names of the list's rows after its first, root.
     people: Vec<String>,
+    clicks: DoubleClick<Option<(usize, Part)>>,
 }
 
 impl KeepFiles {
     /// Asks about the files of `gone`, of the accounts `rows`.
     pub fn new(gone: &User, rows: &[User]) -> KeepFiles {
         let others = || rows.iter().filter(|u| u.uid != gone.uid);
-        let names = std::iter::once(tr!("keep-files-root")).chain(others().map(User::named));
-        let list = ListBox::new(names.collect(), Some(0));
+        let named = others().map(|u| person::named(&u.real_name, &u.login));
+        let (names, keep) = std::iter::once((tr!("keep-files-root"), 0))
+            .chain(named.map(|n| (n.text, n.keep)))
+            .unzip();
+        let list = ListBox {
+            keep,
+            ..ListBox::new(names, Some(0))
+        };
         let by = CLIENT.1 - X - BUTTON_H;
         let cancel_x = CLIENT.0 - X - BUTTON_W;
         let intro = tr!("keep-files-intro");
@@ -58,7 +66,7 @@ impl KeepFiles {
                 OK,
                 Rect::new(cancel_x - 6 - BUTTON_W, by, BUTTON_W, BUTTON_H),
                 &kit_tr!("ok"),
-                false,
+                true,
                 true,
             ),
             Item::button_at(CANCEL, cancel_x, by, BUTTON_W, &kit_tr!("cancel"), true),
@@ -68,6 +76,7 @@ impl KeepFiles {
             form,
             uid: gone.uid,
             people: others().map(|u| u.login.clone()).collect(),
+            clicks: DoubleClick::default(),
         }
     }
 
@@ -90,6 +99,15 @@ impl KeepFiles {
             }
             _ => None,
         }
+    }
+
+    /// A left press on `hit` at `at`. A double click on a row chooses it.
+    pub fn press(&mut self, hit: Option<Hit>, at: Click) -> Outcome {
+        let ev = match self.clicks.press(hit.map(|h| (h.item, h.part)), at) {
+            true => self.form.double_click(hit),
+            false => self.form.click(hit),
+        };
+        self.event(ev)
     }
 
     pub fn event(&mut self, ev: form::Event) -> Outcome {
@@ -156,6 +174,16 @@ mod tests {
             };
             assert_eq!(op, Op::Delete { uid: 1001, files });
         }
+    }
+
+    #[test]
+    fn a_row_too_long_for_the_list_keeps_its_user_name() {
+        let mut d = dialog();
+        let list = list(&mut d);
+        let kept: Vec<_> = (list.items.iter().zip(&list.keep))
+            .map(|(row, keep)| &row[row.len() - keep..])
+            .collect();
+        assert_eq!(kept, ["", " (jo)", " (mia)"]);
     }
 
     #[test]

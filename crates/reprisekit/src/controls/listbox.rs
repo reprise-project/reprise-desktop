@@ -79,6 +79,9 @@ pub struct ListBox {
     /// Each item is two file names with this mark between them: one too long for its row has both
     /// names cut in their middle and keeps the mark.
     pub names_mark: Option<&'static str>,
+    /// Parallel to `items`: the bytes at each row's end that stay whole when it is cut to an
+    /// ellipsis ([`TextRenderer::ellipsize_keeping`]). A missing entry is 0.
+    pub keep: Vec<usize>,
     /// Parallel to `items`: how many rows high each row is. Empty for a list of one-row rows; a
     /// missing or 0 entry is 1. A row spanning more draws its icon as a [`picture_px`] picture.
     pub spans: Vec<usize>,
@@ -114,6 +117,7 @@ impl ListBox {
             meters: Vec::new(),
             detail_right: false,
             names_mark: None,
+            keep: Vec::new(),
             spans: Vec::new(),
             headings: Vec::new(),
             enabled: true,
@@ -770,7 +774,10 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         let item = lb.items[i].as_str();
         let label = match lb.names_mark.and_then(|m| Some((m, item.split_once(m)?))) {
             Some((mark, (a, b))) => text.ellipsize_names((a, mark, b), label_w, false, px),
-            None => text.ellipsize(item, label_w, false, px),
+            None => {
+                let keep = lb.keep.get(i).copied().unwrap_or(0);
+                text.ellipsize_keeping(item, keep, label_w, false, px)
+            }
         };
         let tw = text.pinned(label.lang).measure(&label.text, false, px);
         let greyed = !lb.enabled || lb.greyed.get(i).copied().unwrap_or(false);
@@ -998,6 +1005,29 @@ mod tests {
         assert_eq!(read("Item 0").as_deref(), Some("Reprise"));
         assert_eq!(read("Item 1").as_deref(), Some("/p/a/default.png"));
         assert_eq!(read("Item 2"), None);
+    }
+
+    #[test]
+    fn a_row_cut_short_shows_the_end_it_keeps() {
+        let theme = Theme::default();
+        let text = TextRenderer::load(&FontConfig::default());
+        let paint = classic_paint(&theme.colors, 1);
+        let drawn = |login: &str, kept: bool| {
+            let end = format!(" ({login})");
+            let lb = ListBox {
+                keep: vec![if kept { end.len() } else { 0 }],
+                ..ListBox::new(vec![format!("{}{end}", "Jo Doe ".repeat(20))], None)
+            };
+            let l = layout(&lb, Rect::new(0, 0, 200, 40), &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new(200, 40);
+            draw(&mut c, &text, &paint, &lb, &l, NO_ICONS, None, 11);
+            c
+        };
+        assert!(drawn("jo", false) == drawn("al", false), "no end is kept");
+        assert!(
+            drawn("jo", true) != drawn("al", true),
+            "the user name shows"
+        );
     }
 
     #[test]

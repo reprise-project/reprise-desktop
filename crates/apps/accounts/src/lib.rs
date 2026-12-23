@@ -558,7 +558,13 @@ impl AccountsApp {
             } else {
                 (src.apply)(&ops, &said)
             };
-            (done, (src.read)())
+            let mut read = (src.read)();
+            if let (Ok(()), Ok(rows)) = (&done, &mut read) {
+                for u in rows {
+                    u.expired = acct::switches_off(&ops, u);
+                }
+            }
+            (done, read)
         });
         self.job = Some((rx, after));
         self.steps = Some(steps);
@@ -727,7 +733,11 @@ impl AccountsApp {
         self.users.set_status(None);
         self.set_busy(false);
         match read {
-            Ok(rows) => {
+            Ok(mut rows) => {
+                for u in &mut rows {
+                    let known = self.user(u.uid).is_some_and(|was| was.expired);
+                    u.expired = u.off && (u.expired || known);
+                }
                 let pictures = self.row_pictures(&rows);
                 self.users.refresh(rows, pictures);
                 let rows = &self.users.rows;
@@ -753,7 +763,7 @@ impl AccountsApp {
                     let p = self.props.as_mut().expect("checked above");
                     p.set_last_admin(last);
                     p.set_password_mode(u.password_mode);
-                    let mut off = Some(u.off);
+                    let mut off = Some((u.off, u.expired));
                     if let After::Props { close, .. } = after
                         && ours
                     {
@@ -767,8 +777,8 @@ impl AccountsApp {
                             p.unapplied();
                         }
                     }
-                    if let (Some(off), Some(p)) = (off, &mut self.props) {
-                        p.set_off(off);
+                    if let (Some((off, expired)), Some(p)) = (off, &mut self.props) {
+                        p.set_off(off, expired);
                     }
                 }
             }
@@ -1194,6 +1204,17 @@ impl AccountsApp {
         };
         let out = match ev {
             Event::CloseRequest => keepfiles::Outcome::Cancel,
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                time,
+                ..
+            }) => {
+                let px = d.form.units().px(ctx.base_px());
+                let hit = d.form.hit(x, y, &ctx.text, px);
+                d.press(hit, ctx.theme.metrics.click(x, y, time))
+            }
             ev => match form_input(&mut d.form, &ev, ctx) {
                 Some(e) => d.event(e),
                 None => return Reply::none(),
@@ -2028,6 +2049,99 @@ mod tests {
             app.rd_password.is_none(),
             "no dialog is left without its sheet"
         );
+    }
+
+    #[test]
+    fn keep_files_takes_ok_and_a_double_click_on_an_account() {
+        let rows = vec![
+            user(1000, "jo", true, true),
+            user(1001, "al", false, false),
+            user(1002, "bo", false, false),
+        ];
+        let centre = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
+        let press = |(x, y): (i32, i32), time| {
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                time,
+                mods: Default::default(),
+            })
+        };
+        let release = |(x, y): (i32, i32)| {
+            Event::Pointer(PointerInput::Release {
+                x,
+                y,
+                button: BTN_LEFT,
+                mods: Default::default(),
+            })
+        };
+        let opened = || {
+            let mut app = stub_accounts(rows.clone(), acct::PasswordMode::Regular);
+            app.answered(Ask::Remove(1001), Some(1));
+            app
+        };
+        let sent = |files| Some(vec![Op::Delete { uid: 1001, files }]);
+        let ctx = test_ctx();
+        let row = |app: &AccountsApp, i: i32| {
+            let form = &app.keep_files.as_ref().unwrap().form;
+            let list = form.item("who").unwrap().rect;
+            (
+                list.x + 20,
+                list.y + 2 + ctx.theme.controls().list_row * i + 4,
+            )
+        };
+
+        let mut app = opened();
+        let ok = centre(
+            app.keep_files
+                .as_ref()
+                .unwrap()
+                .form
+                .item("ok")
+                .unwrap()
+                .rect,
+        );
+        app.keep_files_event(press(ok, 1000), &ctx);
+        app.keep_files_event(release(ok), &ctx);
+        assert!(app.keep_files.is_none(), "OK closes the box");
+        assert_eq!(APPLIED.take().pop(), sent(acct::Files::Keep));
+
+        let mut app = opened();
+        let bo = row(&app, 2);
+        app.keep_files_event(press(bo, 1000), &ctx);
+        app.keep_files_event(release(bo), &ctx);
+        assert!(app.keep_files.is_some(), "one click only picks the row");
+        app.keep_files_event(press((bo.0 + 1, bo.1), 1100), &ctx);
+        assert!(app.keep_files.is_none(), "a double click chooses it");
+        assert_eq!(APPLIED.take().pop(), sent(acct::Files::Give("bo".into())));
+    }
+
+    #[test]
+    fn an_account_says_switched_off_once_this_window_did_it_and_password_locked_before() {
+        let row = |off| User {
+            path: "/al".into(),
+            off,
+            ..user(1001, "al", false, false)
+        };
+        let rows = |off| vec![user(1000, "jo", true, true), row(off)];
+        let mut app = stub_accounts(rows(true), acct::PasswordMode::Regular);
+        let mut run = |ops: Vec<Op>, off| {
+            ROWS.set(rows(off));
+            app.run(ops, After::Read);
+            assert!(app.accounts_done());
+            users::caption(app.user(1001).unwrap()).replace("Standard user - al", "")
+        };
+        let switch_off = || Op::SwitchOff {
+            path: "/al".into(),
+            login: "al".into(),
+        };
+        assert_eq!(run(vec![], true), " - Password locked");
+        assert_eq!(run(vec![], false), "");
+        assert_eq!(run(vec![switch_off()], true), " - Switched off");
+        assert_eq!(run(vec![], true), " - Switched off", "read again");
+        assert_eq!(run(vec![], false), "", "switched on");
+        assert_eq!(run(vec![], true), " - Password locked", "locked elsewhere");
     }
 
     #[test]

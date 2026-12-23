@@ -202,7 +202,9 @@ impl Form {
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Label { text, .. }) => *text = s.to_string(),
             Some(Control::Group { title, .. }) => *title = s.to_string(),
-            Some(Control::Button { label, .. }) => *label = s.to_string(),
+            Some(Control::Button { label, .. } | Control::Check { label, .. }) => {
+                *label = s.to_string()
+            }
             Some(Control::Lines(lines) | Control::GreyedLines(lines)) => *lines = vec![s.into()],
             _ => {}
         }

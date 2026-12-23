@@ -179,12 +179,21 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
     ];
     if !user.you {
         items.push(
-            Item::check(OFF, X, gy + 168, &tr!("props-off"))
+            Item::check(OFF, X, gy + 168, &off_label(user))
                 .checked(user.off)
                 .enabled(may_switch(user, last_admin)),
         );
     }
     Form::new(items)
+}
+
+/// What the box that switches `user` off says: ticked for a password that is only locked, it must
+/// not tell that nobody can log on.
+fn off_label(user: &User) -> String {
+    match user.off && !user.expired {
+        true => tr!("props-locked"),
+        false => tr!("props-off"),
+    }
 }
 
 /// Whether the helper switches `user` off or on.
@@ -279,9 +288,10 @@ fn login_password(user: &User) -> Vec<Item> {
             secret(CONFIRM, 140),
         ];
     }
-    let intro = match user.off {
-        true => tr!("props-password-intro-off"),
-        false => tr!("props-password-intro-other"),
+    let intro = match (user.off, user.expired) {
+        (true, true) => tr!("props-password-intro-off"),
+        (true, false) => tr!("props-password-intro-locked"),
+        (false, _) => tr!("props-password-intro-other"),
     };
     vec![
         Item::lines_at(
@@ -445,11 +455,15 @@ impl Props {
         }
     }
 
-    /// The account was switched off or on.
-    pub fn set_off(&mut self, off: bool) {
-        if self.user.off != off {
-            self.user.off = off;
-            self.sheet.pages[TAB_GENERAL].set_check(OFF, off);
+    /// The account was switched off or on, or it is known to have `expired` now.
+    pub fn set_off(&mut self, off: bool, expired: bool) {
+        if (self.user.off, self.user.expired) != (off, expired) {
+            let page = &mut self.sheet.pages[TAB_GENERAL];
+            if self.user.off != off {
+                page.set_check(OFF, off);
+            }
+            (self.user.off, self.user.expired) = (off, expired);
+            page.set_text(OFF, &off_label(&self.user));
             self.rebuild_password();
             self.sync();
         }
@@ -674,7 +688,8 @@ impl Props {
     /// baseline. The password fields empty.
     pub fn applied(&mut self, user: User) {
         let last_admin = self.last_admin;
-        let turned = user.password_mode != self.user.password_mode || user.off != self.user.off;
+        let shown = |u: &User| (u.password_mode, u.off, u.expired);
+        let turned = shown(&user) != shown(&self.user);
         self.user = user;
         if turned {
             self.rebuild_password();
@@ -689,6 +704,7 @@ impl Props {
         page.set_enabled(STANDARD, !last_admin);
         page.set_check(REMOTE, self.user.remote == Some(true));
         page.set_check(OFF, self.user.off);
+        page.set_text(OFF, &off_label(&self.user));
         page.set_enabled(OFF, may_switch(&self.user, last_admin));
         self.wipe_passwords();
         self.sync();
@@ -828,6 +844,7 @@ mod tests {
             online: false,
             password_mode: PasswordMode::Regular,
             off: false,
+            expired: false,
             remote: Some(false),
         }
     }
@@ -958,6 +975,7 @@ mod tests {
         let mut p = sheet_of(
             User {
                 off: true,
+                expired: true,
                 ..user(false, false)
             },
             false,
@@ -980,10 +998,38 @@ mod tests {
         // Switched off elsewhere meanwhile: the page says so and keeps what is typed.
         let mut p = sheet_of(user(false, false), false);
         type_into(&mut p, TAB_PASSWORD, NEW, "new");
-        p.set_off(true);
+        p.set_off(true, true);
         assert_eq!(p.sheet.pages[TAB_GENERAL].checked(OFF), Some(true));
         assert_eq!(p.sheet.pages[TAB_PASSWORD].edit_text(NEW), "new");
         assert!(intro(&p)[0].contains("switched off"));
+    }
+
+    #[test]
+    fn a_password_that_is_only_locked_is_not_called_switched_off() {
+        let says = |p: &Props| match p.sheet.pages[TAB_GENERAL].item(OFF).map(|i| &i.control) {
+            Some(Control::Check { label, checked, .. }) => (label.clone(), *checked),
+            _ => panic!("the box"),
+        };
+        let locked = "This account's pass&word is locked (a key may still open it)";
+        let off = "S&witch this account off, so that nobody can log on with it";
+        let mut p = sheet_of(
+            User {
+                off: true,
+                ..user(false, false)
+            },
+            false,
+        );
+        assert_eq!(says(&p), (locked.into(), true));
+        assert_eq!(
+            intro(&p)[0],
+            "This account's password is locked. Setting a new one"
+        );
+        p.set_off(true, true);
+        assert_eq!(says(&p), (off.into(), true));
+        p.set_off(true, false);
+        assert_eq!(says(&p), (locked.into(), true));
+        p.applied(user(false, false));
+        assert_eq!(says(&p), (off.into(), false));
     }
 
     #[test]
@@ -1114,6 +1160,13 @@ mod tests {
                 ("yours", user(true, true)),
                 ("yours without a password", empty),
                 ("another", user(false, false)),
+                (
+                    "another with a locked password",
+                    User {
+                        off: true,
+                        ..user(false, false)
+                    },
+                ),
             ]
             .into_iter()
             .flat_map(|(whose, u)| {

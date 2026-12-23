@@ -23,7 +23,7 @@ use reprisekit::style::PageInks;
 use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
-use crate::acct::User;
+use crate::acct::{PasswordMode, User};
 
 pub const CLIENT: (i32, i32) = (380, 384);
 
@@ -642,10 +642,12 @@ pub fn caption(u: &User) -> String {
         "accounts-caption",
         kind = u.kind(),
         login = u.login.as_str(),
-        on = match (u.off, u.logged_on) {
-            (true, _) => "off",
-            (false, true) => "yes",
-            (false, false) => "no",
+        on = match u.password_mode {
+            _ if u.off && u.expired => "off",
+            _ if u.off => "locked",
+            PasswordMode::Empty => "none",
+            _ if u.logged_on => "yes",
+            _ => "no",
         }
     )
 }
@@ -1132,6 +1134,24 @@ pub(crate) mod tests {
         let at = theme.metrics.click(third.x + 60, third.bottom() - 4, 0);
         u.list_press(at, &cm);
         assert_eq!(u.selected().map(|s| s.login.as_str()), Some("sam"));
+    }
+
+    #[test]
+    fn an_account_says_no_password_and_a_locked_one_only_what_is_known() {
+        let says = |off, expired, password_mode| {
+            let u = User {
+                off,
+                expired,
+                password_mode,
+                ..user(1001, "al", false, false)
+            };
+            caption(&u).replace("Standard user - al", "")
+        };
+        use PasswordMode::{Empty, Regular};
+        assert_eq!(says(true, true, Regular), " - Switched off");
+        assert_eq!(says(true, false, Regular), " - Password locked");
+        assert_eq!(says(false, false, Empty), " - No password");
+        assert_eq!(says(false, false, Regular), "");
     }
 
     #[test]

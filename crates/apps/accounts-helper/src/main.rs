@@ -19,7 +19,8 @@
 //! for the kept home, which it gives to the account RECEIVER with what the uid (and gid) own in
 //! it. Refuses besides: a receiver that is not another person's account spelled as passwd spells
 //! it, and a home that is not the uid's. It stops when the receiver's entry changes too; a home it
-//! stopped in goes to root as above.
+//! stopped in goes to root as above. Exit code 4 stands for 1 and 3 once the home was handed over
+//! whole.
 //!
 //! `pkexec reprise-accounts-helper --switch LOGIN on|off|new-password` switches a person's account
 //! off, by locking its password and setting its expiry in the past, or on again, which clears both;
@@ -41,7 +42,7 @@
 //! hash that is not one, and to give out a number when the last one is not known. Exit codes: 0 the
 //! account stands as asked, 1 none was made, 2 refused arguments, 7 none was made for its home's
 //! path, 4 to 6 it was made and [`Reached`](reprise_accounts_helper::add::Reached) says how far it
-//! got.
+//! got, 8 it was made without a home of its own and must be deleted.
 //!
 //! `pkexec reprise-accounts-helper --expire LOGIN` has a person's account ask for a new password at
 //! its next log on. Exit codes as for `--remote-log-on`.
@@ -61,8 +62,8 @@ use reprise_accounts_helper::add::{self, Add};
 use reprise_accounts_helper::numbers::{self, Numbers};
 use reprise_accounts_helper::remote::System;
 use reprise_accounts_helper::{
-    Db, FOLDER_LIMIT, HOME_LIMIT, Order, SHARED, Taken, Task, Walk, free, give_home, lock_home,
-    name_free, receiver, remote, remove_crontabs, run, still_free, switch,
+    Db, FOLDER_LIMIT, HOME_LIMIT, HOME_WHOLE, Order, SHARED, Taken, Task, Walk, free, give_home,
+    lock_home, name_free, receiver, remote, remove_crontabs, run, still_free, switch,
 };
 
 /// Where the user databases are.
@@ -126,6 +127,7 @@ fn make(account: &Add, numbers: Result<Numbers, String>) -> ExitCode {
     let done = hash_given().map_err(nothing).and_then(|hash| {
         let system = add::System {
             account: &remote::account,
+            there: &add::there,
             number: &|| {
                 (numbers.as_ref().map_err(String::clone))?.next(ETC.as_ref(), 0, |id| {
                     Ok(free(Db::Passwd, id)? && free(Db::Group, id)?)
@@ -182,6 +184,7 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
         }
     };
     let mut left: Vec<String> = unnoted.into_iter().collect();
+    let mut whole = false;
     if let Some(login) = &order.login {
         match name_free(login) {
             Ok(true) => left.extend(remove_crontabs(Path::new("/var/spool/cron"), login)),
@@ -196,7 +199,8 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
         }
     }
     if let Some(home) = &order.home {
-        let told = match to {
+        let to_another = to.is_some();
+        let told: Vec<String> = match to {
             None => lock_home(home, uid, (0, 0)).err().into_iter().collect(),
             Some((login, ids)) => {
                 let login = login.to_string();
@@ -212,6 +216,7 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
                 give_home(home, &mut walk, (0, 0), HOME_LIMIT)
             }
         };
+        whole = to_another && told.is_empty();
         // Only the first lines are told, and the home matters most.
         left.splice(0..0, told);
     }
@@ -222,7 +227,7 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
                 left.insert(0, t.0);
             }
             tell(&left);
-            return ExitCode::from(3);
+            return ExitCode::from(if whole { HOME_WHOLE } else { 3 });
         }
     }
     left.append(&mut walk.left);
@@ -230,7 +235,7 @@ fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCo
         return ExitCode::SUCCESS;
     }
     tell(&left);
-    ExitCode::from(1)
+    ExitCode::from(if whole { HOME_WHOLE } else { 1 })
 }
 
 fn tell(left: &[String]) {

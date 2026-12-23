@@ -17,7 +17,8 @@
 //! home a link, FIFO or socket is handed over like a file.
 //!
 //! Its other tasks: [`add`] makes an account, [`remote`] lets one log on from another computer or
-//! not, [`switch`] switches one off and on, [`expire`] asks one for a new password. [`numbers`] keeps the highest account number given out, which every run looks at.
+//! not, [`switch`] switches one off and on, [`expire`] asks one for a new password. [`numbers`]
+//! keeps the highest account number given out, which every run looks at.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -44,6 +45,10 @@ pub const HAND_OVER: &str = "--hand-over";
 
 /// The first argument of a [`Give`] run.
 pub const GIVE: &str = "--give-files";
+
+/// How a [`Give`] ends that handed the home over whole and left something outside it, or stopped
+/// there: an exit code of its own, so nobody is sent looking for files the home lacks.
+pub const HOME_WHOLE: u8 = 4;
 
 /// What one run of the helper does.
 #[derive(Clone, Debug, PartialEq, Eq)]

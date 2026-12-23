@@ -17,6 +17,7 @@ const ADDUSER: &str = "/usr/sbin/adduser";
 /// Only Debian's adduser has it; another distribution's `adduser` is a link to useradd.
 const ADDUSER_CONF: &str = "/etc/adduser.conf";
 const USERADD_CONF: &str = "/etc/default/useradd";
+const USERDEL: &str = "/usr/sbin/userdel";
 const CHPASSWD: &str = "/usr/sbin/chpasswd";
 const CHAGE: &str = "/usr/bin/chage";
 const BUSCTL: &str = "/usr/bin/busctl";
@@ -49,15 +50,19 @@ pub enum Reached {
     Password,
     /// All but its type: it is a standard account.
     Standard,
+    /// The account has no password and must have none: it has no home of its own, and could not be
+    /// removed again.
+    NoHome,
 }
 
 impl Reached {
-    const ALL: [Reached; 5] = [
+    const ALL: [Reached; 6] = [
         Reached::Nothing,
         Reached::HomeThere,
         Reached::Made,
         Reached::Password,
         Reached::Standard,
+        Reached::NoHome,
     ];
 
     /// The exit code that tells it; 2 and pkexec's 126 and 127 mean something else.
@@ -68,6 +73,7 @@ impl Reached {
             Reached::Password => 5,
             Reached::Standard => 6,
             Reached::HomeThere => 7,
+            Reached::NoHome => 8,
         }
     }
 
@@ -79,9 +85,31 @@ impl Reached {
 /// Runs a program with these arguments and this standard input.
 pub type Run<'a> = dyn Fn(&str, &[&str], Option<&str>) -> Result<(), String> + 'a;
 
+/// What is at a path, no link followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct There {
+    pub folder: bool,
+    pub uid: u32,
+}
+
+/// What is at `path`; None when nothing is.
+pub fn there(path: &Path) -> io::Result<Option<There>> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => Ok(Some(There {
+            folder: m.is_dir(),
+            uid: m.uid(),
+        })),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// What a run looks things up in and changes them through.
 pub struct System<'a> {
     pub account: &'a dyn Fn(&str) -> io::Result<Option<Account>>,
+    /// [`there`].
+    pub there: &'a dyn Fn(&Path) -> io::Result<Option<There>>,
     /// The new account's number.
     pub number: &'a dyn Fn() -> Result<u32, String>,
     pub run: &'a Run<'a>,
@@ -160,8 +188,10 @@ impl Add {
     }
 
     /// Makes the account, gives it the password `hash` hashes, and makes it an administrator
-    /// last, so none has a password it was asked to change first. Both programs would take a home
-    /// that is there already as it is, and its owner could write what the account runs.
+    /// last, so none has a password it was asked to change first. Both programs take a home that is
+    /// there already as it is, and its owner could write what the account runs: the path is looked
+    /// at before, and again after for one made in between by who may write the folder of homes. A
+    /// program that ended well but left no home met one that was taken away again.
     pub fn run(&self, hash: &str, sys: &System) -> Result<(), (Reached, String)> {
         let nothing = |why| (Reached::Nothing, why);
         if !plain_hash(hash) {
@@ -173,9 +203,11 @@ impl Add {
             return Err(nothing(format!("there is an account {login} already")));
         }
         let home = format!("{}/{login}", sys.base);
-        match std::fs::symlink_metadata(&home) {
-            Ok(_) => return Err((Reached::HomeThere, format!("{home:?} is there already"))),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        let look = || (sys.there)(Path::new(&home));
+        let home_there = || (Reached::HomeThere, format!("{home:?} is there already"));
+        match look() {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(home_there()),
             Err(e) => return Err(nothing(format!("{home:?}: {}", crate::why(&e)))),
         }
         let uid = (sys.number)().map_err(nothing)?;
@@ -200,6 +232,21 @@ impl Add {
         // useradd writes the account first and may fail on its home after that.
         let is_there =
             (sys.account)(login).map(|a| a.is_some_and(|a| a.uid == uid && a.name == login));
+        let its_own = There { folder: true, uid };
+        if matches!(is_there, Ok(true)) {
+            let not_safe = match look() {
+                Ok(Some(found)) if found == its_own => None,
+                Ok(None) if ran.is_err() => None,
+                Ok(None) => Some(nothing(format!("{home:?} was not made"))),
+                Ok(Some(_)) | Err(_) => Some(home_there()),
+            };
+            if let Some(refused) = not_safe {
+                return Err(match (sys.run)(USERDEL, &["--", login], None) {
+                    Ok(()) => refused,
+                    Err(why) => (Reached::NoHome, format!("{home:?} is not its own. {why}")),
+                });
+            }
+        }
         match (ran, is_there) {
             (Ok(()), Ok(true)) => {}
             (Ok(()), Ok(false)) => {
@@ -314,7 +361,23 @@ mod tests {
         add: &Add,
         hash: &str,
         (there, debian): (bool, bool),
+        fails: (&str, bool),
+    ) -> (Result<(), (Reached, String)>, Ran) {
+        let own = There {
+            folder: true,
+            uid: 1007,
+        };
+        run_with(base, add, hash, (there, debian), fails, Some(own))
+    }
+
+    /// [`run_in`] that finds `home` at the new account's home once it is made.
+    fn run_with(
+        base: &str,
+        add: &Add,
+        hash: &str,
+        (there, debian): (bool, bool),
         (fails, made_it): (&str, bool),
+        home: Option<There>,
     ) -> (Result<(), (Reached, String)>, Ran) {
         let ran: RefCell<Ran> = RefCell::default();
         let made = std::cell::Cell::new(there);
@@ -327,6 +390,10 @@ mod tests {
                         uid: 1007,
                         gid: 1007,
                     }))
+                },
+                there: &|path| match made.get() {
+                    true => Ok(home),
+                    false => super::there(path),
                 },
                 number: &|| Ok(1007),
                 run: &|program, args, stdin| {
@@ -485,6 +552,66 @@ mod tests {
     }
 
     #[test]
+    fn an_account_whose_home_somebody_made_meanwhile_is_removed_again() {
+        let mallory = There {
+            folder: true,
+            uid: 1003,
+        };
+        let link = There {
+            folder: false,
+            uid: 1007,
+        };
+        for debian in [false, true] {
+            for found in [mallory, link] {
+                let at = (false, debian);
+                let run = |fails| {
+                    run_with(
+                        NO_BASE,
+                        &mia(true, true),
+                        HASH,
+                        at,
+                        (fails, true),
+                        Some(found),
+                    )
+                };
+                let (done, ran) = run("");
+                assert_eq!(done.unwrap_err().0, Reached::HomeThere, "{found:?}");
+                let lines: Vec<_> = ran.iter().map(line).collect();
+                assert_eq!(lines.len(), 2, "no password, no type: {lines:?}");
+                assert_eq!(lines[1], "/usr/sbin/userdel -- mia", "its home stays");
+                let (reached, why) = run("userdel").0.unwrap_err();
+                assert_eq!(reached, Reached::NoHome);
+                assert!(why.contains("is not its own"), "{why}");
+                let (done, _) = run("useradd");
+                assert_eq!(done.unwrap_err().0, Reached::HomeThere, "{found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_account_made_without_a_home_is_removed_again() {
+        for debian in [false, true] {
+            let run = |fails| {
+                let (add, at) = (mia(true, true), (false, debian));
+                run_with(NO_BASE, &add, HASH, at, (fails, true), None)
+            };
+            let (done, ran) = run("");
+            let (reached, why) = done.unwrap_err();
+            assert_eq!(reached, Reached::Nothing);
+            assert_eq!(why, "\"/no-such-folder-of-homes/mia\" was not made");
+            let lines: Vec<_> = ran.iter().map(line).collect();
+            assert_eq!(lines.len(), 2, "no password, no type: {lines:?}");
+            assert_eq!(lines[1], "/usr/sbin/userdel -- mia");
+            assert_eq!(run("userdel").0.unwrap_err().0, Reached::NoHome);
+        }
+        let at = (false, false);
+        let failed = ("useradd", true);
+        let (done, ran) = run_with(NO_BASE, &mia(true, true), HASH, at, failed, None);
+        assert_eq!(done, Err((Reached::Made, "failed".into())));
+        assert!(ran.is_empty(), "no password: {ran:?}");
+    }
+
+    #[test]
     fn homes_go_where_the_program_s_settings_say() {
         let useradd = |text| base_in(text, "HOME");
         assert_eq!(
@@ -534,6 +661,7 @@ mod tests {
             assert_eq!(Reached::of_code(i32::from(code)), Some(reached));
         }
         assert_eq!(Reached::of_code(7), Some(Reached::HomeThere));
+        assert_eq!(Reached::of_code(8), Some(Reached::NoHome));
         assert_eq!(Reached::of_code(2), None);
     }
 }

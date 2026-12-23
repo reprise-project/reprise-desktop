@@ -56,8 +56,12 @@ pub struct User {
     /// user manager of a lingering account, a cron or at job. Delete waits until none is left.
     pub online: bool,
     pub password_mode: PasswordMode,
-    /// The password is locked, as on an account that is switched off: nobody can log on.
+    /// The password is locked, as on an account that is switched off. A key may still open one that
+    /// is only locked.
     pub off: bool,
+    /// The account is known to have expired too, so nothing opens it: User Accounts switched it off
+    /// since it started. AccountsService tells no expiry without a password.
+    pub expired: bool,
     /// The account is in the group that may log on from another computer; `None` when that could
     /// not be read.
     pub remote: Option<bool>,
@@ -87,10 +91,7 @@ impl User {
 
     /// The name and, after a full name, the user name: "Jo Doe (jo)".
     pub fn named(&self) -> String {
-        match self.real_name.trim() {
-            "" => self.login.clone(),
-            name => format!("{name} ({})", self.login),
-        }
+        reprisekit::person::named(&self.real_name, &self.login).text
     }
 
     pub fn kind(&self) -> String {
@@ -235,6 +236,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         off: (m.get("Locked"))
             .and_then(|v| v.downcast_ref::<bool>().ok())
             .unwrap_or(false),
+        expired: false,
         remote: None,
     })
 }
@@ -571,6 +573,12 @@ pub fn logged_on_text(u: &User) -> String {
     tr!("account-logged-on", name = u.named(), on = on)
 }
 
+/// Whether `ops` switch the account `u` off.
+pub fn switches_off(ops: &[Op], u: &User) -> bool {
+    ops.iter()
+        .any(|op| matches!(op, Op::SwitchOff { path, .. } if *path == u.path))
+}
+
 /// Why `ops` must not run against the accounts as `rows` has them: a Delete or a switch-off of a
 /// logged-on account, or a change that leaves no administrator who can log on.
 pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
@@ -582,10 +590,7 @@ pub fn refusal(ops: &[Op], rows: &[User]) -> Option<String> {
         ops.iter()
             .any(|op| matches!(op, Op::Admin { path, admin: false } if *path == u.path))
     };
-    let switched_off = |u: &User| {
-        ops.iter()
-            .any(|op| matches!(op, Op::SwitchOff { path, .. } if *path == u.path))
-    };
+    let switched_off = |u: &User| switches_off(ops, u);
     if let Some(u) = rows.iter().find(|u| deleted(u) && u.online) {
         return Some(logged_on_text(u));
     }
@@ -859,7 +864,9 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                     gid,
                     login: &login,
                 };
-                hand_to_root(kept, &gone, to, may_hand, home_now, pkexec)
+                hand_to_root(kept, &gone, to, may_hand, home_now, |c| {
+                    pkexec_with(c, None, APPLY_TIMEOUT)
+                })
             };
             let Err(why) = replied("DeleteUser", answer) else {
                 return hand();
@@ -944,6 +951,7 @@ fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
         Some(Reached::Password) => tr!("account-made-not-expired", login = login, why = after),
         Some(Reached::Standard) => tr!("account-made-standard", login = login, why = after),
         Some(Reached::HomeThere) => tr!("account-home-there", login = login, why = after),
+        Some(Reached::NoHome) => tr!("account-made-no-home", login = login, why = after),
         Some(Reached::Nothing) | None => tr!("account-not-made", login = login, why = after),
     })
 }
@@ -1211,7 +1219,7 @@ fn hand_to_root(
     to: Option<&str>,
     may: impl Fn(Option<&Path>, u32) -> Handable,
     now: impl Fn(&Path, Option<&str>) -> HomeNow,
-    run: impl FnOnce(Command) -> Result<Result<(), String>, Failure>,
+    run: impl FnOnce(Command) -> Ran,
 ) -> Result<(), Failure> {
     let Gone { uid, gid, login } = *gone;
     let told = |why: String, taken: Option<&str>, home_open: bool, shared_open: bool| {
@@ -1280,7 +1288,12 @@ fn hand_to_root(
         Ok(Ok(())) if !home_open => Ok(()),
         Ok(Ok(())) => Err(told(String::new(), None, true, false)),
         Err(Failure::Dismissed) => Err(told(String::new(), None, home_open, true)),
-        Ok(Err(why)) | Err(Failure::Text(why)) => {
+        ran @ (Ok(Err(_)) | Err(Failure::Text(_))) => {
+            let (code, why) = match ran {
+                Ok(Err(failed)) => failed,
+                Err(Failure::Text(why)) => (None, why),
+                _ => unreachable!("matched above"),
+            };
             let taken = match may(None, uid) {
                 Handable::Taken(name) => Some(name),
                 _ => None,
@@ -1295,10 +1308,10 @@ fn hand_to_root(
                 Some(name) => told(why, Some(&name), false, true),
                 None => Failure::Text(why),
             });
-            let now = if now == HomeNow::Given {
-                "given"
-            } else {
-                "root"
+            let now = match now {
+                HomeNow::Given if code == Some(i32::from(helper::HOME_WHOLE)) => "whole",
+                HomeNow::Given => "given",
+                _ => "root",
             };
             Err(Failure::Text(tr!(
                 "account-not-all-given",
@@ -1312,6 +1325,10 @@ fn hand_to_root(
     }
 }
 
+/// How a pkexec run ended: the outer error as [`pkexec`] gives it, the inner one the exit code and
+/// the stderr of the program it ran.
+type Ran = Result<Result<(), (Option<i32>, String)>, Failure>;
+
 /// Runs the pkexec command `c`. The outer error is pkexec's own (dismissed, not allowed, given
 /// up); the inner one is the stderr of the program it ran, which failed.
 fn pkexec(c: Command) -> Result<Result<(), String>, Failure> {
@@ -1323,11 +1340,7 @@ fn pkexec_within(c: Command, limit: Duration) -> Result<Result<(), String>, Fail
 }
 
 /// [`pkexec`] with `stdin` as a line of the program's standard input, telling its exit code too.
-fn pkexec_with(
-    mut c: Command,
-    stdin: Option<&str>,
-    limit: Duration,
-) -> Result<Result<(), (Option<i32>, String)>, Failure> {
+fn pkexec_with(mut c: Command, stdin: Option<&str>, limit: Duration) -> Ran {
     let what = std::iter::once(c.get_program())
         .chain(c.get_args())
         .map(|a| a.to_string_lossy())
@@ -1754,6 +1767,20 @@ mod tests {
     }
 
     #[test]
+    fn an_account_left_without_a_home_of_its_own_is_only_to_be_deleted() {
+        let told = |code| match not_made("mia", Some(code), "denied".into()) {
+            Failure::Text(told) => told,
+            Failure::Dismissed => panic!("told"),
+        };
+        assert_eq!(
+            told(8),
+            "The account mia was made, but the folder for its files is missing or belongs to \
+             somebody else. Delete the account again before anybody uses it.\n\ndenied"
+        );
+        assert!(told(4).contains("Set one on the Password tab"));
+    }
+
+    #[test]
     fn a_switch_the_helper_refused_for_want_of_a_password_says_where_to_set_one() {
         let told = |to, code| match not_switched("mia", to, Some(code), "denied".into()) {
             Failure::Text(told) => told,
@@ -1928,14 +1955,26 @@ mod tests {
     fn a_home_that_was_not_all_given_says_whose_it_is_and_why() {
         let home = Path::new("/home/sam");
         let yes = |h: Option<&Path>, _| Handable::Yes(h.map(Path::to_path_buf));
-        let told = |now, may: &dyn Fn(Option<&Path>, u32) -> Handable| {
-            let run = |_| Ok(Err("uid 1001 is in use".to_string()));
+        let ended = |code, now, may: &dyn Fn(Option<&Path>, u32) -> Handable| {
+            let run = |_| Ok(Err((Some(code), "uid 1001 is in use".to_string())));
             let sam = sam(1001, None);
             match hand_to_root(Some(home), &sam, Some("mia"), may, |_, _| now, run) {
                 Err(Failure::Text(told)) => told,
                 done => panic!("{done:?}"),
             }
         };
+        let told = |now, may: &dyn Fn(Option<&Path>, u32) -> Handable| ended(1, now, may);
+        let whole = i32::from(helper::HOME_WHOLE);
+        assert_eq!(
+            ended(whole, HomeNow::Given, &yes),
+            "The account sam was deleted, and its folder /home/sam is mia's now with all the files \
+             in it. Something outside that folder could not be done.\n\nuid 1001 is in use"
+        );
+        assert_eq!(
+            ended(whole, HomeNow::Root, &yes),
+            told(HomeNow::Root, &yes),
+            "a folder that is root's was not given"
+        );
         assert_eq!(
             told(HomeNow::Root, &yes),
             "The account sam was deleted, but giving its files to mia stopped before the end. They \
@@ -2059,7 +2098,7 @@ mod tests {
         let on_home = |c: Command| {
             let home_arg = c.get_args().nth(4).map(|a| a.to_owned());
             assert_eq!(home_arg.as_deref(), Some(home.as_os_str()));
-            Ok(Err("/home/sam: denied".into()))
+            Ok(Err((Some(1), "/home/sam: denied".into())))
         };
         assert_eq!(
             hand_to_root(Some(&home), &sam(uid, None), None, yes, home_now, on_home),
@@ -2138,14 +2177,15 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            hand_to_root(None, &sam(uid, None), None, none, home_now, |_| Ok(Err(
+            hand_to_root(None, &sam(uid, None), None, none, home_now, |_| Ok(Err((
+                Some(1),
                 "chown: busy".into()
-            ))),
+            )))),
             left("", "\n\nchown: busy")
         );
         assert_eq!(
             hand_to_root(None, &sam(uid, Some(1001)), None, none, home_now, |_| Ok(
-                Err(String::new())
+                Err((Some(3), String::new()))
             )),
             Err(Failure::Text(format!(
                 "The account sam was deleted, but files it left in {places} may still belong \
@@ -2174,7 +2214,7 @@ mod tests {
         };
         assert_eq!(
             hand_to_root(None, &sam(uid, None), None, then_taken, home_now, |_| Ok(
-                Err(String::new())
+                Err((Some(3), String::new()))
             )),
             left("al", ""),
             "the helper stopped on a uid an account was given since"
