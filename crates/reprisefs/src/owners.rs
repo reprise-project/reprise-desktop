@@ -37,11 +37,14 @@ pub fn others(paths: &[PathBuf]) -> Others {
 /// [`others`] for the person with the user ID `me`. Links are not followed. A network drive's
 /// numbers are another computer's people, so it is left out.
 pub fn others_than(paths: &[PathBuf], me: u32) -> Others {
+    // SAFETY: geteuid cannot fail and touches no memory.
+    let own = me == unsafe { libc::geteuid() };
     let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
     let passwd = crate::ops::read_regular(Path::new("/etc/passwd"), 1 << 20).unwrap_or_default();
     Look {
         me,
-        alone: alone(&String::from_utf8_lossy(&passwd), me),
+        own,
+        alone: own && alone(&String::from_utf8_lossy(&passwd), me),
         person,
         network: crate::places::network_mounts(mounts),
         until: Instant::now() + LOOK,
@@ -76,6 +79,9 @@ fn alone(passwd: &str, me: u32) -> bool {
 
 struct Look<P> {
     me: u32,
+    /// `me` is who looks. Else a folder closed to this process may hold files of others, whoever's
+    /// it is.
+    own: bool,
     /// This computer has no other person, so what was not looked at is nobody else's.
     alone: bool,
     person: P,
@@ -135,7 +141,7 @@ impl<P: Fn(u32) -> Option<String>> Look<P> {
             return;
         }
         let Ok(inside) = std::fs::read_dir(path) else {
-            self.at_least |= owner.is_some();
+            self.at_least |= owner.is_some() || !self.own;
             return;
         };
         for e in inside.flatten() {
@@ -196,17 +202,22 @@ impl Others {
         )
     }
 
-    /// The sentence naming `people`; None with nobody.
-    fn whose(&self, kind: ConfirmKind, many: &str) -> Option<String> {
+    /// `people` as a sentence names them; None with nobody.
+    pub fn names(&self) -> Option<String> {
         let [first, rest @ ..] = &self.people[..] else {
             return None;
         };
-        let people = tr!(
+        Some(tr!(
             "delete-others-people",
             first = first.as_str(),
             second = rest.first().map_or("", String::as_str),
             others = rest.len()
-        );
+        ))
+    }
+
+    /// The sentence naming `people`; None with nobody.
+    fn whose(&self, kind: ConfirmKind, many: &str) -> Option<String> {
+        let people = self.names()?;
         let (people, count) = (people.as_str(), self.files);
         let least = if self.at_least { "yes" } else { "no" };
         Some(match (kind, count) {
@@ -249,6 +260,7 @@ mod tests {
         let owner = unsafe { libc::geteuid() };
         Look {
             me: owner + 1,
+            own: true,
             alone: false,
             person: |uid| (uid == owner).then(|| "Ann".to_string()),
             network: network.iter().map(|p| p.to_path_buf()).collect(),
@@ -341,6 +353,7 @@ mod tests {
         let in_mine = |network: &[&Path]| {
             let mut look = Look {
                 me: owner + 1,
+                own: true,
                 alone: false,
                 person: |_| Some("Ann".to_string()),
                 network: network.iter().map(|p| p.to_path_buf()).collect(),
@@ -395,6 +408,7 @@ mod tests {
         let cut = |alone, name: Option<&str>| {
             Look {
                 me: owner + 1,
+                own: true,
                 alone,
                 person: |_| name.map(str::to_string),
                 network: HashSet::new(),
@@ -410,6 +424,41 @@ mod tests {
         assert_eq!(cut(true, None), Others::default());
         assert!(!cut(true, None).ask() && cut(false, None).ask());
         assert!(cut(true, Some("Ann")).at_least, "a drive brought hers");
+    }
+
+    #[test]
+    fn a_folder_of_the_person_asked_about_may_hold_more_where_it_is_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().expect("a temp dir");
+        let home = t.path().join("home");
+        std::fs::create_dir(&home).expect("mkdir");
+        let mode = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&home, mode).expect("chmod");
+        };
+        let closed = |own| {
+            Look {
+                // SAFETY: geteuid has no preconditions.
+                me: unsafe { libc::geteuid() },
+                own,
+                alone: false,
+                person: |_| None,
+                network: HashSet::new(),
+                until: Instant::now() + Duration::from_secs(60),
+                named: HashMap::new(),
+                files: HashMap::new(),
+                folders: HashMap::new(),
+                inner: HashMap::new(),
+                at_least: false,
+            }
+            .over(std::slice::from_ref(&home))
+            .at_least
+        };
+        mode(0);
+        let (by_me, by_another) = (closed(true), closed(false));
+        mode(0o755);
+        assert!(!by_me && by_another);
+        assert!(!closed(false), "an open one");
     }
 
     #[test]
