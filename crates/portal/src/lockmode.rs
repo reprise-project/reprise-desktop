@@ -484,7 +484,7 @@ pub(crate) mod tests {
         let (lock, follow) = locked.hold(conn, sessions.clone(), KEY.into());
         let mut session = RemoteSession::default();
         session.lock = Some(lock);
-        let data = SessionData::new(":1.7".into(), SessionKind::RemoteDesktop(session));
+        let data = SessionData::new(":1.7".into(), SessionKind::RemoteDesktop(Box::new(session)));
         sessions.lock().unwrap().insert(KEY.into(), data);
         follow
     }

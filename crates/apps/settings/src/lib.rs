@@ -543,7 +543,7 @@ struct SettingsApp {
     permissions_due: bool,
     reading_permissions: Option<Receiver<PermissionList>>,
     /// The Forget under way: the answer it drops and the job's reply.
-    forgetting: Option<(PermissionAnswer, Receiver<Result<(), String>>)>,
+    forgetting: Option<(PermissionAnswer, Receiver<Result<bool, String>>)>,
 
     /// The Flatpak installations the Clipboard Access list reads, the first time the Privacy page
     /// shows; `clip_reading` holds the read under way.
@@ -679,7 +679,8 @@ struct SettingsApp {
     dialog_text: Rc<TextRenderer>,
     dialog_px: u32,
     err_icon: Option<Canvas>,
-    /// The icon scale `err_icon` and `display.icon` were fetched at.
+    info_icon: Option<Canvas>,
+    /// The icon scale the box icons and `display.icon` were fetched at.
     icons_scale: i32,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
@@ -1180,6 +1181,7 @@ impl SettingsApp {
             dialog_text,
             dialog_px,
             err_icon: None,
+            info_icon: None,
             icons_scale: 0,
             open_error,
             preview_for: None,

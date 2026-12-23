@@ -1,12 +1,13 @@
 //! The balloon a RemoteDesktop session started from a remembered grant shows, since no dialog
 //! asked; its button ends the session and deletes the grant from xdg-desktop-portal's store.
 
+use crate::grants::Forget;
+use crate::stops::Kind;
 use crate::{SessionData, Sessions};
 use reprisekit::tr;
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use zbus::{OwnedVariant, Variant};
+use zbus::Variant;
 
 const SERVER: &str = "org.freedesktop.Notifications";
 const SERVER_PATH: &str = "/org/freedesktop/Notifications";
@@ -14,12 +15,8 @@ const SENDER: &str = "Reprise";
 const FORGET_KEY: &str = "forget";
 /// How long the balloon stays up before it waits in the history.
 const TIMEOUT_MS: i32 = 30_000;
-const STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
-const STORE_PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
-/// The store table xdg-desktop-portal keeps RemoteDesktop restore tokens in.
-const TABLE: &str = "remote-desktop";
 
-/// The balloons shown and the apps whose grant was forgotten.
+/// The balloons shown.
 #[derive(Clone, Default)]
 pub(crate) struct Notices(Arc<Mutex<Book>>);
 
@@ -27,77 +24,13 @@ pub(crate) struct Notices(Arc<Mutex<Book>>);
 struct Book {
     /// The server's id to the app it tells of and that app's restored sessions.
     shown: HashMap<u32, (String, HashSet<String>)>,
-    /// Apps whose grant was forgotten. A token the frontend holds only in memory (persist mode 1)
-    /// never reached the store, so it restores nothing until the dialog is allowed with Remember.
-    forgotten: BTreeSet<String>,
-    /// Where `forgotten` outlives the portal, one app id a line; None keeps it in memory only.
-    file: Option<PathBuf>,
 }
 
-/// Serializes the writes of `forgotten`, so the last one written holds the newest set.
-static WRITE: Mutex<()> = Mutex::new(());
 /// Holds the balloon lookup, Notify and the book's entry together, so two sessions of one app
 /// restored at once share a balloon.
 static SHOWING: async_lock::Mutex<()> = async_lock::Mutex::new(());
 
 impl Notices {
-    /// The notices, keeping the forgotten apps in `$XDG_STATE_HOME/reprise-portal`: a portal
-    /// restarted while the frontend still holds an in-memory token must not restore it unasked.
-    pub(crate) fn kept() -> Notices {
-        let file = reprisexdg::state_home()
-            .unwrap_or_default()
-            .join("reprise-portal/remote-forgotten");
-        Notices::kept_in(file)
-    }
-
-    fn kept_in(file: PathBuf) -> Notices {
-        let forgotten = std::fs::read_to_string(&file)
-            .map(|t| {
-                t.lines()
-                    .filter(|l| !l.is_empty())
-                    .map(String::from)
-                    .collect()
-            })
-            .unwrap_or_default();
-        Notices(Arc::new(Mutex::new(Book {
-            forgotten,
-            file: Some(file),
-            ..Book::default()
-        })))
-    }
-
-    /// Write the forgotten apps out, in the blocking pool.
-    fn save(&self) -> blocking::Task<()> {
-        let book = self.0.clone();
-        blocking::unblock(move || {
-            let _turn = reprisebus::mutex::lock(&WRITE);
-            let (file, text) = {
-                let b = book.lock().unwrap();
-                let lines: String = b.forgotten.iter().map(|a| format!("{a}\n")).collect();
-                (b.file.clone(), lines)
-            };
-            let Some(file) = file else { return };
-            crate::stops::write_state(&file, &text);
-        })
-    }
-
-    pub(crate) fn forgotten(&self, app_id: &str) -> bool {
-        self.0.lock().unwrap().forgotten.contains(app_id)
-    }
-
-    /// The dialog allowed `app_id` with Remember: its new token restores again.
-    pub(crate) fn remembered(&self, app_id: &str) {
-        if self.0.lock().unwrap().forgotten.remove(app_id) {
-            self.save().detach();
-        }
-    }
-
-    /// As a click on Stop and forget leaves `app_id`.
-    #[cfg(test)]
-    pub(crate) fn forget_app(&self, app_id: &str) {
-        self.0.lock().unwrap().forgotten.insert(app_id.to_string());
-    }
-
     /// Tell the user that `app_id`'s session `key` started from a remembered grant, in the
     /// app's balloon still open if it has one.
     pub(crate) async fn show(
@@ -167,14 +100,10 @@ impl Notices {
         }
     }
 
-    /// Balloon `server_id`'s Stop and forget: its app, now forgotten. Taken as the click comes
+    /// The app of balloon `server_id`, whose Stop and forget was clicked. Taken as the click comes
     /// in, since the server's `NotificationClosed` for it follows at once.
-    fn forget(&self, server_id: u32) -> Option<String> {
-        let mut book = self.0.lock().unwrap();
-        let (app_id, _) = book.shown.remove(&server_id)?;
-        book.forgotten.insert(app_id.clone());
-        drop(book);
-        self.save().detach();
+    fn take(&self, server_id: u32) -> Option<String> {
+        let (app_id, _) = self.0.lock().unwrap().shown.remove(&server_id)?;
         Some(app_id)
     }
 }
@@ -210,17 +139,19 @@ impl Drop for Shown {
     }
 }
 
-/// End every RemoteDesktop session of `app_id` and delete the app's grants.
-async fn stop_and_forget(conn: zbus::Connection, sessions: Sessions, app_id: String) {
-    let gone: Vec<(String, SessionData)> = (sessions.lock().unwrap())
+/// Forget the app's grants and end every RemoteDesktop session of `app_id`. The grants go first:
+/// a program whose session ended may start anew at once.
+async fn stop_and_forget(conn: zbus::Connection, forget: Forget, app_id: String) {
+    forget.grants.revoke(Kind::Control, &app_id).await;
+    let gone: Vec<(String, SessionData)> = (forget.sessions.lock().unwrap())
         .extract_if(|_, s| s.remote_mut().is_some_and(|r| r.app_id == app_id))
         .collect();
     for (key, data) in gone {
         log::info!("RemoteDesktop {key}: stopped from its balloon");
         crate::end_session(&conn, &key, Some(data)).await;
     }
-    match forget_grants(&conn, &app_id).await {
-        Ok(n) => log::info!("RemoteDesktop: forgot {n} grant(s) of {app_id:?}"),
+    match forget.forget(&conn, Kind::Control, &app_id).await {
+        Ok(()) => log::info!("RemoteDesktop: forgot the grants of {app_id:?}"),
         Err(e) => log::warn!("RemoteDesktop: could not forget the grants of {app_id:?}: {e}"),
     }
 }
@@ -233,93 +164,9 @@ fn face(app_id: &str) -> (String, String) {
     }
 }
 
-/// Delete every RemoteDesktop token in the store issued to `app_id`; how many went.
-async fn forget_grants(conn: &zbus::Connection, app_id: &str) -> zbus::Result<usize> {
-    let mut gone = 0;
-    for entry in reprisebus::permissions::entries(conn, TABLE).await? {
-        if remote_grant_for(&entry.data, app_id) {
-            let body = (TABLE, &entry.id);
-            conn.call_method(Some(STORE), STORE_PATH, Some(STORE), "Delete", &body)
-                .await?;
-            gone += 1;
-        }
-    }
-    Ok(gone)
-}
-
-/// What the permission store says in its `Changed`: the table, the entry's id, whether it went, its
-/// data and the apps it still allows.
-type Changed = (
-    String,
-    String,
-    bool,
-    OwnedVariant,
-    HashMap<String, Vec<String>>,
-);
-
-/// A grant that left the store, as Settings' Forget has it, takes the leave to answer permission
-/// prompts from its app's running sessions. The frontend also takes one out as a start uses it:
-/// that session holds no leave yet, and one still running from before loses its own.
-fn grant_changed(sessions: &Sessions, (table, _, deleted, data, apps): &Changed) {
-    if table != TABLE {
-        return;
-    }
-    let mut sessions = sessions.lock().unwrap();
-    for s in sessions.values_mut().filter_map(SessionData::remote_mut) {
-        let kept = !deleted && apps.contains_key(&s.app_id);
-        if s.prompts && !kept && remote_grant_for(data, &s.app_id) {
-            log::info!("RemoteDesktop: {:?} may answer prompts no more", s.app_id);
-            s.forbid_prompts();
-        }
-    }
-}
-
-/// Follow the permission store for [`grant_changed`]. Runs for as long as the connection does.
-pub(crate) async fn watch_grants(conn: zbus::Connection, sessions: Sessions) {
-    use futures_lite::StreamExt;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface(STORE)
-        .path(STORE_PATH)
-        .member("Changed")
-        .build()
-        .map(Into::into);
-    let rules = match rule {
-        Ok(r) => vec![r],
-        Err(e) => {
-            log::warn!("RemoteDesktop grants: {e}");
-            return;
-        }
-    };
-    let mut signals = reprisebus::signals(&conn, STORE, rules).await;
-    while let Some(sig) = signals.next().await {
-        if let reprisebus::Signal::Message(m) = sig
-            && let Ok(changed) = m.body().deserialize::<Changed>()
-        {
-            grant_changed(&sessions, &changed);
-        }
-    }
-}
-
-/// Whether a store entry's data is one of our RemoteDesktop tokens issued to `app_id`.
-fn remote_grant_for(data: &Variant<'_>, app_id: &str) -> bool {
-    if let Variant::Variant(inner) = data {
-        return remote_grant_for(inner, app_id);
-    }
-    let Ok(token) = data
-        .try_to_owned()
-        .and_then(<(String, u32, OwnedVariant)>::try_from)
-    else {
-        return false;
-    };
-    crate::restored_grant(&token, app_id)
-        .and_then(crate::remotedesktop::parse_grant)
-        .is_some()
-}
-
 /// Follow the server's `ActionInvoked` and `NotificationClosed` for the balloons in `notices`.
 /// Runs for as long as the connection does.
-pub(crate) async fn watch(conn: zbus::Connection, sessions: Sessions, notices: Notices) {
+pub(crate) async fn watch(conn: zbus::Connection, forget: Forget, notices: Notices) {
     use futures_lite::StreamExt;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -349,9 +196,9 @@ pub(crate) async fn watch(conn: zbus::Connection, sessions: Sessions, notices: N
             Some("ActionInvoked") => {
                 if let Ok((id, key)) = m.body().deserialize::<(u32, String)>()
                     && key == FORGET_KEY
-                    && let Some(app_id) = notices.forget(id)
+                    && let Some(app_id) = notices.take(id)
                 {
-                    let stop = stop_and_forget(conn.clone(), sessions.clone(), app_id);
+                    let stop = stop_and_forget(conn.clone(), forget.clone(), app_id);
                     zruntime::spawn(stop).detach();
                 }
             }
@@ -362,28 +209,5 @@ pub(crate) async fn watch(conn: zbus::Connection, sessions: Sessions, notices: N
             }
             _ => {}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_forgotten_app_stays_forgotten_across_a_restart_until_remembered() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("reprise-portal/remote-forgotten");
-        let app = "org.example.Desk";
-        let n = Notices::kept_in(file.clone());
-        let shown = (app.to_string(), HashSet::new());
-        n.0.lock().unwrap().shown.insert(41, shown);
-        assert_eq!(n.forget(41).as_deref(), Some(app));
-        zbus::block_on(n.save());
-        let restarted = Notices::kept_in(file.clone());
-        assert!(restarted.forgotten(app));
-        assert!(!restarted.forgotten("org.example.Other"));
-        restarted.remembered(app);
-        zbus::block_on(restarted.save());
-        assert!(!Notices::kept_in(file).forgotten(app));
     }
 }

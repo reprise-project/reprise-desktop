@@ -10,6 +10,8 @@ const PATH: &str = "/org/freedesktop/impl/portal/PermissionStore";
 const INTERFACE: &str = "org.freedesktop.impl.portal.PermissionStore";
 /// What the store answers for a table or id it has never written.
 const NOT_FOUND: &str = "org.freedesktop.portal.Error.NotFound";
+/// What reprise-portal answers where it could not forget.
+const FAILED: &str = "org.freedesktop.DBus.Error.Failed";
 
 /// The programs `table` holds an answer for under `id`, by app id, each with its stored
 /// values. Sorted by app id; empty when the store has never written the table or id.
@@ -29,7 +31,7 @@ pub fn answers(table: &str, id: &str) -> zbus::Result<Vec<(String, Vec<String>)>
     Ok(out)
 }
 
-/// Beside the devices in the mask of a remembered RemoteDesktop grant (`app:remote-desktop:mask`,
+/// Beside the devices in the mask of a remembered RemoteDesktop grant (`app:kept:id:remote-desktop:mask`,
 /// written by reprise-portal): the app's sessions may answer permission prompts.
 pub const GRANT_PROMPTS: u32 = 1 << 9;
 
@@ -55,7 +57,8 @@ pub struct Entry {
 }
 
 /// Every entry of `table` in the store on `conn`; empty when the store has never written the
-/// table. An entry deleted between the listing and its lookup is left out.
+/// table. An entry deleted between the listing and its lookup is left out; any other failure is
+/// the whole's.
 pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<Entry>> {
     let listed = conn
         .call_method(Some(NAME), PATH, Some(INTERFACE), "List", &(table,))
@@ -71,38 +74,49 @@ pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<E
         let found = conn
             .call_method(Some(NAME), PATH, Some(INTERFACE), "Lookup", &(table, &id))
             .await;
-        let Ok(found) = found else { continue };
-        if let Ok((apps, data)) = found.body().deserialize() {
-            out.push(Entry { id, apps, data });
-        }
+        let found = match found {
+            Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => continue,
+            r => r?,
+        };
+        let (apps, data) = found.body().deserialize()?;
+        out.push(Entry { id, apps, data });
     }
     Ok(out)
 }
 
-/// Drop `app`'s answer under `table` and `id`: the portal asks it again next time.
+/// Drop `app`'s answer under `table` and `id`, if the store still has it: the portal asks it again
+/// next time.
 pub fn forget(table: &str, id: &str, app: &str) -> zbus::Result<()> {
-    crate::wait(crate::session()?.call_method(
+    let dropped = crate::wait(crate::session()?.call_method(
         Some(NAME),
         PATH,
         Some(INTERFACE),
         "DeletePermission",
         &(table, id, app),
-    ))?;
-    Ok(())
-}
-
-/// Drop `app` from restore token `id` of `table`, and the token with it when no other program
-/// holds it.
-pub fn forget_token(table: &str, id: &str, app: &str) -> zbus::Result<()> {
-    if answers(table, id)?.iter().any(|(a, _)| a != app) {
-        return forget(table, id, app);
-    }
-    let conn = crate::session()?;
-    let deleted =
-        crate::wait(conn.call_method(Some(NAME), PATH, Some(INTERFACE), "Delete", &(table, id)));
-    match deleted {
+    ));
+    match dropped {
         Err(e) if crate::error::name(&e).is_some_and(|n| n == NOT_FOUND) => Ok(()),
         r => r.map(drop),
+    }
+}
+
+/// Have reprise-portal forget what `app` was allowed under `table`, `screencast` or
+/// `remote-desktop`: every token of its own goes and one written back restores nothing. Returns
+/// whether a session of the app goes on now, None where the portal can't be asked.
+pub fn forget_grants(table: &str, app: &str) -> zbus::Result<Option<bool>> {
+    let asked = crate::wait(crate::session()?.call_method(
+        Some("org.freedesktop.impl.portal.desktop.reprise"),
+        "/org/freedesktop/portal/desktop",
+        Some("org.reprise.Grants"),
+        "Forget",
+        &(table, app),
+    ));
+    match asked {
+        Err(e) if crate::error::name(&e).is_none_or(|n| n != FAILED) => {
+            log::warn!("reprise-portal forgets nothing: {e}");
+            Ok(None)
+        }
+        r => r?.body().deserialize().map(Some),
     }
 }
 

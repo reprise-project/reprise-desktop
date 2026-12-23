@@ -1337,6 +1337,10 @@ permissions-remote-control = Remote control
 permissions-remote-control-prompts = Remote control and prompts
 permissions-unidentified-programs = Unidentified programs
 permissions-the-answer-could-not-be-forgotten = The answer could not be forgotten.
+# After Forget, for a program that shares the screen right now. "Stop sharing" is the menu's row.
+permissions-shares-on = The next time { $name } wants to share the screen, you are asked. It is sharing now and goes on: to stop it, click the red dot on the taskbar and pick Stop sharing.
+# After Forget, for a program that controls the computer right now.
+permissions-controls-on = The next time { $name } wants to control this computer, you are asked. It is controlling it now and goes on: to stop it, click the red dot on the taskbar and pick Stop.
 
 ## proxyhost.rs
 proxyhost-the-proxy-settings-could-not-be = The proxy settings could not be written.

@@ -219,57 +219,51 @@ fn portal_answers() -> Vec<(Kind, Vec<Held>)> {
     out
 }
 
-/// Drop `a` from the state file, or from every permission store entry holding it. Blocking.
-fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<(), String> {
+/// Drop `a` from the state file, or have the portal forget its grants and drop it from the
+/// permission store, where the portal leaves another desktop's tokens and all when it can't start.
+/// Returns whether the program shares or controls on. Blocking.
+fn forget(a: &PermissionAnswer, location_file: &std::path::Path) -> Result<bool, String> {
     if a.ids.is_empty() {
-        return repriseconf::location::forget_in(location_file, &a.app).map_err(|e| e.to_string());
+        let forgot = repriseconf::location::forget_in(location_file, &a.app);
+        return forgot.map(|()| false).map_err(|e| e.to_string());
     }
-    let token = a.kind.by_restore_token();
-    let ids = match token {
-        true => tokens_holding(a)?,
-        false => a.ids.clone(),
+    let table = a.kind.table();
+    let goes_on = match a.kind.by_restore_token() {
+        true => forget_grants(table, &a.app)?,
+        false => None,
     };
-    let table = a.kind.table();
-    (ids.iter()).try_for_each(|id| delete_from_store((table, id, &a.app), token))
+    (a.ids.iter()).try_for_each(|id| delete_from_store(table, id, &a.app))?;
+    Ok(goes_on.unwrap_or(false))
 }
 
-/// The restore tokens of `a`'s table holding its program now, as one stored after the list was
-/// read would otherwise be kept. Tests take the listed ones.
-fn tokens_holding(a: &PermissionAnswer) -> Result<Vec<String>, String> {
-    if cfg!(test) {
-        return Ok(a.ids.clone());
-    }
-    let table = a.kind.table();
-    let entries = reprisebus::session()
-        .and_then(|conn| reprisebus::wait(reprisebus::permissions::entries(&conn, table)))
-        .map_err(|e| e.to_string())?;
-    let held = by_token(tokens(a.kind, entries));
-    Ok((held.into_iter())
-        .find(|h| h.app == a.app)
-        .map_or_else(Vec::new, |h| h.ids))
-}
-
-/// Delete `entry` (table, id, app) from the permission store, for a restore token `token` with
-/// the token once no other program holds it. Tests record it in [`FORGOTTEN`] instead.
-fn delete_from_store((table, id, app): (&str, &str, &str), token: bool) -> Result<(), String> {
+/// Tests record it in [`FORGOTTEN`] under no id, and [`GOES_ON`] answers.
+fn forget_grants(table: &str, app: &str) -> Result<Option<bool>, String> {
     #[cfg(test)]
     {
-        let _ = token;
+        FORGOTTEN.with_borrow_mut(|f| f.push([table, "", app].map(String::from)));
+        Ok(Some(GOES_ON.get()))
+    }
+    #[cfg(not(test))]
+    reprisebus::permissions::forget_grants(table, app).map_err(|e| e.to_string())
+}
+
+/// Tests record it in [`FORGOTTEN`] instead.
+fn delete_from_store(table: &str, id: &str, app: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
         FORGOTTEN.with_borrow_mut(|f| f.push([table, id, app].map(String::from)));
         Ok(())
     }
     #[cfg(not(test))]
-    match token {
-        true => reprisebus::permissions::forget_token(table, id, app),
-        false => reprisebus::permissions::forget(table, id, app),
-    }
-    .map_err(|e| e.to_string())
+    reprisebus::permissions::forget(table, id, app).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 thread_local! {
     pub(crate) static FORGOTTEN: std::cell::RefCell<Vec<[String; 3]>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// Whether the program a test has the portal forget goes on sharing.
+    pub(crate) static GOES_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The permission list as read off the loop: its answers, each row's text and icon name.
@@ -356,9 +350,8 @@ impl SettingsApp {
         self.sheet.pages[Page::Privacy.index()].set_enabled(pages::FORGET, on);
     }
 
-    /// Forget drops the picked answer from the state file or every entry of the portal's
-    /// permission store holding it, so the program is asked again; it waits for no Apply. The
-    /// store can take seconds, so the job runs off the loop and the row goes when it is done.
+    /// Forget drops the picked answer where it is kept ([`forget`]), so the program is asked
+    /// again; it waits for no Apply. The store and the portal can take seconds, so the job runs off the loop and the row goes when it is done.
     pub(crate) fn forget_permission(&mut self) -> Reply {
         let Some(a) = (self.permissions.selection.picked())
             .filter(|_| self.reading_permissions.is_none() && self.forgetting.is_none())
@@ -377,8 +370,8 @@ impl SettingsApp {
     #[cfg(not(test))]
     fn start_forget(
         &self,
-        job: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) -> Receiver<Result<(), String>> {
+        job: impl FnOnce() -> Result<bool, String> + Send + 'static,
+    ) -> Receiver<Result<bool, String>> {
         self.spawn(job)
     }
 
@@ -387,8 +380,8 @@ impl SettingsApp {
     #[cfg(test)]
     fn start_forget(
         &self,
-        job: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) -> Receiver<Result<(), String>> {
+        job: impl FnOnce() -> Result<bool, String> + Send + 'static,
+    ) -> Receiver<Result<bool, String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let _ = tx.send(job());
         rx
@@ -409,12 +402,23 @@ impl SettingsApp {
             return false;
         };
         match forgot {
-            Ok(()) => {
+            Ok(goes_on) => {
+                let mut name = a.app.clone();
                 if let Some(i) = self.permission_answers.iter().position(|x| *x == a) {
                     self.permission_answers.remove(i);
                     self.permission_icons.remove(i);
-                    self.permissions.rows.remove(i);
+                    let row = self.permissions.rows.remove(i);
+                    name = row.cells.into_iter().next().unwrap_or(name);
                     self.permissions.selection.set_only(None);
+                }
+                if goes_on {
+                    let text = match a.kind {
+                        Kind::RemoteDesktop => tr!("permissions-controls-on", name = name),
+                        _ => tr!("permissions-shares-on", name = name),
+                    };
+                    let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
+                    let icon = self.info_icon.clone();
+                    (self.error).inform_over(over, &tr!("apply-reprise-settings"), text, icon);
                 }
             }
             Err(e) => {

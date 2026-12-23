@@ -195,7 +195,7 @@ impl Drop for Held {
     }
 }
 
-fn random_id() -> Option<String> {
+pub(crate) fn random_id() -> Option<String> {
     let mut id = [0u8; 16];
     // SAFETY: writes at most `id.len()` bytes into `id`, which outlives the call.
     let n = unsafe { libc::getrandom(id.as_mut_ptr().cast(), id.len(), 0) };
