@@ -911,7 +911,7 @@ fn search_root() -> Option<PathBuf> {
 
 pub(crate) use reprisefs::names::tilde;
 
-pub(crate) fn file_icon_name(
+fn file_icon_name(
     p: &Path,
     is_dir: bool,
     mime: &reprisefs::apps::MimeDb,
@@ -924,15 +924,13 @@ pub(crate) fn file_icon_name(
         .file_name()
         .and_then(|n| mime.mime_of_name(&n.to_string_lossy()));
     if m.as_deref() == Some(reprisefs::appimage::MIME) {
-        return (reprisefs::appimage::entry_icon(p))
-            .and_then(|i| i.into_os_string().into_string().ok())
-            .filter(|i| icons.has_unread(i))
-            .unwrap_or_else(|| "application-x-executable".to_string());
+        return "application-x-executable".to_string();
     }
     reprisefs::icons::pick_icon(m.as_deref(), p, &|n| icons.has_unread(n))
 }
 
-/// The type icon a file row shows for `p` at `px` ([`crate::icon::unread`]).
+/// The icon a file row shows for `p` at `px`: an AppImage's own once it is in the Start menu, else
+/// its type's ([`crate::icon::unread_first`]).
 pub(crate) fn file_row_icon(
     p: &Path,
     is_dir: bool,
@@ -940,8 +938,19 @@ pub(crate) fn file_row_icon(
     icons: &mut crate::icontheme::IconCache,
     px: i32,
 ) -> Option<crate::raster::Canvas> {
-    let icon = file_icon_name(p, is_dir, mime, icons);
-    crate::icon::unread(icons, &icon, px).map(std::sync::Arc::unwrap_or_clone)
+    let own = entry_icon(p, is_dir);
+    let kind = file_icon_name(p, is_dir, mime, icons);
+    let names = own.as_deref().into_iter().chain([&*kind]);
+    crate::icon::unread_first(icons, names, px).map(std::sync::Arc::unwrap_or_clone)
+}
+
+/// The icon file of the AppImage `p`'s Start menu entry, which may not be there.
+fn entry_icon(p: &Path, is_dir: bool) -> Option<String> {
+    let image = !is_dir && reprisefs::appimage::has_ending(p);
+    let icon = image
+        .then(|| reprisefs::appimage::entry_icon(p))
+        .flatten()?;
+    icon.into_os_string().into_string().ok()
 }
 
 impl FileSearch {
@@ -1286,6 +1295,32 @@ mod tests {
         assert_eq!(
             file_icon_name(image, false, &mime, &icons),
             "application-x-executable",
+            "one not in the Start menu"
+        );
+    }
+
+    #[test]
+    fn an_appimages_row_wears_its_start_menu_entrys_icon() {
+        use crate::raster::Canvas;
+        let theme = reprisekit::icontheme::IconTheme::load("test", &[]);
+        let mut icons = reprisekit::icontheme::IconCache::new(theme);
+        let mime = reprisefs::apps::MimeDb::empty();
+        let image = crate::harness::scratch().join("cad-row.AppImage");
+        let own = reprisefs::appimage::entry_icon(&image).expect("a data home");
+        let row = |icons: &mut _| file_row_icon(&image, false, &mime, icons, 16);
+        let mut plain = Canvas::new(16, 16);
+        plain.pixels.fill(0xff00_00ff);
+        icons.put_files(vec![(
+            own.to_str().unwrap().into(),
+            16,
+            Some(plain.clone()),
+        )]);
+        assert_eq!(row(&mut icons).map(|c| c.pixels), Some(plain.pixels));
+        icons.put_files(vec![(own.to_str().unwrap().into(), 16, None)]);
+        let generic = crate::icon::unread(&mut icons, "application-x-executable", 16);
+        assert_eq!(
+            row(&mut icons).map(|c| c.pixels),
+            generic.map(|c| c.pixels.clone()),
             "one not in the Start menu"
         );
     }
