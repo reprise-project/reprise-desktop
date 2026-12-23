@@ -958,27 +958,34 @@ fn a_size_typed_in_the_fonts_bar_sets_the_text_and_a_bad_one_goes_back() {
 }
 
 #[test]
-fn a_click_on_the_size_with_its_list_open_leaves_the_keyboard_there() {
+fn a_click_on_the_size_with_a_list_open_leaves_the_keyboard_there() {
     reprisekit::pins::fonts();
-    let mut ctx = test_ctx();
-    let mut p = Paint::new(None);
-    pick(&mut p, &mut ctx, Tool::Text);
-    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
-    let field = p.fonts.as_ref().unwrap().rect("size").unwrap();
-    let y = field.y + field.height / 2;
-    for (x, open) in [(field.right() - 6, true), (field.x + 4, false)] {
-        let press = p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
-        let release = p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
-        assert_eq!(p.fonts.as_ref().unwrap().popup_open(), open);
-        assert_eq!((press.raise, release.raise), (None, None));
+    for list in ["family", "size"] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        pick(&mut p, &mut ctx, Tool::Text);
+        drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+        let bar = p.fonts.as_ref().unwrap();
+        let (open, size) = (bar.rect(list).unwrap(), bar.rect("size").unwrap());
+        let y = size.y + size.height / 2;
+        for (x, shown) in [(open.right() - 6, true), (size.x + 4, false)] {
+            let press = p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
+            let release = p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
+            assert_eq!(p.fonts.as_ref().unwrap().popup_open(), shown, "{list}");
+            assert_eq!((press.raise, release.raise), (None, None), "{list}");
+        }
+        for ch in "250".chars() {
+            p.event(FONTS, letter(ch), &mut ctx);
+        }
+        let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!(r.raise, Some(MAIN), "{list}");
+        let want = textbox::Font {
+            px: 250,
+            ..textbox::Font::default()
+        };
+        assert_eq!(p.text.font, want, "{list}");
+        assert_eq!(p.text.edit.text(), "", "{list}");
     }
-    for ch in "250".chars() {
-        p.event(FONTS, letter(ch), &mut ctx);
-    }
-    let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
-    assert_eq!(r.raise, Some(MAIN));
-    assert_eq!(p.text.font.px, 250);
-    assert_eq!(p.text.edit.text(), "");
 }
 
 #[test]
