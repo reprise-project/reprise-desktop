@@ -360,6 +360,21 @@ impl RunAs {
         }
     }
 
+    /// The message wrapped anew to `MSG_W`; what is under it moves with its lines.
+    pub fn set_message(&mut self, message: &[String]) {
+        let size = client_size(message.len());
+        let moved = size.1 - self.size.1;
+        self.size = size;
+        for item in &mut self.form.items {
+            match item.id {
+                "icon" => {}
+                "message" => item.rect.height = LINE_H * message.len() as i32,
+                _ => item.rect.y += moved,
+            }
+        }
+        self.form.set_lines("message", message);
+    }
+
     pub fn set_status(&mut self, s: &str) {
         self.status = s.to_string();
         self.show_status();
@@ -688,6 +703,21 @@ mod tests {
         let d = dialog_with(three_lines);
         assert_eq!(d.size, (CLIENT.0, CLIENT.1 + LINE_H));
         assert_eq!(rect(&d, "following").y, FOLLOWING_Y + LINE_H);
+    }
+
+    #[test]
+    fn a_message_wrapped_anew_moves_what_is_under_it() {
+        let lines = |n: usize| vec!["line".to_string(); n];
+        let made = |n: usize| RunAs::new(&lines(n), &["root".into()], 0, None, None);
+        let mut d = made(1);
+        for n in [4, 2, 3, 1] {
+            d.set_message(&lines(n));
+            let fresh = made(n);
+            assert_eq!(d.size, fresh.size, "{n} lines");
+            let rects =
+                |d: &RunAs| -> Vec<_> { d.form.items.iter().map(|i| (i.id, i.rect)).collect() };
+            assert_eq!(rects(&d), rects(&fresh), "{n} lines");
+        }
     }
 
     /// The box fits a long action message, an End Process list at its cap with the longest names

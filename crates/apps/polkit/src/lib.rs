@@ -136,7 +136,7 @@ struct PolkitApp {
     queue: VecDeque<Request>,
     active: Option<Active>,
     waker: Option<repriseapp::Waker>,
-    /// The text size the active dialog opened at.
+    /// The text size the active dialog is laid out at.
     units: TextUnits,
     first: FirstPrompts,
     /// A request ended since the last reply: the pastes it asked for must not reach the next
@@ -203,17 +203,16 @@ impl PolkitApp {
     /// the dialog's column.
     fn open_next_in(&mut self, ctx: &mut Ctx) {
         let (key, user) = request_icons(ctx);
-        let forms = ctx.forms();
-        let (px, width) = (forms.fonts.size_px, forms.text.len(dialog::MSG_W));
-        let text = &ctx.text;
-        let wrap = |m: &str| {
-            reprisekit::text::wrap(text, m, width, px)
-                .into_iter()
-                .map(String::from)
-                .collect::<Vec<_>>()
-        };
-        self.open_next(&wrap, key, user);
-        self.units = forms.text;
+        self.open_next(&|m| wrapped(m, ctx), key, user);
+        self.units = ctx.forms().text;
+    }
+
+    /// The open dialog at the text size and interface of now, after either changed.
+    fn follow_text(&mut self, ctx: &Ctx) {
+        self.units = ctx.forms().text;
+        if let Some(a) = &mut self.active {
+            a.dialog.set_message(&wrapped(&a.request.message, ctx));
+        }
     }
 
     fn report(&mut self, r: Report) {
@@ -349,6 +348,9 @@ impl PolkitApp {
     }
 
     fn dialog_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        if matches!(ev, Event::Resized) {
+            self.follow_text(ctx);
+        }
         let out = {
             let Some(a) = self.active.as_mut() else {
                 if let Event::Pasted(text) | Event::PastedPrimary(text) = ev {
@@ -399,6 +401,16 @@ impl PolkitApp {
             }
         }
     }
+}
+
+/// `message` wrapped to the dialog's column.
+fn wrapped(message: &str, ctx: &Ctx) -> Vec<String> {
+    let forms = ctx.forms();
+    let width = forms.text.len(dialog::MSG_W);
+    reprisekit::text::wrap(&ctx.text, message, width, forms.fonts.size_px)
+        .into_iter()
+        .map(String::from)
+        .collect()
 }
 
 /// The box's title, by what the password is for.
@@ -1640,5 +1652,25 @@ mod tests {
         assert!(kids[0].modal && kids[0].fixed);
         assert_eq!(kids[0].size, dialog::CLIENT);
         assert_eq!(kids[0].title, "Administrator Password");
+    }
+
+    #[test]
+    fn a_larger_text_size_grows_the_open_dialog() {
+        let mut s = Seat::new();
+        s.typed('x');
+        let password = |s: &Seat| {
+            let form = &s.app.active.as_ref().unwrap().dialog.form;
+            form.edit_text("password").to_string()
+        };
+        assert_eq!(password(&s), "x");
+        let theme = s.ctx.theme.clone();
+        s.ctx.theme = theme.with_text_size(200);
+        s.send(Event::Resized);
+        let twice = (2 * dialog::CLIENT.0, 2 * dialog::CLIENT.1);
+        assert_eq!(s.app.children()[0].size, twice);
+        assert_eq!(password(&s), "x", "what was typed stays");
+        s.ctx.theme = theme;
+        s.send(Event::Resized);
+        assert_eq!(s.app.children()[0].size, dialog::CLIENT);
     }
 }
