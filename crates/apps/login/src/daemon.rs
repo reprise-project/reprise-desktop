@@ -196,11 +196,12 @@ pub enum Input {
         member: bool,
         failed: bool,
     },
-    /// `Effect::ResolveName` `id`'s uid; `None` for an unknown name, or a look-up that failed or
-    /// ran past its wait.
+    /// `Effect::ResolveName` `id`'s uid; `None` for an unknown name, or, with `failed`, a look-up
+    /// that failed or ran past its wait.
     Resolved {
         id: u32,
         uid: Option<u32>,
+        failed: bool,
     },
     /// The link to `uid`'s hand-over socket is up; a new link's first `Viewers` follows.
     IntakeOpen {
@@ -406,6 +407,8 @@ struct Greeter {
     notes: Option<HashMap<String, Note>>,
     /// The accounts its last Greeting listed, before notes and the frame's cap.
     users: Vec<UserEntry>,
+    /// The full names it takes for a user name, from the same accounts.
+    full_names: FullNames,
     /// The interface its last Greeting had it wear, which a session logged into from it is told.
     interface: Option<Interface>,
 }
@@ -469,6 +472,39 @@ struct Resolving {
     id: u32,
     user: String,
     purpose: Purpose,
+    /// `user` is the account of the full name typed, so it stands for no other account.
+    from_full_name: bool,
+}
+
+/// The user name each full name stands for, by [`folded`] name; `None` for one that only its
+/// user name logs on.
+type FullNames = HashMap<String, Option<String>>;
+
+/// `users`' full names. One that two of them show, or that is another one's user name in any
+/// case, stands for neither, and one past the first `listed` of them for none. So does a full
+/// name equal to the user name, as `UserEntry` shows for an account that has none.
+fn full_names(users: &[UserEntry], listed: usize) -> FullNames {
+    let mut names = FullNames::new();
+    for (i, u) in users.iter().enumerate() {
+        let stands = i < listed && u.real_name != u.name;
+        names
+            .entry(folded(&u.real_name))
+            .and_modify(|name| *name = None)
+            .or_insert_with(|| stands.then(|| u.name.clone()));
+    }
+    for u in users {
+        if let Some(name) = names.get_mut(&folded(&u.name))
+            && name.as_ref() != Some(&u.name)
+        {
+            *name = None;
+        }
+    }
+    names
+}
+
+/// A name as two are compared: case ignored, no spaces at the ends.
+fn folded(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 struct Autologin {
@@ -897,7 +933,7 @@ impl Daemon {
             Input::FrontLost => self.front_lost(&mut out),
             Input::Front(request) => self.front_request(now, request, &mut out),
             Input::FrontReady { conn, user, peer } => self.front_ready(conn, &user, peer, &mut out),
-            Input::Resolved { id, uid } => self.resolved(now, id, uid, &mut out),
+            Input::Resolved { id, uid, failed } => self.resolved(now, id, uid, failed, &mut out),
             Input::Member {
                 key: LookUpKey::Conn { conn, generation },
                 uid,
@@ -1195,21 +1231,68 @@ impl Daemon {
             self.console_throttle.failed(ConsoleKey::TooLong, now);
             return out.push(Effect::Reply(error(ErrorKind::Auth, NAME_TOO_LONG.into())));
         }
+        self.resolve(user, purpose, false, out);
+    }
+
+    fn resolve(
+        &mut self,
+        user: String,
+        purpose: Purpose,
+        from_full_name: bool,
+        out: &mut Vec<Effect>,
+    ) {
         self.resolves = self.resolves.wrapping_add(1);
         let id = self.resolves;
         out.push(Effect::ResolveName {
             id,
             name: user.clone(),
         });
-        self.resolving = Some(Resolving { id, user, purpose });
+        self.resolving = Some(Resolving {
+            id,
+            user,
+            purpose,
+            from_full_name,
+        });
+    }
+
+    /// The account Classic's login screen takes `typed`, no user name on this computer, as the
+    /// full name of. None while `show_users` is off: the screen then tells of no account.
+    fn by_full_name(&self, typed: &str) -> Option<String> {
+        let g = self.greeter.as_ref()?;
+        if !self.config.login.show_users || g.interface != Some(Interface::Classic) {
+            return None;
+        }
+        g.full_names.get(&folded(typed))?.clone()
     }
 
     /// Opens the conversation `ResolveName` `id` waited for, keyed by its account's uid, or by
-    /// the name case folded when NSS gave none, unless `console_gate` refuses it.
-    fn resolved(&mut self, now: Instant, id: u32, uid: Option<u32>, out: &mut Vec<Effect>) {
-        let Some(Resolving { user, purpose, .. }) = self.resolving.take_if(|r| r.id == id) else {
+    /// the name case folded when NSS gave none, unless `console_gate` refuses it. A name NSS says
+    /// is no user name is looked up again as the account whose full name it is, if any. Neither
+    /// the reply nor a log tells which it was.
+    fn resolved(
+        &mut self,
+        now: Instant,
+        id: u32,
+        uid: Option<u32>,
+        failed: bool,
+        out: &mut Vec<Effect>,
+    ) {
+        let Some(Resolving {
+            user,
+            purpose,
+            from_full_name,
+            ..
+        }) = self.resolving.take_if(|r| r.id == id)
+        else {
             return;
         };
+        if uid.is_none()
+            && !failed
+            && !from_full_name
+            && let Some(account) = self.by_full_name(&user)
+        {
+            return self.resolve(account, purpose, true, out);
+        }
         let key = match uid {
             Some(uid) => ConsoleKey::Uid(uid),
             // NSS may match names in any case.
@@ -1287,6 +1370,7 @@ impl Daemon {
         if let Some(g) = self.greeter.as_mut() {
             g.notes = Some(notes.clone());
             g.users = listed.to_vec();
+            g.full_names = full_names(&world.users, listed.len());
         }
         let show_users = self.config.login.show_users;
         let mut greeting = Greeting {
@@ -2231,6 +2315,7 @@ impl Daemon {
             relaunch: false,
             notes: None,
             users: Vec::new(),
+            full_names: FullNames::new(),
             interface: None,
         });
     }

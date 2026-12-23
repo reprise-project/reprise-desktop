@@ -104,7 +104,7 @@ Settings > Login Manager edits this file via `pkexec reprise-login-settings` (re
 | Key | Purpose | Default |
 | --- | --- | --- |
 | `interface` | `"classic"`, `"blue"` or `"glass"` ([features.md](features.md#login-screen)) | Last session's interface (`"classic"` first) |
-| `show_users` | Show user tiles on Blue and Glass (`false` prompts for username) | `true` |
+| `show_users` | Show user tiles on Blue and Glass (`false` prompts for username), and take a full name for the user name on Classic | `true` |
 | `autologin_user` | Log this user in automatically when no session is running | unset |
 | `greeter_socket` | Expose a Wayland socket for testing (unsafe on real machines) | `false` |
 | `animation` | Animate login and lock screen transitions | `true` |
