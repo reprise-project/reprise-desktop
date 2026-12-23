@@ -899,8 +899,8 @@ impl Explorer {
         Reply::none()
     }
 
-    /// Say where the Start menu `added` the AppImage at `path`: in the status bar while the file
-    /// stays selected, else in a box. None takes the word back.
+    /// Say where the Start menu `added` the AppImage at `path`: in the status bar while one shows
+    /// and the file stays selected, else in a box. None takes the word back.
     pub(crate) fn start_menu_changed(
         &mut self,
         path: PathBuf,
@@ -917,7 +917,8 @@ impl Explorer {
         self.start_menu_said = None;
         match said {
             Some(text)
-                if !self.settings.status_bar || self.lone_appimage().as_ref() != Some(&path) =>
+                if self.layout(ctx).status.is_none()
+                    || self.lone_appimage().as_ref() != Some(&path) =>
             {
                 return self.message_box(&tr!("start-menu-added-title"), text, ctx);
             }
