@@ -1474,7 +1474,7 @@ action = "terminal"
 #[[startmenu]]                 # help
 #label = "&Help and Support"
 #icon = "help-browser"
-#command = "xdg-open https://github.com/reprise-project/reprise-desktop"
+#command = "xdg-open https://github.com/reprise-project/reprise-desktop/blob/main/docs/features.md"
 #
 #[[startmenu]]                 # run
 #label = "&Run..."
