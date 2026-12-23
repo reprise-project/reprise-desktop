@@ -55,6 +55,30 @@ fn visible_rebuilds_rows_left_from_another_shape() {
 }
 
 #[test]
+fn letters_typed_pick_the_visible_row_they_start() {
+    let mut tv = tree();
+    tv.roots[0].children[1].children[0].greyed = true;
+    let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
+    let go = |tv: &mut TreeView, text: &str| {
+        tv.typed = Default::default();
+        let took = text.chars().map(|c| tv.jump(c, &lay)).last().flatten();
+        let at = tv.selected.as_ref().and_then(|p| tv.node(p));
+        (took, at.map(|n| n.label.clone()).unwrap_or_default())
+    };
+    assert_eq!(go(&mut tv, "loc"), (Some(false), "Local Disk".into()));
+    assert!(tv.focus_ring);
+    assert_eq!(go(&mut tv, "u"), (Some(true), "Users".into()));
+    assert_eq!(go(&mut tv, "my d"), (Some(false), "My Documents".into()));
+    let stays = "My Documents".to_string();
+    assert_eq!(
+        go(&mut tv, "p"),
+        (None, stays.clone()),
+        "Programs is greyed"
+    );
+    assert_eq!(go(&mut tv, "mx"), (Some(false), stays), "a typo in a name");
+}
+
+#[test]
 fn visible_rows_follow_expansion_and_keys_walk_them() {
     let mut tv = tree();
     let rows = tv.visible();

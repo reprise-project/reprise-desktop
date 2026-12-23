@@ -43,7 +43,7 @@ pub struct Released {
 
 /// The character `k` adds to the name `typed` on a list, None for a key with Ctrl or Alt or any
 /// other.
-fn typed_char(k: &KeyInput, typed: &TypeAhead) -> Option<char> {
+pub fn typed_char(k: &KeyInput, typed: &TypeAhead) -> Option<char> {
     let mut chars = k.utf8.as_deref()?.chars();
     match (chars.next(), chars.next()) {
         (Some(c), None) if typed.takes(c) && !k.mods.ctrl && !k.mods.alt => Some(c),

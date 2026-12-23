@@ -434,6 +434,8 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection, G = Vec<
     pub thumb: ThumbDrag,
     /// The letters typed on the list in a row, for [`ListView::jump`].
     pub typed: TypeAhead,
+    /// The first cells start with a dot, as file types do, which a name typed may leave out.
+    pub dotted: bool,
     /// The line the list shows while it has no rows, as a shell view's note
     /// ([`shellview::no_match`](crate::controls::shellview::no_match) for a search that found
     /// nothing).
@@ -518,6 +520,7 @@ impl<R: Rows + Default> Default for ListView<R> {
             clicks: DoubleClick::default(),
             thumb: ThumbDrag::default(),
             typed: TypeAhead::default(),
+            dotted: false,
             note: None,
             reorder: false,
             sorts: false,
@@ -1369,7 +1372,11 @@ impl<R: Rows> ListView<R> {
     /// True when the selection moved.
     pub fn jump(&mut self, ch: char, lay: &Layout) -> bool {
         let names = (0..self.rows.len()).map(|i| self.rows.cell(i, 0));
-        let Some(i) = self.typed.find_in(names, &self.selection, ch) else {
+        let found = match self.dotted {
+            true => self.typed.find_dotted_in(names, &self.selection, ch),
+            false => self.typed.find_in(names, &self.selection, ch),
+        };
+        let Some(i) = found else {
             return false;
         };
         let before = self.selection.clone();

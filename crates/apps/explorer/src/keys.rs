@@ -10,6 +10,7 @@ use crate::commands::{Command, command_for_key_in};
 use crate::menus;
 use crate::window::Popup;
 use crate::{Explorer, Focus};
+use repriseapp::detailslist::typed_char;
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::commandbar;
@@ -397,7 +398,13 @@ impl Explorer {
                 return Reply::redraw();
             }
             keysym::RETURN | keysym::KP_ENTER => return self.run(Command::OpenNode, ctx),
-            _ => return Reply::none(),
+            _ => {
+                let found = typed_char(&k, &self.tree.typed).and_then(|c| self.tree.jump(c, &tl));
+                let Some(moved) = found else {
+                    return Reply::none();
+                };
+                moved
+            }
         };
         if !moved {
             return Reply::none();

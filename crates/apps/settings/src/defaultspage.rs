@@ -313,6 +313,7 @@ pub fn new_list() -> ListView<IconRows> {
             .map(|(title, w)| Column::new(&title(), *w))
             .collect(),
         inactive: true,
+        dotted: true,
         ..ListView::default()
     }
 }

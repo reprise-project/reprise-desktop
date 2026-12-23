@@ -142,16 +142,14 @@ impl SettingsApp {
         }
     }
 
-    /// The side list's keys while focused. Space toggles a Startup check.
-    pub(crate) fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Reply {
-        let Some((list, rect, _)) = self.side_list() else {
-            return Reply::none();
-        };
+    /// The side list's keys while focused, None for one it leaves to the sheet. Space toggles a
+    /// Startup check.
+    pub(crate) fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Reply> {
+        let (list, rect, _) = self.side_list()?;
         let lay = listview::layout(list, rect, cm);
-        match list.key(key, &lay, true) {
-            Some(took) => self.list_took(took),
-            None => Reply::none(),
-        }
+        let checks = list.checks.is_some();
+        let took = list.key(key, &lay, checks)?;
+        Some(self.list_took(took))
     }
 
     /// What a press or key on the side list did: a flipped Startup check and a moved

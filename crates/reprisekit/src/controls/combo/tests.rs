@@ -1237,6 +1237,27 @@ fn a_letter_finds_the_next_row_it_starts_skipping_greyed_rows() {
 }
 
 #[test]
+fn a_sign_in_a_name_typed_on_a_combo_tells_its_rows_apart() {
+    use crate::controls::form::Key;
+    let layouts = ["English (Australia)", "English (US)"];
+    let schemes = ["High Contrast #1", "High Contrast #2"];
+    for (rows, text) in [(layouts, "english(us"), (schemes, "highcontrast#2")] {
+        for open in [false, true] {
+            let mut c = Combo::new(&rows, 1, 8);
+            if open {
+                c.toggle();
+            }
+            for ch in text.chars() {
+                c.key(Key::Char(ch));
+            }
+            assert_eq!(c.open.unwrap_or(c.selected), 1, "{text}, open {open}");
+        }
+    }
+    let mut c = Combo::new(&layouts, 0, 8);
+    assert_eq!(c.key(Key::Char('(')), Act::None, "no row: the host's key");
+}
+
+#[test]
 fn an_editable_combo_leaves_its_editing_keys_to_the_field() {
     use crate::controls::form::Key;
     let mut c = combo();

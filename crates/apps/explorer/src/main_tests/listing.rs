@@ -1411,7 +1411,7 @@ fn escape_after_a_search_dropped_a_relist_relists() {
 }
 
 /// A key typed into the focused field, as the seat delivers it.
-fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
+pub(super) fn typed(c: char, ctrl: bool) -> repriseapp::KeyInput {
     let sym = c as u32;
     let utf8 = (!ctrl).then(|| c.to_string());
     repriseapp::KeyInput {

@@ -147,6 +147,45 @@ fn default_programs_opened_without_the_page_list_leaves_the_file_types_list_unfo
 }
 
 #[test]
+fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
+    let (mut a, mut ctx) = (app("side-list-typed"), test_ctx());
+    sample_startup(&mut a);
+    a.open_page(Page::Startup, None);
+    assert!(a.list_focus);
+    let mut letters = |a: &mut SettingsApp, text: &str| {
+        for c in text.chars() {
+            typed(a, &mut ctx, &c.to_string());
+        }
+    };
+    for (text, at) in [("note", 0), ("file", 1), ("n", 0)] {
+        a.list.typed = Default::default();
+        letters(&mut a, text);
+        assert_eq!(a.list.selection.picked(), Some(at), "{text}");
+    }
+    a.list.typed = Default::default();
+    letters(&mut a, "r");
+    assert_eq!(a.list.selection.picked(), Some(0));
+    assert!(a.error.shown().is_none(), "R presses no Remove");
+
+    let row = |ext: &str| reprisekit::controls::listview::Row {
+        icon: None,
+        cells: vec![ext.into(), String::new(), String::new()],
+    };
+    a.defaults = Some(defaultspage::tests::defaults());
+    a.open_page(Page::DefaultPrograms, None);
+    a.types.rows = [".doc", ".ods", ".odt", ".zip"]
+        .map(row)
+        .into_iter()
+        .collect();
+    a.focus_types(true);
+    for (text, at) in [("odt", 2), (".zip", 3), (".do", 0)] {
+        a.types.typed = Default::default();
+        letters(&mut a, text);
+        assert_eq!(a.types.selection.picked(), Some(at), "{text}");
+    }
+}
+
+#[test]
 fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     let mut a = app("types-tab");
     let ctx = test_ctx();

@@ -60,7 +60,7 @@ use crate::look::widgets::{draw_field_frame, draw_hscrollbar, draw_scrollbar};
 use crate::pointer::Lit;
 use crate::pointer::Pointer;
 use crate::raster::{Canvas, Rect};
-use crate::selection::{scroll_into_view, step_index};
+use crate::selection::{TypeAhead, scroll_into_view, step_index};
 use crate::text::{Align, TextRenderer};
 use crate::textedit::TextEdit;
 use crate::theme::{Color, TextUnits};
@@ -214,6 +214,8 @@ pub struct TreeView {
     /// label. The host opens it ([`TreeView::begin_edit`]), feeds it keys and
     /// takes it back to commit or drop.
     pub edit: Option<(Path, TextEdit)>,
+    /// The letters typed on the tree in a row, for [`TreeView::jump`].
+    pub typed: TypeAhead,
     /// The selection [`TreeView::follow`] last scrolled to, which it scrolls sideways to again
     /// only once the selection moves.
     followed: Option<Path>,
@@ -874,8 +876,31 @@ impl TreeView {
         let Some(to) = to else {
             return false;
         };
-        let changed = self.selected.as_ref() != Some(&rows[to].path) || !self.focus_ring;
-        self.selected = Some(rows[to].path.clone());
+        self.key_to(to, &rows, lay)
+    }
+
+    /// Select the visible row type-ahead finds for `ch`: whether the selection changed, or None
+    /// when `ch` is a first letter no row starts with.
+    pub fn jump(&mut self, ch: char, lay: &Layout) -> Option<bool> {
+        let later = self.typed.under_way();
+        let rows = self.visible();
+        let mut typed = std::mem::take(&mut self.typed);
+        let names = rows.iter().map(|r| match self.node(&r.path) {
+            Some(n) if !n.greyed => n.label.as_str(),
+            _ => "",
+        });
+        let found = typed.find(names, self.selected_row(&rows), ch);
+        self.typed = typed;
+        match found {
+            Some(i) => Some(self.key_to(i, &rows, lay)),
+            None => later.then_some(false),
+        }
+    }
+
+    /// Select row `i` of `rows` from a key: turns the focus ring on and scrolls to it.
+    fn key_to(&mut self, i: usize, rows: &[VisibleRow], lay: &Layout) -> bool {
+        let changed = self.selected.as_ref() != Some(&rows[i].path) || !self.focus_ring;
+        self.selected = Some(rows[i].path.clone());
         self.focus_ring = true;
         self.follow(lay);
         changed
