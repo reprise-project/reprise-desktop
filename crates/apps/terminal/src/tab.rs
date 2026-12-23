@@ -143,6 +143,13 @@ fn is_shell(program: &str, shells: &str) -> bool {
         .any(|l| name(l).as_ref() == Some(&program))
 }
 
+/// Whether a shell given `args` runs a command (`-c`, `-lc`) and never waits at a prompt.
+fn runs_command(args: &[String]) -> bool {
+    (args.iter())
+        .take_while(|a| a.starts_with('-'))
+        .any(|a| !a.starts_with("--") && a.ends_with('c'))
+}
+
 /// Folder `dir`'s name as a tab label; `/` for the root.
 fn folder_label(dir: &Path) -> String {
     dir.file_name()
@@ -187,7 +194,8 @@ pub struct Tab {
     /// The title the shell set, else its name.
     title: String,
     program: String,
-    /// The tab runs a shell ([`is_shell`]), which [`Tab::label`] names by its folder when idle.
+    /// The tab runs a shell ([`is_shell`]) without a command of its own ([`runs_command`]), which
+    /// [`Tab::label`] names by its folder when idle.
     shell: bool,
     fg: Option<Fg>,
     /// Host ticks left in which to reread the foreground ([`FG_CHECKS`]).
@@ -218,15 +226,16 @@ impl Tab {
         waker: Waker,
     ) -> io::Result<Tab> {
         let mut program = std::env::var("SHELL").unwrap_or_default();
+        let mut command = false;
         let shell = launch.argv.clone().filter(|c| !c.is_empty()).map(|c| {
             let mut words = c.into_iter().map(|w| w.to_string_lossy().into_owned());
             program = words.next().unwrap_or_default();
-            Shell::new(program.clone(), words.collect())
+            let args: Vec<String> = words.collect();
+            command = runs_command(&args);
+            Shell::new(program.clone(), args)
         });
-        let shell_tab = is_shell(
-            &program,
-            &std::fs::read_to_string("/etc/shells").unwrap_or_default(),
-        );
+        let shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+        let shell_tab = !command && is_shell(&program, &shells);
         let program = launch.name.clone().unwrap_or_else(|| {
             Path::new(&program)
                 .file_name()
@@ -638,6 +647,14 @@ mod tests {
         assert!(is_shell("fish", shells));
         assert!(!is_shell("/usr/bin/htop", shells));
         assert!(!is_shell("", shells));
+    }
+
+    #[test]
+    fn a_shell_given_a_command_is_known_by_its_options() {
+        let runs =
+            |args: &[&str]| runs_command(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert!(runs(&["-c", "make"]) && runs(&["-lc", "make"]) && runs(&["-l", "-c", "make"]));
+        assert!(!runs(&[]) && !runs(&["-l"]) && !runs(&["--rc"]) && !runs(&["-l", "notes -c"]));
     }
 
     #[test]
