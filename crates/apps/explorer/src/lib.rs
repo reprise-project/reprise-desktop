@@ -485,6 +485,9 @@ pub struct Explorer {
     looks: ReadIcons,
     /// A search still running after [`LIST_WAIT`] ([`Explorer::take_search`]).
     pub(crate) search_job: Option<Job<search::Found>>,
+    /// An item renamed over search results, to select once they are searched again, and the
+    /// selection until then: one picked meanwhile stays.
+    pub(crate) renamed: Option<(PathBuf, Vec<PathBuf>)>,
     /// The tool behind a search: [`reprisefs::search::try_run`], or a test's own.
     pub(crate) search_run: search::Runner,
     pub explorer_bar: ExplorerBar,
@@ -1534,6 +1537,7 @@ impl Explorer {
             unread: None,
             looks: ReadIcons::default(),
             search_job: None,
+            renamed: None,
             search_run: reprisefs::search::try_run,
             explorer_bar: ExplorerBar {
                 title: tr!("explorer-unopened-folders"),

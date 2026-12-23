@@ -1322,6 +1322,42 @@ fn folder_with_searches_held(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer, Arc
     (dir, ex, gate)
 }
 
+/// The next result must not take the selection of the one renamed: Delete would send it to the
+/// Recycle Bin.
+#[test]
+fn a_search_result_that_is_renamed_stays_selected_once_a_slow_search_lands() {
+    for (new, left) in [("inner zeta.txt", 1), ("other.txt", 0)] {
+        let mut ctx = test_ctx();
+        let (dir, mut ex, gate) = folder_with_searches_held(&mut ctx);
+        let sub = dir.path().join("sub");
+        std::fs::write(sub.join("inner b.txt"), "x").expect("write");
+        ex.search_run = |q, _| {
+            let found = std::fs::read_dir(q.root.join("sub")).expect("the folder");
+            let found = found.map(|e| e.expect("an entry").path());
+            Some(
+                found
+                    .filter(|p| p.to_string_lossy().contains("inner"))
+                    .collect(),
+            )
+        };
+        narrow_to(&mut ex, "inner", &mut ctx);
+        press(&mut ex, keysym::RETURN, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+        ex.select_paths(&[sub.join("inner.txt")]);
+
+        let (from, to) = (sub.join("inner.txt"), sub.join(new));
+        std::fs::rename(&from, &to).expect("rename");
+        let closed = gate.write().expect("lock");
+        ex.refresh(&mut ctx);
+        ex.select_renamed(to.clone(), &mut ctx);
+        assert!(ex.search_job.is_some(), "the search still runs");
+        drop(closed);
+        wake_until(&mut ex, &mut ctx, |ex| ex.search_job.is_none());
+        assert_eq!(ex.items.len(), left + 1, "{new}");
+        assert_eq!(ex.selection_paths(), vec![to; left], "{new}");
+    }
+}
+
 /// While Enter's search runs, the window is named for it, the status bar says it searches, and
 /// the narrowing's note no longer asks for the Enter already given.
 #[test]

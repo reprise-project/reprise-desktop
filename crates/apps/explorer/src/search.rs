@@ -570,8 +570,18 @@ impl Explorer {
         if !self.search.landed(found.serial, found.no_tool) || found.read.place != self.place {
             return Reply::none();
         }
+        let renamed = self.renamed.take();
         let reply = match again.as_ref() == self.search.shown() {
-            true => self.keeping_view(ctx, |ex, ctx| ex.show_read(found.read, ctx)),
+            true => {
+                let renamed = renamed.filter(|(_, picked)| *picked == self.selection_paths());
+                let shown = self.keeping_view(ctx, |ex, ctx| ex.show_read(found.read, ctx));
+                if let Some((to, _)) = renamed {
+                    // None when its new name is no match: the next item was not picked.
+                    self.sv.selection.set_only(self.index_of(&to));
+                    self.refresh_chrome(ctx);
+                }
+                shown
+            }
             false => self.show_read(found.read, ctx),
         };
         reply.and(self.rerun_stale(ctx).unwrap_or_default())
