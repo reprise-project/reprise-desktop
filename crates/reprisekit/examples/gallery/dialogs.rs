@@ -149,6 +149,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         run: false,
         clean_up: false,
         open: None,
+        save_first: false,
     };
     let reinstall = Sheet {
         verb: Verb::Install,
