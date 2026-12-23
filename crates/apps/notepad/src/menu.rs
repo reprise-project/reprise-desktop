@@ -290,6 +290,27 @@ impl Notepad {
         ));
     }
 
+    /// Opens the encodings to read the file again in off the status bar's panel `part`, the one
+    /// it was read in marked.
+    pub(crate) fn open_encodings(&mut self, part: Rect, ctx: &Ctx) {
+        let heading = MenuItem::heading(tr!("read-again-heading"));
+        let encodings = READ_AS.iter().map(|&(key, encoding)| {
+            MenuItem::entry(shown_encoding(key)).radio(encoding == self.format.encoding)
+        });
+        let rows = std::iter::once(heading).chain(encodings).collect();
+        self.context = Some(editmenu::Menu::of_rows(rows, part, &self.menu_ctx(ctx)));
+    }
+
+    /// Reads the file again in the encoding of row `i` of [`Notepad::open_encodings`]; unsaved
+    /// changes are asked about first.
+    fn read_again(&mut self, i: usize) -> Reply {
+        let encoding = i.checked_sub(1).and_then(|i| READ_AS.get(i));
+        let (Some(path), Some(&(_, encoding))) = (self.path.clone(), encoding) else {
+            return Reply::redraw();
+        };
+        self.confirm_then(PendingAction::Pick(path, Some(encoding)))
+    }
+
     /// Below the caret's line, where Shift+F10 and the Menu key open the context menu.
     pub(crate) fn caret_point(&self, ctx: &Ctx) -> (i32, i32) {
         let el = self.edit_layout(ctx);
@@ -299,9 +320,13 @@ impl Notepad {
     fn context_step(&mut self, step: editmenu::Step, ctx: &Ctx) -> Reply {
         let cmd = match step {
             editmenu::Step::Run(cmd) => cmd,
-            editmenu::Step::Close | editmenu::Step::Extra(_) => {
+            editmenu::Step::Close => {
                 self.context = None;
                 return Reply::redraw();
+            }
+            editmenu::Step::Extra(i) => {
+                self.context = None;
+                return self.read_again(i);
             }
             editmenu::Step::Redraw => return Reply::redraw(),
             editmenu::Step::None => return Reply::none(),

@@ -5218,3 +5218,89 @@ fn find_next_from_the_find_window_scrolls_the_match_to_the_main_windows_bottom_r
         "the match is on the bottom row"
     );
 }
+
+/// A Notepad with its status bar shown and the CP1250 file `path` read as CP1252.
+fn misread(path: &Path) -> Notepad {
+    std::fs::write(path, b"\xb3").expect("write");
+    let mut np = Notepad::new(None);
+    np.status_bar = true;
+    np.open_file(path.into(), Some(Encoding::Cp1252), opening::Missing::New);
+    assert_eq!(np.edit.text(), "\u{b3}");
+    np
+}
+
+fn press_encoding(np: &mut Notepad, ctx: &mut Ctx) {
+    let (bar, r) = np.status(ctx).expect("a status bar");
+    let p = statusbar::layout(&bar, r, ctx.theme.text)[window::ENCODING_PANEL];
+    let press = PointerInput::Press {
+        x: p.x + p.width / 2,
+        y: p.y + p.height / 2,
+        button: BTN_LEFT,
+        time: 0,
+        mods: Default::default(),
+    };
+    np.event(MAIN, Event::Pointer(press), ctx);
+}
+
+fn pick_cp1250(np: &mut Notepad, ctx: &mut Ctx) {
+    press_encoding(np, ctx);
+    assert!(np.context.is_some(), "the encodings are listed");
+    let row = READ_AS.iter().position(|r| r.1 == Encoding::Cp1250);
+    for _ in 0..=row.expect("a row") {
+        np.event(MAIN, key(keysym::DOWN), ctx);
+    }
+    np.event(MAIN, key(keysym::RETURN), ctx);
+    assert!(np.context.is_none());
+}
+
+#[test]
+fn the_status_bars_encoding_reads_the_file_again_in_the_one_picked() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("a.txt");
+    let mut ctx = test_ctx();
+    let mut np = misread(&path);
+    pick_cp1250(&mut np, &mut ctx);
+    assert_eq!(np.edit.text(), "\u{142}");
+    assert_eq!(np.format.encoding, Encoding::Cp1250);
+    assert_eq!(np.path.as_deref(), Some(path.as_path()));
+    assert!(!np.dirty());
+}
+
+#[test]
+fn reading_the_file_again_asks_about_unsaved_changes_first() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut ctx = test_ctx();
+    for (button, text) in [(None, "x\u{b3}"), (Some(1), "\u{142}")] {
+        let mut np = misread(&tmp.path().join("a.txt"));
+        np.event(MAIN, Event::Pasted("x".into()), &mut ctx);
+        pick_cp1250(&mut np, &mut ctx);
+        assert_eq!(np.edit.text(), "x\u{b3}", "nothing goes before the answer");
+        let Some((_, Ask::SaveChanges(asked))) = np.asks.up() else {
+            panic!("Save changes is not up");
+        };
+        let asked = asked.clone();
+        np.asks.withdraw(|_| true);
+        np.savechanges_answered(asked, button);
+        assert_eq!(np.edit.text(), text, "{button:?}");
+    }
+}
+
+#[test]
+fn the_encoding_opens_nothing_without_a_file_and_is_a_button_with_one() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut ctx = test_ctx();
+    let button = |np: &Notepad, ctx: &Ctx| {
+        let mut tree = Tree::window("", ctx.size);
+        np.access_main(&mut tree, ctx);
+        let name = shown_encoding("cp1252");
+        tree.find(reprisekit::access::accesskit::Role::Button, &name)
+            .is_some()
+    };
+    let np = misread(&tmp.path().join("a.txt"));
+    assert!(button(&np, &ctx));
+    let mut np = Notepad::new(None);
+    np.status_bar = true;
+    press_encoding(&mut np, &mut ctx);
+    assert!(np.context.is_none());
+    assert!(!button(&np, &ctx));
+}

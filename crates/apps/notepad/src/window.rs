@@ -10,6 +10,8 @@ pub(crate) const EDIT_PX: u32 = 13;
 const POSITION_PANEL_W: i32 = 140;
 const LINE_END_PANEL_W: i32 = 56;
 const ENCODING_PANEL_W: i32 = 130;
+/// The encoding's place among [`Notepad::status`]'s panels.
+pub(crate) const ENCODING_PANEL: usize = 3;
 const ZOOM_PANEL_W: i32 = 76;
 
 /// What picks the rows the text area shows: how many fit, and the width they wrap at.
@@ -312,7 +314,10 @@ impl Notepad {
             n.set_label(tr!("edit-name"));
         }
         if let Some((bar, r)) = self.status(ctx) {
-            statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+            let status = statusbar::access(&bar, r, ctx.theme.text, tree, ROOT);
+            if self.path.is_some() {
+                statusbar::access_menu_panel(&bar, r, ctx.theme.text, tree, status, ENCODING_PANEL);
+            }
         }
         let context = self.context.as_ref().map(|menu| menu.access(tree, ROOT));
         tree.set_focus(context.or(menus).unwrap_or(edit));
