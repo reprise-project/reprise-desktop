@@ -1700,6 +1700,10 @@ mod tests {
             }
         }
 
+        fn windows(&self) -> Vec<reprisebus::tray::AppWindow> {
+            Vec::new()
+        }
+
         fn ask(
             &self,
             _: crate::picker::Turn<'static>,

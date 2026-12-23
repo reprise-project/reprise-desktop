@@ -748,6 +748,7 @@ privacy-sharing =
     }
 # The sharing indicator's menu. { $what } is what is shared, as above; { $app } the app.
 sharing-menu-stop = &Stop sharing { $what } with { $app }
+sharing-menu-stop-unnamed = &Stop sharing { $what } with an application
 sharing-menu-stop-control = &Stop { $app } controlling this computer
 sharing-menu-stop-control-unnamed = &Stop an application controlling this computer
 sharing-menu-disconnect = &Disconnect Remote Desktop

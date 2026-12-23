@@ -386,13 +386,20 @@ fn pick(
         return Err("the compositor captures no windows".into());
     }
     let outputs = crate::on_desk(wl.numbered_outputs(), desk.as_deref());
-    let entries = crate::share_entries(types, &outputs, &wl.toplevels());
+    let toplevels = wl.toplevels();
+    let mut entries = crate::share_entries(types, &outputs, &toplevels);
     let frame =
         (wl.can_capture_framed() && entries.iter().any(|e| !e.screen)).then(frame_remembered);
     drop(wl);
     if entries.is_empty() {
         return Err("nothing to pick from".into());
     }
+    crate::set_window_icons(
+        &mut entries,
+        &toplevels,
+        &crate::app_windows(),
+        crate::dialog::has_icon(),
+    );
     let picked = crate::picker::pick(
         turn,
         crate::picker::Purpose::Screenshot,

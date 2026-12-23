@@ -285,10 +285,24 @@ pub fn start_forms() -> Theme {
 /// The icon theme repriseapp loads. A prompt resolves its icons before its
 /// window opens, since the first frame is drawn before any event.
 pub fn icons() -> IconCache {
-    IconCache::new(IconTheme::load(
+    IconCache::new(icon_theme())
+}
+
+fn icon_theme() -> IconTheme {
+    IconTheme::load(
         &std::env::var(reprisekit::icontheme::ENV).unwrap_or_else(|_| "hicolor".into()),
         &IconTheme::default_roots(),
-    ))
+    )
+}
+
+/// Whether [`icons`] would find a name; the theme is read at the first one asked for. Blocking.
+pub fn has_icon() -> impl FnMut(&str) -> bool {
+    let mut theme = None;
+    move |name| {
+        (theme.get_or_insert_with(icon_theme))
+            .lookup(name, ICON_PX, 1)
+            .is_some()
+    }
 }
 
 /// The two lines beside the header icon in a client `w` wide: `prompt` on
