@@ -138,9 +138,10 @@ noprogram-runs = It is a program itself. To run it, open its folder and double-c
 # An AppImage the box can run or add to the Start menu.
 noprogram-appimage = It is a program itself. You can run it, add it to the Start menu or show it in its folder.
 noprogram-body = Its folder shows the file. To choose a program for it, right-click it there and pick Open With.
-noprogram-show = Show in Folder
-noprogram-close = Close
-# An underscore comes before the access key.
+# An underscore comes before the access key. One box can show all four buttons, so the four keys
+# must differ.
+noprogram-show = _Show in Folder
+noprogram-close = _Close
 noprogram-run = _Run
 noprogram-add = _Add to Start Menu
 
