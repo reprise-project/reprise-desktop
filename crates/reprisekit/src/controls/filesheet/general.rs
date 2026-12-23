@@ -320,11 +320,7 @@ pub fn general_page(
                 executable,
                 subject,
             } => {
-                // A set with a folder in it drops the label's colon.
-                let label = match subject {
-                    Subject::Set { has_dir: true } => tr!("filesheet-general-attributes"),
-                    _ => tr!("filesheet-general-attributes-colon"),
-                };
+                let label = tr!("filesheet-general-attributes");
                 items.push(Item::label_at(
                     "l_attr",
                     LABEL_X,

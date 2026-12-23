@@ -97,7 +97,7 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
     Form::new(items)
 }
 
-/// The Compatibility page of a set with a shortcut in it, greyed: the
+/// The Compatibility page of a set with a program in it, greyed: the
 /// paragraph, the compatibility mode box and its list, the display and
 /// input boxes. Programs here run on the system they were built for, so
 /// nothing maps to them and every box shows no state.

@@ -409,11 +409,6 @@ pub fn account(uid: u32) -> Option<(String, String)> {
     Some((login, name))
 }
 
-/// The login name of `uid` through NSS. None for an unknown uid.
-pub fn login(uid: u32) -> Option<String> {
-    passwd(uid)?.name.filter(|n| !n.is_empty())
-}
-
 /// The name of group `gid` through NSS. None for an unknown gid.
 pub fn group_name(gid: u32) -> Option<String> {
     let mut buf = vec![0u8; 4096];

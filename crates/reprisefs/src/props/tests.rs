@@ -950,6 +950,29 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
 }
 
 #[test]
+fn a_set_holds_a_program_only_with_a_launcher_or_a_link_to_one() {
+    let t = tempfile::tempdir().unwrap();
+    let at = |n: &str| t.path().join(n);
+    std::fs::write(at("a.txt"), "x").unwrap();
+    std::fs::write(at("run"), "#!/bin/sh\n").unwrap();
+    set_executable(&at("run"), true).unwrap();
+    let app = "[Desktop Entry]\nType=Application\nName=App\nExec=true\n";
+    crate::apps::write_launcher(&at("app.desktop"), app).unwrap();
+    std::os::unix::fs::symlink("a.txt", at("to-text")).unwrap();
+    std::os::unix::fs::symlink("run", at("to-program")).unwrap();
+    std::os::unix::fs::symlink(".", at("to-folder")).unwrap();
+    let programs = |names: &[&str]| {
+        let items: Vec<_> = (names.iter())
+            .map(|n| glance(&at(n), n, &[]).unwrap())
+            .collect();
+        glance_set(&items).has_program
+    };
+    assert!(!programs(&["a.txt", "to-text", "to-folder"]));
+    assert!(programs(&["a.txt", "to-program"]));
+    assert!(programs(&["app.desktop", "to-text"]));
+}
+
+#[test]
 fn attribute_changes_read_as_one_line() {
     let moves = AttrMoves {
         read_only: Some(true),

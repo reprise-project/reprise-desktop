@@ -332,7 +332,7 @@ fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
     let named = |account, id: u32| {
         let long = std::time::Duration::from_secs(60);
         let name = name_within(account, long, &std::sync::atomic::AtomicBool::new(false));
-        name.unwrap_or_else(|| id.to_string())
+        name.map_or_else(|| id.to_string(), |(name, _)| name)
     };
     let user = named(Account::User(meta.uid()), meta.uid());
     let group = named(Account::Group(meta.gid()), meta.gid());

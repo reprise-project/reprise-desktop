@@ -878,6 +878,7 @@ impl Explorer {
         let over = filesheet::Over::Set {
             document: set.has_document,
             shortcut: set.has_shortcut,
+            program: set.has_program,
             folder: set.has_dir,
         };
         let mut sheet = self.tabbed_sheet(page, height, over, waits, ctx, |_| {
