@@ -370,6 +370,20 @@ impl IconCache {
         }
     }
 
+    /// Icon files `files` may be new or other ones: each held at this scale goes on
+    /// [`IconCache::take_wanted`], one that was missing too, and what is held answers until the
+    /// host puts it again.
+    pub fn read_files_again<'a>(&mut self, files: impl IntoIterator<Item = &'a str>) {
+        let files: HashSet<&str> = files.into_iter().filter(|f| f.starts_with('/')).collect();
+        let held: Vec<(String, i32)> = (self.cache.keys())
+            .filter(|(f, _, scale)| *scale == self.scale && files.contains(f.as_str()))
+            .map(|(f, px, _)| (f.clone(), *px))
+            .collect();
+        for (file, px) in held {
+            self.want(&file, px);
+        }
+    }
+
     /// How many times [`IconCache::get_unread`] has answered None: a host that reads it before
     /// and after a draw learns whether the draw showed something in an icon's place.
     pub fn waits(&self) -> u64 {
