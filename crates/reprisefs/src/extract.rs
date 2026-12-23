@@ -1555,7 +1555,11 @@ pub(crate) fn tail(r: &mut impl Read, cap: usize) -> Vec<u8> {
 /// The line bsdtar ends on after an error it went past, which says nothing of the error.
 pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 
-/// bsdtar's message without its own name, or `fallback` when it said nothing.
+/// How bsdtar says that a file is no archive. It takes a text of one word for a list of files.
+const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
+
+/// bsdtar's message without its own name, or `fallback` when it said nothing. That it knows no such
+/// archive is worded here.
 pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text
@@ -1564,9 +1568,10 @@ pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
         .find(|l| !l.trim().is_empty() && !l.contains(DELAYED))
         .unwrap_or("");
     let line = line.strip_prefix("bsdtar: ").unwrap_or(line).trim();
-    match line.is_empty() {
-        true => fallback.into(),
-        false => line.to_string(),
+    match line {
+        "" => fallback.into(),
+        l if UNKNOWN.iter().any(|u| l.contains(u)) => tr!("archive-unknown"),
+        l => l.to_string(),
     }
 }
 
@@ -2029,6 +2034,25 @@ pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_bsdtar_knows_no_archive_in_is_said_so_in_plain_words() {
+        let stderr = b"bsdtar: Error opening archive: Unrecognized archive format\n\
+            bsdtar: Error exit delayed from previous errors.\n";
+        let word = b"bsdtar: Missing type keyword in mtree specification\n\
+            bsdtar: Error exit delayed from previous errors.\n";
+        for stderr in [&stderr[..], word] {
+            assert_eq!(
+                said(stderr, "nothing"),
+                "it is not an archive that can be opened here, or it is damaged."
+            );
+        }
+        assert_eq!(
+            said(b"bsdtar: a.txt: Not found\n", "nothing"),
+            "a.txt: Not found"
+        );
+        assert_eq!(said(b"", "nothing"), "nothing");
+    }
 
     #[test]
     fn an_archive_refused_by_its_drive_is_told_from_a_broken_one() {
@@ -3490,7 +3514,7 @@ mod tests {
         assert!(limits.admit(at(900, 1_000_000)).is_ok());
         let e = limits.admit(at(901, 1)).unwrap_err();
         assert!(
-            matches!(&e, Failure::Refused(why) if why.contains("expands to")),
+            matches!(&e, Failure::Refused(why) if why.contains("takes 901 bytes")),
             "{e:?}"
         );
         let e = limits.admit(at(1, 1_000_001)).unwrap_err();
@@ -3540,7 +3564,7 @@ mod tests {
             }
             assert!(
                 matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                    if text.contains("free space")),
+                    if text.contains("there is room for 0 bytes")),
                 "here={here}: {got:?}"
             );
             assert_eq!(names_in(d), ["pack.tar"], "here={here}");
