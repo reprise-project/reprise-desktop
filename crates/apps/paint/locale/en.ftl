@@ -307,6 +307,8 @@ save-failed = Paint cannot save { $path }.
     { $error }
 # After a save as a JPEG XL whose encoder refused the picture's color profile.
 saved-without-profile = Paint saved the picture without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
+# After a save under a new name of a picture whose Exif is broken.
+saved-without-exif = Paint saved the picture without its Exif, such as the date taken and the camera, which cannot be read.
 background-failed = Paint cannot set the desktop background.
     { $error }
 paste-failed = The clipboard holds no picture Paint can read.

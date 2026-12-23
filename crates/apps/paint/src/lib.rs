@@ -120,6 +120,9 @@ struct Paint {
     zip_then: Option<Then>,
     /// The encoder refused the color profile of the picture being saved ([`Paint::saved`]).
     profile_refused: bool,
+    /// The save under way leaves out an Exif that cannot be read and did not ask first
+    /// ([`Paint::saved`]).
+    exif_unread: bool,
     /// A JPEG XL save's encode while its worker runs.
     encoding: Option<files::Encoding>,
     /// What a JPEG XL's worker encodes with; tests put their own in.
@@ -270,6 +273,7 @@ impl Paint {
             zip_save: JobBox::default(),
             zip_then: None,
             profile_refused: false,
+            exif_unread: false,
             encoding: None,
             encoder: file::encode,
             effect_run: effects::run,

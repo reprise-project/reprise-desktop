@@ -183,8 +183,12 @@ pub(crate) struct Saving {
 }
 
 pub(crate) enum Saved {
-    /// Save As's copy, without the picture's color profile when the encoder refused it.
-    As { profile_refused: bool },
+    /// Save As's copy, without the picture's color profile when the encoder refused it, and under
+    /// another name without its Exif when that cannot be read.
+    As {
+        profile_refused: bool,
+        exif_lost: bool,
+    },
     /// The picture's file turned: the picture as it now shows, and the file's size and
     /// fingerprint.
     Turned {
@@ -307,11 +311,17 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let bytes = text.carried(coded.bytes, how);
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
-    if *to != from.path {
+    let renamed = *to != from.path;
+    if renamed {
         reprisefs::meta::carry_summary(&from.path, to);
     }
+    let unread = match &file {
+        Some(bytes) => ExifFate::of(bytes) == ExifFate::Lost,
+        None => from.exif != ExifFate::None,
+    };
     Ok(Saved::As {
         profile_refused: coded.profile_refused,
+        exif_lost: renamed && unread && *how != Still::Bmp,
     })
 }
 
@@ -545,8 +555,8 @@ impl Viewer {
     /// pictures, unless Save As was opened on leaving a turn, which then goes where it was
     /// headed; a turned file's picture shows turned, and a changed one as it is now. A close
     /// box pressed meanwhile quits, unless the write failed with a turn on screen only: then Save
-    /// As stays and quits once a later save lands. A copy that lost the color profile says so in a
-    /// box, which keeps the viewer from quitting, on the copy.
+    /// As stays and quits once a later save lands. A copy that lost the color profile or the Exif
+    /// says so in a box, which keeps the viewer from quitting, on the copy.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -555,21 +565,24 @@ impl Viewer {
             then,
             ..
         } = self.saving.take()?;
-        let untagged = matches!(
-            done,
+        let missing = match done {
             Ok(Saved::As {
-                profile_refused: true
-            })
-        )
-        .then(|| {
-            tr!(
-                "saved-without-profile",
-                name = reprisefs::bincap::label(&path)
-            )
-        });
+                profile_refused,
+                exif_lost,
+            }) => {
+                let name = reprisefs::bincap::label(&path);
+                let said = [
+                    profile_refused.then(|| tr!("saved-without-profile", name = name.as_str())),
+                    exif_lost.then(|| tr!("saved-without-exif", name = name.as_str())),
+                ];
+                let said: Vec<String> = said.into_iter().flatten().collect();
+                (!said.is_empty()).then(|| said.join("\n\n"))
+            }
+            _ => None,
+        };
         match done {
             Ok(Saved::As { .. }) => match self.saveas.take().and_then(|s| s.then) {
-                Some(Leave::Quit) if untagged.is_none() => close = true,
+                Some(Leave::Quit) if missing.is_none() => close = true,
                 Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
                     let before = self.folder.current().map(Path::to_path_buf);
                     let stepping = matches!(to, Leave::Step(_));
@@ -625,7 +638,7 @@ impl Viewer {
                 self.save_failed(&path, e);
             }
         }
-        if let Some(text) = untagged {
+        if let Some(text) = missing {
             close = false;
             self.fail(&text);
         }
