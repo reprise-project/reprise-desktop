@@ -369,19 +369,14 @@ pub fn glance_in(
     })
 }
 
-/// Write the Read-only attribute: setting clears every write bit, clearing gives the owner's back. Group and other keep what they had.
+/// Write the Read-only attribute of `path`, or of what it links to, as [`crate::readonly::set`] does.
 pub fn set_read_only(path: &Path, on: bool) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)?.permissions().mode();
-    let new = read_only_mode(mode, on);
-    if new == mode {
-        return Ok(());
-    }
-    std::fs::set_permissions(path, PermissionsExt::from_mode(new))
-}
-
-fn read_only_mode(mode: u32, on: bool) -> u32 {
-    if on { mode & !0o222 } else { mode | 0o200 }
+    use std::os::unix::fs::OpenOptionsExt;
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(path)?;
+    crate::readonly::set(&held, on)
 }
 
 /// Write the Executable attribute: setting gives the owner execute, and group and other execute
@@ -577,7 +572,7 @@ pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
         Err(e) if not_a_dir(&e) => return set_read_only(path, on),
         Err(e) => return Err(e),
     };
-    set_read_only_fd(&top, on)?;
+    crate::readonly::set(&top, on)?;
     let dev = device_of(&top)?;
     let mut pending = Vec::new();
     push_tree_entries(std::rc::Rc::new(top), on, &mut pending);
@@ -585,7 +580,7 @@ pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
         let Some(dir) = open_sub_dir(&parent, &name, dev) else {
             continue;
         };
-        if let Err(e) = set_read_only_fd(&dir, on) {
+        if let Err(e) = crate::readonly::set(&dir, on) {
             log::warn!("properties: could not set read-only: {e}");
         }
         push_tree_entries(std::rc::Rc::new(dir), on, &mut pending);
@@ -621,22 +616,12 @@ fn push_tree_entries(dir: std::rc::Rc<std::fs::File>, on: bool, pending: &mut Ve
             libc::S_IFDIR => pending.push((dir.clone(), name)),
             libc::S_IFLNK => {}
             _ => {
-                if let Err(e) = chmod_at(&dir, &name, mode, on) {
+                if let Err(e) = set_read_only_at(&dir, &name, on) {
                     log::warn!("properties: could not set read-only: {e}");
                 }
             }
         }
     }
-}
-
-fn set_read_only_fd(file: &std::fs::File, on: bool) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = file.metadata()?.permissions().mode();
-    let new = read_only_mode(mode, on);
-    if new == mode {
-        return Ok(());
-    }
-    file.set_permissions(PermissionsExt::from_mode(new))
 }
 
 fn device_of(file: &std::fs::File) -> std::io::Result<u64> {
@@ -696,32 +681,15 @@ fn mode_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<u32> {
     Ok(unsafe { st.assume_init() }.st_mode)
 }
 
-/// Write the Read-only attribute of `name` in `dir`; `AT_SYMLINK_NOFOLLOW` makes an entry swapped for a symlink since `mode_at` fail rather than chmod the target.
-fn chmod_at(
-    dir: &std::fs::File,
-    name: &std::ffi::CStr,
-    mode: u32,
-    on: bool,
-) -> std::io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let new = read_only_mode(mode, on);
-    if new == mode {
-        return Ok(());
+/// Write the Read-only attribute of `name` in `dir`, unless a link took its place since [`mode_at`].
+fn set_read_only_at(dir: &std::fs::File, name: &std::ffi::CStr, on: bool) -> std::io::Result<()> {
+    use std::os::fd::AsFd;
+    let held = crate::ops::at::open_at(dir.as_fd(), name, libc::O_PATH | libc::O_NOFOLLOW)?;
+    let held = std::fs::File::from(held);
+    match held.metadata()?.is_symlink() {
+        true => Err(std::io::Error::from_raw_os_error(libc::ELOOP)),
+        false => crate::readonly::set(&held, on),
     }
-    // SAFETY: `dir` is an open fd and `name` a NUL-terminated string that
-    // outlives the call.
-    let rc = unsafe {
-        libc::fchmodat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            new & 0o7777,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 fn dir_entry_names(dir: &std::fs::File) -> std::io::Result<Vec<std::ffi::CString>> {

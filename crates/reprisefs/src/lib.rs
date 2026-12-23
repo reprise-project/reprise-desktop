@@ -78,6 +78,7 @@ pub mod progress;
 pub mod props;
 pub mod proxy;
 pub mod quicklaunch;
+mod readonly;
 pub mod recent;
 pub mod recovery;
 pub mod region;

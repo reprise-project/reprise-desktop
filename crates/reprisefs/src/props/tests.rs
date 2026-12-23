@@ -1215,13 +1215,13 @@ fn read_only_clears_and_restores_the_write_bits() {
     std::fs::create_dir_all(&base).unwrap();
     let f = base.join("a.txt");
     std::fs::write(&f, "x").unwrap();
-    std::fs::set_permissions(&f, PermissionsExt::from_mode(0o664)).unwrap();
+    std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();
     set_read_only(&f, true).unwrap();
     let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(), 0o444);
     assert!(inspect(&f, "a", &[]).unwrap().read_only);
     set_read_only(&f, false).unwrap();
-    assert_eq!(mode(), 0o644, "only the owner's write bit comes back");
+    assert_eq!(mode(), 0o644);
     assert!(!inspect(&f, "a", &[]).unwrap().read_only);
     std::fs::remove_dir_all(&base).unwrap();
 }

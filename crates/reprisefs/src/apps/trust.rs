@@ -98,6 +98,18 @@ fn fsid(file: &std::fs::File) -> io::Result<libc::c_ulong> {
     Ok(buf.f_fsid)
 }
 
+/// An HMAC under the per-user key, in hex, of `what` this user notes in an attribute of the file or
+/// folder `held` (`O_PATH` too), its filesystem id and its inode: another user cannot write such a
+/// note, and it is not good for another file.
+pub(crate) fn note_mac(held: &std::fs::File, what: &[u8]) -> io::Result<String> {
+    let mut m = Hmac::<Sha256>::new_from_slice(&key()?).expect("HMAC takes any key length");
+    // No trust marker starts like this: its first field is hexadecimal.
+    m.update(format!("note:{:x}:{}:", fsid(held)?, held.metadata()?.ino()).as_bytes());
+    m.update(what);
+    let mac = m.finalize().into_bytes();
+    Ok(mac.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn value(key: &Key, id: &Ident) -> Vec<u8> {
     mac(key, id).finalize().into_bytes().to_vec()
 }
