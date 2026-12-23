@@ -664,7 +664,7 @@ status-bin-type = Type: { $kind }
 status-bin-date-modified = Date Modified: { $when }
 status-shortcut-location = Location: { $dir }
 # After Add to Start Menu on an AppImage; $folder is the Start menu's folder the entry is in.
-start-menu-added = { $name } was added to the Start menu, in { $folder }
+start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
 # The title of the box that says it where there is no status bar.
 start-menu-added-title = Add to Start Menu
 status-details-size = Size: { $size }

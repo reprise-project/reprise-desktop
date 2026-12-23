@@ -648,7 +648,7 @@ fn the_bin_shows_origins_and_deletes_for_good() {
     ex.refresh_chrome(&mut ctx);
     let status = &ex.status.panels[0].text;
     assert!(
-        status.starts_with(&format!("Original Location: {shown} Type: ")),
+        status.starts_with(&format!("Original Location: {shown}; Type: ")),
         "{status}"
     );
     assert!(ex.run(Command::Copy, &mut ctx).copy_files.is_none());
@@ -1032,7 +1032,7 @@ fn a_numbered_duplicate_is_typed_by_its_original_name() {
     ex.sv.selection.set_only(Some(at));
     ex.refresh_chrome(&mut ctx);
     assert!(
-        ex.status.panels[0].text.contains("Type: File "),
+        ex.status.panels[0].text.contains("Type: File; "),
         "{}",
         ex.status.panels[0].text
     );
@@ -1125,6 +1125,11 @@ fn restore_onto_a_taken_name_asks_and_carries_out_each_answer() {
             asked(&ex),
             Some(("Confirm File Replace".to_string(), name.to_string()))
         );
+        let Some(Dialog::Replace(ask)) = ex.dialog() else {
+            panic!("the question is up");
+        };
+        let named = crate::place::shown(&dir);
+        assert_eq!(ask.fields.folder, Some(named), "the window shows the bin");
         ex.dialog_event(key_event_alt(key), &mut ctx);
     }
     assert!(ex.dialog().is_none());

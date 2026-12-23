@@ -1592,7 +1592,11 @@ impl Explorer {
         let sides = (sides.into_iter()).find_map(|(i, sides)| (i == index).then_some(sides));
         let folder = match inside.as_deref() {
             Some(under) => Some(replace::merge_folder(&pending.landing(index), under)),
-            None => pending.sub(index).map(String::from),
+            None => match &pending {
+                Pending::Put(_) => pending.sub(index).map(String::from),
+                // The window in front shows the bin, not the folder the item goes back to.
+                Pending::Restore(_) => pending.landing(index).parent().map(crate::place::shown),
+            },
         };
         let cancels = pending.cancels(inside.is_some());
         let [_, dest] = pending.files(&(index, inside));
