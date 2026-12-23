@@ -17,8 +17,8 @@ pub struct DropList {
     rows: Vec<String>,
     /// The highlighted row; none until Up, Down or the pointer lights one.
     hot: Option<usize>,
-    /// The pointer lit [`DropList::hot`]: it goes out when the pointer leaves the rows, so Enter
-    /// goes to the typed text.
+    /// The pointer lit [`DropList::hot`]: it goes out when the pointer leaves the rows, and a press
+    /// takes it but Enter does not, for the list can open under a pointer that rests there.
     pointer: bool,
     /// The first row in view as the wheel left it; Up and Down bring the highlight back in view.
     first: usize,
@@ -102,13 +102,15 @@ impl DropList {
         true
     }
 
-    /// The pointer over row `Some(i)` lights it; off the rows (`None`) a highlight the pointer
-    /// put there goes out, one Up or Down put there stays. Returns whether the highlight moved.
+    /// The pointer over row `Some(i)` lights it, or leaves it lit as it was; off the rows (`None`) a
+    /// highlight the pointer put there goes out, one Up or Down put there stays. Returns whether the
+    /// highlight moved.
     pub fn hover(&mut self, row: Option<usize>) -> bool {
         match row {
-            Some(i) if i < self.rows.len() => {
+            Some(i) if i < self.rows.len() && self.hot != Some(i) => {
+                self.hot = Some(i);
                 self.pointer = true;
-                self.hot.replace(i) != Some(i)
+                true
             }
             Some(_) => false,
             None if std::mem::take(&mut self.pointer) => self.hot.take().is_some(),
