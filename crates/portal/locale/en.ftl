@@ -42,7 +42,7 @@ permit-capture-prompt =
 permit-capture-note-both = At a screen edge it takes both. { $keys } ends it.
 permit-capture-note-one = At a screen edge it takes it. { $keys } ends it.
 permit-shortcuts-title = Keyboard shortcuts
-permit-shortcuts-prompt = { $who } wants to use keyboard shortcuts.
+permit-shortcuts-prompt = { $who } wants keyboard shortcuts in every program.
 permit-shortcuts-note = Change the keys on Reprise Settings' Shortcuts page.
 permit-background-title = Running in the background
 permit-background-prompt = { $who } is running in the background.
@@ -145,8 +145,26 @@ noprogram-run = _Run
 noprogram-add = _Add to Start Menu
 
 ## GlobalShortcuts, as listed in the permission prompt
-shortcut-no-key = no key
-shortcut-line = { $what }: { $keys }
+# $what is what the shortcut does, in the asking program's words; $keys the keys, as in Ctrl+Alt+P.
+shortcut-line = { $keys }: { $what }
+# The same for keys most programs already use, $command saying for which menu command, or other.
+shortcut-line-used =
+    { $command ->
+        [close] { $keys } (instead of Close): { $what }
+        [copy] { $keys } (instead of Copy): { $what }
+        [cut] { $keys } (instead of Cut): { $what }
+        [find] { $keys } (instead of Find): { $what }
+        [new] { $keys } (instead of New): { $what }
+        [open] { $keys } (instead of Open): { $what }
+        [paste] { $keys } (instead of Paste): { $what }
+        [print] { $keys } (instead of Print): { $what }
+        [redo] { $keys } (instead of Redo): { $what }
+        [save] { $keys } (instead of Save): { $what }
+        [select-all] { $keys } (instead of Select All): { $what }
+        [undo] { $keys } (instead of Undo): { $what }
+       *[other] { $keys } (programs use it too): { $what }
+    }
+shortcut-line-no-key = { $what } (no key)
 
 ## Wallpaper
 wallpaper-default-name = Wallpaper
