@@ -307,7 +307,7 @@ pub enum Dialog {
     Connect(Box<crate::shares::ConnectBox>),
     /// A server's password request.
     Login(Box<crate::shares::LoginBox>),
-    /// A server's question, one button per choice.
+    /// A question of `about`, one button per choice.
     Question {
         title: String,
         text: String,
@@ -686,6 +686,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         self.wear_warning_icon(ctx);
+        repriseapp::sound::event(repriseapp::sound::Event::Warning);
         self.raise_message(sheet, title, text.into(), true, None)
     }
 
@@ -699,14 +700,26 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         self.wear_warning_icon(ctx);
+        repriseapp::sound::event(repriseapp::sound::Event::Warning);
         self.raise_message(None, title, text.into(), true, next.map(Box::new))
     }
 
-    fn wear_warning_icon(&mut self, ctx: &mut Ctx) {
-        if self.warning_icon.is_none() {
-            self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
-        }
-        repriseapp::sound::event(repriseapp::sound::Event::Warning);
+    /// Raise a Yes and No box over `text` with the warning icon; the answer goes to `about`.
+    pub(crate) fn ask_yes_no(
+        &mut self,
+        title: String,
+        text: String,
+        about: crate::shares::Asking,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.wear_warning_icon(ctx);
+        self.raise(Dialog::Question {
+            title,
+            text,
+            choices: vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+            about,
+            focus: None,
+        })
     }
 
     fn raise_message(
@@ -731,6 +744,12 @@ impl Explorer {
     pub(crate) fn wear_error_icon(&mut self, ctx: &mut Ctx) {
         if self.error_icon.is_none() {
             self.error_icon = Some(IconSlot::chrome(&mut ctx.icons, ERROR_ICON, 32));
+        }
+    }
+
+    fn wear_warning_icon(&mut self, ctx: &mut Ctx) {
+        if self.warning_icon.is_none() {
+            self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
         }
     }
 
@@ -1157,7 +1176,10 @@ impl Explorer {
                 ..
             } => Some(msgbox::Fields {
                 text: text.clone(),
-                icon: self.error_icon(),
+                icon: match about {
+                    crate::shares::Asking::NewEnding(..) => self.warning_icon(),
+                    _ => self.error_icon(),
+                },
                 buttons: choices.clone(),
                 default: about.default_choice(choices.len()),
                 min_w: repriseapp::caption_fit(title),
@@ -1949,6 +1971,10 @@ impl Explorer {
             Dialog::Message {
                 next: Some(next), ..
             } => self.open_file_in(*next, ctx),
+            Dialog::Question {
+                about: crate::shares::Asking::NewEnding(typed, name),
+                ..
+            } => self.new_ending_answered(false, typed, name, ctx),
             Dialog::Message { .. }
             | Dialog::About(..)
             | Dialog::ChooseProgram(_)

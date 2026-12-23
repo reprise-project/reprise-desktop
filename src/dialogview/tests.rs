@@ -758,6 +758,15 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
                 &Question::new(&tool, Asked::Allow),
             ),
         ),
+        (
+            "ask_new_ending",
+            Dialog::ask_new_ending(
+                tool.clone(),
+                "Sunset.txt".into(),
+                "Sunset.txt".into(),
+                ".png",
+            ),
+        ),
         ("ask_mount", Dialog::ask_mount(tool.clone())),
         (
             "ask_remove_from_start",
@@ -1300,6 +1309,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_open",
         "ask_open_in",
         "ask_allow",
+        "ask_new_ending",
         "ask_mount",
         "ask_remove_from_start",
         "ask_remove_pin",

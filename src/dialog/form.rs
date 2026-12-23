@@ -432,7 +432,10 @@ fn message_event(
         Event::Default => (form.default_button())
             .and_then(|i| answer(form.items[i].id))
             .unwrap_or(Outcome::Nothing),
-        Event::Cancel => Outcome::Close,
+        Event::Cancel => (answers.iter())
+            .find(|a| matches!(a, Outcome::RetypeName { .. }))
+            .cloned()
+            .unwrap_or(Outcome::Close),
         Event::None => Outcome::Nothing,
         _ => Outcome::Redraw,
     }

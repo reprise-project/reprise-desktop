@@ -496,6 +496,17 @@ pub enum Outcome {
         open: reprisefs::program::ScriptOpen,
         shown: reprisefs::program::Shown,
     },
+    /// Yes to a new name of another type ([`Dialog::ask_new_ending`]): the desktop file at `path`
+    /// takes `name`.
+    RenameFile {
+        path: std::path::PathBuf,
+        name: String,
+    },
+    /// No to that question: the rename box of the desktop file at `path` opens again on `typed`.
+    RetypeName {
+        path: std::path::PathBuf,
+        typed: String,
+    },
     /// The Mount Disk Image question's Mount for the disk image at this path.
     MountImage(std::path::PathBuf),
     /// Remove, for the Start menu entry of the AppImage at this path, which is gone.

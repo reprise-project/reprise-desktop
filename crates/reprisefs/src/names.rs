@@ -256,6 +256,67 @@ pub fn verdict(old: &str, typed: &str, existing: &[String]) -> Verdict {
     Verdict::Rename(typed.to_string())
 }
 
+/// What a file's new name does to the ending that says its type ([`ending`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The type stays, or the old name had none.
+    Stays,
+    /// The new name has no ending ("Beach", "Beach at St. Ives", "Letter v1.2"): it with the old
+    /// one put on.
+    PutOn(String),
+    /// The new name ends as another type, or as none that is known, or is the old one without its
+    /// ending; the old ending.
+    Changes(String),
+}
+
+/// What renaming file `old` to `typed` does to its type, by the shared-mime-info `globs`. An
+/// ending holds a letter and no space. A known ending goes only by an answer ([`Ending::Changes`])
+/// or by more typed behind the whole old name ("log.txt.1"): any other name without one gets the
+/// old one, and typing just the old name's stem is how a person asks to take it off. A text file
+/// also takes a name that is a text type as a whole ("Makefile"), and plain text one that starts
+/// with a dot (".gitignore").
+pub fn ending(old: &str, typed: &str, globs: &MimeDb) -> Ending {
+    let typed = typed.trim();
+    // Not names at all: [`verdict`] says so.
+    if matches!(typed, "" | "." | "..") {
+        return Ending::Stays;
+    }
+    let ext = |name: &str| {
+        let ext = &name[ext_at(name.as_bytes())..];
+        let says_a_type = ext.chars().any(char::is_alphabetic);
+        says_a_type.then(|| ext.to_string())
+    };
+    let kind = |ext: &str| globs.mime_of_name(&format!("x{ext}"));
+    let Some(was) = ext(old) else {
+        return Ending::Stays;
+    };
+    let was_kind = kind(&was);
+    let behind_all = typed
+        .strip_prefix(old)
+        .is_some_and(|rest| rest.starts_with('.'));
+    if was_kind.is_none() || behind_all {
+        return Ending::Stays;
+    }
+    let now = ext(typed);
+    let whole = globs.mime_of_name(typed);
+    let text = |kind: &Option<String>| kind.as_ref().is_some_and(|k| k.starts_with("text/"));
+    let says_itself = whole != now.as_deref().and_then(kind) && text(&whole) && text(&was_kind);
+    if says_itself || typed.starts_with('.') && was_kind.as_deref() == Some("text/plain") {
+        return Ending::Stays;
+    }
+    match now {
+        None if old.strip_suffix(was.as_str()) == Some(typed) => Ending::Changes(was),
+        None => Ending::PutOn(format!("{typed}{was}")),
+        Some(now) if kind(&now) == was_kind => Ending::Stays,
+        Some(_) => Ending::Changes(was),
+    }
+}
+
+/// The question before a file whose name ended in `ending` takes `name` ([`Ending::Changes`]).
+pub fn new_ending_text(name: &str, ending: &str) -> String {
+    tr!("rename-new-ending", name = name, ending = ending)
+}
+
 pub fn taken_text(old: &str) -> String {
     tr!("rename-taken", old = old)
 }
@@ -283,6 +344,50 @@ mod tests {
         let label = "\u{feff}Ho\u{200b}me\u{2028}Di\u{00ad}sk\u{2060}\u{e0041}\u{2029}";
         assert_eq!(shown_line(label, 32), "HomeDisk");
         assert_eq!(shown_line("Caf\u{e9} \u{1f4be}", 32), "Caf\u{e9} \u{1f4be}");
+    }
+
+    #[test]
+    fn a_dot_in_the_text_of_a_new_name_leaves_the_file_its_ending() {
+        let globs = MimeDb::parse([
+            "50:image/jpeg:*.jpg\n50:image/jpeg:*.jpeg\n50:image/png:*.png\n\
+             50:application/x-compressed-tar:*.tar.gz\n50:text/plain:*.txt\n50:text/troff:*.1\n\
+             50:text/x-makefile:makefile\n50:text/x-dockerfile:dockerfile\n\
+             50:text/x-python:*.py\n50:application/x-trash:*%\n",
+        ]);
+        let ends = |old: &str, typed: &str| ending(old, typed, &globs);
+        let put_on = |name: &str| Ending::PutOn(name.to_string());
+        let changes = |old: &str| Ending::Changes(old.to_string());
+        let beach = put_on("Beach at St. Ives.jpg");
+        assert_eq!(ends("Beach 1.jpg", " Beach at St. Ives "), beach);
+        assert_eq!(ends("a.JPG", "Trip v1.2"), put_on("Trip v1.2.JPG"));
+        assert_eq!(ends("a.jpg", "Dr."), put_on("Dr..jpg"));
+        assert_eq!(ends("s.tar.gz", "s no. 2"), put_on("s no. 2.tar.gz"));
+        assert_eq!(ends("Beach 1.jpg", "Beach"), put_on("Beach.jpg"));
+        assert_eq!(ends("a.jpg", ".hidden"), put_on(".hidden.jpg"));
+        for (old, typed) in [
+            ("a.jpg", "b.JPEG"),
+            ("a.jpg", ""),
+            ("a.jpg", ".."),
+            ("log.txt", "log.txt.1"),
+            ("log.txt", "log.txt.bak"),
+            ("a.v2", "a.v3"),
+            ("Beach", "St. Ives"),
+            ("Tale 1.1", "Tale 1.22"),
+            ("New Text Document.txt", ".gitignore"),
+            ("New Text Document.txt", ".env.local"),
+            ("New Text Document.txt", "Makefile"),
+            ("Makefile.txt", "Makefile"),
+            ("a.py", "Dockerfile"),
+        ] {
+            assert_eq!(ends(old, typed), Ending::Stays, "{old} to {typed}");
+        }
+        assert_eq!(ends("Sun.png", "Sun.txt"), changes(".png"));
+        assert_eq!(ends("Beach.jpg", "St.Ives"), changes(".jpg"));
+        assert_eq!(ends("Sun.png", "Sun"), changes(".png"), "asked, not lost");
+        assert_eq!(ends("s.tar.gz", "s"), changes(".tar.gz"));
+        assert_eq!(ends("a.txt", "a.py"), changes(".txt"));
+        assert_eq!(ends("a.txt", "100%"), put_on("100%.txt"));
+        assert_eq!(ends("a.jpg", "Makefile"), put_on("Makefile.jpg"));
     }
 
     #[test]
