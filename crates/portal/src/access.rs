@@ -105,6 +105,9 @@ pub struct Input {
     pub person: Option<Person>,
     #[serde(default)]
     pub launcher: Option<Launcher>,
+    /// The grant and each of `more` open a window: the activation token goes into the answer.
+    #[serde(default)]
+    pub opens: bool,
 }
 
 /// An account the prompt shows under the subtitle: its picture file, when it has one, beside the
@@ -139,6 +142,9 @@ pub struct Output {
     /// The launcher's name as the edit field held it on Allow.
     #[serde(default)]
     pub name: Option<String>,
+    /// The activation token of the button pressed, for [`Input::opens`].
+    #[serde(default)]
+    pub token: Option<String>,
 }
 
 /// The icon names to try, in order: the caller's without `-symbolic`
@@ -376,6 +382,7 @@ impl Input {
                 .unwrap_or_default(),
             person: None,
             launcher: None,
+            opens: false,
         }
     }
 }
@@ -516,6 +523,8 @@ fn prompt(
             (id, Box::new(record))
         })
         .collect();
+    let token_out = out.clone();
+    let on_token: dialog::OnToken = Box::new(move |t| token_out.lock().unwrap().token = t);
     Prompt {
         title: dialog::one_line(&input.title),
         size,
@@ -530,6 +539,7 @@ fn prompt(
                 more: None,
                 choices: choices::choice_answers(&on_allow, form),
                 name: edits_name.then(|| form.edit_text(LAUNCHER_NAME).to_string()),
+                token: None,
             };
             true
         }),
@@ -539,6 +549,7 @@ fn prompt(
                 more: None,
                 choices: choices::choice_answers(&on_deny, form),
                 name: None,
+                token: None,
             };
         }),
         parent: input.parent.clone(),
@@ -547,6 +558,7 @@ fn prompt(
         on_change: None,
         job: None,
         fit: None,
+        on_token: input.opens.then_some(on_token),
         answered: false,
     }
 }
@@ -673,6 +685,7 @@ mod tests {
             more: None,
             choices: vec![("remember".into(), "true".into())],
             name: None,
+            token: None,
         });
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(r["choices"].value_signature().to_string(), "a(ss)");
@@ -950,6 +963,7 @@ mod tests {
             more: Some(1),
             choices: Vec::new(),
             name: Some("My maps".into()),
+            token: None,
         };
         let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
         assert_eq!(back, out);
@@ -1189,6 +1203,45 @@ mod tests {
     }
 
     #[test]
+    fn a_further_button_that_opens_a_window_answers_with_its_activation_token() {
+        use repriseapp::{App, Event::Handoff};
+        use reprisekit::controls::form::Event;
+        let input = Input {
+            opens: true,
+            ..with_more()
+        };
+        let asked = || {
+            let out = Arc::new(Mutex::new(Output::default()));
+            let (f, size) = form(&input);
+            (prompt(&input, f, size, None, out.clone()), out)
+        };
+        for (i, id) in MORE.into_iter().enumerate() {
+            let (mut p, out) = asked();
+            let pressed = p.decide(Event::Pressed(id));
+            assert_eq!((pressed.handoffs, pressed.quit), (1, false), "{id}");
+            for late in [Event::Cancel, Event::Pressed("allow"), Event::Pressed(id)] {
+                let late = p.decide(late);
+                assert_eq!((late.handoffs, late.quit), (0, false), "{id} waits");
+            }
+            let handoff = reprisebus::instance::Handoff {
+                token: Some("t".into()),
+                by_key: false,
+            };
+            let mut ctx = crate::dialog::test_ctx(100);
+            assert!(p.event(repriseapp::MAIN, Handoff(handoff), &mut ctx).quit);
+            let out = out.lock().unwrap().clone();
+            let answer = (out.granted, out.more, out.token.as_deref());
+            assert_eq!(answer, (false, Some(i), Some("t")));
+        }
+        for close in [Event::Cancel, Event::Pressed("deny")] {
+            let (mut p, out) = asked();
+            let closed = p.decide(close);
+            assert_eq!((closed.handoffs, closed.quit), (0, true), "{close:?}");
+            assert_eq!(*out.lock().unwrap(), Output::default(), "{close:?}");
+        }
+    }
+
+    #[test]
     fn a_prompt_with_further_buttons_fits_its_labels() {
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
@@ -1203,6 +1256,33 @@ mod tests {
                 .all(|r| r[0].right() + BUTTON_GAP == r[1].x)
         );
         assert!(rects[0].x >= MARGIN && rects[3].right() == w - MARGIN);
+    }
+
+    #[test]
+    fn a_grant_that_opens_a_window_answers_with_its_activation_token() {
+        use repriseapp::{App, Event::Handoff};
+        use reprisekit::controls::form::Event;
+        for opens in [false, true] {
+            let input = Input { opens, ..base() };
+            let out = Arc::new(Mutex::new(Output::default()));
+            let (f, size) = form(&input);
+            let mut p = prompt(&input, f, size, None, out.clone());
+            let granted = p.decide(Event::Pressed("allow"));
+            assert_eq!((granted.handoffs, granted.quit), (opens.into(), !opens));
+            if !opens {
+                continue;
+            }
+            let closed = p.decide(Event::Cancel);
+            assert!(!closed.quit, "the prompt waits for the token");
+            let handoff = reprisebus::instance::Handoff {
+                token: Some("t".into()),
+                by_key: false,
+            };
+            let mut ctx = crate::dialog::test_ctx(100);
+            assert!(p.event(repriseapp::MAIN, Handoff(handoff), &mut ctx).quit);
+            let out = out.lock().unwrap().clone();
+            assert_eq!((out.granted, out.token.as_deref()), (true, Some("t")));
+        }
     }
 
     #[test]

@@ -224,6 +224,7 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
             editable: ask.editable,
             icon: ask.icon.clone(),
         }),
+        opens: false,
     }
 }
 
@@ -362,6 +363,7 @@ mod tests {
             more: None,
             choices: Vec::new(),
             name: name.map(String::from),
+            token: None,
         };
         let (code, r) = reply(&out(Some("  My maps ")), &maps(), &icon);
         assert_eq!(code, crate::RESPONSE_OK);

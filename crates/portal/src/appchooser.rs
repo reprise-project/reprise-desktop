@@ -82,7 +82,7 @@ impl AppChooser {
             };
             let (file, appimage) = (path.clone(), is_appimage(&options));
             let owner = (&self.link, parent_window.as_str());
-            let pick = crate::with_owned_request(
+            let (pick, token) = crate::with_owned_request(
                 server,
                 &handle,
                 &asker,
@@ -93,12 +93,13 @@ impl AppChooser {
                     if appimage {
                         input = offering(&file, input);
                     }
-                    Pick::of(&crate::access::ask(&input, None, cancel))
+                    let out = crate::access::ask(&input, None, cancel);
+                    (Pick::of(&out), out.token)
                 },
             )
             .await?;
             if let Some(flag) = pick.flag() {
-                start_explorer(flag, &path);
+                start_explorer(flag, &path, token.as_deref());
             }
             return Ok((crate::RESPONSE_CANCELLED, HashMap::new()));
         }
@@ -215,6 +216,7 @@ fn no_program(
         icon: Some("dialog-information".into()),
         grant_label: Some(tr!("noprogram-show")),
         deny_label: Some(tr!("noprogram-close")),
+        opens: true,
         ..Default::default()
     };
     Some((path, ask))
@@ -289,10 +291,10 @@ impl Pick {
     }
 }
 
-fn start_explorer(flag: &str, path: &Path) {
+fn start_explorer(flag: &str, path: &Path, token: Option<&str>) {
     let argv = ["reprise-explorer".into(), flag.into(), path.into()];
     let app = reprisefs::apps::AppId::new("reprise-explorer").expect("a plain id");
-    if let Err(e) = crate::email::start(&argv, &app, None) {
+    if let Err(e) = crate::email::start(&argv, &app, token) {
         log::warn!("reprise-explorer {flag} {}: {e}", path.display());
     }
 }
@@ -430,6 +432,7 @@ mod tests {
         assert_eq!(path, Path::new("/home/u/Downloads/My App.AppImage"));
         assert!(ask.subtitle.contains("My App.AppImage"));
         assert_eq!(ask.body, tr!("noprogram-runs"));
+        assert!(ask.opens, "Show in Folder opens Explorer in front");
         let exe = options("file:///x/a.exe", "application/x-ms-dos-executable");
         let (_, ask) = no_program(&exe, wine).unwrap();
         assert_eq!(ask.body, tr!("noprogram-runs"));
@@ -472,6 +475,7 @@ mod tests {
         let ask = boxed(&real, TYPE);
         assert_eq!(ask.more, [tr!("noprogram-run"), tr!("noprogram-add")]);
         assert_eq!(ask.body, tr!("noprogram-appimage"));
+        assert!(ask.opens, "Explorer's question opens in front");
 
         let link = dir.path().join("link.AppImage");
         std::os::unix::fs::symlink(&real, &link).unwrap();

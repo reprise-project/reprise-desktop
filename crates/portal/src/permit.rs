@@ -763,6 +763,7 @@ fn prompt(
         on_change: None,
         job: None,
         fit: None,
+        on_token: None,
         answered: false,
     }
 }
