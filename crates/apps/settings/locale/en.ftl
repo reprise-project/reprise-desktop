@@ -585,6 +585,9 @@ pages-login-screens-at-100 =
        *[other] The login screen will use 100% on { $output } and { $more } more.
     }
 pages-login-minutes-n = { $n } minutes
+# Where who can log on remotely is set: the check box on an account's Properties. The line below it
+# stands there instead when the machine's settings name a group of their own.
+pages-login-group-accounts = User Accounts > Properties sets who can log on remotely.
 pages-login-group-note = Members of the group { $group } can log on remotely.
 # $manager is the display manager's systemd unit, such as sddm or gdm.
 pages-login-other-manager = { $manager } runs the login screen. These settings take effect once Reprise's login screen is in use.

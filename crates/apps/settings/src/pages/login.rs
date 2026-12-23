@@ -475,10 +475,12 @@ pub fn show_login(
     let r = &c.remote;
     page.set_check(LOGIN_REMOTE, r.enabled);
     set_updown(page, LOGIN_PORT, r.port.into());
-    page.set_lines(
-        LOGIN_GROUP_NOTE,
-        &[tr!("pages-login-group-note", group = r.group.to_string())],
-    );
+    // The only group User Accounts puts an account in.
+    let note = match r.group == MachineConfig::default().remote.group {
+        true => tr!("pages-login-group-accounts"),
+        false => tr!("pages-login-group-note", group = r.group.to_string()),
+    };
+    page.set_lines(LOGIN_GROUP_NOTE, &[note]);
     set_updown(page, LOGIN_SESSIONS, r.max_sessions);
     let ends = end_rows(c);
     let end = ends
