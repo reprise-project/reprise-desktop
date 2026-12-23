@@ -97,8 +97,8 @@ impl FileJobs {
 }
 
 /// The names Explorer's put of `sources` lands them under in the desktop folder, numbered past
-/// `existing` and each other; None where it asks to replace, and for a bin item whose record is
-/// missing or unreadable, whose restore fails. A move of Recycle Bin items alone restores each
+/// `existing` and each other; where it asks to replace, the name Keep Both gives it, and None for a
+/// bin item whose record is missing or unreadable, whose restore fails. A move of Recycle Bin items alone restores each
 /// under the name `binned` holds for it; a move with any other file moves every one plainly.
 /// `same_dir` tells a source in the desktop folder.
 pub(crate) fn landing_names(
@@ -113,18 +113,21 @@ pub(crate) fn landing_names(
     (sources.iter())
         .map(|src| {
             let name = if restores {
-                binned[*src].clone().filter(|n| !taken.contains(n))
+                binned[*src].clone()?
             } else {
-                landing_name(src, op, same_dir(src), &taken)
+                landing_name(src, op, same_dir(src), &taken)?
             };
-            taken.extend(name.clone());
-            name
+            if taken.contains(&name) {
+                return Some(reprisefs::names::unique_name(&name, &taken));
+            }
+            taken.push(name.clone());
+            Some(name)
         })
         .collect()
 }
 
-/// The name Explorer's put of `src` lands under in the desktop folder, numbered past `existing`;
-/// None for a copy or move from elsewhere onto a taken name, which asks to replace it.
+/// The name Explorer's put of `src` lands under in the desktop folder: a shortcut or a copy beside
+/// its source numbered past `existing`, a copy or move from elsewhere its own.
 fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
@@ -133,7 +136,7 @@ fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> 
             reprisefs::names::shortcut_name(&file, existing)
         )),
         DropOp::Copy if same_dir => Some(reprisefs::names::copy_name(&file, existing)),
-        DropOp::Copy | DropOp::Move => (!existing.contains(&file)).then_some(file),
+        DropOp::Copy | DropOp::Move => Some(file),
     }
 }
 
@@ -501,11 +504,6 @@ mod tests {
             Some("Copy of a (2).txt"),
             "a copy beside its source numbered past a taken name"
         );
-        assert_eq!(
-            landing_name(src, DropOp::Copy, false, &["a.txt".into()]),
-            None,
-            "a copy onto a taken name asks to replace it"
-        );
         let link = Path::new("/home/u/Desktop/notes.desktop");
         assert_eq!(
             landing_name(link, DropOp::Shortcut, true, &[]).as_deref(),
@@ -530,8 +528,14 @@ mod tests {
         );
         assert_eq!(
             names(&[a2, b], DropOp::Move, &["b.txt".into()]),
-            [Some("a.txt".into()), None],
-            "a restore onto a taken name asks to replace it"
+            [Some("a.txt".into()), Some("b (2).txt".into())],
+            "a restore onto a taken name lands there with Keep Both"
+        );
+        let numbered = Path::new("/home/u/Documents/d (2).txt");
+        assert_eq!(
+            names(&[plain, numbered], DropOp::Copy, &["d.txt".into()]),
+            [Some("d (2).txt".into()), Some("d (2).txt".into())],
+            "with Yes for d.txt, the other keeps its own name"
         );
         assert_eq!(
             names(&[a2, plain], DropOp::Move, &[]),
