@@ -5,11 +5,10 @@ use crate::shares::Asking;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
-use reprisefs::bydate::{self, Photo};
+use reprisefs::bydate::{self, Date, Photo, Said};
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::names::{self, Ending, Verdict, ending, failed_text, verdict};
-use reprisefs::orient::Taken;
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
@@ -716,7 +715,7 @@ pub struct BatchRename {
     pub form: Form,
     /// With whether each is a folder.
     picked: Vec<(PathBuf, bool)>,
-    /// The pictures among them and in their folders, whose dates are read.
+    /// The pictures and films among them and in their folders, whose dates are read.
     pictures: HashSet<PathBuf>,
     folders: Folders,
     dates: Dates,
@@ -735,7 +734,7 @@ enum Folders {
 enum Dates {
     Unread,
     Reading(StopReads),
-    Read(HashMap<PathBuf, Taken>),
+    Read(HashMap<PathBuf, Date>),
     Failed(String),
 }
 
@@ -769,7 +768,7 @@ impl BatchRename {
         }
     }
 
-    fn taken(&self, path: &Path) -> Option<Taken> {
+    fn taken(&self, path: &Path) -> Option<Date> {
         match &self.dates {
             Dates::Read(taken) => taken.get(path).copied(),
             _ => None,
@@ -825,12 +824,16 @@ impl BatchRename {
         let shown: Vec<renamebox::Row> = (rows.iter().enumerate())
             .map(|(i, r)| {
                 let along = items.with[i].is_some();
-                let undated = by_date && !along && self.taken(&items.items[i].0).is_none();
+                let date = self.taken(&items.items[i].0).filter(|_| by_date);
+                let undated = by_date && !along && date.is_none();
                 renamebox::Row {
                     note: match (along, undated) {
                         (true, _) => Some(tr!("rename-replan-along")),
                         (_, true) => Some(tr!("rename-replan-no-date")),
-                        _ => None,
+                        _ => date.map(|date| match date.said {
+                            Said::InFile => tr!("rename-replan-date-in-file"),
+                            Said::InName | Said::DayInName => tr!("rename-replan-date-in-name"),
+                        }),
                     },
                     undated,
                     old: r.old.clone(),
@@ -879,11 +882,13 @@ impl Explorer {
             .filter(|it| !paths.contains(&it.path))
             .map(|it| it.path.clone())
             .collect();
-        let pictures: HashSet<PathBuf> = (picked.iter().filter(|it| it.is_image()))
+        let pictures: HashSet<PathBuf> = (picked.iter().filter(|it| crate::sortphotos::dated(it)))
             .map(|it| it.path.clone())
             .collect();
         let dirs: BTreeSet<PathBuf> = (picked.iter())
-            .filter(|it| !it.is_dir && (it.is_image() || bydate::may_belong(&it.name)))
+            .filter(|it| {
+                !it.is_dir && (crate::sortphotos::dated(it) || bydate::may_belong(&it.name))
+            })
             .filter_map(|it| it.path.parent().map(Path::to_path_buf))
             .collect();
         let picked: Vec<_> = (picked.iter())
@@ -1428,6 +1433,7 @@ mod tests {
             .filter_map(|(row, _)| row.split(' ').next())
             .collect();
         assert_eq!(noted, ["notes.txt", "undated.jpg"]);
+        assert_eq!(list.detail[0], "date in the file");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert_eq!(

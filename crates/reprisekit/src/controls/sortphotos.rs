@@ -14,11 +14,13 @@ pub const MONTH: &str = "month";
 pub const ALONG: &str = "along";
 pub const FOLDERS: &str = "folders";
 /// The lines under the list, filled from the top.
-pub const NOTES: [&str; 4] = ["note1", "note2", "note3", "note4"];
+pub const NOTES: [&str; 5] = ["note1", "note2", "note3", "note4", "note5"];
+/// The most names a folder's tip lists.
+const TIP_NAMES: usize = 10;
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
-pub const CLIENT: (i32, i32) = (340, 339);
+pub const CLIENT: (i32, i32) = (340, 356);
 
 const MARGIN: i32 = 11;
 const ALONG_Y: i32 = 58;
@@ -36,6 +38,8 @@ const BUTTON_GAP: i32 = 6;
 pub struct Plan {
     pub folders: Vec<(String, usize)>,
     pub blocked: Vec<(String, usize)>,
+    /// The names of the photos whose date is the one in their name, by folder.
+    pub by_name: Vec<(String, Vec<String>)>,
     pub along: usize,
     pub companions: usize,
     pub undated: usize,
@@ -107,9 +111,19 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
         list.detail = goes.chain(stays).collect();
         let tips =
             (plan.blocked.iter()).map(|(n, _)| tr!("sortphotos-blocked-tip", name = n.clone()));
-        list.tips = (plan.folders.iter().map(|_| String::new()))
-            .chain(tips)
-            .collect();
+        let named = |folder: &String| {
+            let (_, names) = plan.by_name.iter().find(|(f, _)| f == folder)?;
+            let shown = names[..names.len().min(TIP_NAMES)].join(", ");
+            let more = (names.len() - names.len().min(TIP_NAMES)) as i64;
+            let line = tr!("sortphotos-by-name-tip", names = shown, more = more);
+            Some(format!("{folder}\n{line}"))
+        };
+        list.tips = (plan
+            .folders
+            .iter()
+            .map(|(f, _)| named(f).unwrap_or_default()))
+        .chain(tips)
+        .collect();
         list.greyed = (0..list.items.len())
             .map(|i| i >= plan.folders.len())
             .collect();
@@ -119,6 +133,10 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
     let mut notes = Vec::new();
     if plan.along > 0 {
         notes.push(tr!("sortphotos-go-along", count = plan.along as i64));
+    }
+    let by_name: usize = plan.by_name.iter().map(|(_, names)| names.len()).sum();
+    if by_name > 0 {
+        notes.push(tr!("sortphotos-by-name", count = by_name as i64));
     }
     if plan.undated > 0 {
         notes.push(tr!("sortphotos-undated", count = plan.undated as i64));
@@ -148,6 +166,12 @@ mod tests {
         Plan {
             folders: vec![("2023".into(), 1), ("2024".into(), 128)],
             blocked: vec![("2022".into(), 12)],
+            by_name: vec![(
+                "2024".into(),
+                (1..=12)
+                    .map(|n| format!("IMG-20240101-WA{n:04}.jpg"))
+                    .collect(),
+            )],
             along: 256,
             companions: 4,
             undated: 3,
@@ -175,6 +199,29 @@ mod tests {
     }
 
     #[test]
+    fn a_folders_tip_names_the_photos_whose_name_gave_the_date() {
+        let mut f = form(false, true);
+        let names: Vec<String> = (1..=12).map(|n| n.to_string()).collect();
+        let tip = |f: &mut Form, names: &[String]| {
+            let folder = || "2024".to_string();
+            let plan = Plan {
+                folders: vec![(folder(), 12), ("2025".into(), 1)],
+                by_name: vec![(folder(), names.to_vec())],
+                ..Plan::default()
+            };
+            set_plan(f, &plan);
+            let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
+                panic!("the list");
+            };
+            assert_eq!(list.tips[1], "");
+            list.tips[0].clone()
+        };
+        assert_eq!(tip(&mut f, &names[..2]), "2024\nDate from the name: 1, 2");
+        let all = "2024\nDate from the name: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more";
+        assert_eq!(tip(&mut f, &names), all);
+    }
+
+    #[test]
     fn a_folder_without_photos_says_so_and_the_notes_leave_no_gap() {
         let mut f = form(false, true);
         let notes = |f: &Form| {
@@ -184,7 +231,10 @@ mod tests {
             })
         };
         set_plan(&mut f, &Plan::default());
-        assert_eq!(notes(&f), ["This folder holds no photos.", "", "", ""]);
+        assert_eq!(
+            notes(&f),
+            ["This folder holds no photos or films.", "", "", "", ""]
+        );
         let one = Plan {
             folders: vec![("2024".into(), 1)],
             companions: 1,

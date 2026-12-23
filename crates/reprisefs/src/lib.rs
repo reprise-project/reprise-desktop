@@ -65,6 +65,7 @@ pub mod mediacache;
 pub mod meta;
 pub mod mimetree;
 pub mod multicall;
+mod namedate;
 pub mod names;
 pub mod netshare;
 pub mod netspeed;

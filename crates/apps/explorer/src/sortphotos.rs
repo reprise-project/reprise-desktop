@@ -60,6 +60,7 @@ impl SortPhotos {
             blocked: plan.blocked.into_iter().collect(),
             along: plan.along,
             companions: plan.companions,
+            by_name: plan.by_name.into_iter().collect(),
             undated: plan.undated,
             placed: plan.placed,
         };
@@ -75,10 +76,15 @@ pub(crate) enum Photos {
     In(PathBuf),
 }
 
-/// The pictures right in `dir`, by name, and what it holds but folders. Links and hidden files are
-/// no pictures.
-fn list(dir: &Path, globs: &MimeDb) -> io::Result<(Vec<PathBuf>, Beside)> {
-    let (mut pictures, mut beside) = (Vec::new(), Beside::default());
+/// Whether files of type `mime` are photos or films, which have a date.
+pub(crate) fn has_date(mime: &str) -> bool {
+    mime.starts_with("image/") || reprisefs::media::is_video(mime)
+}
+
+/// The pictures and the films right in `dir`, and what it holds but folders. Links and hidden files
+/// are none of them.
+fn list(dir: &Path, globs: &MimeDb) -> io::Result<([Vec<PathBuf>; 2], Beside)> {
+    let ([mut pictures, mut films], mut beside) = (<[Vec<_>; 2]>::default(), Beside::default());
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let kind = e.file_type()?;
@@ -87,18 +93,19 @@ fn list(dir: &Path, globs: &MimeDb) -> io::Result<(Vec<PathBuf>, Beside)> {
         }
         let name = e.file_name();
         let shown = name.to_string_lossy();
-        let picture = !shown.starts_with('.')
-            && (globs.mime_of_name(&shown)).is_some_and(|m| m.starts_with("image/"));
-        if picture && kind.is_file() {
-            pictures.push(e.path());
+        let mime = (globs.mime_of_name(&shown))
+            .filter(|m| has_date(m) && !shown.starts_with('.') && kind.is_file());
+        match mime {
+            Some(mime) if mime.starts_with("image/") => pictures.push(e.path()),
+            Some(_) => films.push(e.path()),
+            None => {}
         }
         if !kind.is_file() {
             beside.links.insert(name.clone());
         }
         beside.files.push(name);
     }
-    pictures.sort();
-    Ok((pictures, beside))
+    Ok(([pictures, films], beside))
 }
 
 /// [`named_read`], waiting up to its deadline for a place while the window's other reads (its
@@ -123,7 +130,7 @@ fn read_in_turn<T: Send + 'static>(
 pub(crate) fn dates(paths: Vec<PathBuf>, stop: &Arc<AtomicBool>) -> Option<io::Result<Vec<Photo>>> {
     bydate::read_all(paths, stop, |path| {
         let at = path.to_path_buf();
-        read_in_turn(path, move || Ok(bydate::taken(&at)))
+        read_in_turn(path, move || Ok(bydate::date(&at)))
     })
 }
 
@@ -175,8 +182,9 @@ fn live(
     Some(Ok(live))
 }
 
-/// [`list`], with the films of Live Photos told from longer ones. Only films with one of the names
-/// `of` are looked at, or all. Each read has a deadline of its own. None once `stop` is set.
+/// The photos right in `dir` by name, films among them but those of Live Photos, and what is beside
+/// them. Only films with one of the names `of` are looked at, or all. Each read has a deadline of
+/// its own. None once `stop` is set.
 fn listed(
     dir: &Path,
     of: Option<&HashSet<OsString>>,
@@ -185,7 +193,7 @@ fn listed(
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<PathBuf>, Beside)>> {
     let (at, globs) = (dir.to_path_buf(), globs.clone());
-    let (pictures, mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
+    let ([mut pictures, films], mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
         Ok(listed) => listed,
         Err(e) => return Some(Err(e)),
     };
@@ -203,6 +211,12 @@ fn listed(
         Ok(live) => live,
         Err(e) => return Some(Err(e)),
     };
+    let own = |f: &PathBuf| {
+        f.file_name()
+            .is_some_and(|name| !beside.live.contains(name))
+    };
+    pictures.extend(films.into_iter().filter(own));
+    pictures.sort();
     Some(Ok((pictures, beside)))
 }
 
@@ -473,9 +487,14 @@ impl Explorer {
     }
 }
 
-/// Whether `it` is a picture file of `dir` that a sort moves: a link stays, as it holds no photo.
+/// Whether `it` is a picture or film of `dir` that a sort moves: a link stays, as it holds no photo.
 fn sorts(it: &reprisefs::listing::Item, dir: &Path) -> bool {
-    it.is_image() && !it.is_link && it.shortcut.is_none() && it.path.parent() == Some(dir)
+    dated(it) && !it.is_link && it.shortcut.is_none() && it.path.parent() == Some(dir)
+}
+
+/// Whether `it` is a photo or film, whose date is read.
+pub(crate) fn dated(it: &reprisefs::listing::Item) -> bool {
+    !it.is_dir && it.mime.as_deref().is_some_and(has_date)
 }
 
 #[cfg(test)]
@@ -595,14 +614,14 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
-        assert_eq!(shown(&ex).unwrap(), ["2023: 1 photo", "2024: 2 photos"]);
+        assert_eq!(shown(&ex).unwrap(), ["2023: 1 file", "2024: 2 files"]);
         if let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() {
             s.form = sortbox::form(true, true);
         }
         ex.dialog_outcome(form::Event::Changed(sortbox::MONTH), &mut ctx);
         assert_eq!(
             shown(&ex).unwrap(),
-            ["2023-01: 1 photo", "2024-07: 1 photo", "2024-12: 1 photo"]
+            ["2023-01: 1 file", "2024-07: 1 file", "2024-12: 1 file"]
         );
         assert_eq!(listed(t.path()), BEFORE, "nothing moves before Sort");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
@@ -697,7 +716,7 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
-        assert_eq!(shown(&ex).unwrap(), ["2024: 2 photos"], "the picked ones");
+        assert_eq!(shown(&ex).unwrap(), ["2024: 2 files"], "the picked ones");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             matches!(ex.dialog(), Some(Dialog::Replace(_)))
@@ -740,10 +759,10 @@ pub(crate) mod tests {
                 sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
             )
         };
-        let all = vec!["2023: 1 photo".to_string(), "2024: 2 photos".to_string()];
+        let all = vec!["2023: 1 file".to_string(), "2024: 2 files".to_string()];
         let (view, tree) = (crate::Focus::View, crate::Focus::Tree);
         let mixed = ["b.jpg", "link.jpg", "notes.txt"];
-        assert_eq!(sorted(&mixed, view), (true, vec!["2024: 1 photo".into()]));
+        assert_eq!(sorted(&mixed, view), (true, vec!["2024: 1 file".into()]));
         assert_eq!(sorted(&mixed, tree).1, all, "the tree has the keyboard");
         assert_eq!(
             sorted(&["link.jpg", "notes.txt"], view),
@@ -765,11 +784,11 @@ pub(crate) mod tests {
         assert!(ex.offers_sort_photos() && ex.offers_sort_photos_here());
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotos, &mut ctx),
-            ["2022: 1 photo"]
+            ["2022: 1 file"]
         );
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
-            ["2023: 1 photo", "2024: 2 photos"]
+            ["2023: 1 file", "2024: 2 files"]
         );
     }
 
@@ -804,7 +823,7 @@ pub(crate) mod tests {
         assert!(ex.offers_sort_photos());
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotos, &mut ctx),
-            ["2023: 1 photo", "2024: 1 photo"]
+            ["2023: 1 file", "2024: 1 file"]
         );
     }
 
@@ -851,7 +870,7 @@ pub(crate) mod tests {
         });
         assert_eq!(
             shown(&ex).unwrap(),
-            ["2023: 1 photo", "2024: 2 stay, name in use"]
+            ["2023: 2 files", "2024: 2 stay, name in use"]
         );
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
@@ -1178,6 +1197,35 @@ pub(crate) mod tests {
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(t.path()), before);
+    }
+
+    #[test]
+    fn a_film_and_a_photo_named_by_a_date_sort_and_the_dialog_says_whose_name_gave_it() {
+        let mut ctx = test_ctx();
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        std::fs::write(at("a.jpg"), photo("2023:07:15 20:05:00")).unwrap();
+        std::fs::write(at("clip.mp4"), film(1_600_000_000, 300)).unwrap();
+        std::fs::write(at("IMG-20230501-WA0001.jpg"), "").unwrap();
+        let mut ex = opened(t.path(), &mut ctx);
+        ex.globs = Arc::new(MimeDb::parse(["50:image/jpeg:*.jpg\n50:video/mp4:*.mp4\n"]));
+        ex.run(Command::SortPhotosHere, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            shown(ex).is_some_and(|r| !r.is_empty())
+        });
+        assert_eq!(shown(&ex).unwrap(), ["2020: 1 file", "2023: 2 files"]);
+        let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
+            unreachable!()
+        };
+        let list = s.form.items.iter().find(|i| i.id == sortbox::FOLDERS);
+        let Some(Control::ListBox { list, .. }) = list.map(|i| &i.control) else {
+            unreachable!()
+        };
+        let tip = "2023\nDate from the name: IMG-20230501-WA0001.jpg";
+        assert_eq!(list.tips, ["", tip]);
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some() && !ex.busy());
+        assert_eq!(listed(t.path()), ["2020", "2023"]);
     }
 
     #[test]

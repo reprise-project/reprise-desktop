@@ -3,8 +3,7 @@
 //! A photo and the files that go along with it ([`crate::bydate`]) keep one name: [`together`]
 //! lists them behind it, picked or not, and [`plan`] gives them its new name.
 
-use crate::bydate::{self, Beside, Part};
-use crate::orient::Taken;
+use crate::bydate::{self, Beside, Date, Part};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -22,7 +21,7 @@ pub enum Scheme {
     Number { base: String },
     /// The date each item was taken ([`crate::bydate::stem`]), in the items' order. An item without
     /// one keeps its name.
-    Taken(Vec<Option<Taken>>),
+    Taken(Vec<Option<Date>>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,9 +243,8 @@ pub fn plan(
         })
         .collect();
     let folders: Vec<Option<&Path>> = items.iter().map(|(p, _)| p.parent()).collect();
-    // Without its extension a file says nothing of the photo it goes along with.
     let photos: Vec<Option<usize>> = (0..items.len())
-        .map(|i| keep_ext.then(|| photo_of(i, with, &olds, &split)).flatten())
+        .map(|i| photo_of(i, with, &olds, &split))
         .collect();
     let dated = match &opts.scheme {
         Scheme::Taken(taken) => dated(&folders, &olds, &split, &photos, taken, others),
@@ -342,7 +340,7 @@ fn dated(
     olds: &[String],
     split: &[(&str, &str)],
     photos: &[Option<usize>],
-    taken: &[Option<Taken>],
+    taken: &[Option<Date>],
     others: &[&Path],
 ) -> Vec<String> {
     let want: Vec<Option<String>> = (0..split.len())
@@ -554,6 +552,7 @@ fn folded_prefix(s: &str, needle: &[char]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::orient::Taken;
 
     fn replace(find: &str, with: &str, ignore_case: bool, keep_ext: bool) -> Options {
         Options {
@@ -574,13 +573,9 @@ mod tests {
     }
 
     fn taken(times: &[Option<(i32, i32)>], keep_ext: bool) -> Options {
-        let of = |(hour, minute)| Taken {
-            year: 2024,
-            month: 7,
-            day: 5,
-            hour,
-            minute,
-            second: 0,
+        let of = |(hour, minute)| Date {
+            at: Taken::real([2024, 7, 5], [hour, minute, 0]).unwrap(),
+            said: bydate::Said::InFile,
         };
         Options {
             scheme: Scheme::Taken(times.iter().map(|t| t.map(of)).collect()),
@@ -715,8 +710,8 @@ mod tests {
             "c.xmp",
         ];
         let pictures = ["a.jpg", "a.nef", "b.jpg", "c.nef"];
-        let rows = |picked: &[&str], keep_ext| {
-            let opts = |_: &[(PathBuf, bool)]| number("P", keep_ext);
+        let rows = |picked: &[&str]| {
+            let opts = |_: &[(PathBuf, bool)]| number("P", true);
             renamed(picked, &pictures, &files, opts, |_| false)
         };
         let want = [
@@ -731,9 +726,24 @@ mod tests {
             ("c.xmp", "P (4).xmp"),
         ];
         let all = ["b.jpg", "a.nef", "a.txt", "a.jpg", "a.nef.xmp", "c.xmp"];
-        assert_eq!(pairs(&rows(&all, true)), want);
-        assert!(rows(&all, true).iter().all(|r| r.2.is_none()));
-        assert_eq!(rows(&["b.jpg", "a.jpg"], false)[2].1, "P (3)");
+        assert_eq!(pairs(&rows(&all)), want);
+        assert!(rows(&all).iter().all(|r| r.2.is_none()));
+        let opts = |_: &[(PathBuf, bool)]| number("P", true);
+        let (pictures, files) = (["e.mov", "e.nef"], ["e.mov", "e.nef", "e.nef.xmp"]);
+        let mut beside = folder(&pictures, &files);
+        beside.beside.live.clear();
+        let picked = files.map(|n| (Path::new("/p").join(n), false));
+        let items = together(&picked, &[beside], |_| false);
+        assert_eq!(
+            items.with,
+            [None, None, Some(1)],
+            "a long film leads itself"
+        );
+        let named: Vec<_> = (items.items.iter())
+            .map(|(p, d)| (p.as_path(), *d))
+            .collect();
+        let long = plan(&named, &items.with, &[], &opts(&items.items));
+        assert_eq!(news(&long), ["P (1).mov", "P (2).nef", "P (2).nef.xmp"]);
     }
 
     #[test]

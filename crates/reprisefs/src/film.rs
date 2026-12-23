@@ -15,8 +15,12 @@ const CREATED: &[u8] = b"com.apple.quicktime.creationdate";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Film {
-    /// By the camera's clock where the film gives it, else in the computer's time zone.
+    /// By an iPhone's own clock.
+    pub created: Option<Taken>,
+    /// In the computer's time zone, as the film gives it in UTC. Some cameras write their own time
+    /// there.
     pub taken: Option<Taken>,
+    /// Rounded up; 0 for a film written in parts, which leaves its length out.
     pub seconds: Option<u64>,
 }
 
@@ -34,10 +38,9 @@ fn film(file: &(impl Source + ?Sized)) -> Option<Film> {
         match &kind {
             b"mvhd" => {
                 let (taken, seconds) = head(file, &body).unzip();
-                out.seconds = seconds.flatten();
-                out.taken = out.taken.or(taken.flatten());
+                (out.taken, out.seconds) = (taken.flatten(), seconds.flatten());
             }
-            b"meta" => out.taken = created(file, body).or(out.taken),
+            b"meta" => out.created = created(file, body),
             _ => {}
         }
     }
@@ -94,7 +97,7 @@ fn created(file: &(impl Source + ?Sized), body: Range<u64>) -> Option<Taken> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn boxed(kind: &[u8], body: &[u8]) -> Vec<u8> {
@@ -145,11 +148,13 @@ mod tests {
         let secs = 1_721_073_900;
         let said = of(&sample(secs, 3, None));
         assert_eq!((said.taken, said.seconds), (Some(at(secs)), Some(3)));
+        assert_eq!(said.created, None);
         let said = of(&sample(secs, 90, Some("2024-07-16T01:05:00+0300")));
         assert_eq!(said.seconds, Some(90));
-        assert_eq!(said.taken, Taken::real([2024, 7, 16], [1, 5, 0]));
+        assert_eq!(said.taken, Some(at(secs)));
+        assert_eq!(said.created, Taken::real([2024, 7, 16], [1, 5, 0]));
         let said = of(&sample(secs, 90, Some("2024-13-16T01:05:00+0300")));
-        assert_eq!(said.taken, Some(at(secs)), "no real date");
+        assert_eq!(said.created, None, "no real date");
         assert_eq!(of(&sample(-TO_UNIX, 1, None)).taken, None, "left at zero");
         assert_eq!(
             of(&sample(253_402_300_800 - TO_UNIX, 1, None)).seconds,
