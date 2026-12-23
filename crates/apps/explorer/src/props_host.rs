@@ -143,8 +143,11 @@ impl Explorer {
             return;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        let mime = name.and_then(|n| self.globs.mime_of_name(&n));
-        let app = mime.and_then(|m| self.defaults.default_app(&m, &self.app_index));
+        let app = match name.and_then(|n| self.globs.mime_of_name(&n)) {
+            Some(mime) => self.defaults.default_app(&mime, &self.app_index),
+            None => (reprisefs::apps::ending_type(&path))
+                .and_then(|kept| self.defaults.own_default_app(&kept, &self.app_index)),
+        };
         let Some(app) = app.map(|i| self.app_index[i].clone()) else {
             return;
         };

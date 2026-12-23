@@ -706,8 +706,8 @@ openwith-origin-snap = Snap
 openwith-origin-flatpak = Flatpak
 openwith-origin-appimage = AppImage
 openwith-group = &Programs
-# $target is what is being opened: link (a web address), file, or untyped, a file whose kind neither its
-# name nor its contents tell: the box beside this text is greyed.
+# $target is what is being opened: link (a web address), file, or untyped, a file whose name has no
+# known type and no ending a program can be kept for: the box beside this text is greyed.
 openwith-always = { $target ->
         [link] &Always use the selected program to open this kind of link
         [untyped] The name has no ending a program can be kept for
