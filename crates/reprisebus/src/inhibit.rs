@@ -19,7 +19,7 @@ const SESSION: &str = "org.freedesktop.portal.Session";
 const FLAG_LOGOUT: u32 = 1;
 /// A monitor's `session-state` while the session is about to end.
 const SESSION_QUERY_END: u32 = 2;
-/// How often a query-end hold asks its reason again while the session end waits on it.
+/// How often the reason is asked again while the session end is still asking.
 const RECHECK: Duration = Duration::from_secs(1);
 /// How long an Inhibit's Response is waited for.
 const ANSWER: Duration = Duration::from_secs(25);
@@ -180,9 +180,9 @@ fn close(conn: &Connection, handle: &OwnedObjectPath) -> zbus::Result<()> {
 }
 
 /// Answer a session end's query-end through an Inhibit monitor, on a thread of its own: when the
-/// session starts to end, hold off log off for `reason()` if it gives one, then answer; let go
-/// once `reason()` gives none ([`RECHECK`]) or the session runs on. `reason` runs on that thread,
-/// so it reads what it needs itself.
+/// session starts to end, hold off log off for `reason()` if it gives one, then answer; follow it
+/// ([`RECHECK`]) while the session end goes on asking, and let go once it closes the programs or
+/// is called off. `reason` runs on that thread, so it reads what it needs itself.
 pub fn on_query_end(reason: impl Fn() -> Option<String> + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("query-end".into())
@@ -306,16 +306,16 @@ fn monitor(
         Ok::<_, portal::Error>(states)
     })?;
     let mut states = states;
-    let mut hold = Hold { conn, handle: None };
+    let mut hold = Hold { conn, held: None };
     let mut ending = false;
     // Kept across signals, so a stream of them does not put the recheck off.
     let mut recheck = std::time::Instant::now();
     loop {
         let next = crate::wait(futures_lite::future::or(
             futures_lite::future::or(async { Next::State(states.next().await) }, async {
-                match hold.handle {
-                    Some(_) => async_io::Timer::at(recheck).await,
-                    None => std::future::pending().await,
+                match ending {
+                    true => async_io::Timer::at(recheck).await,
+                    false => std::future::pending().await,
                 };
                 Next::Recheck
             }),
@@ -336,9 +336,7 @@ fn monitor(
             }
             Next::Recheck => {
                 recheck = std::time::Instant::now() + RECHECK;
-                if reason().is_none() {
-                    hold.release();
-                }
+                hold.follow(reason());
                 continue;
             }
         };
@@ -356,15 +354,11 @@ fn monitor(
         let now = (state.get("session-state"))
             .and_then(|v| u32::try_from(v.try_clone().ok()?).ok())
             == Some(SESSION_QUERY_END);
-        if now
-            && !ending
-            && let Some(why) = reason()
-        {
-            hold.take(&why);
-            recheck = std::time::Instant::now() + RECHECK;
-        }
         if !now {
-            hold.release();
+            hold.follow(None);
+        } else if !ending {
+            hold.follow(reason());
+            recheck = std::time::Instant::now() + RECHECK;
         }
         ending = now;
         if now {
@@ -386,28 +380,35 @@ fn monitor(
 /// A query-end hold, let go when dropped, so no way out of [`monitor`] leaves it held.
 struct Hold<'a> {
     conn: &'a Connection,
-    handle: Option<OwnedObjectPath>,
+    held: Option<(String, OwnedObjectPath)>,
 }
 
 impl Hold<'_> {
-    fn take(&mut self, why: &str) {
-        self.release();
-        match inhibit(self.conn, why) {
-            Ok(h) => self.handle = Some(h),
-            Err(e) => log::info!("query-end monitor: hold {why:?}: {e}"),
+    /// Hold for `why`, or let go with None. The hold for a new reason is taken before the old one
+    /// goes, so the session end never finds the program without one.
+    fn follow(&mut self, why: Option<String>) {
+        if why.as_ref() == self.held.as_ref().map(|(w, _)| w) {
+            return;
         }
-    }
-
-    fn release(&mut self) {
-        if let Some(h) = self.handle.take() {
-            close(self.conn, &h).unwrap_or_else(|e| log::info!("query-end monitor: let go: {e}"));
+        let new = match why {
+            None => None,
+            Some(why) => match inhibit(self.conn, &why) {
+                Ok(h) => Some((why, h)),
+                Err(e) => {
+                    log::info!("query-end monitor: hold {why:?}: {e}");
+                    return;
+                }
+            },
+        };
+        if let Some((_, old)) = std::mem::replace(&mut self.held, new) {
+            close(self.conn, &old).unwrap_or_else(|e| log::info!("query-end monitor: let go: {e}"));
         }
     }
 }
 
 impl Drop for Hold<'_> {
     fn drop(&mut self) {
-        self.release();
+        self.follow(None);
     }
 }
 
@@ -637,19 +638,16 @@ mod tests {
     }
 
     #[test]
-    fn a_query_end_hold_comes_before_the_answer_and_goes_once_idle_or_running_again() {
-        use std::sync::atomic::{AtomicBool, Ordering};
+    fn a_query_end_hold_comes_before_the_answer_and_follows_the_reason_while_the_end_asks() {
         if bus().is_none() {
             return;
         }
         let (heard, handles) = (Heard::default(), Handles::default());
         let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
-        let busy = Arc::new(AtomicBool::new(true));
-        let reason = busy.clone();
+        let why = Arc::new(Mutex::new(Some("Running")));
+        let reason = why.clone();
         std::thread::spawn(move || {
-            follow_query_end(&client, || {
-                reason.load(Ordering::SeqCst).then(|| "Running".into())
-            })
+            follow_query_end(&client, || lock(&reason).map(String::from));
         });
         says(&heard, &["monitor"]);
         let session = lock(&handles)[0].clone();
@@ -671,18 +669,23 @@ mod tests {
         state(1);
         state(SESSION_QUERY_END);
         says(&heard, &held);
-        busy.store(false, Ordering::SeqCst);
-        says(&heard, &[&held[..], &["close 0"]].concat());
+        *lock(&why) = None;
+        let mut all = held.to_vec();
+        let mut then = |more: &[&'static str]| {
+            all.extend(more);
+            says(&heard, &all);
+        };
+        then(&["close 0"]);
+        *lock(&why) = Some("Burning");
+        then(&["inhibit \"\" 1 Burning"]);
+        *lock(&why) = Some("Copying");
+        then(&["inhibit \"\" 1 Copying", "close 1"]);
         state(1);
-        busy.store(true, Ordering::SeqCst);
+        then(&["close 2"]);
         state(SESSION_QUERY_END);
-        let again = ["inhibit \"\" 1 Running", "answered"];
-        says(&heard, &[&held[..], &["close 0"], &again].concat());
+        then(&["inhibit \"\" 1 Copying", "answered"]);
         state(1);
-        says(
-            &heard,
-            &[&held[..], &["close 0"], &again, &["close 1"]].concat(),
-        );
+        then(&["close 3"]);
     }
 
     #[test]

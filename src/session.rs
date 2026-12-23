@@ -1048,6 +1048,8 @@ pub struct Session {
     /// `end` already kept this session, so the loop's own `end` at shutdown
     /// must not take the emptied screen over it.
     pub kept: bool,
+    /// The apps a cancelled end closed and is still to start again ([`bring_back`]).
+    pub returning: Vec<String>,
     /// The state file's `screen_locked` at start.
     pub was_locked: bool,
     /// The state file's `session_restoring` at start: the last restore never finished.
@@ -1415,6 +1417,46 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
         log::warn!("session: the last restore never finished; starting none of its apps");
         return;
     }
+    start_missing(state, autostarted, |_| true);
+}
+
+/// Start again the apps a cancelled session end closed, each window of the kept list that is no
+/// longer open in its place, and go on saving. An end that began meanwhile keeps that list.
+pub(crate) fn bring_back(state: &mut State) {
+    if state.ending.is_some() || state.powering.went_on {
+        return;
+    }
+    let apps = std::mem::take(&mut state.session.returning);
+    if apps.is_empty() {
+        return;
+    }
+    log::info!("session: bringing back {apps:?}");
+    if state.config.session.restore {
+        let closed = |app: &str| {
+            let of = |w: &&crate::window::Window| w.mapped && w.placeable() && w.app() == app;
+            apps.iter().any(|a| a == app) && !state.windows.iter().any(|w| of(&w))
+        };
+        // A group some of whose windows are still open would count those as missing and start
+        // their apps once more.
+        let s = &state.session;
+        let tabs = (s.tabs.iter()).filter(|t| t.apps.iter().all(|a| closed(a)));
+        let snaps = (s.snaps.iter()).filter(|g| g.members.iter().all(|m| closed(&m.app)));
+        let (tabs, snaps) = (tabs.cloned().collect(), snaps.cloned().collect());
+        let s = &mut state.session;
+        let saved = (
+            std::mem::replace(&mut s.tabs, tabs),
+            std::mem::replace(&mut s.snaps, snaps),
+        );
+        start_missing(state, &[], |app| apps.iter().any(|a| a == app));
+        (state.session.tabs, state.session.snaps) = saved;
+    }
+    state.session.kept = false;
+    state.session.owe();
+}
+
+/// Start the saved apps `which` names that `autostarted` did not start, less their windows
+/// already open, and wait for their windows.
+fn start_missing(state: &mut State, autostarted: &[Entry], which: impl Fn(&str) -> bool) {
     let open: Vec<(String, Option<String>)> = (state.windows.iter())
         .filter(|w| w.mapped && w.placeable())
         .map(|w| (w.app(), w.reopen.clone()))
@@ -1426,6 +1468,7 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
         autostarted,
     )
     .into_iter()
+    .filter(|(s, _)| which(&s.app_id))
     .filter_map(|(s, e)| Some((without_open(s, &open)?, e)))
     .collect();
     if !start.is_empty() {

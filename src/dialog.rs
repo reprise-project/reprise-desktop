@@ -136,6 +136,33 @@ pub enum Placement {
     ByStart,
     /// Centred on a window's frame ([`over_owner`]), on the output under the frame's centre.
     Over(Rect),
+    /// Centred on the usable area, or beside a window's box where that would cover it
+    /// ([`clear_of`]), on the output under the box's centre.
+    ClearOf(Rect),
+}
+
+/// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else below,
+/// above, right or left of it, else where it covers the least.
+pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
+    const GAP: i32 = 12;
+    let across = other.x + (other.width - size.0) / 2;
+    let down = other.y + (other.height - size.1) / 2;
+    let places = [
+        (
+            area.x + (area.width - size.0) / 2,
+            area.y + (area.height - size.1) / 2,
+        ),
+        (across, other.bottom() + GAP),
+        (across, other.y - GAP - size.1),
+        (other.right() + GAP, down),
+        (other.x - GAP - size.0, down),
+    ];
+    let covered = |&(x, y): &(i32, i32)| {
+        let c = Rect::new(x, y, size.0, size.1).intersect(&other);
+        i64::from(c.width.max(0)) * i64::from(c.height.max(0))
+    };
+    let kept = places.map(|p| crate::window::keep_inside(p, size, area));
+    kept.into_iter().min_by_key(covered).unwrap_or(places[0])
 }
 
 /// Top-left of a dialog `size` in the corner of `area` nearest the Start button of a bar along
