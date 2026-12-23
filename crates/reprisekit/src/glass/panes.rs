@@ -64,7 +64,7 @@ fn details_dark(c: &mut Canvas, r: Rect, d: i32) {
 fn details(c: &mut Canvas, r: Rect, d: i32, [line, shade, face]: [Color; 3]) {
     let dev = r.scaled(c.scale());
     let (line, shade, face) = (premul(line, 255), premul(shade, 255), premul(face, 255));
-    c.compose_device(dev, |_, y| {
+    c.compose_rows(dev, |y| {
         let t = centre(y - dev.y, d);
         pack(match t < 0.5 {
             true => line,
@@ -91,5 +91,5 @@ fn rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
     let dev = r.scaled(c.scale());
     let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
     let ink = pack(premul(ink, 255));
-    c.compose_device(row, |_, _| ink);
+    c.compose_rows(row, |_| ink);
 }

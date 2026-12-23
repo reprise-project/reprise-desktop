@@ -116,6 +116,24 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::compose_device`] in colours that change only down `to`: asks `px(y)` once a row.
+    pub fn compose_rows(&mut self, to: Rect, px: impl Fn(i32) -> u32) {
+        let to = to.intersect(&self.area().scaled(self.scale));
+        if to.is_empty() {
+            return;
+        }
+        let dw = self.device_size().0 as usize;
+        for y in to.y..to.bottom() {
+            let row = y as usize * dw;
+            let row = &mut self.pixels[row + to.x as usize..row + to.right() as usize];
+            match px(y) {
+                s if s >> 24 == 0xFF => row.fill(s),
+                s if s >> 24 == 0 => {}
+                s => row.iter_mut().for_each(|d| *d = opaque_over(s, *d)),
+            }
+        }
+    }
+
     /// Compose `src` over this canvas at logical (x, y) inside `clip`:
     /// `blend(source, dest)` per device pixel with non-zero source alpha. A
     /// source at another scale is point-sampled.
