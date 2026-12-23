@@ -485,13 +485,37 @@ pub(crate) fn open_failed_text(path: &Path, e: &std::io::Error) -> String {
     }
 }
 
-/// Where `emergency` leaves unsaved text: `$XDG_STATE_HOME/reprise/notepad`.
+/// Where unsaved text is kept: `$XDG_STATE_HOME/reprise/notepad`.
 pub(crate) fn recovery_dir() -> Option<PathBuf> {
     reprisefs::recovery::dir("notepad")
 }
 
-/// Write `lines` to `recovery-<pid>-<stem>.txt` in `dir`, made 0700 if missing, in `format`
-/// unless that is CP1252: then in UTF-8, which holds whatever was typed.
+/// Keeps `text`, its lines broken by `\n`, in the recovery file `held` claims or in a new one in
+/// `dir` for `stem` ([`reprisefs::recovery::keep`]).
+pub(crate) fn keep_recovery(
+    dir: &Path,
+    stem: &str,
+    text: &str,
+    format: Format,
+    held: Option<&reprisefs::recovery::Claim>,
+) -> std::io::Result<reprisefs::recovery::Claim> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let bytes = recovery_bytes(&lines, format)?;
+    reprisefs::recovery::keep(dir, std::process::id(), stem, "txt", &bytes, held)
+}
+
+/// `lines` in `format`, or in UTF-8 for a code page: UTF-8 holds whatever was typed, and nothing
+/// in the file would say which code page it is in.
+fn recovery_bytes(lines: &[impl AsRef<str>], format: Format) -> std::io::Result<Vec<u8>> {
+    let format = match format.encoding.code_page() {
+        Some(_) => format.utf8(),
+        None => format,
+    };
+    encode(lines, format).ok_or_else(|| unheld(format))
+}
+
+/// Writes `lines` to `recovery-<pid>-<stem>.txt` in `dir`, as an ended Notepad left them.
+#[cfg(test)]
 pub(crate) fn write_recovery(
     dir: &Path,
     pid: u32,
@@ -499,11 +523,7 @@ pub(crate) fn write_recovery(
     lines: &[impl AsRef<str>],
     format: Format,
 ) -> std::io::Result<PathBuf> {
-    let format = match format.encoding {
-        Encoding::Cp1252 => format.utf8(),
-        _ => format,
-    };
-    let bytes = encode(lines, format).ok_or_else(|| unheld(format))?;
+    let bytes = recovery_bytes(lines, format)?;
     reprisefs::recovery::write(dir, pid, stem, "txt", &bytes)
 }
 
@@ -711,10 +731,16 @@ mod tests {
     }
 
     #[test]
-    fn a_cp1252_document_is_kept_for_recovery_in_utf8() {
+    fn a_document_in_a_code_page_is_kept_for_recovery_in_utf8() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let cp1252 = Format::default().with_encoding_row(4);
-        let kept = write_recovery(tmp.path(), 1, "a", &["\u{151}"], cp1252).expect("write");
-        assert_eq!(std::fs::read(kept).expect("read"), "\u{151}".as_bytes());
+        for encoding in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
+            let format = Format {
+                encoding,
+                ..Format::default()
+            };
+            let text = "\u{151}\u{65e5}";
+            let kept = keep_recovery(tmp.path(), "a", text, format, None).expect("write");
+            assert_eq!(std::fs::read(kept.path()).expect("read"), text.as_bytes());
+        }
     }
 }

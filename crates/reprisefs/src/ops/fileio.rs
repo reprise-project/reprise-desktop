@@ -17,12 +17,17 @@ pub fn read_regular_nofollow(path: &Path, max: u64) -> io::Result<Vec<u8>> {
 
 /// [`open_regular`] of `path` itself, never through a link.
 pub fn open_regular_nofollow(path: &Path) -> io::Result<std::fs::File> {
+    open_regular_nofollow_as(path, false)
+}
+
+/// [`open_regular_nofollow`], for writing too with `write`.
+pub(crate) fn open_regular_nofollow_as(path: &Path, write: bool) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let held = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
         .open(path)?;
-    reopen_held(held.into())
+    reopen_held_as(held.into(), write)
 }
 
 /// The regular file at `path` (links followed, except below the document portal's root:

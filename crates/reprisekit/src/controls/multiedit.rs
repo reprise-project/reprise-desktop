@@ -388,6 +388,11 @@ impl MultiEdit {
         &self.lines
     }
 
+    /// How many changes were made to the text since [`MultiEdit::new`], undos and redos included.
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
     /// Where the caret is; the selection runs from here to the anchor.
     pub fn caret(&self) -> Pos {
         self.caret

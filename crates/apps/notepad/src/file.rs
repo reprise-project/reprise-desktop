@@ -408,72 +408,6 @@ impl Notepad {
         self.show_document(text, format, None, None);
     }
 
-    /// Leaves unsaved text in the recovery dir, in place of the recovery file it was opened from.
-    /// Empty text leaves no file, and removes the one it was opened from.
-    pub(crate) fn rescue(&mut self) {
-        self.rescue_within(repriseapp::rescue_wait());
-    }
-
-    /// [`Notepad::rescue`] written on a thread of its own, so no job held on `home` stands before
-    /// it, waiting up to `wait`.
-    pub(crate) fn rescue_within(&mut self, wait: std::time::Duration) {
-        // A file shown a page at a time is all on disk already.
-        let held = self.dirty() && self.paged.is_none();
-        let Some(dir) = self.rescue_dir.as_deref().filter(|_| held) else {
-            return;
-        };
-        if let [line] = self.edit.lines()
-            && line.is_empty()
-        {
-            self.forget_rescued();
-            return;
-        }
-        let stem = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_stem())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| tr!("untitled"));
-        let (dir, lines, format) = (dir.to_path_buf(), self.edit.lines().to_vec(), self.format);
-        let at = dir.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        #[cfg(test)]
-        let gate = self.rescue_gate.take();
-        let write = move || {
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv();
-            }
-            let _ = tx.send(write_recovery(
-                &at,
-                std::process::id(),
-                &stem,
-                &lines,
-                format,
-            ));
-        };
-        let spawned = std::thread::Builder::new()
-            .name("notepad-rescue".into())
-            .spawn(write);
-        let kept = match spawned {
-            Ok(_) => rx.recv_timeout(wait).ok(),
-            Err(e) => Some(Err(e)),
-        };
-        match kept {
-            Some(Ok(kept)) => {
-                log::error!("unsaved text kept in {}", kept.display());
-                if self.rescued.as_ref().is_some_and(|old| old.path() != kept) {
-                    self.forget_rescued();
-                }
-            }
-            Some(Err(e)) => log::error!("cannot keep the unsaved text in {}: {e}", dir.display()),
-            None => log::error!(
-                "the unsaved text did not reach {}; home does not answer",
-                dir.display()
-            ),
-        }
-    }
-
     /// Reads the settings file on [`Notepad::home`], waiting [`START_WAIT`]; past it this run keeps
     /// the defaults and never writes the file, which holds settings it did not read.
     pub(crate) fn load_settings(&mut self) {
@@ -728,8 +662,7 @@ impl Notepad {
         match read {
             Ok(Recovered::Whole(text, format)) => {
                 self.show_document(&text, format, None, None);
-                self.edit.mark_unsaved();
-                self.rescued = Some(claim);
+                self.recovered_shown(claim);
             }
             Ok(Recovered::Paged(opened)) => {
                 let name = unread_name(&file);
@@ -766,24 +699,6 @@ impl Notepad {
     /// Whether `path` names the recovery file of the document shown, through a link or not.
     pub(crate) fn rescued_is(&self, path: &Path) -> bool {
         (self.rescued.as_ref()).is_some_and(|r| document::same_file(r.path(), path))
-    }
-
-    /// The recovered document was saved or discarded: its recovery file goes.
-    pub(crate) fn forget_rescued(&mut self) {
-        if let Some(claim) = self.rescued.take() {
-            let home = self.home();
-            let stuck = home.stuck();
-            let removed = home.send(move || {
-                let file = claim.path();
-                if let Err(e) = std::fs::remove_file(file) {
-                    log::warn!("remove {}: {e}", file.display());
-                }
-            });
-            if !stuck {
-                removed.wait(RECOVERY_WAIT);
-            }
-            self.writes = Some(removed);
-        }
     }
 
     /// Save changes; for a copy out of a zip it names, its Yes also updates the zip, so the save
@@ -886,8 +801,7 @@ impl Notepad {
             PendingAction::Lossy(text, recovered) => {
                 self.show_lossy(&text);
                 if let Some(file) = recovered {
-                    self.edit.mark_unsaved();
-                    self.rescued = Some(file);
+                    self.recovered_shown(file);
                 }
                 Reply::redraw_all()
             }
@@ -1029,7 +943,7 @@ const START_WAIT: std::time::Duration = if cfg!(test) {
 
 /// How long a change to the recovery dir is waited for before the loop goes on. Tests wait as
 /// long as it takes.
-const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
+pub(crate) const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     repriseapp::listjob::WAIT

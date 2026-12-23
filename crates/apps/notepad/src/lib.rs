@@ -10,6 +10,7 @@ mod filedlg_host;
 mod find;
 mod font;
 mod input;
+mod keeping;
 mod menu;
 mod opening;
 mod paged;
@@ -24,7 +25,7 @@ reprisekit::strings!("notepad");
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Stamp, Undecodable, encode,
-    encoding_name, open_failed_text, read_recovered, recovery_dir, shown_encoding, write_recovery,
+    encoding_name, open_failed_text, read_recovered, recovery_dir, shown_encoding,
 };
 use drop::Hover;
 use menu::menus;
@@ -157,11 +158,13 @@ struct Notepad {
     pending: Pending,
     /// The message boxes, in turn: questions, Not found and errors.
     asks: Asks<Ask>,
-    /// Where `emergency` leaves unsaved text and the next start finds it.
+    /// Where unsaved text is kept and the next start finds it.
     rescue_dir: Option<PathBuf>,
-    /// The recovery file the open document came from, deleted once it is saved or discarded, and
-    /// claimed so no other Notepad offers it meanwhile.
+    /// The recovery file of the document shown: the one it came from, or the one its unsaved text
+    /// is kept in ([`keeping`]). Deleted once it is saved or discarded, and claimed so no other
+    /// Notepad offers it meanwhile.
     rescued: Option<Claim>,
+    keeping: keeping::Keeping,
     /// Reads and writes the settings file and the recovery dir, in order, off the loop: both are
     /// under home ([`Notepad::home`]).
     home: Option<reprisexdg::worker::Worker>,
@@ -290,6 +293,7 @@ impl Notepad {
             asks: Asks::new(ASK),
             rescue_dir: recovery_dir(),
             rescued: None,
+            keeping: Default::default(),
             home: None,
             home_wake: Default::default(),
             recycling: Vec::new(),
@@ -600,6 +604,7 @@ impl App for Notepad {
             self.hold_caret(ctx);
         }
         self.sync_menus();
+        self.keep_text(std::time::Instant::now());
         self.unsaved.store(self.dirty(), Ordering::Relaxed);
         reply
     }

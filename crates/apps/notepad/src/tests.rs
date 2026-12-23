@@ -1,5 +1,5 @@
 use super::*;
-use crate::document::recovered_in;
+use crate::document::{recovered_in, write_recovery};
 use crate::menu::{row, title};
 use crate::window::EDIT_PX;
 use reprisekit::controls::aboutbox;

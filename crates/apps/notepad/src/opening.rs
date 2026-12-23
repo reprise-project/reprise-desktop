@@ -196,6 +196,7 @@ impl Notepad {
             self.keep_discarding(discarding);
         } else if discarding.is_some() && self.rescued_is(&path) {
             self.rescued = None;
+            self.keeping = Default::default();
         } else if discarding.is_some() {
             self.forget_rescued();
         }

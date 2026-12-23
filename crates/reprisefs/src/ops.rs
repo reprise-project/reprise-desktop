@@ -36,7 +36,8 @@ pub use fileio::{
     write_private,
 };
 pub(crate) use fileio::{
-    create_temp_ending, gadget_folder, gvfs_root, on_a_drive, read_held, read_opened, temp_part,
+    create_temp_ending, gadget_folder, gvfs_root, on_a_drive, open_regular_nofollow_as, read_held,
+    read_opened, temp_part,
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
