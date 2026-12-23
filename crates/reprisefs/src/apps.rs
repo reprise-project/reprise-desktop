@@ -211,6 +211,33 @@ pub fn typed_command(text: &str) -> String {
     out
 }
 
+/// `text` out of the pair of double or single quotes around the whole of it, `'\\''` inside single
+/// ones being a quote. None without such a pair, or when `text` holds more than one.
+pub fn unquoted(text: &str) -> Option<String> {
+    let inside = |q: char| text.strip_prefix(q)?.strip_suffix(q);
+    if let Some(inner) = inside('"') {
+        return (!inner.contains('"')).then(|| inner.to_string());
+    }
+    let inner = inside('\'')?;
+    let single = !inner.replace(r"'\''", "").contains('\'');
+    single.then(|| inner.replace(r"'\''", "'"))
+}
+
+/// The absolute path `text`, typed by hand, names when it is read as one path: bare, spaces and
+/// all, or [`unquoted`], with a leading `~` standing for `home` either way.
+pub fn typed_path(text: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let text = text.trim();
+    let word = unquoted(text).unwrap_or_else(|| text.to_string());
+    let path = match (word.strip_prefix('~'), home) {
+        (Some("" | "/"), Some(home)) => home.to_path_buf(),
+        (Some(rest), Some(home)) if rest.starts_with('/') => {
+            home.join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(word),
+    };
+    path.is_absolute().then_some(path)
+}
+
 /// `arg` written so [`exec_argv`] reads it back as one argument.
 pub fn exec_quote(arg: &str) -> String {
     let arg = arg.replace('%', "%%");

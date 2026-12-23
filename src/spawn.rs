@@ -2328,7 +2328,9 @@ pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppI
     if let Some(id) = gtk_launch_id(cmd) {
         return apps.iter().find(|e| e.id == id).map(|e| e.id.app_id());
     }
-    let program = crate::session::program(cmd)?;
+    let whole = reprisefs::apps::unquoted(cmd.trim());
+    let whole = whole.map(|word| reprisefs::apps::exec_quote(&word));
+    let program = crate::session::program(whole.as_deref().unwrap_or(cmd))?;
     let program = program.trim_matches('\'');
     if program.contains('=') {
         return None;
@@ -2341,29 +2343,35 @@ pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppI
     Some(entry.map_or(named, |e| e.id.app_id()))
 }
 
-/// The folder a Run line names when the whole line is one path: absolute or under `~`, single-
-/// quoted as Browse... writes it or one backslash-escaped word as completion writes it. None for
-/// a line the shell would read as more than a path.
+/// The path a Run line names when the whole line is one path: absolute or under `~`, in quotes as
+/// Browse... writes it, or one backslash-escaped word as completion writes it. None for a line the
+/// shell would read as more than a path.
 pub fn command_folder(cmd: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
     let cmd = cmd.trim();
-    let path = if let Some(inner) = cmd.strip_prefix('\'').and_then(|c| c.strip_suffix('\'')) {
-        let word = inner.replace("'\\''", "'");
-        if inner.replace("'\\''", "").contains('\'') {
-            return None;
-        }
-        PathBuf::from(word)
+    if reprisefs::apps::unquoted(cmd).is_some() {
+        return reprisefs::apps::typed_path(cmd, home);
+    }
+    let word = reprisekit::controls::pathcomplete::shell_word(cmd)?;
+    let path = if cmd == "~" {
+        home?.to_path_buf()
+    } else if cmd.starts_with("~/") {
+        home?.join(&word[2..])
     } else {
-        let word = reprisekit::controls::pathcomplete::shell_word(cmd)?;
-        if cmd == "~" {
-            home?.to_path_buf()
-        } else if cmd.starts_with("~/") {
-            home?.join(&word[2..])
-        } else {
-            PathBuf::from(word)
-        }
+        PathBuf::from(word)
     };
     path.is_absolute().then_some(path)
+}
+
+/// The path that is there under the whole of Run line `cmd`, whose spaces and signs `sh` would
+/// read as more. None when its first word is a program's path: the line is then a command. Stats:
+/// call it off the loop.
+pub fn spaced_path(cmd: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    use reprisefs::apps::typed_path;
+    let path = typed_path(cmd, home)?;
+    let word = typed_path(cmd.split_whitespace().next()?, home)?;
+    let runs = reprisefs::autostart::find_program(&word.to_string_lossy()).is_some();
+    (!runs && path.exists()).then_some(path)
 }
 
 /// The program a Run line's first word starts: a path or a name looked up on `PATH`.
@@ -3022,6 +3030,8 @@ mod tests {
         assert_eq!(app("deskflow").as_deref(), Some("org.deskflow.deskflow"));
         assert_eq!(app("/usr/bin/foot -e top").as_deref(), Some("foot"));
         assert_eq!(app("'/usr/bin/foot'").as_deref(), Some("foot"));
+        let spaced = app("'/srv/my tools/foot'");
+        assert_eq!(spaced.as_deref(), Some("foot"), "a folder with a space");
         assert_eq!(
             app("firefox https://example.org").as_deref(),
             Some("firefox")
@@ -5861,7 +5871,9 @@ mod tests {
         assert_eq!(folder("~/Documents"), at("/home/u/Documents"));
         assert_eq!(folder("'/srv/my files'"), at("/srv/my files"));
         assert_eq!(folder("'/srv/it'\\''s'"), at("/srv/it's"));
-        assert_eq!(folder("'~/Documents'"), None, "a quoted ~ is not home");
+        assert_eq!(folder("\"/srv/my files\""), at("/srv/my files"));
+        assert_eq!(folder("'~/My Album'"), at("/home/u/My Album"));
+        assert_eq!(folder("\"~/My Album\""), at("/home/u/My Album"));
         assert_eq!(folder("~/Music/My\\ Album/"), at("/home/u/Music/My Album/"));
         assert_eq!(folder("/srv/a\\;b"), at("/srv/a;b"));
         assert_eq!(command_folder("~/Documents", None), None);
@@ -5871,6 +5883,8 @@ mod tests {
             "/usr/bin/foot -e top",
             "/srv/a;b",
             "'/srv/a' '/srv/b'",
+            "\"/srv/a\" \"/srv/b\"",
+            "\"$HOME/a\"",
             "$HOME",
             "~/My Album",
             "~/a\\",

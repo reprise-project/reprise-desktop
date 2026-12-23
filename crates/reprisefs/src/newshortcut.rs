@@ -25,7 +25,7 @@ pub enum Target {
 }
 
 /// The location field's `text` read: a web address, a program file's path (run as a command), a
-/// path (`~` standing for `home`) that exists, or a command line whose program is on `PATH` or at
+/// path ([`apps::typed_path`]) that exists, or a command line whose program is on `PATH` or at
 /// its path. Err is the error box's text.
 pub fn read_typed(text: &str, home: Option<&Path>) -> Result<Target, String> {
     read_typed_with(text, home, |p| crate::autostart::find_program(p).is_some())
@@ -40,13 +40,7 @@ fn read_typed_with(
     if crate::dropdata::is_web_url(text) {
         return Ok(Target::Web(text.to_string()));
     }
-    let path = match (text.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            home.join(rest.trim_start_matches('/'))
-        }
-        _ => PathBuf::from(text),
-    };
-    if path.is_absolute()
+    if let Some(path) = apps::typed_path(text, home)
         && let Ok(meta) = std::fs::metadata(&path)
     {
         if let Some(program) = path
@@ -64,7 +58,11 @@ fn read_typed_with(
     let argv = apps::exec_argv(&command);
     match argv.first() {
         Some(program) if found(program) => Ok(Target::Command(command)),
-        Some(program) => Err(tr!("shortcut-no-program", program = program.as_str())),
+        Some(program) => {
+            let whole = apps::unquoted(text);
+            let program = whole.as_ref().unwrap_or(program);
+            Err(tr!("shortcut-no-program", program = program.as_str()))
+        }
         None => Err(tr!("shortcut-no-location")),
     }
 }
@@ -338,6 +336,34 @@ mod tests {
 
     fn read(text: &str) -> Result<Target, String> {
         read_typed_with(text, Some(Path::new("/home/u")), |p| p == "htop")
+    }
+
+    #[test]
+    fn a_quoted_location_is_a_path_with_its_spaces_and_home() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("my notes.txt");
+        std::fs::write(&file, "a").unwrap();
+        let full = file.to_str().unwrap();
+        for typed in [
+            "\"~/my notes.txt\"".to_string(),
+            "'~/my notes.txt'".into(),
+            "~/my notes.txt".into(),
+            format!("\"{full}\""),
+            format!("'{full}'"),
+        ] {
+            assert_eq!(
+                read_typed(&typed, Some(home.path())),
+                Ok(Target::Path {
+                    path: file.clone(),
+                    is_dir: false
+                }),
+                "{typed}"
+            );
+        }
+        for typed in ["'~/no notes.txt'", "\"~/no notes.txt\""] {
+            let why = read_typed(typed, Some(home.path())).unwrap_err();
+            assert!(why.contains("~/no notes.txt"), "{why}");
+        }
     }
 
     #[test]
