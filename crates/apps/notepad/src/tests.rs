@@ -207,6 +207,62 @@ fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
 }
 
 #[test]
+fn a_larger_text_area_fills_with_the_text_that_was_scrolled_out() {
+    for caret_at_the_end in [true, false] {
+        let mut ctx = test_ctx();
+        ctx.size = (400, 200);
+        let mut np = Notepad::new(None);
+        np.edit = MultiEdit::new(&["a line of some length"; 40].join("\n"));
+        np.event(MAIN, Event::Resized, &mut ctx);
+        if caret_at_the_end {
+            np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
+        } else {
+            let wheel = PointerInput::Scroll {
+                x: 100,
+                y: 100,
+                rows: 100,
+            };
+            np.event(MAIN, Event::Pointer(wheel), &mut ctx);
+        }
+        let small = np.edit_layout(&ctx).rows;
+        assert_eq!(np.view.top, 40 - small);
+
+        ctx.size.1 = 400;
+        np.event(MAIN, Event::Resized, &mut ctx);
+        let rows = np.edit_layout(&ctx).rows;
+        assert!(small < rows && rows < 40, "{rows} rows");
+        assert_eq!(np.view.top, 40 - rows, "the last row stays at the bottom");
+
+        ctx.size.1 = 2000;
+        np.event(MAIN, Event::Resized, &mut ctx);
+        assert_eq!(np.view.top, 0, "the whole text shows");
+    }
+}
+
+#[test]
+fn a_wider_text_area_shows_the_start_of_lines_that_now_fit() {
+    let mut ctx = test_ctx();
+    ctx.size = (200, 200);
+    let mut np = Notepad::new(None);
+    np.metrics.wrap = false;
+    np.edit = MultiEdit::new(&"word ".repeat(20));
+    np.event(MAIN, Event::Resized, &mut ctx);
+    np.event(MAIN, key_with(keysym::END, true, false, None), &mut ctx);
+    let left = np.view.left;
+    assert!(left > 0);
+    ctx.size.0 += 40;
+    np.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(
+        np.view.left,
+        left - 40,
+        "the end of the line stays at the edge"
+    );
+    ctx.size.0 = 2000;
+    np.event(MAIN, Event::Resized, &mut ctx);
+    assert_eq!(np.view.left, 0);
+}
+
+#[test]
 fn the_status_bars_grip_resizes_the_window() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
