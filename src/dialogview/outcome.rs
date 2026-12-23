@@ -127,7 +127,9 @@ impl State {
                 self.close_dialog();
                 match pin {
                     crate::dialog::Pin::Button(file) => self.quick_remove(&file),
-                    crate::dialog::Pin::Icon(path) => self.recycle_icon(path),
+                    crate::dialog::Pin::Icon(path) | crate::dialog::Pin::Entry(path) => {
+                        self.recycle_icon(path)
+                    }
                 }
             }
             Outcome::UndoErase(entry) => {

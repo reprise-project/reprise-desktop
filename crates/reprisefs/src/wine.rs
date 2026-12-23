@@ -44,6 +44,12 @@ fn entry_on(installed: impl Fn(&str) -> bool) -> Option<AppEntry> {
     apps::parse_desktop_any(&text, &ID.parse().ok()?)
 }
 
+/// Whether Wine's menu builder wrote the user's own menu entry in `file`, as it does for each
+/// program installed under Wine.
+pub fn wrote_entry(file: &apps::EntryFile) -> bool {
+    apps::is_below(file, "applications/wine")
+}
+
 /// Whether a double-click runs a file of type `mime` in `wine` ([`entry`]) where no other program
 /// opens it.
 pub fn runs(wine: &AppEntry, mime: &str) -> bool {

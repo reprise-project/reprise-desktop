@@ -429,10 +429,19 @@ impl State {
             }
             StartRow::CannotUninstall | StartRow::OnDesktop => {}
             StartRow::RemoveEntry(a) => {
-                let file = entry(self, a).and_then(|e| reprisefs::appimage::of_entry(&e));
+                let app = entry(self, a);
                 self.close_start_panel();
-                if let Some(file) = file {
-                    self.remove_from_start(file);
+                match app
+                    .as_ref()
+                    .map(|e| (reprisefs::appimage::of_entry(e), &e.id))
+                {
+                    Some((Some(file), _)) => self.remove_from_start(file),
+                    Some((None, id)) => {
+                        if let Some(file) = self.own_entry(id) {
+                            self.recycle_icon(file);
+                        }
+                    }
+                    None => {}
                 }
             }
             StartRow::JumpFile(r, a, path, list) => {

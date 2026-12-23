@@ -394,8 +394,8 @@ impl State {
         });
     }
 
-    /// Sends the desktop icon at `path` to the Recycle Bin, its box having asked. Without a bin
-    /// for it, Delete asks again, as the icon would go for good.
+    /// Sends the desktop icon at `path`, its box having asked, or the user's own menu entry there to
+    /// the Recycle Bin. Without a bin for it, Delete asks again, as the icon would go for good.
     pub(crate) fn recycle_icon(&mut self, path: PathBuf) {
         self.spawn_job(move || {
             let done = reprisefs::trash::trash(&path, None);
