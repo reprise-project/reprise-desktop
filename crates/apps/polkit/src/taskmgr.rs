@@ -24,6 +24,8 @@ use std::io::Read;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 
+use reprisekit::person;
+
 const END_ACTION: &str = "org.reprise.taskmgr.end-process";
 const INSPECT_ACTION: &str = "org.reprise.taskmgr.inspect";
 /// The helper's installed path, as the policy's `exec.path` names it.
@@ -253,82 +255,8 @@ fn effective_uid(status: &str) -> Option<u32> {
     status_field(status, "Uid:", 1)
 }
 
-/// Combining marks drawn on one character past this many are dropped.
-const MARKS_MAX: usize = 2;
-
-/// `s` with each control, format, separator or blank character as `?` and runs of combining
-/// marks cut to [`MARKS_MAX`], at most `max` characters with "..." after.
-pub(crate) fn shown(s: &str, max: usize) -> String {
-    let mut out = String::new();
-    let (mut count, mut marks) = (0, 0);
-    for c in s.chars() {
-        if combining(c) {
-            marks += 1;
-            if marks > MARKS_MAX {
-                continue;
-            }
-        } else {
-            marks = 0;
-        }
-        if count == max {
-            out.push_str("...");
-            break;
-        }
-        out.push(if c.is_control() || invisible(c) {
-            '?'
-        } else {
-            c
-        });
-        count += 1;
-    }
-    out
-}
-
 fn printable(s: &str) -> String {
-    shown(s, NAME_MAX)
-}
-
-/// Unicode's format characters (bidi controls, zero widths, tags, shorthand and hieroglyph
-/// controls), the line and paragraph separators, variation selectors and the letters that draw
-/// blank, which would reorder, hide or fake the text around them.
-fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{AD}'
-        | '\u{34F}'
-        | '\u{600}'..='\u{605}'
-        | '\u{61C}'
-        | '\u{6DD}'
-        | '\u{70F}'
-        | '\u{115F}'..='\u{1160}'
-        | '\u{180B}'..='\u{180F}'
-        | '\u{200B}'..='\u{200F}'
-        | '\u{2028}'..='\u{202E}'
-        | '\u{2060}'..='\u{206F}'
-        | '\u{2800}'
-        | '\u{3164}'
-        | '\u{FE00}'..='\u{FE0F}'
-        | '\u{FEFF}'
-        | '\u{FFA0}'
-        | '\u{FFF9}'..='\u{FFFB}'
-        | '\u{13430}'..='\u{1343F}'
-        | '\u{1BCA0}'..='\u{1BCA3}'
-        | '\u{E0001}'
-        | '\u{E0020}'..='\u{E007F}'
-        | '\u{E0100}'..='\u{E01EF}')
-}
-
-/// The common blocks of combining marks.
-fn combining(c: char) -> bool {
-    matches!(c,
-        '\u{300}'..='\u{36F}'
-        | '\u{483}'..='\u{489}'
-        | '\u{591}'..='\u{5BD}'
-        | '\u{610}'..='\u{61A}'
-        | '\u{64B}'..='\u{65F}'
-        | '\u{1AB0}'..='\u{1AFF}'
-        | '\u{1DC0}'..='\u{1DFF}'
-        | '\u{20D0}'..='\u{20FF}'
-        | '\u{FE20}'..='\u{FE2F}')
+    person::printable(s, NAME_MAX)
 }
 
 /// The text the box shows for `action_id` in place of polkit's `message`; None keeps `message`.
@@ -376,7 +304,7 @@ fn end_message(
         .and_then(|cmdline| parse_end(&cmdline));
     let Some(end) = end else {
         let note = crate::tr!("polkit-process-unchecked", count = 0);
-        return format!("{}\n{note}", shown(message, MESSAGE_MAX));
+        return format!("{}\n{note}", person::printable(message, MESSAGE_MAX));
     };
     let found: Vec<Option<Found>> = (end.targets.iter())
         .map(|&(pid, start)| seen(proc, pid, start, clock, sees_all))

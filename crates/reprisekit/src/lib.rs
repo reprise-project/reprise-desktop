@@ -89,6 +89,7 @@ mod oklab;
 pub mod overview;
 pub mod paint;
 pub mod perfart;
+pub mod person;
 pub mod pieart;
 #[doc(hidden)]
 pub mod pins;

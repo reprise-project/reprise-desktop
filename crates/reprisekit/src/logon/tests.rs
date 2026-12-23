@@ -23,6 +23,37 @@ pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
     all
 }
 
+/// `m` as it asks for a new password that an administrator wants: the reason and whose password it
+/// is beside the question, for a short and for the longest user name, with Caps Lock and the
+/// layout badge or without.
+pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
+    let mut all = Vec::new();
+    for user in ["jo", "maximiliane-von-hohenzollern-sig"] {
+        for (caps, badge) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut m = m.clone();
+            m.caps_lock = caps;
+            m.layout = badge.then(|| "EN".into());
+            m.info(format!(
+                "You are required to change your password immediately (administrator enforced).\n\
+                 Changing password for {user}."
+            ));
+            m.ask(Prompt {
+                text: "Current password:".into(),
+                echo: false,
+            });
+            all.push((format!("{user} caps {caps} badge {badge}"), m));
+        }
+    }
+    all
+}
+
+/// The Caps Lock notice when it shows, then the text `m` shows whole, on one line.
+pub(crate) fn whole(m: &Logon) -> String {
+    let caps = m.caps_lock.then(text::caps_lock);
+    let said: Vec<String> = caps.into_iter().chain(m.whole_texts()).collect();
+    said.join(" ").replace('\n', " ")
+}
+
 fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
         .map(|i| LogonUser {
@@ -885,7 +916,7 @@ fn locked(i: Interface, switch_user: bool) -> Logon {
 }
 
 #[test]
-fn the_lock_shows_the_full_name_and_unlocks_the_user_name() {
+fn the_lock_shows_both_names_and_unlocks_the_user_name() {
     let mia = LogonUser {
         name: "mia".into(),
         real_name: "Mia Long".into(),
@@ -895,12 +926,13 @@ fn the_lock_shows_the_full_name_and_unlocks_the_user_name() {
     };
     for i in ALL {
         let mut m = Logon::locked(i, mia.clone(), true, true);
-        assert_eq!(m.name.text(), "Mia Long", "{i:?}");
+        assert_eq!(m.name.text(), "Mia Long (mia)", "{i:?}");
         assert_eq!(m.user().as_deref(), Some("mia"), "{i:?}");
         assert!(!m.rename("Mia Long"), "{i:?}");
         assert!(m.rename("Mia Short"), "{i:?}");
         assert_eq!(m.users[0].shown(), "Mia Short", "{i:?}");
-        assert_eq!((m.name.text(), m.name.is_read_only()), ("Mia Short", true));
+        assert_eq!(m.name.text(), "Mia Short (mia)", "{i:?}");
+        assert!(m.name.is_read_only(), "{i:?}");
         assert_eq!(m.user().as_deref(), Some("mia"), "{i:?}");
         assert!(m.rename(""), "{i:?}");
         assert_eq!(m.name.text(), "mia", "{i:?}: no full name");
@@ -933,7 +965,7 @@ fn the_lock_opens_on_its_users_password_with_the_name_fixed() {
 fn escape_and_cancel_on_the_lock_only_clear_the_password() {
     for i in ALL {
         let mut m = locked(i, true);
-        let (screen, name) = (m.screen, m.users[0].shown().to_string());
+        let (screen, name) = (m.screen, m.name.text().to_string());
         typed(&mut m, "half");
         assert_eq!(m.key(LogonKey::Escape), Some(LogonAction::Cancel), "{i:?}");
         assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
@@ -1039,7 +1071,7 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
             ),
             "{i:?}"
         );
-        assert!(m.shows_remote_notice(), "{i:?}");
+        assert!(m.shows_whole_text(), "{i:?}");
         m.remote_since = Some(RemoteSince {
             time: "18:27".into(),
             date: Some("12/15/2026".into()),
@@ -1086,7 +1118,7 @@ fn a_lock_a_remote_client_holds_says_unlocking_disconnects_it() {
             "{i:?}"
         );
         m.fail("The password is incorrect.".into());
-        assert!(!m.shows_remote_notice(), "{i:?}");
+        assert!(!m.shows_whole_text(), "{i:?}");
         assert_eq!(m.said().as_deref(), Some("The password is incorrect."));
     }
 }

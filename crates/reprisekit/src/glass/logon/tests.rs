@@ -395,12 +395,11 @@ fn the_focused_arrow_wears_a_dotted_rectangle() {
     }
 }
 
-/// `lines` hold the Caps Lock notice when it shows, then the remote notice whole: no line is cut.
+/// `lines` hold the Caps Lock notice when it shows, then the text shown whole: no line is cut.
 fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
-    let caps = m.caps_lock.then(strings::caps_lock);
-    let want: Vec<String> = caps.into_iter().chain(m.remote_notice()).collect();
     let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
-    assert_eq!(got.join(" "), want.join(" "), "{what}: {got:?}");
+    let want = crate::logon::tests::whole(m);
+    assert_eq!(got.join(" "), want, "{what}: {got:?}");
 }
 
 fn remote_since(dated: bool, clients: &[&str]) -> crate::logon::RemoteSince {
@@ -435,6 +434,37 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
                 assert_whole(&m, &lines, &what);
                 let last = notice.y + lines.len() as i32 * notice.height;
                 assert!(last <= below.y, "{what}: the notice ends above Switch User");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
+    let listed = Logon::new(Interface::Glass, users(3), true, None);
+    let typed = Logon::new(Interface::Glass, Vec::new(), false, Some("jo"));
+    for pct in [100, 125, 150] {
+        for s in [1, 2] {
+            let theme = crate::interfaces::theme_for(Interface::Glass)
+                .with_text_size(pct)
+                .scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let asked = [&listed, &typed]
+                .into_iter()
+                .flat_map(crate::logon::tests::asked_for_a_new_password);
+            for (what, m) in asked {
+                let what = format!("{pct}% @{s} {:?} {what}", m.screen);
+                let l = layout(&m, &theme, &text, OUTPUT);
+                let laid = laid(&theme, &l);
+                let g = geometry(&m, &theme, l.output, laid);
+                let notice = g.notice.expect("the notice row");
+                let px = ui_px(&theme) * s as u32;
+                let width = notice.width * s;
+                let lines = notice_lines(&m, text.for_output(s), width, px, laid.rows);
+                assert_whole(&m, &lines, &what);
+                let last = notice.y + lines.len() as i32 * notice.height;
+                let below = l.rect(Part::SwitchUser).map_or(g.mark.y, |r| r.y);
+                assert!(last <= below, "{what}: the notice ends above {below}");
             }
         }
     }

@@ -70,8 +70,6 @@ polkit-process-unchecked =
 polkit-inspect = { $program } wants to show details for every user's processes.
 
 ## User Accounts' requests
-# An account in the texts below: its full name and its user name.
-polkit-account = { $name } ({ $account })
 # An account that is switched off for a while, or on again. $on is yes, no or new-password.
 polkit-switch =
     { $on ->

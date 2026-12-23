@@ -238,7 +238,7 @@ pub fn column(theme: &Theme, output: Rect) -> usize {
 struct Laid {
     /// The width of the screen's one centred button (Switch User or OK).
     button_w: i32,
-    /// The notice's lines: [`NOTICE_ROWS`], or more for a remote client's notice.
+    /// The notice's lines: [`NOTICE_ROWS`], or more for a text shown whole.
     rows: usize,
 }
 
@@ -253,8 +253,10 @@ fn geometry(m: &Logon, theme: &Theme, output: Rect, laid: Laid) -> Geometry {
     let (field_w, field_h, button_h) = (u.len(FIELD_W), u.len(FIELD_H), u.len(BUTTON_H));
     let text_w = u.len(MESSAGE_W);
     let top = |h: i32| output.y + (output.height - h) / 2 - LIFT;
-    // The notice's first line has its own row and its second runs into the gap under it.
-    let more = (rows.saturating_sub(NOTICE_ROWS)) as i32 * note_h;
+    // The notice's first line has its own row and its second runs into the gap under it, which
+    // large text is taller than.
+    let over = (note_h - SWITCH_GAP).max(0);
+    let more = (rows.saturating_sub(NOTICE_ROWS)) as i32 * note_h + over;
 
     match m.screen {
         _ if m.busy => {
@@ -422,19 +424,19 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     }
 }
 
-/// The notice's lines: two, or a remote client's notice whole under the Caps Lock notice's line,
-/// so neither replaces the other.
+/// The notice's lines: two, or a text shown whole under the Caps Lock notice's line, so neither
+/// replaces the other.
 fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     let s = theme.scale.max(1);
     let width = theme.text.len(MESSAGE_W) * s;
     let px = ui_px(theme) * s as u32;
-    m.remote_notice().map_or(NOTICE_ROWS, |n| {
-        (1 + wrapped_rows(text.for_output(s), &n, width, px)).max(NOTICE_ROWS)
-    })
+    m.whole_texts()
+        .map(|t| 1 + wrapped_rows(text.for_output(s), &t, width, px))
+        .fold(NOTICE_ROWS, usize::max)
 }
 
 /// The notice's lines, `width` device px wide at `px`: the Caps Lock notice, else the standing
-/// text. A remote client's notice keeps its lines under the Caps Lock notice's.
+/// text. One shown whole keeps its lines under the Caps Lock notice's.
 fn notice_lines(
     m: &Logon,
     text: &TextRenderer,
@@ -444,7 +446,7 @@ fn notice_lines(
 ) -> Vec<Cut<'static>> {
     let caps = m.caps_lock.then(strings::caps_lock);
     match (caps, m.standing()) {
-        (Some(caps), Some(notice)) if m.shows_remote_notice() => {
+        (Some(caps), Some(notice)) if m.shows_whole_text() => {
             let mut lines = message_lines(text, &caps, width, px, 1);
             lines.extend(message_lines(text, &notice, width, px, rows - 1));
             lines

@@ -143,9 +143,9 @@ impl State {
             Box::new(move |state: &mut State| {
                 // The name is kept whichever read landed last.
                 if renamed {
-                    state.show_start_name();
+                    state.show_user_name();
                 }
-                if state.start_pictures.land(id, found) || renamed {
+                if state.start_pictures.land(id, found) {
                     crate::lockview::user_read(state);
                     state.show_start_picture();
                 }
@@ -153,13 +153,28 @@ impl State {
         });
     }
 
-    /// An open panel shows the user's name as it is now.
-    pub(crate) fn show_start_name(&mut self) {
+    /// Reads the user's full name again on a file job, as an account changed.
+    pub fn read_user_name(&mut self) {
+        self.spawn_fs_job(|| {
+            let renamed = reprisefs::sysinfo::reread_own_name();
+            Box::new(move |state: &mut State| {
+                if renamed {
+                    state.show_user_name();
+                }
+            })
+        });
+    }
+
+    /// The user has another full name: an open panel, the lock and the desktop's home icon show
+    /// it. A Start menu writes its rows anew at each open.
+    pub(crate) fn show_user_name(&mut self) {
         if let Some(p) = self.start_panel.as_mut() {
             p.model.user = crate::lock::shown_name();
             self.redraw_start_panel();
             self.relist_start_places();
         }
+        crate::lockview::user_read(self);
+        self.rescan_desktop();
     }
 
     /// An open panel shows [`State::start_user_picture`] as it stands now.

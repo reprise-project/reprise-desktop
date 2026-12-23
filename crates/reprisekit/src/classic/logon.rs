@@ -8,8 +8,8 @@ use crate::classic::indicator;
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::icon::ICON_SIZE;
 use crate::logon::{
-    Logon, LogonLayout, Notes, Part, fitted_label, media, message_lines, text as strings,
-    wrapped_rows,
+    Logon, LogonLayout, Notes, Part, fitted_label, fixed_name, media, message_lines,
+    text as strings, wrapped_rows,
 };
 use crate::paint::Paint;
 use crate::pointer::Interaction;
@@ -35,7 +35,7 @@ const LABEL_GAP: i32 = 6;
 const ROW_H: i32 = 20;
 const ROW_GAP: i32 = 8;
 const MESSAGE_LINES: usize = 2;
-/// The most rows the message grows to, for a long heading and the Caps Lock notice.
+/// The most rows the message grows to, for a long text shown whole and the Caps Lock notice.
 const MESSAGE_MAX: usize = 5;
 const BADGE_GAP: i32 = 6;
 /// The Ease of Access mark's radius, inside the button's focus rectangle.
@@ -139,15 +139,16 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
     }
 }
 
-/// The message's rows: the heading's lines, wrapped as [`draw`] does at the theme's scale, plus
-/// one while the Caps Lock notice shows; never fewer than two.
+/// The message's rows: the lines of the heading or of a text shown whole, wrapped as [`draw`] does
+/// at the theme's scale, plus one while the Caps Lock notice shows; never fewer than two.
 fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     let s = theme.scale.max(1);
     let badge = m.layout.as_ref().map_or(0, |_| ICON_SIZE + BADGE_GAP);
     let width = (theme.text.len(CLIENT_W) - 2 * theme.text.len(PAD) - badge) * s;
-    let lines = m.heading().map_or(0, |h| {
-        wrapped_rows(text.for_output(s), &h, width, theme.fonts.size_px)
-    });
+    let lines = (m.heading().into_iter().chain(m.whole_texts()))
+        .map(|t| wrapped_rows(text.for_output(s), &t, width, theme.fonts.size_px))
+        .max()
+        .unwrap_or(0);
     (lines + usize::from(m.caps_lock)).clamp(MESSAGE_LINES, MESSAGE_MAX)
 }
 
@@ -322,7 +323,9 @@ pub fn draw(
         strings::user_name()
     };
     label(c, name, &user_name);
-    field(c, text, &p, name, &m.name, caret(Part::Name), px);
+    let short = short_name(m, text, name.width - 2 * widgets::FIELD_PAD * s, px);
+    let shown = short.as_ref().unwrap_or(&m.name);
+    field(c, text, &p, name, shown, caret(Part::Name), px);
     let password = at(field_of(Part::Password, g.password));
     match &m.prompt {
         // The conversation's text has no access keys: an `&` in it is drawn as is.
@@ -502,6 +505,17 @@ fn draw_chrome(
     let word_x = mark_x + (LOGO + MARK_GAP) * s;
     let word = Rect::new(word_x, band.y, band.right() - pad - word_x, band.height);
     text.draw(c, word, MARK, true, cs.title_text, Align::Left, px * 2);
+}
+
+/// The lock's name field when both names of its user are wider than `width`: the full name gives way.
+fn short_name(m: &Logon, text: &TextRenderer, width: i32, px: u32) -> Option<TextEdit> {
+    let user = m.users.first().filter(|_| m.unlocking())?;
+    let named = user.named();
+    if !text.cuts(&named.text, width, false, px) {
+        return None;
+    }
+    let cut = text.ellipsize_keeping(&named.text, named.keep, width, false, px);
+    Some(fixed_name(cut.text.into_owned()))
 }
 
 /// A sunken field showing `edit`, from its start without the focus; a read-only one keeps the
