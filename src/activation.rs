@@ -1137,6 +1137,7 @@ impl State {
             false => self.app_index.clone(),
         };
         let named = reprisefs::apps::named(&self.app_index, cmd).map(|i| self.app_index[i].clone());
+        let web = bare_address(&address);
         let cmd = cmd.to_string();
         let terminal = self.config.terminal.clone();
         self.dialogs.checking.push(from);
@@ -1174,11 +1175,21 @@ impl State {
                     }
                 },
                 (None, Some((word, p))) => {
-                    program_line(&cmd, word, p.missing(path.as_deref()), &terminal, named)
+                    match program_line(&cmd, word, p.missing(path.as_deref()), &terminal, named) {
+                        missing @ RunLine::Missing(_) => {
+                            place_line(&cmd, home.as_deref(), web).unwrap_or(missing)
+                        }
+                        line => line,
+                    }
                 }
                 (None, None) => match crate::spawn::quoted_program(&cmd, home.as_deref()) {
                     Some((program, word, args)) => quoted_line(&program, word, args),
-                    None => shell_line(&cmd, &terminal, named),
+                    None => match shell_line(&cmd, &terminal, named) {
+                        RunLine::Command => {
+                            place_line(&cmd, home.as_deref(), web).unwrap_or(RunLine::Command)
+                        }
+                        line => line,
+                    },
                 },
             };
             Box::new(move |state: &mut State| state.run_line_checked(&typed, from, line))
@@ -1678,7 +1689,7 @@ enum OffBus {
 enum RunLine {
     Folder(std::path::PathBuf),
     Document(std::path::PathBuf),
-    /// The program, as typed, is not there.
+    /// What the line names, as typed, is not there.
     Missing(String),
     /// The line `sh` gets in place of the typed one: its program swapped for the Reprise one, or
     /// the program's path quoted.
@@ -1717,6 +1728,97 @@ fn address_line(line: &str) -> Option<RunLine> {
     (!scheme.is_empty() && scheme.chars().all(named)).then(|| RunLine::Missing(word.to_string()))
 }
 
+/// First parts of an app id (`org.gnome.Calculator`) that no usual host name starts with.
+const APP_ID_STARTS: [&str; 6] = ["com", "edu", "gov", "io", "net", "org"];
+
+/// The country endings a bare address may have. `cc`, `md`, `mk`, `pm`, `ps`, `py`, `rs`, `sh` and
+/// `so` are left out: people have files that end so far more often than they type such a site.
+const COUNTRIES: &str = "\
+    ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo \
+    bq br bs bt bv bw by bz ca cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk \
+    dm do dz ec ee eg eh er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp \
+    gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg \
+    kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc me mf mg mh ml mm mn \
+    mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg \
+    ph pk pl pn pr pt pw qa re ro ru rw sa sb sc sd se sg si sj sk sl sm sn sr ss st su sv \
+    sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve \
+    vg vi vn vu wf ws ye yt za zm zw";
+
+/// The other endings a bare address may have.
+const GENERAL_ENDINGS: &str = "\
+    agency app art biz blog cloud club com coop dev edu email gov group info int live media \
+    mil mobi museum name net news online org page pro shop site social space store studio \
+    tech top travel website wiki world xyz";
+
+/// Run line `line` as an http address when it is one without its scheme: a host with a dot or a
+/// port, and what follows it. A name that ends otherwise than [`COUNTRIES`] and
+/// [`GENERAL_ENDINGS`] is a file's rather, and one like an app id a program's: each is a host
+/// behind `www.`, with a port or with a path alone.
+fn bare_address(line: &str) -> Option<String> {
+    if line.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let host = line.split(['/', '?', '#']).next()?;
+    let path = line[host.len()..].starts_with('/');
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) => (name, Some(port.parse::<u16>().ok()?)),
+        None => (host, None),
+    };
+    let labels: Vec<&str> = name.split('.').collect();
+    let label = |l: &&str| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-');
+    if !labels.iter().all(label) {
+        return None;
+    }
+    let ending = labels.last().filter(|_| labels.len() > 1);
+    // An id's last part is a program's name, mostly in capitals and small letters.
+    let app_id = |e: &str| {
+        let title = e.starts_with(char::is_uppercase) && e.contains(char::is_lowercase);
+        let starts = APP_ID_STARTS
+            .iter()
+            .any(|s| labels[0].eq_ignore_ascii_case(s));
+        labels.len() > 2 && (title || starts)
+    };
+    let domain = |e: &&str| {
+        let word = e.chars().count() > 1 && e.chars().all(char::is_alphabetic);
+        let mut endings = COUNTRIES.split(' ').chain(GENERAL_ENDINGS.split(' '));
+        word && (path || !app_id(e) && endings.any(|l| e.eq_ignore_ascii_case(l)))
+    };
+    let host = port.is_some()
+        || name.parse::<std::net::Ipv4Addr>().is_ok()
+        || ending.is_some() && labels[0].eq_ignore_ascii_case("www")
+        || ending.is_some_and(domain);
+    host.then(|| format!("http://{line}"))
+}
+
+/// What Run line `cmd`, which names no program, opens: the folder of `home` it names, by its path
+/// below `home` or by its name in any case, else the web address `web`. None when anything else
+/// is there by that name: a file's name never goes to the browser.
+fn place_line(cmd: &str, home: Option<&std::path::Path>, web: Option<String>) -> Option<RunLine> {
+    use std::path::{Component, Path};
+    let name = reprisefs::apps::unquoted(cmd.trim()).unwrap_or(cmd.trim().to_string());
+    let below = Path::new(name.trim_end_matches('/'));
+    let named = below.is_relative() && !below.as_os_str().is_empty();
+    let there = home.filter(|_| named).and_then(|home| {
+        let exact = home.join(below);
+        if exact.is_dir() {
+            return Some(exact);
+        }
+        let wanted = below.to_string_lossy().to_lowercase();
+        let entries = std::fs::read_dir(home).into_iter().flatten().flatten();
+        (entries.filter(|e| e.file_name().to_string_lossy().to_lowercase() == wanted))
+            .map(|e| e.path())
+            .chain(exact.symlink_metadata().is_ok().then_some(exact))
+            .min_by_key(|p| (!p.is_dir(), p.clone()))
+    });
+    match there {
+        Some(p) if p.is_dir() => (below.components())
+            .all(|c| matches!(c, Component::Normal(_)))
+            .then_some(RunLine::Folder(p)),
+        Some(_) => None,
+        None => web.map(|url| RunLine::Address(vec!["xdg-open".into(), url.into()])),
+    }
+}
+
 /// What a Run line does that starts with the path of `program` in quotes, `word`, and goes on with
 /// `args`: `sh` reads no `~` inside quotes, so the program goes to it by its full path.
 fn quoted_line(program: &std::path::Path, word: &str, args: &str) -> RunLine {
@@ -1749,7 +1851,7 @@ fn program_line(
         (None, Some(app)) if missing || cmd.split_whitespace().nth(1).is_some() => {
             RunLine::Named(Box::new(app))
         }
-        (None, _) if missing => RunLine::Missing(word),
+        (None, _) if missing => RunLine::Missing(cmd.trim().to_string()),
         (None, _) => RunLine::Command,
     }
 }
@@ -5048,8 +5150,8 @@ pub(crate) mod tests {
         );
         assert!(
             (h.state.dialogs.views[1].dialog.text)
-                .starts_with("Reprise cannot find 'reprise-no-such-program'."),
-            "the notice names the program"
+                .starts_with("Reprise cannot find 'reprise-no-such-program --flag'."),
+            "the notice names the whole line"
         );
         assert_eq!(
             crate::spawn::recorded(),
@@ -5155,6 +5257,9 @@ pub(crate) mod tests {
             (format!("file://{dir}/my%20notes"), "reprise-explorer"),
             (format!("\"{dir}/my tool\" --all"), "my tool"),
             ("https://example.com/a?b=c&d".into(), "xdg-open"),
+            ("www.example.com".into(), "xdg-open"),
+            ("example.com/a?b=c&d".into(), "xdg-open"),
+            ("localhost:8000".into(), "xdg-open"),
             ("smb://nas/public".into(), "reprise-explorer"),
             ("\"smb://nas/public\"".into(), "reprise-explorer"),
             (format!("file:{dir}/my notes"), "reprise-explorer"),
@@ -5205,6 +5310,136 @@ pub(crate) mod tests {
             let missing = RunLine::Missing(word.into());
             assert_eq!(address_line(line), Some(missing), "{line}");
         }
+    }
+
+    #[test]
+    fn a_run_line_without_a_scheme_is_an_address_when_it_names_a_host() {
+        for line in [
+            "www.example.org",
+            "WWW.notes.txt",
+            "example.org",
+            "example.co.uk/a?b=c&d#e",
+            "example.com:8080/x",
+            "localhost:8000",
+            "nas:5000/photo",
+            "192.168.1.1",
+            "my-shop.com",
+            "example.dev",
+            "bbc.co.uk",
+            "example.tool/",
+            "de.example.org",
+            "shop.example.de",
+            "repubblica.it",
+            "onet.pl",
+            "x.ai",
+            "about.me",
+            "www.point.md",
+            "point.md/",
+            "docs.example.rs/a.html",
+            "example.sh:8080",
+            "org.example.Tool:80",
+            "org.example.Tool/a",
+        ] {
+            assert_eq!(bare_address(line), Some(format!("http://{line}")), "{line}");
+        }
+        for line in [
+            "notes.txt",
+            "localhost",
+            "Documents",
+            "bin/tool.sh",
+            "./tool",
+            "~/a.b",
+            "python3.12",
+            "1.2",
+            "nas:x",
+            "bob@example.org",
+            "example.org; ls",
+            "my letter.doc",
+            "a..org",
+            "",
+            "todo.md",
+            "backup.tar.gz",
+            "script.js",
+            "main.go",
+            "data.db",
+            "nginx.conf",
+            "config.ini",
+            "game.cfg",
+            "installer.run",
+            "backup.sh",
+            "my.notes.md",
+            "main.rs",
+            "main.rs?x",
+            "run.py",
+            "org.gnome.Calculator",
+            "com.example.tool",
+            "com.example.app",
+            "io.github.someone.tool",
+            "de.example.Shortwave",
+        ] {
+            assert_eq!(bare_address(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_run_line_that_names_a_folder_of_the_home_folder_opens_it() {
+        let home = crate::harness::scratch().join("run-home");
+        for d in ["Documents/Letters", "My Album", "Bob's", "site.org"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        let place = |line: &str| place_line(line, Some(&home), Some("http://x".into()));
+        for (line, folder) in [
+            ("Documents", "Documents"),
+            (" documents/ ", "Documents"),
+            ("Documents/Letters", "Documents/Letters"),
+            ("My Album", "My Album"),
+            ("'my album'", "My Album"),
+            ("Bob's", "Bob's"),
+            ("site.org", "site.org"),
+        ] {
+            let want = RunLine::Folder(home.join(folder));
+            assert_eq!(place(line), Some(want), "{line}");
+        }
+        let web = RunLine::Address(vec!["xdg-open".into(), "http://x".into()]);
+        for line in ["Letters", "Documents/None", ""] {
+            assert_eq!(place(line).as_ref(), Some(&web), "{line}: no folder there");
+        }
+        for line in [".", "..", "../run-home"] {
+            assert_eq!(place(line), None, "{line}: no name of a folder there");
+        }
+        assert_eq!(place_line("Letters", Some(&home), None), None);
+        assert_eq!(place_line("Documents", None, None), None);
+    }
+
+    #[test]
+    fn a_run_line_that_names_a_file_of_the_home_folder_is_no_address() {
+        let home = crate::harness::scratch().join("run-files");
+        std::fs::create_dir_all(home.join("my.project")).unwrap();
+        for f in ["Site.org", "my.project/run.sh"] {
+            std::fs::write(home.join(f), "").unwrap();
+        }
+        std::os::unix::fs::symlink("gone", home.join("link.org")).unwrap();
+        let place = |line: &str| {
+            let web = bare_address(line);
+            assert!(web.is_some(), "{line} looks like a host");
+            place_line(line, Some(&home), web)
+        };
+        for line in [
+            "Site.org",
+            "site.org",
+            "site.org/",
+            "my.project/run.sh",
+            "my.project/../Site.org",
+            "link.org",
+        ] {
+            assert_eq!(place(line), None, "{line}");
+        }
+        let folder = RunLine::Folder(home.join("my.project"));
+        assert_eq!(place("my.project/"), Some(folder));
+        assert!(matches!(
+            place("my.project/none"),
+            Some(RunLine::Address(_))
+        ));
     }
 
     #[test]
