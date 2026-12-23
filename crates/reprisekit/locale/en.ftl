@@ -798,6 +798,8 @@ sample-window-text = Window Text
 ## The dialog that sorts photos into folders by date taken
 sortphotos-by-year = By &year (2024)
 sortphotos-by-month = By year and &month (2024-07)
+# The files are a photo's raw file and its edits.
+sortphotos-along = &Take the files that belong to a photo along
 # Over the list of folders; $count below is the photos that go into one.
 sortphotos-folders = The photos move into these &folders:
 sortphotos-photos = { $count ->
@@ -806,6 +808,10 @@ sortphotos-photos = { $count ->
     }
 # In the list's notes while each photo's date is read.
 sortphotos-reading = Reading the dates of the photos...
+sortphotos-go-along = { $count ->
+        [one] { $count } file goes along with its photo.
+       *[other] { $count } files go along with their photos.
+    }
 sortphotos-undated = { $count ->
         [one] { $count } photo has no date Explorer can read. It stays.
        *[other] { $count } photos have no date Explorer can read. They stay.
@@ -1291,6 +1297,33 @@ replacebox-title-file = Confirm File Replace
 replacebox-title-folder = Confirm Folder Replace
 replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
+## The file is a photo or belongs to one (its raw file, its edits), and they are moved together:
+## the answer is also for the photo's other files.
+replacebox-others = { $count ->
+    [one] The answer counts for the photo's other file too.
+   *[other] The answer counts for the photo's { $count } other files too.
+}
+## The same when the folder holds files of the names of $taken of those already.
+replacebox-others-taken = { $count ->
+    [one] The answer counts for the photo's other file too (it is there already).
+   *[other] { $taken ->
+        [one] The answer counts for the photo's { $count } other files too (1 is there already).
+       *[other] The answer counts for the photo's { $count } other files too ({ $taken } are there already).
+    }
+}
+## The same when one of those already there, $name, has other contents than the one coming in.
+replacebox-others-differs = { $count ->
+    [one] The answer counts for the photo's other file too ({ $name } differs there).
+   *[other] The answer counts for the photo's { $count } other files too ({ $name } differs there).
+}
+## The same when $differ of them have.
+replacebox-others-differ = The answer counts for the photo's { $count } other files too ({ $differ } differ there).
+## Under the two above, when it was not found out in time whether $count more of the photo's files,
+## which the folder has too, are the same.
+replacebox-others-unread = { $count ->
+    [one] 1 more is there but was not compared.
+   *[other] { $count } more are there but were not compared.
+}
 ## Gives this answer to every later question of the same kind in the put.
 replacebox-for-all = Do this for &all
 ## Whatever the answer, leaves out every later file of the put that is byte for byte the file there.

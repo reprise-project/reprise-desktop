@@ -284,6 +284,7 @@ impl PendingPut {
                 shortcut: Box::new(|_| None),
                 replace: None,
                 sub: None,
+                with: None,
             })
             .collect();
         PendingPut::new(items, folders, zip.to_path_buf(), Some(into))

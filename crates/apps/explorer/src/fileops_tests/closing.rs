@@ -94,6 +94,7 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
             }),
             replace: None,
             sub: None,
+            with: None,
         }],
         folders: vec![false],
         dir: dest.clone(),

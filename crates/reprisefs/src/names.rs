@@ -82,6 +82,14 @@ pub fn numbered_folder(
     numbered_at(name, name.len(), mark, NAME_MAX)
 }
 
+/// `stem`, then `stem (2)` and on, for names that share it: each is cut so that it fits with the
+/// `longest` bytes one of them has behind it.
+pub(crate) fn numbered_stem(stem: &[u8], longest: usize) -> impl Iterator<Item = OsString> {
+    use std::os::unix::ffi::OsStrExt;
+    let room = NAME_MAX.saturating_sub(longest);
+    numbered_at(OsStr::from_bytes(stem), stem.len(), paren, room)
+}
+
 /// `name`, then `name` with `mark(n)` inserted at byte `at` for n = 2, 3..., each with the stem
 /// before `at` cut so the whole fits `max` bytes.
 fn numbered_at(

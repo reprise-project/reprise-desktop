@@ -155,16 +155,16 @@ fn at_free_name(
         let path = dir.join(&candidate);
         match put(&path) {
             Ok(()) => return Ok(candidate),
-            Err(e)
-                if e.kind() == io::ErrorKind::AlreadyExists
-                    && crate::trash::name_taken(&path).unwrap_or(false) =>
-            {
-                last = Some(e)
-            }
+            Err(e) if held(&e, &path) => last = Some(e),
             Err(e) => return Err(e),
         }
     }
     Err(last.expect("the loop ran"))
+}
+
+/// Whether a put at `path` failed with `e` as something holds that name.
+fn held(e: &io::Error, path: &Path) -> bool {
+    e.kind() == io::ErrorKind::AlreadyExists && crate::trash::name_taken(path).unwrap_or(false)
 }
 
 /// Move `src` into `dir` under `name`, or the first free numbering of it
@@ -2274,6 +2274,20 @@ impl Landing {
     fn leaving(self, left: LeftOut) -> Landing {
         Landing { left, ..self }
     }
+
+    /// Takes the name of moved `src` off its old folder's list, unless entries skipped on the move
+    /// keep the original there. The new folder's list gains nothing.
+    fn unlist(&mut self, src: &Path, dir: &Path) {
+        let gone = std::fs::symlink_metadata(src).is_err();
+        match gone.then(|| crate::hidden::carry(src, &dir.join(&self.name))) {
+            None => {}
+            Some(Ok(unlisted)) => self.unlisted = unlisted,
+            Some(Err(e)) => log::warn!(
+                "reprisefs: moved {}, but not its .hidden line: {e}",
+                src.display()
+            ),
+        }
+    }
 }
 
 /// Why [`put_in_until`] put nothing, or not all of an item.
@@ -2297,6 +2311,44 @@ impl From<io::Error> for Unlanded {
     fn from(e: io::Error) -> Unlanded {
         PutError::Io(e).into()
     }
+}
+
+/// Moves the file `src` into another folder `dir` as `name`, numbered past what holds it.
+pub(crate) fn move_as(
+    src: &Path,
+    dir: &Path,
+    name: &OsStr,
+    stop: &AtomicBool,
+) -> Result<Landing, Unlanded> {
+    if same_folder(src, dir) {
+        return Err(PutError::SameFolder.into());
+    }
+    let (name, left) = move_numbered(src, dir, name, None, stop)?;
+    let mut landed = Landing::new((name, false)).leaving(left);
+    landed.unlist(src, dir);
+    Ok(landed)
+}
+
+/// Moves the file `src` into another folder `dir` as `name`; None when something holds that name.
+pub(crate) fn move_if_free(
+    src: &Path,
+    dir: &Path,
+    name: &OsStr,
+    stop: &AtomicBool,
+) -> Result<Option<Landing>, Unlanded> {
+    if same_folder(src, dir) {
+        return Err(PutError::SameFolder.into());
+    }
+    go_on(stop)?;
+    let to = dir.join(name);
+    let left = match crate::trash::move_whole_until(src, &to, stop) {
+        Ok(left) => left,
+        Err(e) if held(&e, &to) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut landed = Landing::new((name.to_owned(), false)).leaving(left);
+    landed.unlist(src, dir);
+    Ok(Some(landed))
 }
 
 /// [`put_in_with`], with a folder copy stopped by `stop` as
@@ -2372,17 +2424,7 @@ pub(crate) fn put_in_until(
                 let (name, left) = move_numbered(src, dir, &file_name, says, stop)?;
                 Landing::new((name, false)).leaving(left)
             };
-            // The old folder's list lets go of the name, unless entries skipped on the move keep
-            // the original; the new one gains nothing.
-            let gone = std::fs::symlink_metadata(src).is_err();
-            match gone.then(|| crate::hidden::carry(src, &dir.join(&landed.name))) {
-                None => {}
-                Some(Ok(unlisted)) => landed.unlisted = unlisted,
-                Some(Err(e)) => log::warn!(
-                    "reprisefs: moved {}, but not its .hidden line: {e}",
-                    src.display()
-                ),
-            }
+            landed.unlist(src, dir);
             landed.relinked = link.map(|l| l.was);
             Ok(landed)
         }

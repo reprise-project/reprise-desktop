@@ -129,6 +129,18 @@ pub struct SkipSame {
     pub moves: bool,
 }
 
+/// The other files a question's answer is for, as those of the photo it asks about.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Others {
+    pub count: usize,
+    /// How many of them are there already.
+    pub taken: usize,
+    /// The names of those that are there with other contents.
+    pub differ: Vec<String>,
+    /// How many of them are there but were not compared: said once some differ.
+    pub unread: usize,
+}
+
 /// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
@@ -142,6 +154,8 @@ pub struct Fields {
     pub subject: Subject,
     /// The 32 px picture at the top left; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
+    /// The other files that get this answer too: a line says so, with room for it.
+    pub others: Others,
     /// The "Do this for all" check box, ticked or not; `None` leaves it out, where no other
     /// question of this kind may follow.
     pub for_all: Option<bool>,
@@ -289,6 +303,9 @@ fn buttons(f: &Fields) -> Vec<(&'static str, String)> {
 /// A row between the prompt's text and its buttons.
 #[derive(Clone, Debug, PartialEq)]
 enum Foot {
+    Others(Others),
+    /// How many of them were not compared.
+    Unread(usize),
     /// What Cancel leaves undone.
     Cancels(Work),
     /// The "Do this for all" check box, ticked or not.
@@ -298,10 +315,43 @@ enum Foot {
     Comparing(usize, usize),
 }
 
+impl Others {
+    fn line(&self) -> String {
+        let (count, taken) = (self.count, self.taken);
+        match &self.differ[..] {
+            [] if taken == 0 => tr!("replacebox-others", count = count),
+            [] => tr!("replacebox-others-taken", count = count, taken = taken),
+            [name] => tr!(
+                "replacebox-others-differs",
+                count = count,
+                name = name.as_str()
+            ),
+            names => tr!(
+                "replacebox-others-differ",
+                count = count,
+                differ = names.len()
+            ),
+        }
+    }
+
+    /// With the one name its line gives cut in its middle to fit the line in `max` px.
+    fn fitted(mut self, text: &TextRenderer, px: u32, max: i32) -> Others {
+        let whole = self.line();
+        if let [name] = &mut self.differ[..] {
+            let named = std::mem::take(name);
+            let room = max - text.measure(&whole, false, px) + text.measure(&named, false, px);
+            self.differ[0] = text.ellipsize_name(&named, room, false, px).text.into();
+        }
+        self
+    }
+}
+
 impl Foot {
     /// Its text, with a check box's access key marked, and where that starts.
     fn label(&self) -> (i32, String) {
         match self {
+            Foot::Others(others) => (TEXT_X, others.line()),
+            Foot::Unread(count) => (TEXT_X, tr!("replacebox-others-unread", count = *count)),
             Foot::Cancels(work) => (TEXT_X, cancels_text(*work)),
             Foot::All(_) => (TEXT_X + CHECK_LABEL_X, tr!("replacebox-for-all")),
             Foot::Same(s) => (
@@ -350,7 +400,12 @@ fn cancels_text(work: Work) -> String {
 fn foot(f: &Fields) -> Vec<Foot> {
     let same = f.skip_same.map(Foot::Same);
     let comparing = f.comparing.map(|(done, of)| Foot::Comparing(done, of));
-    (f.cancels.map(Foot::Cancels).into_iter())
+    let others = (f.others.count > 0).then(|| Foot::Others(f.others.clone()));
+    let unread = f.others.unread;
+    let unread = (unread > 0 && !f.others.differ.is_empty()).then_some(Foot::Unread(unread));
+    (others.into_iter())
+        .chain(unread)
+        .chain(f.cancels.map(Foot::Cancels))
         .chain(f.for_all.map(Foot::All))
         .chain(comparing.or(same))
         .collect()
@@ -385,21 +440,23 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
     }
 }
 
-/// The rows at 100%, closed up to fit a client `height` tall. One too short for all three foot rows
-/// does without the line about Cancel.
+/// The rows at 100%, closed up to fit a client `height` tall. One too short for all the foot rows
+/// does without the line about Cancel, then without the one about the photo's other files.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, client: (i32, i32)) -> Plan {
-    let all = plan_rows(f, text, px, u, client);
-    let over = all.button_y + BUTTON_H + MARGIN > client.1;
-    match over && f.cancels.is_some() && f.skip_same.is_some() {
-        true => {
-            let fewer = Fields {
-                cancels: None,
-                ..f.clone()
-            };
-            plan_rows(&fewer, text, px, u, client)
-        }
-        false => all,
+    let over = |p: &Plan| p.button_y + BUTTON_H + MARGIN > client.1;
+    let mut f = f.clone();
+    let line_w = FIRST_MAX_W.min(client.0 - TEXT_X - MARGIN);
+    f.others = f.others.fitted(text, px, u.len(line_w));
+    let mut plan = plan_rows(&f, text, px, u, client);
+    if over(&plan) && f.cancels.is_some() && (f.skip_same.is_some() || f.others.count > 0) {
+        f.cancels = None;
+        plan = plan_rows(&f, text, px, u, client);
     }
+    if over(&plan) && f.others.count > 0 {
+        f.others = Others::default();
+        plan = plan_rows(&f, text, px, u, client);
+    }
+    plan
 }
 
 /// The rows of a client `height` tall: one too short for the pictures has the icons, in file blocks
@@ -596,7 +653,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
         let (x, label) = row.label();
         let label = match row {
             Foot::All(_) | Foot::Same(_) => crate::text::split_mnemonic(&label).0,
-            Foot::Cancels(_) | Foot::Comparing(..) => label,
+            Foot::Others(..) | Foot::Unread(_) | Foot::Cancels(_) | Foot::Comparing(..) => label,
         };
         x + u.design(text.measure(&label, false, px))
     });
@@ -690,6 +747,8 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
                 .enabled(asks)
         };
         items.push(match row {
+            Foot::Others(..) => line("others"),
+            Foot::Unread(_) => line("unread"),
             Foot::Cancels(_) => line("cancels"),
             Foot::Comparing(..) => line("comparing").live(),
             Foot::All(ticked) => check(ALL, *ticked),
@@ -752,6 +811,7 @@ mod tests {
                 incoming: Box::new(side("1.23 KB")),
             },
             icon: Some(Canvas::new(32, 32)),
+            others: Others::default(),
             for_all: None,
             cancels: None,
             skip_same: None,
@@ -769,6 +829,7 @@ mod tests {
             folder: None,
             subject: Subject::Folder,
             icon: Some(Canvas::new(32, 32)),
+            others: Others::default(),
             for_all: Some(false),
             cancels: None,
             skip_same: None,
@@ -1377,6 +1438,153 @@ mod tests {
         }
     }
 
+    /// The line about a photo's other files goes last of all: with every row at twice the text size
+    /// it fits a small screen, and shorter clients leave out the one about Cancel first.
+    #[test]
+    fn the_prompt_says_that_the_answer_counts_for_a_photos_other_files() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_text_size(200);
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        for ((count, taken), differ, says) in [
+            (
+                (1, 0),
+                &[][..],
+                "The answer counts for the photo's other file too.",
+            ),
+            (
+                (1, 1),
+                &[],
+                "The answer counts for the photo's other file too (it is there already).",
+            ),
+            (
+                (3, 0),
+                &[],
+                "The answer counts for the photo's 3 other files too.",
+            ),
+            (
+                (3, 1),
+                &[],
+                "The answer counts for the photo's 3 other files too (1 is there already).",
+            ),
+            (
+                (3, 2),
+                &[],
+                "The answer counts for the photo's 3 other files too (2 are there already).",
+            ),
+            (
+                (1, 1),
+                &["b.nef"],
+                "The answer counts for the photo's other file too (b.nef differs there).",
+            ),
+            (
+                (3, 2),
+                &["b.nef"],
+                "The answer counts for the photo's 3 other files too (b.nef differs there).",
+            ),
+            (
+                (3, 3),
+                &["b.nef", "b.xmp"],
+                "The answer counts for the photo's 3 other files too (2 differ there).",
+            ),
+        ] {
+            let fields = Fields {
+                others: Others {
+                    count,
+                    taken,
+                    differ: differ.iter().map(|n| n.to_string()).collect(),
+                    unread: 0,
+                },
+                ..skipping(false, true)
+            };
+            let (own_w, own_h) = u.size(client(&fields, &text, px, u));
+            assert!(own_w <= 1000, "{own_w} px wide");
+            let f = fitted(&fields, &text, px, u, (own_w, own_h.min(680)));
+            match &f.item("others").expect("the line").control {
+                form::Control::Label { text, .. } => assert_eq!(text, says),
+                other => panic!("a label, not {other:?}"),
+            }
+            for (height, shown) in [(own_h, [true, true]), (420, [false, false])] {
+                let f = fitted(&fields, &text, px, u, (own_w, height));
+                let there = ["others", "cancels"].map(|id| f.item(id).is_some());
+                assert_eq!(there, shown, "at {height} of {own_h}");
+                let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
+                assert!(at(SAME).bottom() <= at(YES).y && at(CANCEL).bottom() <= height);
+            }
+        }
+        assert!(form(&file(), &text, px, u).item("others").is_none());
+
+        let fields = Fields {
+            others: Others {
+                count: 3,
+                taken: 1,
+                differ: vec![format!("{} DSC_4110.nef.xmp", "wedding ".repeat(20))],
+                unread: 0,
+            },
+            ..file()
+        };
+        let (w, h) = u.size(client(&fields, &text, px, u));
+        for w in [w, 1000] {
+            let f = fitted(&fields, &text, px, u, (w, h));
+            let line = f.item("others").expect("the line");
+            let form::Control::Label { text: says, .. } = &line.control else {
+                panic!("a label");
+            };
+            assert!(
+                says.contains("...") && says.ends_with(" differs there)."),
+                "{says}"
+            );
+            let room = u.rect(line.rect).width;
+            assert!(text.measure(says, false, px) <= room, "{says} in {w}");
+        }
+    }
+
+    /// The files Yes also replaces that were not compared have a line of their own under the one
+    /// that names those that differ.
+    #[test]
+    fn the_prompt_says_how_many_files_there_were_not_compared() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_text_size(200);
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        for (unread, differ, says) in [
+            (
+                1,
+                &["a.xmp"][..],
+                Some("1 more is there but was not compared."),
+            ),
+            (
+                2,
+                &["a.xmp"],
+                Some("2 more are there but were not compared."),
+            ),
+            (0, &["a.xmp"], None),
+            (1, &[], None),
+        ] {
+            let fields = Fields {
+                others: Others {
+                    count: 3,
+                    taken: 3,
+                    differ: differ.iter().map(|n| n.to_string()).collect(),
+                    unread,
+                },
+                ..skipping(false, true)
+            };
+            let (w, h) = u.size(client(&fields, &text, px, u));
+            let f = fitted(&fields, &text, px, u, (w, h.min(680)));
+            let shown = f.item("unread").map(|i| match &i.control {
+                form::Control::Label { text, .. } => text.as_str(),
+                other => panic!("a label, not {other:?}"),
+            });
+            assert_eq!(shown, says);
+            let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
+            if says.is_some() {
+                assert!(at("others").bottom() <= at("unread").y);
+                assert!(at("unread").bottom() <= at(ALL).y);
+            }
+        }
+    }
+
     /// The check box above the buttons, unticked and ticked, at scale 1 and 2.
     #[test]
     fn the_file_prompt_draws_its_check_box() {
@@ -1384,14 +1592,20 @@ mod tests {
         let (text, px) = rend();
         let theme = Theme::default();
         let mut got = Vec::new();
-        for (what, ticked, cancels) in [
-            ("unticked", false, None),
-            ("ticked", true, None),
-            ("cancels", false, Some(Work::Copy)),
+        for (what, ticked, cancels, others) in [
+            ("unticked", false, None, 0),
+            ("ticked", true, None, 0),
+            ("cancels", false, Some(Work::Copy), 0),
+            ("others", false, Some(Work::Move), 2),
         ] {
             let fields = Fields {
                 for_all: Some(ticked),
                 cancels,
+                others: Others {
+                    count: others,
+                    taken: others / 2,
+                    ..Others::default()
+                },
                 ..file()
             };
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);

@@ -4,3 +4,5 @@ ticked 420x250 @1 3d0e67df5a3bdd64
 ticked 420x250 @2 2d10811e85a9eac9
 cancels 420x269 @1 a7ce1bd6b174bdc5
 cancels 420x269 @2 f2c7219b0c95920e
+others 420x288 @1 4588f49df5415de4
+others 420x288 @2 40eb5005beb617d8
