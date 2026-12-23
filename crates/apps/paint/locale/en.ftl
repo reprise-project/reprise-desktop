@@ -311,6 +311,18 @@ save-failed = Paint cannot save { $path }.
 saved-without-profile = Paint saved the picture without its color profile, which the JPEG XL encoder cannot read. Its colors may look different.
 # After a save under a new name of a picture whose Exif is broken.
 saved-without-exif = Paint saved the picture without its Exif, such as the date taken and the camera, which cannot be read.
+# Set as Desktop Background on an Untitled picture, or on one that Paint has to save but whose type it
+# does not write. OK opens Save As.
+background-save-first =
+    To be the desktop background, the picture has to be saved as a PNG, JPEG, JPEG XL or BMP file.
+    Click OK to choose a name and a folder for this picture.
+# Center, Fill and Position are named as on the Background page of Settings.
+background-small =
+    To cover the screen, this picture has to grow to at least twice its size, and it will not look sharp.
+    Center shows it at its own size. Fill enlarges it to cover the screen, which can cut off its edges.
+    Center also applies to your other backgrounds, now and later, until you change Position in Settings, under Background.
+background-center = &Center
+background-fill = &Fill
 background-failed = Paint cannot set the desktop background.
     { $error }
 paste-failed = The clipboard holds no picture Paint can read.

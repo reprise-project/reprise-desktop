@@ -45,6 +45,10 @@ pub(crate) enum After {
     SaveAs,
 }
 
+/// How many times its size a picture must grow to cover the screen before Paint asks whether to
+/// center it as the background: from here its pixels show as blocks.
+const ENLARGED: i32 = 2;
+
 fn default_dir() -> PathBuf {
     reprisefs::places::dialog_start("PICTURES", "Pictures")
 }
@@ -245,6 +249,14 @@ impl Paint {
                 self.agree_to_zip();
                 self.update_then(then);
                 Reply::redraw_all()
+            }
+            (Prompt::SaveForBackground, Some(0)) => {
+                self.after_save = Some(Then::Background);
+                self.saveas_dialog();
+                Reply::redraw_all()
+            }
+            (Prompt::SmallBackground(path), Some(pick @ (0 | 1))) => {
+                self.background_on(&path, pick == 0)
             }
             (Prompt::Recovered(file), answer) => self.recovered_answered(file, answer),
             _ => Reply::redraw_all(),
@@ -569,6 +581,7 @@ impl Paint {
 
     /// The picture's file as the desktop background, saved first when it has changes or is of a
     /// type the background cannot show; a copy out of a compressed folder is kept elsewhere first.
+    /// One the background's position would enlarge to [`ENLARGED`] times or more asks first.
     pub(crate) fn set_background(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
@@ -581,17 +594,44 @@ impl Paint {
                 return self.write(path, how, After::Then(Some(Then::Background)));
             }
             (_, None) => {
-                self.after_save = Some(Then::Background);
-                self.saveas_dialog();
+                self.ask(
+                    tr!("background-save-first"),
+                    vec![reprisekit::kit_tr!("ok"), reprisekit::kit_tr!("cancel")],
+                    0,
+                    Prompt::SaveForBackground,
+                );
                 return Reply::redraw_all();
             }
         };
-        if let Err(e) = repriseconf::wallpaper::set_background(
-            &repriseconf::config_path(),
-            &path,
-            &repriseconf::wallpaper::Screens::Desktop,
-            &Default::default(),
-        ) {
+        let (w, h) = (self.doc.img.w, self.doc.img.h);
+        let small = (self.screen).is_some_and(|(sw, sh)| sw >= ENLARGED * w || sh >= ENLARGED * h);
+        if small && repriseconf::wallpaper::fills(&self.config) {
+            let buttons = vec![
+                tr!("background-center"),
+                tr!("background-fill"),
+                reprisekit::kit_tr!("cancel"),
+            ];
+            self.ask(
+                tr!("background-small"),
+                buttons,
+                0,
+                Prompt::SmallBackground(path),
+            );
+            return Reply::redraw_all();
+        }
+        self.background_on(&path, false)
+    }
+
+    /// Writes `path` as the desktop background, `centered` at its own size or placed as the
+    /// background is.
+    fn background_on(&mut self, path: &Path, centered: bool) -> Reply {
+        use repriseconf::wallpaper::{Screens, center_background, set_background};
+        let (config, gate) = (&self.config, Default::default());
+        let set = match centered {
+            true => center_background(config, path, &gate),
+            false => set_background(config, path, &Screens::Desktop, &gate),
+        };
+        if let Err(e) = set {
             log::warn!("background {}: {e}", path.display());
             self.error(tr!("background-failed", error = e));
         }

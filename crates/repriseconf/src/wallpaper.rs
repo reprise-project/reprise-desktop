@@ -4,11 +4,13 @@ use crate::outputs::{check_outputs, entry_mut, outputs_mut};
 use crate::{Key, key};
 use reprisefs::deadline::Gate;
 use reprisekit::tr;
+use reprisekit::wallpaper::Position;
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, value};
 
 const IMAGE: Key = key("wallpaper", "image");
 const SLIDESHOW: Key = key("wallpaper", "slideshow");
+const POSITION: Key = key("wallpaper", "position");
 
 /// The screens [`set_background`] gives the picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +36,36 @@ pub fn set_background(
     on: &Screens,
     gate: &Gate,
 ) -> Result<(), String> {
+    change(config, picture, gate, |doc, image| point(doc, image, on))
+}
+
+/// [`set_background`] on [`Screens::Desktop`] with the picture at its own size in the middle of
+/// the screen, which `[wallpaper] position` says from then on.
+pub fn center_background(config: &Path, picture: &Path, gate: &Gate) -> Result<(), String> {
+    change(config, picture, gate, |doc, image| {
+        point(doc, image, &Screens::Desktop)?;
+        crate::set(doc, &POSITION, "center".into()).map_err(|e| e.to_string())
+    })
+}
+
+/// Whether the config at `config` enlarges a small background to cover the screen:
+/// `[wallpaper] position` is fill or span, or not set.
+pub fn fills(config: &Path) -> bool {
+    let text = std::fs::read_to_string(config).unwrap_or_default();
+    let doc: DocumentMut = text.parse().unwrap_or_default();
+    let position = crate::get(&doc, &POSITION).and_then(Item::as_str);
+    matches!(
+        position.and_then(Position::parse).unwrap_or_default(),
+        Position::Fill | Position::Span
+    )
+}
+
+fn change(
+    config: &Path,
+    picture: &Path,
+    gate: &Gate,
+    edit: impl FnOnce(&mut DocumentMut, &str) -> Result<(), String>,
+) -> Result<(), String> {
     let kept = reprisefs::archivecopy::lasting_background(picture).map_err(|e| e.to_string())?;
     let image = kept
         .to_str()
@@ -43,7 +75,7 @@ pub fn set_background(
     }
     crate::edit(config, |text| {
         let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-        point(&mut doc, image, on)?;
+        edit(&mut doc, image)?;
         Ok::<_, String>(doc.to_string())
     })
     .map_err(|e| e.to_string())?
@@ -109,6 +141,30 @@ mod tests {
         assert!(!text.contains("slideshow"), "{text}");
         assert!(text.contains("position = \"center\""), "{text}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_centered_background_keeps_its_own_size_and_the_next_one_does_too() {
+        let dir = std::env::temp_dir().join(format!("repriseconf-centered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        assert!(fills(&config), "no config yet");
+        std::fs::write(&config, "[wallpaper]\nposition = \"fit\"\n").unwrap();
+        assert!(!fills(&config));
+        for covers in ["fill", "span"] {
+            std::fs::write(&config, format!("[wallpaper]\nposition = \"{covers}\"\n")).unwrap();
+            assert!(fills(&config), "{covers}");
+        }
+        let picture = Path::new("/home/u/Pictures/small.png");
+        center_background(&config, picture, &Gate::default()).unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        let fills = fills(&config);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(
+            text.contains("image = \"/home/u/Pictures/small.png\""),
+            "{text}"
+        );
+        assert!(text.contains("position = \"center\"") && !fills, "{text}");
     }
 
     #[test]

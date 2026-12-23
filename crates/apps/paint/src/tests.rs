@@ -1919,7 +1919,11 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
 
     p.saveas = None;
     p.set_background();
-    assert!(p.saveas.is_some(), "no background can show a GIF");
+    assert_eq!(prompt_text(&p), Some(tr!("background-save-first")));
+    assert!(p.saveas.is_none(), "no background can show a GIF");
+    p.prompt.close();
+    p.answered(Prompt::SaveForBackground, Some(0));
+    assert!(p.saveas.is_some());
     assert_eq!(p.after_save, Some(Then::Background));
 
     p.saveas = None;
@@ -1929,6 +1933,46 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
     assert_eq!(std::fs::read(&gif).unwrap(), bytes);
     assert!(p.saveas.is_some());
     assert_eq!(p.after_save, Some(Then::Quit));
+}
+
+#[test]
+fn a_background_much_smaller_than_the_screen_asks_to_be_centered_or_enlarged() {
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("small.png");
+    std::fs::write(&pic, black_png()).unwrap();
+    let mut p = Paint::new(Some(pic.clone()));
+    p.config = dir.path().join("config.toml");
+    let (w, h) = (p.doc.img.w, p.doc.img.h);
+    let config = |p: &Paint| std::fs::read_to_string(&p.config).unwrap_or_default();
+
+    p.screen = Some((2 * w, h));
+    p.set_background();
+    assert_eq!(prompt_text(&p), Some(tr!("background-small")));
+    assert_eq!(config(&p), "", "nothing is set before the answer");
+    p.prompt.close();
+    p.answered(Prompt::SmallBackground(pic.clone()), None);
+    assert_eq!(config(&p), "", "Cancel sets nothing");
+    p.answered(Prompt::SmallBackground(pic.clone()), Some(1));
+    let filled = config(&p);
+    assert!(filled.contains("small.png") && !filled.contains("position"));
+    p.answered(Prompt::SmallBackground(pic.clone()), Some(0));
+    assert!(
+        config(&p).contains("position = \"center\""),
+        "{}",
+        config(&p)
+    );
+    p.set_background();
+    assert_eq!(
+        prompt_text(&p),
+        None,
+        "a background that is centered asks nothing"
+    );
+
+    std::fs::remove_file(&p.config).unwrap();
+    p.screen = Some((2 * w - 1, 2 * h - 1));
+    p.set_background();
+    assert_eq!(prompt_text(&p), None, "nor one that grows less");
+    assert!(config(&p).contains("small.png"));
 }
 
 #[test]
