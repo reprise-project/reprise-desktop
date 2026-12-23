@@ -596,6 +596,7 @@ pub(crate) mod tests {
         out
     }
 
+    const UNDATED: &str = "undated.jpg: no date, stays";
     const BEFORE: [&str; 6] = [
         "a.jpg",
         "b.jpg",
@@ -614,14 +615,22 @@ pub(crate) mod tests {
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
         });
-        assert_eq!(shown(&ex).unwrap(), ["2023: 1 file", "2024: 2 files"]);
+        assert_eq!(
+            shown(&ex).unwrap(),
+            ["2023: 1 file", "2024: 2 files", UNDATED]
+        );
         if let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() {
             s.form = sortbox::form(true, true);
         }
         ex.dialog_outcome(form::Event::Changed(sortbox::MONTH), &mut ctx);
         assert_eq!(
             shown(&ex).unwrap(),
-            ["2023-01: 1 file", "2024-07: 1 file", "2024-12: 1 file"]
+            [
+                "2023-01: 1 file",
+                "2024-07: 1 file",
+                "2024-12: 1 file",
+                UNDATED
+            ]
         );
         assert_eq!(listed(t.path()), BEFORE, "nothing moves before Sort");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
@@ -759,7 +768,9 @@ pub(crate) mod tests {
                 sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
             )
         };
-        let all = vec!["2023: 1 file".to_string(), "2024: 2 files".to_string()];
+        let all = ["2023: 1 file", "2024: 2 files", UNDATED]
+            .map(String::from)
+            .to_vec();
         let (view, tree) = (crate::Focus::View, crate::Focus::Tree);
         let mixed = ["b.jpg", "link.jpg", "notes.txt"];
         assert_eq!(sorted(&mixed, view), (true, vec!["2024: 1 file".into()]));
@@ -788,7 +799,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             sorted_by(&mut ex, Command::SortPhotosHere, &mut ctx),
-            ["2023: 1 file", "2024: 2 files"]
+            ["2023: 1 file", "2024: 2 files", UNDATED]
         );
     }
 
@@ -870,7 +881,7 @@ pub(crate) mod tests {
         });
         assert_eq!(
             shown(&ex).unwrap(),
-            ["2023: 2 files", "2024: 2 stay, name in use"]
+            ["2023: 2 files", "2024: 2 stay, name in use", UNDATED]
         );
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {

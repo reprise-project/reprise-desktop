@@ -821,11 +821,20 @@ impl BatchRename {
             return renamebox::set_status(&mut self.form, &why);
         }
         let (items, rows) = self.plan();
-        let shown: Vec<renamebox::Row> = (rows.iter().enumerate())
+        // The photos without a date come first, each with its files, where they are seen.
+        let undated = |i: usize| {
+            by_date
+                && self
+                    .taken(&items.items[items.with[i].unwrap_or(i)].0)
+                    .is_none()
+        };
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by_key(|&i| !undated(i));
+        let shown: Vec<renamebox::Row> = (order.into_iter().map(|i| (i, &rows[i])))
             .map(|(i, r)| {
                 let along = items.with[i].is_some();
                 let date = self.taken(&items.items[i].0).filter(|_| by_date);
-                let undated = by_date && !along && date.is_none();
+                let undated = undated(i) && !along;
                 renamebox::Row {
                     note: match (along, undated) {
                         (true, _) => Some(tr!("rename-replan-along")),
@@ -1419,7 +1428,7 @@ mod tests {
         crate::tests::wake_until(&mut ex, &mut ctx, read);
         let shown = preview(&mut ex);
         assert!(
-            shown[1].ends_with("2024-07-15 20.05.00 (2).jpg"),
+            shown[3].ends_with("2024-07-15 20.05.00 (2).jpg"),
             "{shown:?}"
         );
         let Some(Control::ListBox { list, .. }) = form_of(&mut ex)
@@ -1433,7 +1442,8 @@ mod tests {
             .filter_map(|(row, _)| row.split(' ').next())
             .collect();
         assert_eq!(noted, ["notes.txt", "undated.jpg"]);
-        assert_eq!(list.detail[0], "date in the file");
+        assert_eq!(list.detail[..2], ["no date"; 2], "the first in the list");
+        assert_eq!(list.detail[2], "date in the file");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
         assert_eq!(

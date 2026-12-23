@@ -861,6 +861,8 @@ sortphotos-companions = { $count ->
         [one] { $count } file named after a photo does not move with it.
        *[other] { $count } files named after a photo do not move with it.
     }
+# In half the list's width, beside the name of a photo or film that stays.
+sortphotos-no-date = no date, stays
 # In half the list's width, beside a folder's name that a file has already: the photos that stay.
 sortphotos-blocked = { $count ->
         [one] { $count } stays, name in use

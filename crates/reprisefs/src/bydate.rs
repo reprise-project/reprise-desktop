@@ -1,7 +1,7 @@
-//! Photos and films by the date their camera wrote in them, else the one in their name: the read of each photo's date ([`read_all`]),
-//! the plan of a move into a folder per year or month ([`plan`]) and the name a rename by date
-//! gives ([`stem`]). A date is the camera's own clock, so a folder or name never depends on where
-//! the computer stands.
+//! Photos and films by the date their camera wrote in them, else the one in their name: the read of
+//! each one's date ([`read_all`]), the plan of a move into a folder per year or month ([`plan`]) and
+//! the name a rename by date gives ([`stem`]). A date is the camera's own clock, so a folder or name
+//! does not depend on where the computer stands, but for a film or name that gives it in UTC.
 //!
 //! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`) and the short film of a Live
 //! Photo along: the files beside it with its name up to the extension (`a.nef`, `a.xmp`, `a.mov` for
@@ -217,8 +217,8 @@ pub struct Plan {
     pub along: usize,
     /// Files named after a photo that moves, which stay.
     pub companions: usize,
-    /// Photos without a date that can be read, which stay.
-    pub undated: usize,
+    /// The names of the photos without a date that can be read, which stay.
+    pub undated: Vec<String>,
     /// Photos whose folder has the name they would move to, which stay.
     pub placed: usize,
 }
@@ -226,6 +226,10 @@ pub struct Plan {
 /// The sort of `photos`, taking the files that belong to them `along` or leaving them.
 pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let mut out = Plan::default();
+    let name = |p: &Photo| {
+        let name = p.path.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
     let live = |p: &Photo| (p.path.file_name()).is_some_and(|name| beside.live.contains(name));
     let (films, photos): (Vec<_>, Vec<_>) = photos.iter().partition(|p| live(p));
     let (raw, photos): (Vec<_>, Vec<_>) = photos.into_iter().partition(|p| is_raw(&p.path));
@@ -234,7 +238,8 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         .collect();
     out.undated = (raw.iter())
         .filter(|p| p.path.file_stem().is_none_or(|s| !named.contains(s)))
-        .count();
+        .map(|p| name(p))
+        .collect();
     let led: HashSet<&OsStr> = raw.iter().filter_map(|p| p.path.file_stem()).collect();
     out.companions = (films.iter().filter_map(|p| p.path.file_stem()))
         .filter(|s| !named.contains(s) && !led.contains(s))
@@ -242,7 +247,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let mut moves = Vec::new();
     for p in &photos {
         let Some(folder) = p.taken.map(|t| by.folder(t.at)) else {
-            out.undated += 1;
+            out.undated.push(name(p));
             continue;
         };
         let held_by = p.path.parent().and_then(Path::file_name);
@@ -256,9 +261,8 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         }
         *out.folders.entry(folder.clone()).or_default() += 1;
         if p.taken.is_some_and(|t| t.said != Said::InFile) {
-            let name = p.path.file_name().unwrap_or_default().to_string_lossy();
             let names = out.by_name.entry(folder.clone()).or_default();
-            names.push(name.into_owned());
+            names.push(name(p));
         }
         moves.push((&p.path, folder));
     }
@@ -455,8 +459,8 @@ pub fn date(path: &Path) -> Option<Date> {
         .or(named)
 }
 
-/// The date of each of `paths`, each read by `read` ([`date`]), which holds it to a deadline. The first that misses it fails them all, as the drive no longer answers. None once
-/// `stop` is set.
+/// The date of each of `paths`, each read by `read` ([`date`]), which holds it to a deadline. The
+/// first that misses it fails them all, as the drive no longer answers. None once `stop` is set.
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,
@@ -513,7 +517,7 @@ mod tests {
         ];
         let by_year = plan(&photos, By::Year, true, &Beside::default());
         assert_eq!(moved(&by_year), [("/p/2024/b.jpg", "0987", None)]);
-        assert_eq!((by_year.undated, by_year.placed), (1, 3));
+        assert_eq!((by_year.undated.len(), by_year.placed), (1, 3));
         let by_month = plan(&photos, By::Month, true, &Beside::default());
         let folders: Vec<_> = by_month.folders.into_iter().collect();
         assert_eq!(
@@ -524,7 +528,7 @@ mod tests {
                 ("2024-11".to_string(), 1)
             ]
         );
-        assert_eq!((by_month.undated, by_month.placed), (1, 0));
+        assert_eq!((by_month.undated.len(), by_month.placed), (1, 0));
     }
 
     #[test]
@@ -612,10 +616,10 @@ mod tests {
             (6, 3),
             "a link and a long film stay"
         );
-        assert_eq!(sorted.undated, 2, "b.jpg and the raw file without a photo");
+        assert_eq!(sorted.undated, ["alone.nef", "b.jpg"]);
         let left = plan(&photos, By::Year, false, &beside);
         assert_eq!(moved(&left), [("/p/a.jpg", "2024", None)]);
-        assert_eq!((left.along, left.companions, left.undated), (0, 9, 2));
+        assert_eq!((left.along, left.companions, left.undated.len()), (0, 9, 2));
         assert_eq!(left.folders, [("2024".to_string(), 1)].into());
     }
 
@@ -782,11 +786,8 @@ mod tests {
             sorted.by_name,
             [("2022".to_string(), vec!["c.mp4".to_string()])].into()
         );
-        assert_eq!(
-            (sorted.undated, sorted.companions),
-            (1, 1),
-            "a.jpg; d.mov without d.jpg"
-        );
+        assert_eq!(sorted.undated, ["a.jpg"]);
+        assert_eq!(sorted.companions, 1, "d.mov without d.jpg");
         let photos = [photo("/p/e.mov", at(2020, 1)), photo("/p/e.nef", None)];
         let beside = Beside {
             files: ["e.mov", "e.nef", "e.nef.xmp"].map(OsString::from).into(),
@@ -794,7 +795,11 @@ mod tests {
         };
         let sorted = plan(&photos, By::Year, true, &beside);
         assert_eq!(moved(&sorted), [("/p/e.mov", "2020", None)]);
-        assert_eq!(sorted.undated, 1, "a long film does not lead a raw file");
+        assert_eq!(
+            sorted.undated,
+            ["e.nef"],
+            "a long film does not lead a raw file"
+        );
     }
 
     #[test]
