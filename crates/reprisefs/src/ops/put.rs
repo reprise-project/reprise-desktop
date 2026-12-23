@@ -8,7 +8,7 @@ use super::{
     DropOp, MAX_DEPTH, can_write, copy_dir_until, copy_new, inside, refuse_holding_mount,
     refuse_mount_point, resolved, unique_path,
 };
-use crate::progress::{Decision, shown_as};
+use crate::progress::{Cause, Decision, shown_as};
 use crate::replace::{Replacing, Seen};
 use crate::trash::Bins;
 use crate::trash::{Placed, Trashed};
@@ -37,6 +37,8 @@ pub struct Over {
     /// The file it sent to the bin and took back, as it is since, once the new one failed: a Retry
     /// puts the new one over it as its Yes did.
     pub back: Option<Seen>,
+    /// The bin refused the file it was to replace last.
+    pub refused: bool,
 }
 
 impl Over {
@@ -113,14 +115,18 @@ impl Replace<'_> {
             over.gone = true;
             return Ok(());
         }
-        #[cfg(test)]
-        if let Some(then) = AFTER_SWAP.get() {
-            then(self.shown, now)?;
-        }
-        let (bins, (root, from)) = (self.bins.zip(bin)).ok_or_else(crate::trash::NoTrash::error)?;
-        let (dir, name) = held_at(now)?;
-        let old = (bins.trash_beneath(root, (dir.as_fd(), &name), from, self.expect))
-            .map_err(crate::trash::off_drive)?;
+        let bin_it = || -> io::Result<Trashed> {
+            #[cfg(test)]
+            if let Some(then) = AFTER_SWAP.get() {
+                then(self.shown, now)?;
+            }
+            let (bins, (root, from)) =
+                (self.bins.zip(bin)).ok_or_else(crate::trash::NoTrash::error)?;
+            let (dir, name) = held_at(now)?;
+            (bins.trash_beneath(root, (dir.as_fd(), &name), from, self.expect))
+                .map_err(crate::trash::off_drive)
+        };
+        let old = bin_it().inspect_err(|_| over.refused = true)?;
         over.steps.push(self.step(old));
         Ok(())
     }
@@ -169,7 +175,7 @@ impl Replace<'_> {
             match bins.trash_then(root, (dir.as_fd(), &name), from, self.expect, put) {
                 Ok(done) => done,
                 Err(_) if id_at(self.dest) != Some(self.expect) => return beside(),
-                Err(e) => return Err(crate::trash::off_drive(e).into()),
+                Err(e) => return Err(refused(crate::trash::off_drive(e)).into()),
             };
         if back {
             over.back = Seen::of(self.dest);
@@ -195,16 +201,34 @@ impl Replace<'_> {
         let bin = match self.gone {
             true => None,
             false => match self.bin() {
-                Err(e) if there() => return Err(e.into()),
+                Err(e) if there() => return Err(refused(e).into()),
                 bin => bin.ok(),
             },
         };
+        let steps = over.steps.len();
         let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
-        if done.is_err() && !self.gone && over.steps.is_empty() && there() {
+        let by_bin = std::mem::take(&mut over.refused);
+        if done.is_err() && !self.gone && over.steps.len() == steps && there() {
             over.back = Seen::of(self.dest);
+            if by_bin {
+                return done.map_err(|e| match e {
+                    PutError::Io(e) => refused(e).into(),
+                    e => e,
+                });
+            }
         }
         done
     }
+}
+
+/// `e`, by which the bin refused a file that still has its name, saying so. What is wrong with the
+/// whole drive keeps its own words.
+fn refused(e: io::Error) -> io::Error {
+    if Cause::of(&e) != Cause::Item {
+        return e;
+    }
+    let why = reprisekit::ioerr::why(&e);
+    of_entry(e.kind(), reprisekit::tr!("replace-bin-refused", why = why))
 }
 
 /// Why [`put_in`] failed. `Display` is the sentence a host puts after

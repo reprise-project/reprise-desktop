@@ -6622,16 +6622,24 @@ fn a_put_that_ends_between_the_bin_and_its_name_loses_neither_file() {
 
 #[test]
 fn a_file_the_bin_refuses_is_replaced_only_when_its_question_said_so() {
-    for op in [DropOp::Copy, DropOp::Move] {
-        let mut b = Binned::new();
-        b.write("src/a.txt", "new");
-        b.write("dest/a.txt", "old");
-        b.bins.policy.global.remove_immediately = true;
-        let before = b.tree();
-        let put = b.put("a.txt", op, &AtomicBool::new(false)).unwrap_err();
-        assert!(matches!(put.error, PutError::Io(_)) && !put.over.did());
-        assert_eq!(b.tree(), before, "{op:?}");
-    }
+    each_way(|way| {
+        for op in [DropOp::Copy, DropOp::Move] {
+            let mut b = Binned::new();
+            b.write("src/a.txt", "new");
+            b.write("dest/a.txt", "old");
+            b.bins.policy.global.remove_immediately = true;
+            let before = b.tree();
+            let put = b.put("a.txt", op, &AtomicBool::new(false)).unwrap_err();
+            assert!(!put.over.did(), "{way} {op:?}");
+            assert_eq!(
+                put.error.to_string(),
+                "the existing file could not go to the Recycle Bin and is still there: its drive \
+                 removes files immediately when deleted",
+                "{way} {op:?}"
+            );
+            assert_eq!(b.tree(), before, "{way} {op:?}");
+        }
+    });
 }
 
 /// While the new file cannot go back the old one waits in the bin with it, and both go once it can.
