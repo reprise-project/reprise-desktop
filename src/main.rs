@@ -564,6 +564,7 @@ fn run(
     debugview::config_changed(&mut state);
     netspeed::sync(&mut state);
     state.apply_wallpaper_config();
+    state.keep_wallpaper_files(false);
 
     log::info!(
         "running on WAYLAND_DISPLAY={}",

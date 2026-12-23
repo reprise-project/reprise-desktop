@@ -572,7 +572,10 @@ pub fn reload(state: &mut State, cfg: Config) {
         state.pointers.apply_all(&state.config);
     }
     match changes.wallpaper {
-        WallpaperChange::Image => state.apply_wallpaper_config(),
+        WallpaperChange::Image => {
+            state.apply_wallpaper_config();
+            state.keep_wallpaper_files(true);
+        }
         WallpaperChange::Position => {
             state.refit_wallpaper();
             crate::lockview::refit(state);

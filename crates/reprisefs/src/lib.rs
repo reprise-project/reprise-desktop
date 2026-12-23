@@ -53,6 +53,7 @@ pub mod imagesize;
 pub mod itemmenu;
 pub mod jobs;
 pub mod journal;
+pub mod keptpicture;
 pub mod launcher;
 pub mod listing;
 pub mod locale;

@@ -1216,6 +1216,29 @@ impl State {
         self.next_slide();
     }
 
+    /// Copy the configured pictures off the loop, so they show on once renamed, moved or deleted.
+    /// The other copies go when the config was `reloaded`: the one read at start names none where
+    /// it did not parse.
+    pub fn keep_wallpaper_files(&mut self, reloaded: bool) {
+        // The login screen keeps no state.
+        if self.host == crate::compositor::Host::Greeter {
+            return;
+        }
+        let jobs = self.wallpaper_copies.clone();
+        let serial = jobs.next();
+        let files = self.config.wallpaper.picture_files();
+        let dir = crate::wallpaper::kept_dir();
+        self.spawn_fs_job(move || {
+            jobs.run(serial, || {
+                reprisefs::keptpicture::keep(&dir, &files);
+                if reloaded {
+                    reprisefs::keptpicture::remove_others(&dir, &files);
+                }
+            });
+            Box::new(|_: &mut State| {})
+        });
+    }
+
     /// What the outputs show on the current desktop ([`State::desktop_paths`]).
     fn desktop_wallpaper(&self) -> Option<Paths> {
         self.desktop_paths(self.desktops.current)
@@ -3707,6 +3730,40 @@ mod tests {
                 .unwrap();
         }
         (folder, pictures)
+    }
+
+    #[test]
+    fn a_configured_picture_still_loads_once_its_file_is_gone() {
+        let dir = std::env::temp_dir().join(format!("reprise-kept-wall-{}", std::process::id()));
+        let (_, p) = slides(&dir, "pictures", &["beach.png", "other.png"]);
+        let text = format!("[wallpaper]\nimage = {:?}\n", p[0]);
+        let mut h =
+            crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
+        h.output("A-1", 320, 200);
+        h.state.keep_wallpaper_files(false);
+        let dir_of_copies = crate::wallpaper::kept_dir();
+        let copies = || {
+            (std::fs::read_dir(&dir_of_copies).into_iter().flatten())
+                .flatten()
+                .filter(|f| f.path().extension().is_none())
+                .count()
+        };
+        h.until("the picture is copied", |_| copies() == 1);
+        let load =
+            |p: &Path| crate::wallpaper::load(p, None, crate::wallpaper::Wanted::WHOLE).is_some();
+        for picture in &p {
+            std::fs::remove_file(picture).unwrap();
+        }
+        assert!(load(&p[0]));
+        assert!(!load(&p[1]), "never the background");
+        // A broken config.toml at log on reads as the defaults.
+        h.state.config.wallpaper = Default::default();
+        h.state.keep_wallpaper_files(false);
+        h.run_for(50);
+        assert!(load(&p[0]), "the copy waits for the config's repair");
+        h.state.keep_wallpaper_files(true);
+        h.until("the copy goes", |_| copies() == 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn slideshow_of(folder: &Path) -> crate::harness::Harness {

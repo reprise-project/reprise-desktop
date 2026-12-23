@@ -225,8 +225,18 @@ pub struct Loaded {
 /// Decode `path` (JPEG, PNG, BMP, JPEG XL or AVIF) to a premultiplied canvas reduced to `cut`
 /// (see `reduce`), or None with a log line. Under a Stretch, Fill, Fit or Span cut a JPEG decodes at the
 /// smallest DCT scale covering it; Center and Tile show pixels 1:1, so they decode at full size.
+/// A configured picture that is gone loads from its copy in [`kept_dir`].
 pub fn load(path: &Path, cut: Option<Cut>, wanted: Wanted) -> Option<Loaded> {
+    let path = &*reprisefs::keptpicture::standing(&kept_dir(), path);
     load_with(path, cut, &Helper::INSTALLED, wanted)
+}
+
+/// [`repriseconf::backgrounds_path`]; in tests beside the test's own state file.
+pub fn kept_dir() -> PathBuf {
+    #[cfg(test)]
+    return crate::state::path().with_file_name("backgrounds");
+    #[cfg(not(test))]
+    repriseconf::backgrounds_path()
 }
 
 fn load_with(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -> Option<Loaded> {

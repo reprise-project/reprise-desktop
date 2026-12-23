@@ -385,6 +385,8 @@ pub struct State {
     /// `[wallpaper] slideshow` while it runs.
     pub slideshow: Option<crate::wallpaperview::Slideshow>,
     pub wallpaper_jobs: std::sync::Arc<crate::wallpaperview::Jobs>,
+    /// The copying of the configured pictures ([`crate::wallpaper::kept_dir`]).
+    pub wallpaper_copies: std::sync::Arc<crate::wallpaperview::Jobs>,
     pub bars: Vec<Bar>,
     /// What the bars share: the lock, the bands, the Quick Launch drag.
     pub bar_shared: crate::taskbarview::BarShared,
@@ -952,6 +954,7 @@ impl State {
                 .map(Wallpaper::new),
             slideshow: None,
             wallpaper_jobs: Default::default(),
+            wallpaper_copies: Default::default(),
             bars: Vec::new(),
             bar_shared: crate::taskbarview::BarShared::from_persisted(&saved),
             clock_timer: None,

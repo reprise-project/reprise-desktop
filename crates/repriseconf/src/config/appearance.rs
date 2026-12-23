@@ -430,6 +430,16 @@ impl WallpaperConfig {
             .map(|o| (o.name.as_str(), o.image.as_deref()))
     }
 
+    /// Every picture file named here, built-ins left out.
+    pub fn picture_files(&self) -> Vec<PathBuf> {
+        (self.image.iter())
+            .chain(self.desktops.iter().flatten())
+            .chain(self.outputs.iter().filter_map(|o| o.image.as_ref()))
+            .filter(|p| p.is_absolute())
+            .cloned()
+            .collect()
+    }
+
     /// How output `name` places its picture: its own `wallpaper_position`, else `position`.
     pub fn position_for(&self, name: &str) -> reprisekit::wallpaper::Position {
         self.output(name)
