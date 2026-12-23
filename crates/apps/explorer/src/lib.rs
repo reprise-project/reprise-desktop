@@ -1932,14 +1932,14 @@ impl Explorer {
 
     /// The column each of Arrange Icons By's rows sorts, wherever a drag has moved it, None for
     /// a folder's (or its search's) hidden column; empty for another listing without each row's
-    /// column. A Music or Videos folder's rows end in its [`Settings::song_fields`], a picture
+    /// column. A Music or Videos folder's rows end in its [`Settings::sort_songs`], a picture
     /// folder's in its [`settings::PICTURE_FIELDS`].
     fn sort_cols(&self) -> Vec<Option<usize>> {
         let mut rows = match self.place == Place::RecycleBin {
             true => shellview::bin_fields(),
             false => [
                 &shellview::details_fields()[..],
-                self.settings.song_fields(),
+                &self.settings.sort_songs(),
             ]
             .concat(),
         };
@@ -1967,7 +1967,7 @@ impl Explorer {
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),
-            songs: self.settings.song_fields(),
+            songs: self.settings.sort_songs(),
             pictures: self.offers_picture_columns(),
             groups: match self.listed_groups {
                 true => (true, false),
@@ -3247,6 +3247,8 @@ impl Explorer {
                         .and_then(|t| t.deleted)
                         .map(|s| reprisefs::listing::date_text(s, is_12h))
                         .unwrap_or_default(),
+                    track: String::new(),
+                    title: String::new(),
                     artist: String::new(),
                     album: String::new(),
                     length: String::new(),

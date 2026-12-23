@@ -1960,11 +1960,11 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
     for (songs, pictures, rows) in [
         (&[][..], false, 7),
         (&[Field::Length], false, 8),
-        (&crate::settings::SONG_FIELDS, false, 10),
-        (&crate::settings::SONG_FIELDS, true, 12),
+        (&crate::settings::SONG_FIELDS, false, 12),
+        (&crate::settings::SONG_FIELDS, true, 14),
     ] {
         let arrange = arrange_menu(&MenuState {
-            songs,
+            songs: songs.to_vec(),
             pictures,
             ..MenuState::default()
         });
@@ -1988,7 +1988,7 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
 #[test]
 fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified() {
     let s = MenuState {
-        songs: &crate::settings::SONG_FIELDS,
+        songs: crate::settings::SONG_FIELDS[2..].to_vec(),
         sort: (2, true),
         sort_cols: vec![
             Some(0),
@@ -2027,7 +2027,7 @@ fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified
 #[test]
 fn a_videos_folders_arrange_icons_by_adds_length_alone() {
     let arrange = arrange_menu(&MenuState {
-        songs: &[Field::Length],
+        songs: vec![Field::Length],
         sort_cols: vec![Some(0), Some(2), Some(3), Some(4), Some(1)],
         ..MenuState::default()
     });

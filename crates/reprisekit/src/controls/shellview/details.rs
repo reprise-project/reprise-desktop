@@ -89,6 +89,8 @@ pub enum Field {
     Total,
     Free,
     /// A song's tags, which a host shows in its Music folders.
+    Track,
+    Title,
     Artist,
     Album,
     Length,
@@ -98,7 +100,7 @@ pub enum Field {
 }
 
 impl Field {
-    const ALL: [Field; 13] = [
+    const ALL: [Field; 15] = [
         Field::Name,
         Field::Folder,
         Field::Size,
@@ -107,6 +109,8 @@ impl Field {
         Field::Deleted,
         Field::Total,
         Field::Free,
+        Field::Track,
+        Field::Title,
         Field::Artist,
         Field::Album,
         Field::Length,
@@ -125,6 +129,8 @@ impl Field {
             Field::Deleted => "deleted",
             Field::Total => "total",
             Field::Free => "free",
+            Field::Track => "track",
+            Field::Title => "title",
             Field::Artist => "artist",
             Field::Album => "album",
             Field::Length => "length",
@@ -365,6 +371,8 @@ impl listview::Rows for DetailsRows<'_> {
                 .space
                 .as_ref()
                 .map_or(Cow::Borrowed(""), |sp| Cow::Borrowed(sp.free_text.as_str())),
+            Some(Field::Track) => Cow::Borrowed(&e.track),
+            Some(Field::Title) => Cow::Borrowed(&e.title),
             Some(Field::Artist) => Cow::Borrowed(&e.artist),
             Some(Field::Album) => Cow::Borrowed(&e.album),
             Some(Field::Length) => Cow::Borrowed(&e.length),

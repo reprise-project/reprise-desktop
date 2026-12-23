@@ -32,7 +32,7 @@ pub struct MenuState {
     /// row past its end sorts the column at its own index.
     pub sort_cols: Vec<Option<usize>>,
     /// The song columns of a Music or Videos folder: Arrange Icons By offers them after Modified.
-    pub songs: &'static [Field],
+    pub songs: Vec<Field>,
     /// A picture folder: Arrange Icons By offers Date Taken and Dimensions at its end.
     pub pictures: bool,
     /// Arrange Icons By's Show in Groups: whether the view shows groups, and whether the row
@@ -253,7 +253,7 @@ impl Default for MenuState {
             mode: Mode::Tiles,
             sort: (0, true),
             sort_cols: Vec::new(),
-            songs: &[],
+            songs: Vec::new(),
             pictures: false,
             groups: (false, true),
             selection: 0,
@@ -421,6 +421,8 @@ fn sort_columns() -> Vec<String> {
 
 fn song_sort_column(field: Field) -> String {
     match field {
+        Field::Track => tr!("menu-sort-columns-track"),
+        Field::Title => tr!("menu-sort-columns-title"),
         Field::Artist => tr!("menu-sort-columns-artist"),
         Field::Album => tr!("menu-sort-columns-album"),
         _ => tr!("menu-sort-columns-length"),
