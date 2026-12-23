@@ -220,6 +220,30 @@ impl Address {
     }
 }
 
+/// `line` with the password cut out of each address in it: a server's as [`Address::parse`] reads
+/// the whole line, and any `scheme://user:password@host` word.
+pub fn without_password(line: &str) -> String {
+    let server = Address::parse(line).filter(|a| a.password.is_some());
+    let line = server.map_or_else(|| line.to_string(), |a| a.uri());
+    let mut kept = String::new();
+    let mut rest = line.as_str();
+    while let Some(at) = rest.find("://") {
+        let (scheme, after) = rest.split_at(at + "://".len());
+        let ends = |c: char| "/?#".contains(c) || c.is_whitespace();
+        let (authority, path) = after.split_at(after.find(ends).unwrap_or(after.len()));
+        kept.push_str(scheme);
+        match authority.rsplit_once('@') {
+            Some((userinfo, host)) => {
+                let user = userinfo.split_once(':').map_or(userinfo, |(user, _)| user);
+                kept.push_str(&format!("{user}@{host}"));
+            }
+            None => kept.push_str(authority),
+        }
+        rest = path;
+    }
+    kept + rest
+}
+
 /// A password, wiped when dropped and never printed by `Debug`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Password(pub Zeroizing<String>);
@@ -887,6 +911,31 @@ mod tests {
         assert!(!format!("{a:?}").contains("Secr"));
         assert_eq!(at("sftp://:pw@host").user, None);
         assert_eq!(at("sftp://bob:@host").password, None);
+    }
+
+    #[test]
+    fn a_line_loses_the_password_of_every_address_in_it_and_nothing_else() {
+        for (line, kept) in [
+            ("smb://bob:p w@nas/a", "smb://bob@nas/a"),
+            (r"\\bob:pw@nas\a", "smb://bob@nas/a"),
+            ("sftp://bob:p%40w@host:22/a b", "sftp://bob@host:22/a b"),
+            ("https://bob:p@w@host?a=b:c@d", "https://bob@host?a=b:c@d"),
+            (
+                "curl 'ftp://a:b@c/d' https://e:f@g",
+                "curl 'ftp://a@c/d' https://e@g",
+            ),
+        ] {
+            assert_eq!(without_password(line), kept);
+            assert_eq!(without_password(kept), kept);
+        }
+        for line in [
+            r"\\nas\a",
+            "ssh://bob@host",
+            "https://host:8080/@user",
+            "notepad a:b@c",
+        ] {
+            assert_eq!(without_password(line), line);
+        }
     }
 
     #[test]

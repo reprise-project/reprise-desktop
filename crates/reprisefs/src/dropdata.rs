@@ -344,22 +344,42 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The path a `file:///p` or `file://localhost/p` URI names; None for another scheme or host.
+/// The path a `file:///p`, `file://localhost/p` or `file:/p` URI names; None for another scheme or
+/// host.
 pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let path = match rest.split_once('/') {
-        Some((host, p)) if host.is_empty() || host.eq_ignore_ascii_case("localhost") => {
-            format!("/{p}")
-        }
-        _ => return None,
-    };
-    let bytes = crate::trash::percent_decode(&path);
+    let (host, path) = file_uri_parts(uri)?;
+    if other_host(host) || path.is_empty() {
+        return None;
+    }
+    let bytes = crate::trash::percent_decode(path);
     Some(PathBuf::from(OsStr::from_bytes(&bytes)))
 }
 
+/// The SMB address of what a `file://host/share` URI of another computer names; None for any other.
+pub fn file_uri_share(uri: &str) -> Option<String> {
+    let (host, path) = file_uri_parts(uri)?;
+    other_host(host).then(|| format!("smb://{host}{path}"))
+}
+
+/// A `file:` URI's host, empty when it names none, and its path with the escapes in.
+fn file_uri_parts(uri: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = uri.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    match rest.strip_prefix("//") {
+        Some(rest) => Some(rest.split_at(rest.find('/').unwrap_or(rest.len()))),
+        None => rest.starts_with('/').then_some(("", rest)),
+    }
+}
+
+fn other_host(host: &str) -> bool {
+    !host.is_empty() && !host.eq_ignore_ascii_case("localhost")
+}
+
 fn entry(uri: &str, title: Option<String>) -> Option<Dropped> {
-    if uri.starts_with("file://") {
-        return file_uri_path(uri).map(Dropped::File);
+    if let Some(path) = file_uri_path(uri) {
+        return Some(Dropped::File(path));
     }
     if !is_web_url(uri) {
         return None;
@@ -689,6 +709,29 @@ mod tests {
                 b"/t/\xFF.txt"
             )))]
         );
+    }
+
+    #[test]
+    fn a_file_uri_takes_any_case_and_one_slash_and_names_another_computers_share() {
+        for uri in [
+            "file:///a%20b",
+            "FILE:///a%20b",
+            "file:/a%20b",
+            "File://LocalHost/a%20b",
+        ] {
+            assert_eq!(file_uri_path(uri), Some("/a b".into()), "{uri}");
+            assert_eq!(file_uri_share(uri), None, "{uri}");
+        }
+        for (uri, share) in [
+            ("file://nas/share", Some("smb://nas/share")),
+            ("FILE://nas", Some("smb://nas")),
+            ("file://localhost", None),
+            ("file:a", None),
+            ("files:///a", None),
+        ] {
+            assert_eq!(file_uri_path(uri), None, "{uri}");
+            assert_eq!(file_uri_share(uri).as_deref(), share, "{uri}");
+        }
     }
 
     #[test]

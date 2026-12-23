@@ -404,6 +404,8 @@ start-failed-said =
     { $line }
 start-failed = { $name } ended with an error right after it started.
 dlg-run-not-found = Reprise cannot find '{ $word }'. Make sure you typed the name correctly, and then try again.
+# $address is a file:// address such as file://nas/share, $share the same as smb://nas/share.
+dlg-run-other-computer = Reprise cannot open '{ $address }': it names a file on another computer. To open a shared folder there, type { $share }.
 # The path is a program whose file name is not valid UTF-8.
 dlg-not-utf8 = Cannot use '{ $path }': its name is not valid UTF-8.
 dlg-rename-desktop-title = Rename Desktop

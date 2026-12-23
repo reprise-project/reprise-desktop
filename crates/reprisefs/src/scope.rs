@@ -328,9 +328,10 @@ fn unit_name(app: &AppId, suffix: &str) -> String {
 }
 
 /// Prefix that execs a command, same pid, in the [`unit_name`] scope; None without a
-/// [`scope_unit`].
+/// [`scope_unit`]. systemd logs a scope's description, by default its whole command line, which may
+/// hold a password typed into Run.
 fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
-    scope_unit(app, suffix)?;
+    let unit = scope_unit(app, suffix)?;
     Some(vec![
         "systemd-run".into(),
         "--user".into(),
@@ -339,6 +340,7 @@ fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
         "--collect".into(),
         "--slice=app.slice".into(),
         format!("--unit={}", unit_name(app, suffix)),
+        format!("--description={unit}"),
         "--".into(),
     ])
 }
@@ -519,6 +521,7 @@ mod tests {
                 "--collect",
                 "--slice=app.slice",
                 "--unit=app-reprise-org.deskflow.deskflow-1a",
+                "--description=app-reprise-org.deskflow.deskflow-1a.scope",
                 "--",
             ]
         );

@@ -2434,6 +2434,24 @@ pub fn command_program(cmd: &str, home: Option<&std::path::Path>) -> Option<(Str
     Some((word.to_string(), program))
 }
 
+/// The program's path, as typed and in full, and its arguments when Run line `cmd` starts with a
+/// path in quotes, absolute or under `~/`, and goes on past it. None when `sh` would expand
+/// something inside the quotes.
+pub fn quoted_program<'a>(
+    cmd: &'a str,
+    home: Option<&std::path::Path>,
+) -> Option<(std::path::PathBuf, &'a str, &'a str)> {
+    let cmd = cmd.trim();
+    let quote = cmd.chars().next().filter(|c| "\"'".contains(*c))?;
+    let end = cmd[1..].find(quote)? + 2;
+    let (word, args) = cmd.split_at(end);
+    let expands = quote == '"' && word.contains(['$', '`', '\\']);
+    if expands || !args.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((reprisefs::apps::typed_path(word, home)?, word, args))
+}
+
 /// The Reprise programs Run starts for the names typed from habit, matched without case and
 /// with a trailing `.exe` dropped; None is the configured terminal.
 const HABITS: [(&str, Option<&str>); 9] = [

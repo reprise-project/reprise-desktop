@@ -563,6 +563,7 @@ fn bar_dialogs() -> Vec<Dialog> {
     let q = Question::new(std::path::Path::new("/d/a|b.sh"), Asked::Script);
     vec![
         Dialog::run_not_found("a|b"),
+        Dialog::run_other_computer("file://nas/a|b", "smb://nas/a|b"),
         Dialog::ask_run(
             "/d/a|b.sh".into(),
             ScriptOpen::Terminal,

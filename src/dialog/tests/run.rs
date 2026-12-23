@@ -626,6 +626,14 @@ fn remember_moves_a_repeat_to_the_front_and_caps_the_list() {
 }
 
 #[test]
+fn remember_keeps_an_address_without_its_password() {
+    let mut h = Vec::new();
+    remember(&mut h, "smb://bob:one@nas/a");
+    remember(&mut h, "smb://bob:two@nas/a");
+    assert_eq!(h, ["smb://bob@nas/a"], "one row for one address");
+}
+
+#[test]
 fn text_dropped_on_runs_field_lands_at_the_drop_caret_and_takes_the_keyboard() {
     let text = text();
     let px = px();
