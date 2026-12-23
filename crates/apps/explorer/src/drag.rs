@@ -750,19 +750,23 @@ impl Explorer {
         let send_to = self.build_send_to(waits, ctx);
         let pinned =
             (self.selected_target()).map(|t| reprisefs::pins::is_pinned(&self.pinned(), t));
+        // Play leaves an album's cover out, and so does its menu. It leaves folders out too, which
+        // a menu that says Play must not.
+        let plays = self.picked_plays().is_some() && !self.picked().any(|(_, it)| it.is_dir);
+        let play = plays || self.picked_song_folder().is_some();
         crate::menus::MenuState {
             extract: self.extract_label(),
             compress: self.compress_label(),
             no_bsdtar: !reprisefs::archive::has_bsdtar(),
             cannot_extract: !self.can_extract(),
             disk_image: self.selected_disk_image().is_some(),
-            play: self.picked_plays().is_some(),
-            enqueue: self.enqueuer(ctx).is_some(),
-            print: self.offers_print(i),
-            edit: self.offers_edit(i),
-            rotate: self.offers_rotate(),
-            sort_photos: self.offers_sort_photos(),
-            background: self.offers_background(i),
+            play,
+            enqueue: play && self.enqueuer(ctx).is_some(),
+            print: !plays && self.offers_print(i),
+            edit: !plays && self.offers_edit(i),
+            rotate: !plays && self.offers_rotate(),
+            sort_photos: !plays && self.offers_sort_photos(),
+            background: !plays && self.offers_background(i),
             allow_launching: self.offers_allow_launching(i),
             start_menu: self
                 .lone_startable()

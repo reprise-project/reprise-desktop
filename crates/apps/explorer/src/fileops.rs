@@ -791,7 +791,7 @@ impl Explorer {
                 if ex.playable_below.generation.load(SeqCst) != generation {
                     return Reply::none();
                 }
-                ex.playable_below.found = found;
+                ex.playable_below.found = found.files;
                 ex.pane_key = None;
                 ex.refresh_chrome(ctx);
                 Reply::redraw_all()
@@ -799,20 +799,31 @@ impl Explorer {
         });
     }
 
-    /// What the selection plays when every picked item is a local song, or every one a local
-    /// video: its menu has Play.
+    /// What the selection plays: its songs or its videos when it is those alone, all local, or
+    /// what Play selection shows for, whatever else is picked with them. Its menu has Play.
     pub(crate) fn picked_plays(&self) -> Option<Plays> {
         let items = self.selected_local()?;
+        let pane = || self.pane_play().filter(|t| t.picked).map(|t| t.plays);
         ([Plays::Songs, Plays::Videos].into_iter())
             .find(|p| items.iter().all(|it| is_playable(it, *p)))
+            .or_else(pane)
+    }
+
+    /// The one folder picked, when it is in Music: its menu has Play Songs.
+    pub(crate) fn picked_song_folder(&self) -> Option<PathBuf> {
+        let picked = self.selected_local().filter(|items| items.len() == 1)?;
+        let dir = Some(picked[0]).filter(|it| it.is_dir)?.path.clone();
+        let songs = Plays::of(&self.roots, &Place::Folder(dir.clone())) == Some(Plays::Songs);
+        songs.then_some(dir)
     }
 
     /// Play selection and the item menu's Play: the picked songs or videos in the order the view
-    /// shows them, through [`Explorer::play`].
+    /// shows them, through [`Explorer::play`], or the picked folder's songs.
     pub(crate) fn play_selection(&mut self, ctx: &mut Ctx) -> Reply {
-        let pane = || self.pane_play().filter(|t| t.picked).map(|t| t.plays);
-        let picked = (self.picked_plays().or_else(pane))
-            .and_then(|plays| playlist(self.picked_playable(plays)));
+        if let Some(dir) = self.picked_song_folder() {
+            return self.play_folder(dir, false, ctx);
+        }
+        let picked = (self.picked_plays()).and_then(|p| playlist(self.picked_playable(p)));
         match picked {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
@@ -821,8 +832,12 @@ impl Explorer {
 
     /// The default program of the picked songs' or videos' first type, as the entry that adds files
     /// to its playlist ([`enqueues`]). None for several files when its command takes one a start, as
-    /// the starts would race for the playlist's order.
+    /// the starts would race for the playlist's order. For a folder's songs, not read yet, the
+    /// player of MP3s.
     pub(crate) fn enqueuer(&mut self, ctx: &Ctx) -> Option<reprisefs::apps::AppEntry> {
+        if self.picked_song_folder().is_some() {
+            return self.enqueuer_of("audio/mpeg", 2, ctx);
+        }
         let (mime, paths) = playlist(self.picked_playable(self.picked_plays()?))?;
         self.enqueuer_of(&mime, paths.len(), ctx)
     }
@@ -833,14 +848,60 @@ impl Explorer {
         reprisefs::media::enqueuer(&self.defaults(ctx), &self.app_index, mime, files)
     }
 
-    /// Add to Playlist: the picked songs or videos in the order the view shows them, added to
-    /// their player's playlist.
+    /// Add to Playlist: the picked songs or videos in the order the view shows them, or the picked
+    /// folder's songs, added to their player's playlist.
     pub(crate) fn add_to_playlist(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(app) = self.enqueuer(ctx) else {
-            return Reply::none();
-        };
-        let paths: Vec<PathBuf> = self.picked().map(|(_, it)| it.path.clone()).collect();
-        self.enqueue(&app, &paths, ctx)
+        if let Some(dir) = self.picked_song_folder() {
+            return self.play_folder(dir, true, ctx);
+        }
+        let picked = (self.picked_plays()).and_then(|p| playlist(self.picked_playable(p)));
+        match (self.enqueuer(ctx), picked) {
+            (Some(app), Some((_, paths))) => self.enqueue(&app, &paths, ctx),
+            _ => Reply::none(),
+        }
+    }
+
+    /// The songs in `dir` and below it ([`playable_below`]), played or with `enqueue` added to
+    /// their player's playlist once a listing thread has found them.
+    fn play_folder(&mut self, dir: PathBuf, enqueue: bool, ctx: &mut Ctx) -> Reply {
+        let globs = self.globs.clone();
+        let name = file_label(&dir);
+        let work = move |_: &Gate| playable_below(Plays::Songs, &dir, &globs, &|| false);
+        let title = play_title(enqueue);
+        self.act(
+            ctx,
+            Action::reads(title.clone()),
+            work,
+            move |ex, found, ctx| {
+                let Some((mime, paths)) = found.files else {
+                    let text = match found.unread {
+                        Some((folder, why)) => tr!(
+                            "play-folder-unread",
+                            folder = file_label(&folder),
+                            why = reprisekit::ioerr::why(&why)
+                        ),
+                        None if found.more => tr!(
+                            "play-folder-none-among",
+                            folder = name.as_str(),
+                            count = ENTRIES_BELOW
+                        ),
+                        None => tr!("play-folder-no-songs", folder = name.as_str()),
+                    };
+                    return ex.warning_over(None, &title, text, ctx);
+                };
+                let played = ex.play_read(&mime, &paths, enqueue, ctx);
+                if !found.more || ex.dialog().is_some() {
+                    return played;
+                }
+                let text = tr!(
+                    "play-folder-part",
+                    folder = name.as_str(),
+                    enqueue = if enqueue { "yes" } else { "no" },
+                    count = paths.len()
+                );
+                played.and(ex.warning_over(None, &title, text, ctx))
+            },
+        )
     }
 
     /// `paths`, songs or videos in playing order, added to the playlist of `app`
@@ -868,24 +929,29 @@ impl Explorer {
             let mime = (paths.first()).and_then(|p| reprisefs::apps::mime_of_in(&globs, p));
             (paths, mime.unwrap_or_default())
         };
-        let title = match enqueue {
-            true => tr!("play-enqueue-title"),
-            false => tr!("play-no-player-title"),
-        };
-        self.act(
-            ctx,
-            Action::reads(title),
-            work,
-            move |ex, (paths, mime), ctx| {
-                if !enqueue {
-                    return ex.play(&mime, &paths, ctx);
-                }
-                match ex.enqueuer_of(&mime, paths.len(), ctx) {
-                    Some(app) => ex.enqueue(&app, &paths, ctx),
-                    None => ex.no_player(&tr!("play-enqueue-title"), &mime, ctx),
-                }
-            },
-        )
+        let action = Action::reads(play_title(enqueue));
+        self.act(ctx, action, work, move |ex, (paths, mime), ctx| {
+            ex.play_read(&mime, &paths, enqueue, ctx)
+        })
+    }
+
+    /// [`Explorer::play`], or with `enqueue` [`Explorer::enqueue`] where `mime`'s player takes it: a
+    /// box says which player does not.
+    fn play_read(&mut self, mime: &str, paths: &[PathBuf], enqueue: bool, ctx: &mut Ctx) -> Reply {
+        if !enqueue {
+            return self.play(mime, paths, ctx);
+        }
+        if let Some(app) = self.enqueuer_of(mime, paths.len(), ctx) {
+            return self.enqueue(&app, paths, ctx);
+        }
+        match self.defaults(ctx).default_app(mime, &self.app_index) {
+            Some(player) => {
+                let program = self.app_index[player].name.as_str();
+                let text = tr!("play-cannot-enqueue", program = program);
+                self.warning_over(None, &play_title(true), text, ctx)
+            }
+            None => self.no_player(&play_title(true), mime, ctx),
+        }
     }
 
     fn no_player(&mut self, title: &str, mime: &str, ctx: &mut Ctx) -> Reply {
@@ -3876,6 +3942,14 @@ pub(crate) fn editor_of(it: &reprisefs::listing::Item) -> Option<Editor> {
     reprisefs::props::editor(&it.path, it.mime.as_deref())
 }
 
+/// The caption of a box over Play, or Add to Playlist with `enqueue`.
+fn play_title(enqueue: bool) -> String {
+    match enqueue {
+        true => tr!("play-enqueue-title"),
+        false => tr!("play-no-player-title"),
+    }
+}
+
 /// A listed file `plays` takes, a playlist left out.
 fn is_playable(it: &reprisefs::listing::Item, plays: Plays) -> bool {
     !it.is_dir && (it.mime.as_deref()).is_some_and(|m| plays.takes(m))
@@ -3913,29 +3987,52 @@ pub(crate) const PLAYED_BELOW: usize = 1000;
 /// How many entries below a folder Play all reads finding them.
 pub(crate) const ENTRIES_BELOW: usize = 20_000;
 
-/// The files `plays` takes in `dir`'s subfolders, by path with each name in natural order, as
-/// `globs` types their names: the first one's type and their paths, the first [`PLAYED_BELOW`] of the first
-/// [`ENTRIES_BELOW`] entries. Hidden entries and links to folders are left out. The walk ends
-/// early once `stop` says so. None without one.
+/// What [`playable_below`] found.
+#[derive(Debug)]
+pub(crate) struct Below {
+    /// The first file's type and the files, None without one.
+    pub files: Option<(String, Vec<PathBuf>)>,
+    /// The folder holds more songs or videos than were taken, or entries that were not read.
+    pub more: bool,
+    /// The first folder that could not be read.
+    pub unread: Option<(PathBuf, std::io::Error)>,
+}
+
+/// The files `plays` takes in `dir` and its subfolders, by path with each name in natural order, as
+/// `globs` types their names: the first [`PLAYED_BELOW`] of the first [`ENTRIES_BELOW`] entries.
+/// Hidden entries and links to folders are left out. The walk ends early once `stop` says so.
 pub(crate) fn playable_below(
     plays: Plays,
     dir: &Path,
     globs: &reprisefs::apps::MimeDb,
     stop: &dyn Fn() -> bool,
-) -> Option<(String, Vec<PathBuf>)> {
+) -> Below {
     struct Walk<'a> {
         plays: Plays,
         globs: &'a reprisefs::apps::MimeDb,
         stop: &'a dyn Fn() -> bool,
         read: usize,
         found: Vec<(PathBuf, String)>,
+        /// One more file than are taken was found.
+        full: bool,
+        /// Entries were left unread.
+        cut: bool,
+        unread: Option<(PathBuf, std::io::Error)>,
     }
     fn walk(w: &mut Walk, dir: &Path) {
-        if (w.stop)() || w.read >= ENTRIES_BELOW {
+        if (w.stop)() {
             return;
         }
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        if w.read >= ENTRIES_BELOW {
+            w.cut = true;
             return;
+        }
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                w.unread.get_or_insert_with(|| (dir.to_path_buf(), e));
+                return;
+            }
         };
         let mut entries: Vec<_> = (entries.flatten())
             .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
@@ -3947,10 +4044,12 @@ pub(crate) fn playable_below(
             })
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
-        entries.truncate(ENTRIES_BELOW.saturating_sub(w.read));
+        let room = ENTRIES_BELOW.saturating_sub(w.read);
+        w.cut |= entries.len() > room;
+        entries.truncate(room);
         w.read += entries.len();
         for (_, e) in entries {
-            if w.found.len() >= PLAYED_BELOW {
+            if w.full {
                 return;
             }
             let Ok(kind) = e.file_type() else {
@@ -3962,7 +4061,10 @@ pub(crate) fn playable_below(
             }
             let mime = w.globs.mime_of_name(&e.file_name().to_string_lossy());
             if let Some(mime) = mime.filter(|m| w.plays.takes(m)) {
-                w.found.push((e.path(), mime));
+                w.full = w.found.len() >= PLAYED_BELOW;
+                if !w.full {
+                    w.found.push((e.path(), mime));
+                }
             }
         }
     }
@@ -3972,10 +4074,17 @@ pub(crate) fn playable_below(
         stop,
         read: 0,
         found: Vec::new(),
+        full: false,
+        cut: false,
+        unread: None,
     };
     walk(&mut w, dir);
-    let mime = w.found.first()?.1.clone();
-    Some((mime, w.found.into_iter().map(|(path, _)| path).collect()))
+    let mime = w.found.first().map(|(_, mime)| mime.clone());
+    Below {
+        files: mime.map(|mime| (mime, w.found.into_iter().map(|(path, _)| path).collect())),
+        more: w.full || w.cut,
+        unread: w.unread,
+    }
 }
 
 /// `files` as they come: the first one's type and their paths. None without one.
