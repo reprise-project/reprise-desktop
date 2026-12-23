@@ -272,6 +272,7 @@ struct Slot {
     activation: Activation,
     /// The compositor marked the toplevel suspended: nothing of it is shown.
     suspended: bool,
+    fullscreen: bool,
     configured: bool,
     dirty: bool,
     /// The outputs the surface is on; its text takes their subpixel order when they agree.

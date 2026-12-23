@@ -388,6 +388,13 @@ impl Viewer {
                 None => reply,
             };
         }
+        let acts = matches!(
+            ev,
+            Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
+        );
+        if acts && !self.full {
+            self.slides.held = None;
+        }
         match ev {
             Event::Key(k) => {
                 let tip = self.hide_tip();
@@ -420,6 +427,7 @@ impl Viewer {
                 let scrolled = self.crop_tick(ctx);
                 scrolled.and(self.toolbar_tick())
             }
+            Event::Fullscreen(on) if self.full != on => self.follow_full_screen(on),
             Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }

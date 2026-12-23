@@ -441,6 +441,7 @@ impl Notepad {
             | Event::FocusClick
             | Event::OnTop(_)
             | Event::Suspended(_)
+            | Event::Fullscreen(_)
             | Event::Heads(_)
             | Event::HeadsApplied { .. }
             | Event::Handoff(_)

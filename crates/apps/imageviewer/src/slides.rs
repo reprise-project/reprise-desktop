@@ -75,6 +75,8 @@ impl Default for Kept {
 pub(crate) struct Slides {
     /// A slideshow runs, playing or paused; it plays while [`Viewer::slide_due`] is set.
     pub(crate) on: bool,
+    /// Whether the slideshow played that ended with a full screen the viewer did not end.
+    pub(crate) held: Option<bool>,
     pub(crate) kept: Kept,
     /// The file [`Slides::kept`] is in; None under test.
     pub(crate) state: Option<PathBuf>,

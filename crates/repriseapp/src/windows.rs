@@ -290,6 +290,7 @@ impl Host {
             declared: None,
             activation: crate::Activation::NEW,
             suspended: false,
+            fullscreen: false,
             configured: false,
             dirty: true,
             outputs: Vec::new(),
@@ -1011,8 +1012,13 @@ impl WindowHandler for Host {
         }
         let suspended = configure.state.contains(WindowState::SUSPENDED);
         let suspend_changed = std::mem::replace(&mut s.suspended, suspended) != suspended;
+        let full = configure.is_fullscreen();
+        let full_changed = std::mem::replace(&mut s.fullscreen, full) != full;
         if suspend_changed {
             self.send(id, Event::Suspended(suspended));
+        }
+        if full_changed && id == MAIN {
+            self.send(id, Event::Fullscreen(full));
         }
         if moved_bounds {
             self.declare_limits(id);

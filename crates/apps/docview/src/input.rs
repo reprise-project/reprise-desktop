@@ -394,6 +394,14 @@ impl Viewer {
                 None => reply,
             };
         }
+        let acts = matches!(
+            ev,
+            Event::Key(_)
+                | Event::Pointer(PointerInput::Press { .. } | PointerInput::Scroll { .. })
+        );
+        if acts && !self.full {
+            self.back = None;
+        }
         match ev {
             Event::Focus(true) => {
                 self.keyboard_entered();
@@ -441,6 +449,10 @@ impl Viewer {
             }
             Event::Tick if self.selecting.is_some() => self.autoscroll(ctx),
             Event::Tick => self.toolbar_tick(),
+            Event::Fullscreen(on) if self.full != on => Reply {
+                fullscreen: None,
+                ..self.full_screen(on)
+            },
             Event::Resized => Reply::redraw(),
             _ => Reply::none(),
         }

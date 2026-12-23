@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::menu::{row, title};
-use crate::pages::Frame;
+use crate::pages::{Frame, Laid};
 use crate::view::{POINT, max_ratio};
 use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::controls::imageview;
@@ -13,8 +13,36 @@ use reprisekit::controls::pagecolumn::{self, Spread};
 use reprisekit::pointer::{Nav, WHEEL_ROWS, nav_button};
 use reprisekit::textedit::keysym;
 
+/// What the window goes back to after full screen. It is drawn at the screen's size before it has
+/// its own back, too large to scroll as far, so every draw goes back until that one or an input.
+pub(crate) struct Back {
+    /// None once the document or its turn is another.
+    pub(crate) place: Option<Place>,
+    /// The window's size full screen.
+    screen: (i32, i32),
+}
+
+/// Where the pages stood.
+#[derive(Clone, Copy)]
+pub(crate) struct Place {
+    page: usize,
+    laid: Option<Laid>,
+    at: (i32, i32),
+}
+
 impl Viewer {
     pub(crate) fn full_screen(&mut self, on: bool) -> Reply {
+        // Back in full screen before a draw at the window's size: the place to go back to stands.
+        if on && self.back.is_none() {
+            self.back = Some(Back {
+                place: Some(Place {
+                    page: self.current,
+                    laid: self.laid,
+                    at: (self.pages.left, self.pages.top),
+                }),
+                screen: (0, 0),
+            });
+        }
         self.full = on;
         self.bar.close();
         self.focus = Focus::Pages;
@@ -28,10 +56,31 @@ impl Viewer {
         self.seek = None;
         self.copying = None;
         self.follow_head = false;
-        self.resume = Some(self.current);
         Reply {
             fullscreen: Some(on),
             ..Reply::redraw_all()
+        }
+    }
+
+    /// Out of full screen: the pages where they stood, or the page gone to there at the top.
+    pub(crate) fn come_back(&mut self, ctx: &Ctx) {
+        let Some(b) = &mut self.back else {
+            return;
+        };
+        if self.full {
+            b.screen = ctx.size;
+            return;
+        }
+        let (place, settled) = (b.place, b.screen != ctx.size);
+        match place.filter(|p| p.page == self.current) {
+            Some(p) => {
+                self.laid = p.laid;
+                (self.pages.left, self.pages.top) = p.at;
+            }
+            None => self.go_to(self.current, ctx),
+        }
+        if settled {
+            self.back = None;
         }
     }
 
