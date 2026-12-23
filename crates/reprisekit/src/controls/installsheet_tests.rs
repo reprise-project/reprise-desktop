@@ -33,6 +33,7 @@ fn sheet(stage: Stage) -> Sheet {
         run: false,
         clean_up: false,
         open: None,
+        save_first: false,
     }
 }
 
@@ -473,6 +474,13 @@ fn the_question_says_when_the_program_to_uninstall_is_open() {
         let f = form(&s(stage), &text, px, TextUnits::ONE);
         assert!(f.item(OPEN).is_none());
     }
+    let snap = Sheet {
+        save_first: true,
+        ..asking
+    };
+    let f = form(&snap, &text, px, TextUnits::ONE);
+    let said = ["Still open. Save your work first: Foot Server"];
+    assert_eq!(lines(&f, OPEN), said);
 }
 
 #[test]

@@ -1261,6 +1261,8 @@ installsheet-ask-install = Do you want to install { $name }?
 installsheet-ask-uninstall = Do you want to uninstall { $name }?
 # One line under the question. The end of a long $program is cut, so it comes last.
 installsheet-still-open = Still open, and stays open: { $program }
+# In its place where the open program can save nothing once it is uninstalled.
+installsheet-save-first = Still open. Save your work first: { $program }
 installsheet-ask-reinstall = { $name } { $version } is already installed. Do you want to reinstall it?
 installsheet-ask-update = Do you want to update { $name } from { $from } to { $to }?
 installsheet-ask-downgrade = Do you want to replace { $name } { $from } with the older version { $to }?

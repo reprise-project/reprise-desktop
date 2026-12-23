@@ -1325,6 +1325,7 @@ impl Installer {
             run: false,
             clean_up: false,
             open: None,
+            save_first: false,
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -1438,6 +1439,7 @@ impl Installer {
                 self.icon = f.icon;
                 self.icon_loaded = false;
                 self.programs = f.programs;
+                self.sheet.save_first = self.programs.snap.is_some();
                 self.look_if_open();
                 self.set_stage(if f.refused {
                     Stage::Refused
@@ -2591,6 +2593,21 @@ mod tests {
         app.look_at = Some(Instant::now());
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.sheet.open.is_none() && app.look_at.is_none());
+    }
+
+    #[test]
+    fn an_open_snaps_question_asks_to_save_first() {
+        for (snap, first) in [(None, false), (Some("app".to_string()), true)] {
+            let mut app = Installer::new(Target::Uninstall("/d/app_app.desktop".into()));
+            let mut programs = Programs::new("app_app", "App");
+            programs.snap = snap;
+            app.worker_msg(Msg::Found(Box::new(Found {
+                ready: true,
+                programs,
+                ..Found::default()
+            })));
+            assert_eq!(app.sheet.save_first, first);
+        }
     }
 
     #[test]

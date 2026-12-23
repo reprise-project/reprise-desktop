@@ -113,6 +113,8 @@ pub struct Sheet {
     /// For [`Verb::Uninstall`]: the name of a program it takes away that is running, which stands
     /// under the question.
     pub open: Option<String>,
+    /// The open program can save nothing once it is uninstalled: the line asks to save first.
+    pub save_first: bool,
 }
 
 impl Sheet {
@@ -178,7 +180,10 @@ impl Sheet {
     fn still_open(&self) -> Option<String> {
         let open = self.open.as_deref()?;
         let asks = self.stage == Stage::Asking { ready: true } && self.verb == Verb::Uninstall;
-        asks.then(|| tr!("installsheet-still-open", program = open))
+        asks.then(|| match self.save_first {
+            true => tr!("installsheet-save-first", program = open),
+            false => tr!("installsheet-still-open", program = open),
+        })
     }
 
     /// All that it asks, for a host to see that it asks something else; None while it can't go
