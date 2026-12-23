@@ -486,6 +486,7 @@ impl Host {
         self.sync_children();
         self.sync_flyout();
         self.sync_inhibitor();
+        self.sync_awake();
         self.sync_on_top();
         self.sync_reopen();
         self.sync_bare_captions();

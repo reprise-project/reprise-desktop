@@ -145,6 +145,12 @@ pub trait Extended {
     fn shortcuts_inhibited(&self) -> Option<WinId> {
         None
     }
+    /// Whether the main window is watched without input, as a slideshow is: while it shows, no
+    /// screen saver, lock, screen off or standby comes by itself. Read after every event; the
+    /// host holds an idle inhibitor on it.
+    fn keeps_awake(&self) -> bool {
+        false
+    }
     /// The process is about to end without the program's say: the compositor connection is gone,
     /// an event or draw panicked and left the state half-updated, or SIGTERM, SIGINT or SIGHUP
     /// arrived (then it has 10 s). Save what the user would lose.
