@@ -49,6 +49,7 @@ pub use mounts::{
     file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
 };
 pub(crate) use parts::{Part, collect_left, settle_left};
+pub(crate) use put::refused_there;
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE};
 pub(crate) use put::{
