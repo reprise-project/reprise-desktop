@@ -454,6 +454,8 @@ struct Conversation {
     /// The console throttle's failures counted at each answer for `key`, taken back once PAM
     /// passes it.
     attempts: Vec<Attempt>,
+    /// The password was right and is being changed: its answers are no tries.
+    changing: bool,
 }
 
 /// What the console throttle counts a try for an entered name as.
@@ -1113,12 +1115,13 @@ impl Daemon {
                     phase: phase @ Phase::Authenticating { asked: true },
                     heard,
                     attempts,
+                    changing,
                     key,
                     ..
                 }) => {
                     *phase = Phase::Authenticating { asked: false };
                     *heard = now;
-                    if response.is_some() {
+                    if response.is_some() && !*changing {
                         attempts.push(self.console_throttle.failed(key.clone(), now));
                     }
                     out.push(Effect::ToWorker {
@@ -1217,6 +1220,7 @@ impl Daemon {
             purpose,
             key,
             attempts: Vec::new(),
+            changing: false,
         });
     }
 
@@ -1607,6 +1611,14 @@ impl Daemon {
                     msg: ToWorker::Answer(None),
                 }),
             },
+            FromWorker::Changing => {
+                if let Phase::Authenticating { .. } = c.phase {
+                    c.changing = true;
+                    for attempt in c.attempts.drain(..) {
+                        self.console_throttle.succeeded(c.key.clone(), attempt, now);
+                    }
+                }
+            }
             FromWorker::Authenticated { user, uid, .. } => {
                 if let Phase::Authenticating { .. } = c.phase {
                     for attempt in c.attempts.drain(..) {
@@ -1770,6 +1782,7 @@ impl Daemon {
                 heard: now,
                 purpose: Purpose::Login,
                 attempts: Vec::new(),
+                changing: false,
             });
             return;
         }

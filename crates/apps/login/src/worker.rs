@@ -167,6 +167,8 @@ pub enum FromWorker {
         kind: AuthKind,
         text: String,
     },
+    /// The password was right and has to be changed: what is asked from here on sets the new one.
+    Changing,
     /// The account PAM resolved after authentication, which may differ from the entered name.
     Authenticated {
         user: String,
@@ -446,7 +448,12 @@ fn login<P: LoginPam, V: Vts>(
         Ok(pam) => pam,
         Err(e) => return Login::Done(fail(sock, ErrorKind::Failed, &e.to_string())),
     };
-    let checked = check(&mut pam, rhost.as_deref(), mode.changes_expired());
+    let mut changing = || {
+        // A daemon that is gone ends the change at its first question.
+        let _ = write_msg(sock, &FromWorker::Changing);
+    };
+    let change = (mode.changes_expired()).then_some(&mut changing as &mut dyn FnMut());
+    let checked = check(&mut pam, rhost.as_deref(), change);
     if cancelled() {
         return Login::Done(1);
     }
@@ -516,8 +523,9 @@ fn prepare_socket(sock: &UnixStream) -> io::Result<()> {
 fn check(
     pam: &mut impl LoginPam,
     rhost: Option<&str>,
-    change_expired: bool,
+    change: Option<&mut dyn FnMut()>,
 ) -> Result<bool, (PamError, ErrorKind, String)> {
+    let change_expired = change.is_some();
     let failed = |e: PamError| {
         let text = e.to_string();
         (e, ErrorKind::Failed, text)
@@ -527,7 +535,7 @@ fn check(
     }
     let mut expired = false;
     let authenticated = pam.authenticate();
-    let account = || match pam.account(change_expired) {
+    let account = || match pam.account(change) {
         Err(e) if !change_expired && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
             expired = true;
             Ok(())
@@ -809,9 +817,9 @@ impl Creds for Pam {
 trait LoginPam: Creds {
     fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError>;
     fn authenticate(&mut self) -> Result<(), PamError>;
-    /// `pam_acct_mgmt`, with `change_expired` changing an expired password through the
+    /// `pam_acct_mgmt`, with `change`, called first, changing an expired password through the
     /// conversation.
-    fn account(&mut self, change_expired: bool) -> Result<(), PamError>;
+    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError>;
     fn user(&self) -> Option<String>;
     fn set_tty(&mut self, tty: &str) -> Result<(), PamError>;
     fn putenv(&mut self, key: &str, value: &str) -> Result<(), PamError>;
@@ -828,8 +836,8 @@ impl LoginPam for Pam {
         Pam::authenticate(self)
     }
 
-    fn account(&mut self, change_expired: bool) -> Result<(), PamError> {
-        crate::pam::account_steps(self, change_expired)
+    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
+        crate::pam::account_steps(self, change)
     }
 
     fn user(&self) -> Option<String> {

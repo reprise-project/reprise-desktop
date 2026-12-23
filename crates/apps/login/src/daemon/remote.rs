@@ -975,6 +975,8 @@ impl Daemon {
                 self.refuse(now, conn, EXPIRED_NEW, out);
             }
             FromWorker::Authenticated { user, .. } => self.verified(now, world, conn, user, out),
+            // Only a check that changes an expired password tells it, which this one does not.
+            FromWorker::Changing => {}
             FromWorker::Failed { text, .. } => self.refuse(now, conn, &text, out),
             FromWorker::Started { session_id, .. } => {
                 out.push(Effect::TerminateSession(session_id));
@@ -1069,7 +1071,7 @@ impl Daemon {
                 worker,
                 msg: ToWorker::Answer(None),
             }),
-            FromWorker::Authenticated { .. } => {}
+            FromWorker::Authenticated { .. } | FromWorker::Changing => {}
             FromWorker::Failed { text, .. } => self.start_failed(now, uid, &text, out),
             FromWorker::Started { session_id, .. } => {
                 let s = self.remote.starting.remove(&uid).expect("start");

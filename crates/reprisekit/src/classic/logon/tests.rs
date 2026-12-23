@@ -90,7 +90,7 @@ fn classic_logon_pins_at_scale_1_and_2() {
         for s in [1, 2] {
             let theme = Theme::default().with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
-            let l = laid_out(&m, &theme, OUTPUT, 4);
+            let l = laid_out(&m, &theme, &text, OUTPUT, 4);
             let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
             draw(&mut c, &m, &l, &theme, text.for_output(s), s);
             let name = format!("admin caps lock and badge in 4 rows {pct}% @{s}");
@@ -360,6 +360,47 @@ fn a_prompt_label_draws_its_ampersand() {
     }
 }
 
+#[test]
+fn a_question_s_label_is_drawn_whole_beside_a_narrower_field() {
+    crate::pins::fonts();
+    for pct in [100, 150] {
+        for s in [1, 2] {
+            let theme = Theme::default().with_text_size(pct).scaled(s);
+            let text = TextRenderer::load(&theme.fonts);
+            let field = |asked: Option<&str>| {
+                let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
+                if let Some(asked) = asked {
+                    m.ask(crate::logon::Prompt {
+                        text: asked.into(),
+                        echo: false,
+                    });
+                }
+                let l = layout(&m, &theme, &text, OUTPUT);
+                let (name, password) = (l.rect(Part::Name), l.rect(Part::Password));
+                assert_eq!(name.map(|r| r.x), password.map(|r| r.x), "{asked:?}");
+                password.unwrap()
+            };
+            let plain = field(None);
+            assert_eq!(field(Some("PIN:")), plain, "{pct}% @{s}");
+            let label_x = geometry(&theme, OUTPUT, MESSAGE_LINES).label_x;
+            for asked in [
+                "Current password: ",
+                "New password: ",
+                "Retype new password: ",
+            ] {
+                let r = field(Some(asked));
+                let room = (r.x - label_x) * s;
+                let px = theme.fonts.size_px;
+                let words = text.for_output(s).measure(asked, false, px);
+                assert!(words <= room, "{asked:?} {pct}% @{s}: {words} in {room}");
+                assert_eq!(r.right(), plain.right());
+            }
+            let r = field(Some(&"long ".repeat(40)));
+            assert!(r.width >= theme.text.len(100), "{pct}% @{s}: {r:?}");
+        }
+    }
+}
+
 fn locked_states() -> Vec<(&'static str, Logon)> {
     let user = crate::logon::LogonUser {
         name: "anna".into(),
@@ -607,7 +648,7 @@ fn the_message_keeps_its_descenders_at_every_text_size_and_scale() {
         for s in [1, 2] {
             let theme = Theme::default().with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
-            let l = laid_out(&m, &theme, OUTPUT, 4);
+            let l = laid_out(&m, &theme, &text, OUTPUT, 4);
             let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
             let ((), cuts) =
                 crate::pins::clipped_ink(|| draw(&mut c, &m, &l, &theme, text.for_output(s), s));

@@ -29,6 +29,9 @@ const RULE: i32 = 2;
 const LOGO: i32 = 40;
 const MARK_GAP: i32 = 10;
 const LABEL_W: i32 = 90;
+/// The widest the label column grows to for a question, and what it keeps clear of the field.
+const LABEL_MAX: i32 = 200;
+const LABEL_GAP: i32 = 6;
 const ROW_H: i32 = 20;
 const ROW_GAP: i32 = 8;
 const MESSAGE_LINES: usize = 2;
@@ -187,12 +190,32 @@ fn laid_rows(theme: &Theme, l: &LogonLayout) -> usize {
 }
 
 pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> LogonLayout {
-    laid_out(m, theme, output, message_rows(m, theme, text))
+    laid_out(m, theme, text, output, message_rows(m, theme, text))
+}
+
+/// The label column's width in design px, wide enough for the question asked in it.
+fn label_width(m: &Logon, theme: &Theme, text: &TextRenderer) -> i32 {
+    let (u, s) = (theme.text, theme.scale.max(1));
+    let asked = m.prompt.as_ref().map_or(0, |q| {
+        let w = (text.for_output(s)).measure(&q.text, false, theme.fonts.size_px);
+        (w + s - 1) / s + u.len(LABEL_GAP)
+    });
+    asked.clamp(u.len(LABEL_W), u.len(LABEL_MAX))
 }
 
 /// [`layout`] with the message `rows` tall.
-fn laid_out(m: &Logon, theme: &Theme, output: Rect, rows: usize) -> LogonLayout {
-    let g = geometry(theme, output, rows);
+fn laid_out(
+    m: &Logon,
+    theme: &Theme,
+    text: &TextRenderer,
+    output: Rect,
+    rows: usize,
+) -> LogonLayout {
+    let mut g = geometry(theme, output, rows);
+    let field_x = g.label_x + label_width(m, theme, text);
+    for field in [&mut g.name, &mut g.password] {
+        *field = Rect::new(field_x, field.y, field.right() - field_x, field.height);
+    }
     // Without Shut Down... the row stays right-aligned: OK and Cancel move into its place.
     let (ok, cancel) = match m.offers_power() {
         true => (g.ok, g.cancel),
@@ -280,7 +303,9 @@ pub fn draw(
     let cs = &theme.colors;
     draw_chrome(c, &g.chrome, &m.title(), m.over_picture, theme, text, o, s);
 
-    let label_w = theme.text.len(LABEL_W) * s;
+    let field_of = |part: Part, usual: Rect| l.rect(part).unwrap_or(usual);
+    let name = field_of(Part::Name, g.name);
+    let label_w = (name.x - g.label_x) * s;
     let label_at = |row: Rect| Rect::new((g.label_x - o.x) * s, row.y, label_w, row.height);
     let label = |c: &mut Canvas, row: Rect, name: &str| {
         let (text, name) = fitted_label(text, name, label_w, px);
@@ -289,7 +314,7 @@ pub fn draw(
         widgets::draw_label(c, text, r, &name, false, cs.button_text, Align::Left, px, s);
     };
     let caret = |part: Part| Caret::new(m.focus == part && !m.busy, true);
-    let name = at(g.name);
+    let name = at(name);
     // The lock's user name is fixed, so its label carries no access key.
     let user_name = if m.unlocking() {
         split_mnemonic(&strings::user_name()).0.replace('&', "&&")
@@ -298,7 +323,7 @@ pub fn draw(
     };
     label(c, name, &user_name);
     field(c, text, &p, name, &m.name, caret(Part::Name), px);
-    let password = at(g.password);
+    let password = at(field_of(Part::Password, g.password));
     match &m.prompt {
         // The conversation's text has no access keys: an `&` in it is drawn as is.
         Some(q) => {

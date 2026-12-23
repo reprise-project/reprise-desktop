@@ -667,12 +667,15 @@ impl LoginPam for FakePam {
         Ok(())
     }
 
-    fn account(&mut self, change_expired: bool) -> Result<(), PamError> {
+    fn account(&mut self, change: Option<&mut dyn FnMut()>) -> Result<(), PamError> {
         self.call("acct_mgmt")?;
-        match (self.expired, change_expired) {
+        match (self.expired, change) {
             (false, _) => Ok(()),
-            (true, true) => self.call("chauthtok"),
-            (true, false) => Err(PamError {
+            (true, Some(change)) => {
+                change();
+                self.call("chauthtok")
+            }
+            (true, None) => Err(PamError {
                 code: reprisepam::ffi::PAM_NEW_AUTHTOK_REQD,
                 text: "Authentication token is no longer valid; new one required".into(),
             }),
@@ -1191,10 +1194,15 @@ fn a_resume_or_remote_check_reports_an_expired_password_and_a_new_login_changes_
             ran.pam
         );
         assert_eq!(ran.sent.last(), Some(&authed(true)), "{mode:?}");
+        assert!(!ran.sent.contains(&FromWorker::Changing), "{mode:?}");
     }
     for mode in [Mode::Login, Mode::Check] {
         let ran = run_login_as(mode, vec![begin(None), answer("pw")], PASSWORD, false, true);
         assert_eq!(ran.pam[1..], ["acct_mgmt", "chauthtok"], "{mode:?}");
-        assert_eq!(ran.sent.last(), Some(&authed(false)), "{mode:?}");
+        assert_eq!(
+            ran.sent[ran.sent.len() - 2..],
+            [FromWorker::Changing, authed(false)],
+            "{mode:?}"
+        );
     }
 }
