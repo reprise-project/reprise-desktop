@@ -4,6 +4,10 @@
 //! picture draws a new one. The arrows move the frame [`KEY_STEP`] screen px a press, with Shift
 //! they move its right and bottom edges, and with Ctrl either goes one picture px. The frame is in
 //! picture px as the picture faces on screen; the layout is in device px.
+//!
+//! A frame of a fixed [`Aspect`] keeps it through all of these, to the nearest picture px. It lies
+//! or stands as it is drawn: a new frame and a corner's drag turn to the side the pointer went
+//! farther, an edge and the keys leave it, and a picked shape takes the way of the frame there.
 
 use crate::access::{self, Tree, accesskit};
 use crate::pointer::Shape;
@@ -65,6 +69,29 @@ impl Part {
     }
 }
 
+/// The shapes a frame can keep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Aspect {
+    #[default]
+    Free,
+    Square,
+    ThreeTwo,
+    FourFive,
+}
+
+impl Aspect {
+    /// A frame's width over its height, lying or `upright`; None for one of any shape.
+    fn ratio(self, upright: bool) -> Option<f64> {
+        let lying = match self {
+            Aspect::Free => return None,
+            Aspect::Square => 1.0,
+            Aspect::ThreeTwo => 3.0 / 2.0,
+            Aspect::FourFive => 5.0 / 4.0,
+        };
+        Some(if upright { 1.0 / lying } else { lying })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drag {
     part: Part,
@@ -79,6 +106,10 @@ struct Drag {
 pub struct CropFrame {
     size: (i32, i32),
     rect: Rect,
+    aspect: Aspect,
+    /// The frame as last drawn, which each shape picked is fitted into, so going through them does
+    /// not shrink it.
+    drawn: Rect,
     drag: Option<Drag>,
 }
 
@@ -100,11 +131,41 @@ impl CropFrame {
     /// The whole of a `size` picture.
     pub fn new((w, h): (u32, u32)) -> CropFrame {
         let size = (w.max(1) as i32, h.max(1) as i32);
+        let whole = Rect::new(0, 0, size.0, size.1);
         CropFrame {
             size,
-            rect: Rect::new(0, 0, size.0, size.1),
+            rect: whole,
+            aspect: Aspect::Free,
+            drawn: whole,
             drag: None,
         }
+    }
+
+    /// Keeps the frame in `aspect` from here on; the frame there takes it around its middle, and
+    /// stays for [`Aspect::Free`]. True when the frame changed.
+    pub fn keep(&mut self, aspect: Aspect) -> bool {
+        self.aspect = aspect;
+        let r = self.drawn;
+        let Some(k) = aspect.ratio(r.height > r.width) else {
+            return false;
+        };
+        let (w, h) = sized(f64::from(r.width), k, (r.width, r.height));
+        let to = Rect::new(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h);
+        std::mem::replace(&mut self.rect, to) != to
+    }
+
+    /// The width over the height this frame keeps, if any, lying or standing as it does now.
+    fn ratio(&self) -> Option<f64> {
+        (self.aspect).ratio(self.rect.height > self.rect.width)
+    }
+
+    /// Takes the frame to `to`; true when that changed it.
+    fn set(&mut self, to: Rect) -> bool {
+        let changed = std::mem::replace(&mut self.rect, to) != to;
+        if changed {
+            self.drawn = to;
+        }
+        changed
     }
 
     /// The frame in picture px, never empty.
@@ -173,8 +234,9 @@ impl CropFrame {
         let far = f64::from(DRAG) * lay.d / lay.scale;
         d.drawing |= dx.abs() >= far || dy.abs() >= far;
         let (w, h) = self.size;
-        let f = d.from;
+        let (d, f) = (*d, d.from);
         let to = match d.part {
+            Part::Side(x, y) if self.aspect != Aspect::Free => self.reshaped(f, (x, y), (dx, dy)),
             Part::Side(x, y) => {
                 let (left, right) = moved((f.x, f.right()), x, dx, w);
                 let (top, bottom) = moved((f.y, f.bottom()), y, dy, h);
@@ -189,11 +251,62 @@ impl CropFrame {
             Part::Picture if d.drawing => {
                 let (left, right) = span(d.start.0, now.0, w);
                 let (top, bottom) = span(d.start.1, now.1, h);
-                Rect::new(left, top, right - left, bottom - top)
+                let to = Rect::new(left, top, right - left, bottom - top);
+                match self.aspect.ratio(to.height > to.width) {
+                    Some(k) => {
+                        let side = |back: bool| if back { -1 } else { 1 };
+                        let way = (side(now.0 < d.start.0), side(now.1 < d.start.1));
+                        let w = f64::from(to.width).max(f64::from(to.height) * k);
+                        self.anchored(to, way, w, k)
+                    }
+                    None => to,
+                }
             }
             Part::Picture => f,
         };
-        std::mem::replace(&mut self.rect, to) != to
+        self.set(to)
+    }
+
+    /// `f` in its shape with its sides `(x, y)` ([`Part::Side`]) moved by `(dx, dy)`. A corner
+    /// halves what one way asks more than the other; an edge takes the sides across along.
+    fn reshaped(&self, f: Rect, (x, y): (i8, i8), (dx, dy): (f64, f64)) -> Rect {
+        let w = f64::from(f.width) + f64::from(x) * dx;
+        let h = f64::from(f.height) + f64::from(y) * dy;
+        let upright = match (x, y) {
+            (0, _) | (_, 0) => f.height > f.width,
+            _ => h > w,
+        };
+        let k = self.aspect.ratio(upright).unwrap_or(1.0);
+        let w = match (x, y) {
+            (_, 0) => w,
+            (0, _) => h * k,
+            _ => (w + h * k) / 2.0,
+        };
+        self.anchored(f, (x, y), w, k)
+    }
+
+    /// A frame about `w` wide and `k` times as wide as high, growing from `f` toward `(x, y)` with
+    /// the sides opposite held; 0 grows both ways from the middle, as far as the picture goes.
+    fn anchored(&self, f: Rect, (x, y): (i8, i8), w: f64, k: f64) -> Rect {
+        let room = |side: i8, lo: i32, hi: i32, len: i32| match side {
+            0 => len,
+            1 => len - lo,
+            _ => hi,
+        };
+        let (pw, ph) = self.size;
+        let max = (room(x, f.x, f.right(), pw), room(y, f.y, f.bottom(), ph));
+        let (w, h) = sized(w, k, max);
+        let at = |side: i8, lo: i32, hi: i32, n: i32, len: i32| match side {
+            0 => ((lo + hi - n) / 2).clamp(0, len - n),
+            1 => lo,
+            _ => hi - n,
+        };
+        Rect::new(
+            at(x, f.x, f.right(), w, pw),
+            at(y, f.y, f.bottom(), h, ph),
+            w,
+            h,
+        )
     }
 
     /// The left button's release; true when a drag ended.
@@ -219,22 +332,37 @@ impl CropFrame {
         };
         let (dx, dy) = (dx * step, dy * step);
         let ((w, h), f) = (self.size, self.rect);
-        let to = match shift {
-            true => Rect::new(
+        let to = match (shift, self.ratio()) {
+            (true, Some(k)) => {
+                let to = match dx {
+                    0 => f64::from(f.height + dy) * k,
+                    dx => f64::from(f.width + dx),
+                };
+                self.anchored(f, (1, 1), to, k)
+            }
+            (true, None) => Rect::new(
                 f.x,
                 f.y,
                 (f.width + dx).clamp(1, w - f.x),
                 (f.height + dy).clamp(1, h - f.y),
             ),
-            false => Rect::new(
+            (false, _) => Rect::new(
                 (f.x + dx).clamp(0, w - f.width),
                 (f.y + dy).clamp(0, h - f.height),
                 f.width,
                 f.height,
             ),
         };
-        Some(std::mem::replace(&mut self.rect, to) != to)
+        Some(self.set(to))
     }
+}
+
+/// The frame about `w` wide and `k` times as wide as high that `max` holds, never empty.
+fn sized(w: f64, k: f64, max: (i32, i32)) -> (i32, i32) {
+    let (mw, mh) = (f64::from(max.0), f64::from(max.1));
+    let w = w.max(k).max(1.0).min(mw).min(mh * k);
+    let px = |v: f64, max: i32| (v.round() as i32).clamp(1, max);
+    (px(w, max.0), px(w / k, max.1))
 }
 
 /// The edges `(lo, hi)` with the one `side` names moved `by`, inside `0..=len` and 1 px apart.
@@ -432,6 +560,87 @@ mod tests {
         m.key(keysym::DOWN, none, &lay);
         assert_eq!(m.rect(), Rect::new(1, 1, 180, 99), "held to the picture");
         assert_eq!(m.key(keysym::RETURN, none, &lay), None);
+    }
+
+    #[test]
+    fn a_picked_shape_is_fitted_into_the_frame_drawn_lying_or_standing_as_that_is() {
+        let mut m = CropFrame::new((200, 100));
+        assert!(m.keep(Aspect::Square));
+        assert_eq!(m.rect(), Rect::new(50, 0, 100, 100));
+        assert!(m.keep(Aspect::ThreeTwo));
+        assert_eq!(m.rect(), Rect::new(25, 0, 150, 100), "the largest again");
+        assert!(!m.keep(Aspect::Free));
+        assert_eq!(m.rect(), Rect::new(25, 0, 150, 100), "free leaves it");
+        drag(&mut m, (12, 12), (48, 58));
+        let (w, h) = (m.rect().width, m.rect().height);
+        assert!(h > w, "drawn from outside the frame");
+        m.keep(Aspect::FourFive);
+        let r = m.rect();
+        assert_eq!(
+            (r.width, r.height),
+            (w, (f64::from(w) * 1.25).round() as i32)
+        );
+    }
+
+    #[test]
+    fn a_new_frame_and_a_corner_keep_the_shape_and_turn_the_way_they_are_drawn() {
+        let mut m = CropFrame::new((200, 100));
+        m.keep(Aspect::ThreeTwo);
+        m.rect = Rect::new(0, 0, 200, 100);
+        drag(&mut m, (30, 20), (60, 30));
+        assert_eq!(m.rect(), Rect::new(40, 20, 61, 41), "as wide as drawn");
+        drag(&mut m, (90, 50), (80, 20));
+        assert_eq!(m.rect(), Rect::new(120, 20, 41, 61), "upwards, standing");
+        drag(&mut m, (100, 50), (60, 10));
+        assert_eq!(m.rect().y, 0, "to the picture's edge");
+        m.rect = Rect::new(40, 20, 60, 40);
+        drag(&mut m, (60, 40), (75, 50));
+        assert_eq!(m.rect(), Rect::new(40, 20, 90, 60), "a corner");
+        drag(&mut m, (75, 50), (45, 50));
+        assert_eq!(m.rect(), Rect::new(40, 20, 35, 53), "narrower than high");
+    }
+
+    #[test]
+    fn an_edge_and_the_keys_keep_the_shape_and_the_way_the_frame_lies() {
+        let start = Rect::new(40, 20, 60, 40);
+        let kept = |from, to| {
+            let mut m = CropFrame::new((200, 100));
+            m.keep(Aspect::ThreeTwo);
+            m.rect = start;
+            drag(&mut m, from, to);
+            m.rect()
+        };
+        assert_eq!(kept((60, 27), (69, 60)), Rect::new(40, 14, 78, 52));
+        assert_eq!(kept((60, 27), (500, 27)), Rect::new(40, 0, 150, 100));
+        assert_eq!(kept((40, 40), (40, 43)), Rect::new(35, 20, 69, 46));
+        assert_eq!(
+            kept((60, 27), (0, 27)),
+            Rect::new(40, 39, 2, 1),
+            "never empty"
+        );
+        let mut m = CropFrame::new((200, 100));
+        m.keep(Aspect::ThreeTwo);
+        m.rect = start;
+        let lay = laid(&m);
+        m.key(keysym::RIGHT, (true, false), &lay);
+        assert_eq!(m.rect(), Rect::new(40, 20, 80, 53));
+        m.key(keysym::DOWN, (true, true), &lay);
+        assert_eq!(m.rect(), Rect::new(40, 20, 81, 54), "one px higher");
+        m.key(keysym::DOWN, (false, false), &lay);
+        assert_eq!(m.rect(), Rect::new(40, 40, 81, 54), "moved whole");
+        for _ in 0..9 {
+            m.key(keysym::DOWN, (true, false), &lay);
+        }
+        assert_eq!(m.rect(), Rect::new(40, 40, 90, 60), "held to the picture");
+    }
+
+    #[test]
+    fn a_picture_of_one_px_takes_every_shape() {
+        let mut m = CropFrame::new((1, 1));
+        for a in [Aspect::Square, Aspect::ThreeTwo, Aspect::FourFive] {
+            m.keep(a);
+            assert_eq!(m.rect(), Rect::new(0, 0, 1, 1));
+        }
     }
 
     #[test]

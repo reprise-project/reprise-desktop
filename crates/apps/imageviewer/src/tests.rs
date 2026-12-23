@@ -4194,6 +4194,19 @@ mod cropping {
         })
     }
 
+    fn alt(c: char) -> Event {
+        let mods = Mods {
+            alt: true,
+            ..Mods::default()
+        };
+        Event::Key(KeyInput {
+            sym: c as u32,
+            utf8: None,
+            mods,
+            edit: Some(reprisekit::textedit::EditKey::Insert(c.into())),
+        })
+    }
+
     fn frame(v: &Viewer) -> Option<Rect> {
         v.crop.as_ref().map(|k| k.frame.rect())
     }
@@ -4416,18 +4429,7 @@ mod cropping {
         let mut v = opened(dir.path().join("a.bmp"));
         ctrl(&mut v, u32::from(b'0'), &mut ctx);
         v.command(title::IMAGE, row::CROP, &ctx);
-        let alt_p = || {
-            let mods = Mods {
-                alt: true,
-                ..Mods::default()
-            };
-            Event::Key(KeyInput {
-                sym: u32::from(b'p'),
-                utf8: None,
-                mods,
-                edit: Some(reprisekit::textedit::EditKey::Insert("p".into())),
-            })
-        };
+        let alt_p = || alt('p');
         v.event(MAIN, alt_p(), &mut ctx);
         assert!(v.saveas.is_none(), "Crop is grey over the whole picture");
         let view = v.view_layout(&ctx).view;
@@ -4493,6 +4495,54 @@ mod cropping {
     }
 
     #[test]
+    fn the_bars_shapes_take_the_frame_by_key_and_mouse_and_say_which_is_picked() {
+        use reprisekit::access::accesskit::{Role, Toggled};
+        let dir = folder(&[("a.bmp", 60, 40)]);
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.command(title::IMAGE, row::CROP, &ctx);
+        let shapes = |v: &mut Viewer, ctx: &Ctx| {
+            let mut c = Canvas::new(320, 240);
+            v.draw(MAIN, &mut c, ctx);
+            let window = Rect::new(0, 0, 320, 240);
+            let node = reprisekit::access::node(Role::Window, window);
+            let mut tree = Tree::new(node);
+            v.access(MAIN, &mut tree, ctx);
+            (tree.nodes())
+                .filter(|(_, n)| n.role() == Role::RadioButton)
+                .map(|(_, n)| {
+                    let (name, r) = (n.label().unwrap_or_default(), n.bounds().unwrap());
+                    let at = ((r.x0 + 5.0) as i32, (r.y0 + 5.0) as i32);
+                    (name.to_string(), n.toggled() == Some(Toggled::True), at)
+                })
+                .collect::<Vec<_>>()
+        };
+        let picked = |v: &mut Viewer, ctx: &Ctx| -> Vec<String> {
+            let on = shapes(v, ctx).into_iter().filter(|s| s.1);
+            on.map(|s| s.0).collect()
+        };
+        assert_eq!(picked(&mut v, &ctx), ["Free"]);
+        v.event(MAIN, alt('q'), &mut ctx);
+        assert_eq!(frame(&v), Some(Rect::new(10, 0, 40, 40)));
+        assert_eq!(picked(&mut v, &ctx), ["Square"]);
+        v.event(MAIN, alt('4'), &mut ctx);
+        assert_eq!(frame(&v), Some(Rect::new(5, 0, 50, 40)), "lying");
+        let all = shapes(&mut v, &ctx);
+        let names: Vec<_> = all.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!(names, ["Free", "Square", "3:2", "4:5"]);
+        for (name, _, (x, y)) in &all {
+            v.event(MAIN, left(*x, *y), &mut ctx);
+            v.event(MAIN, up(*x, *y), &mut ctx);
+            assert_eq!(picked(&mut v, &ctx), [name.as_str()]);
+        }
+        drag(&mut v, (0, 5), (18, 35), &mut ctx);
+        let r = frame(&v).unwrap();
+        assert_eq!((r.width, r.height), (25, 31), "drawn standing");
+        press(&mut v, keysym::RETURN, &mut ctx);
+        assert!(v.saveas.is_some(), "Enter crops from any shape");
+    }
+
+    #[test]
     fn a_drag_past_a_zoomed_pictures_box_scrolls_it_on_each_tick() {
         let dir = folder(&[("a.bmp", 250, 900)]);
         let mut ctx = test_ctx();
@@ -4534,6 +4584,12 @@ mod cropping {
                 ctx.at_scale(s, |ctx| v.draw(MAIN, &mut c, ctx));
                 got.push((format!("{i:?} x{s}"), fnv(&c)));
             }
+            v.event(MAIN, alt('q'), &mut ctx);
+            v.follow_scale(MAIN, 1, &mut ctx);
+            ctx.size = (640, 240);
+            let mut c = Canvas::new(640, 240);
+            v.draw(MAIN, &mut c, &ctx);
+            got.push((format!("{i:?} wide, square"), fnv(&c)));
         }
         let file = reprisekit::crate_dir!().join("tests/pins/crop.txt");
         reprisekit::pins::check_file(&file, &got);

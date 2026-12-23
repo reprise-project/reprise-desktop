@@ -109,6 +109,12 @@ resize-too-large =
 ## Image > Crop, before its Save As
 # The bar over the picture while the frame is on it: opens Save As for what the frame holds.
 crop-button = Cro&p...
+# In front of the four shapes the frame can keep: any, 1:1, 3:2 (or 2:3) and 4:5 (or 5:4).
+crop-shape = Shape:
+crop-free = F&ree
+crop-square = S&quare
+crop-three-two = &3:2
+crop-four-five = &4:5
 # In the status bar while the frame is on the picture. $enter and $escape are key names.
 crop-hint = Drag on the picture to frame what to keep. { $enter } crops, { $escape } leaves.
 # Over the replace question when the cropped picture goes over the file it came from.
