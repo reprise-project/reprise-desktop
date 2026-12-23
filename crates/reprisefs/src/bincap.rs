@@ -386,8 +386,12 @@ pub fn cached_sizes(root: &Path) -> HashMap<OsString, u64> {
         .collect()
 }
 
-/// An item with its deletion date, `i64::MIN` when its record has none.
+/// An item with its deletion date, or [`UNDATED`].
 type Dated = (i64, Held);
+
+/// An item whose record is missing or unreadable is the last to go: an Undo that met it told the
+/// person to take it out of the bin by hand.
+const UNDATED: i64 = i64::MAX;
 
 fn oldest_first((a, x): &Dated, (b, y): &Dated) -> std::cmp::Ordering {
     a.cmp(b).then_with(|| x.name.cmp(&y.name))
@@ -400,7 +404,7 @@ fn dated(bin: &BinDir, root: &Path) -> VecDeque<Dated> {
         .map(|h| {
             let when = (bin.read_info(&crate::trash::info_name(&h.name)).ok())
                 .and_then(|body| crate::trash::deletion_date(&body))
-                .unwrap_or(i64::MIN);
+                .unwrap_or(UNDATED);
             (when, h)
         })
         .collect();
@@ -533,7 +537,7 @@ pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: Be
             Some(st),
         ) if Some(stamp) == before.stamp => {
             let item = (
-                t.deleted.unwrap_or(i64::MIN),
+                t.deleted.unwrap_or(UNDATED),
                 Held {
                     name: name.to_os_string(),
                     id: id(&st),
@@ -1326,13 +1330,13 @@ mod tests {
         put(&root, "undated", 1, "garbage", false);
         put(&root, "new", 40, "2025-12-01T00:00:00", false);
 
-        // 131 held, cap 100: 31 gone, the undated one and the oldest, the new one kept.
-        let purged = make_room(&root, 100, OsStr::new("new"), |_| true);
+        // 131 held, cap 71: 60 gone, the undated one and the new one kept.
+        let purged = make_room(&root, 71, OsStr::new("new"), |_| true);
         assert_eq!(
             purged,
-            [root.join("files/undated"), root.join("files/oldest")]
+            [root.join("files/oldest"), root.join("files/middle")]
         );
-        for name in ["undated", "oldest"] {
+        for name in ["oldest", "middle"] {
             assert!(!root.join("files").join(name).exists());
             assert!(!root.join(format!("info/{name}.trashinfo")).exists());
         }
@@ -1342,12 +1346,12 @@ mod tests {
                 .contains("oldest"),
             "the erased folder loses its line"
         );
-        for name in ["middle", "newest", "new"] {
+        for name in ["undated", "newest", "new"] {
             assert!(root.join("files").join(name).exists());
         }
-        assert_eq!(used(&root), 100);
+        assert_eq!(used(&root), 71);
 
-        assert!(make_room(&root, 100, OsStr::new("new"), |_| true).is_empty());
+        assert!(make_room(&root, 71, OsStr::new("new"), |_| true).is_empty());
     }
 
     #[test]
