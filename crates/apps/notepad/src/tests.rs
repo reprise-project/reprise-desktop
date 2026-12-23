@@ -185,6 +185,24 @@ fn a_shorter_text_area_keeps_the_caret_row_in_view() {
 }
 
 #[test]
+fn a_frame_fills_the_page_once() {
+    use reprisekit::interface::Interface;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        let mut np = Notepad::new(None);
+        np.event(MAIN, Event::Focus(true), &mut ctx);
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        let ((), filled) = reprisekit::pins::filled_px(|| np.draw_main(&mut c, &ctx));
+        let window = (ctx.size.0 * ctx.size.1) as u64;
+        assert!(
+            filled < window * 5 / 4,
+            "{look:?}: {filled} px filled for a window of {window}"
+        );
+    }
+}
+
+#[test]
 fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
     let mut ctx = test_ctx();
     let mut np = at_the_end(&mut ctx);

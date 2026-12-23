@@ -952,6 +952,7 @@ impl Canvas {
         if r.is_empty() {
             return;
         }
+        crate::pins::filled(r);
         let dw = self.device_size().0 as usize;
         for y in r.y..r.bottom() {
             let row = y as usize * dw;
