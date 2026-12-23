@@ -289,6 +289,7 @@ move-read-only-folder = What is in a read-only folder could not be removed after
 # The box when Undo waits for something in another window.
 undo-held-undo = Another undo is still running.
 undo-held-rotate = Pictures are still being rotated.
+undo-held-room = The Recycle Bin is still making room for deleted files.
 # An Undo of a move to another drive that put back what it could. $folder and $kept are paths;
 # $items is one line per item under $kept, from undo-kept-taken or the left-out-* messages below.
 undo-move-part-title = Some Items Were Not Put Back

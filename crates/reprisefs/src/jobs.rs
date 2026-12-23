@@ -499,8 +499,11 @@ impl PutJob {
                     same.iter().map(|s| (s.src.as_path(), s)).collect();
                 // The photo that landed, while its files follow.
                 let mut photo: Option<Photo> = None;
-                if bins.is_some() && items.iter().any(|it| it.replace.is_some()) {
-                    *lock(&fills) = history.as_ref().map(SharedUndo::hold_for_put);
+                let needs_bins = |it: &PutItem| {
+                    bins.is_some() && it.replace.is_some() || crate::trash::names_bin_entry(&it.src)
+                };
+                if items.iter().any(needs_bins) {
+                    *lock(&fills) = history.as_ref().map(SharedUndo::hold_bins);
                 }
                 // The item to try again whose replaced file came back from the bin, with that file as
                 // it is since.
@@ -946,7 +949,7 @@ impl PutJob {
 
     /// What the put sent to the bins, once it [`Self::settled`], for [`SharedUndo::make_room`] after
     /// the host recorded all it did, the last of [`Self::late`] too. None for one that could replace
-    /// nothing.
+    /// nothing and takes nothing out of a bin.
     pub fn filled(&self) -> Option<Filled> {
         self.settled().then(|| lock(&self.filled).take()).flatten()
     }
@@ -2366,6 +2369,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_copy_out_of_a_bin_keeps_the_bins_from_making_room_until_it_ends() {
+        let t = tempfile::tempdir().unwrap();
+        // SAFETY: getuid has no failure mode.
+        let bin = format!(".Trash-{}/files", unsafe { libc::getuid() });
+        for (from, holds) in [(bin.as_str(), true), ("src", false)] {
+            let from = t.path().join(from);
+            let dest = t.path().join(format!("{holds}"));
+            for dir in [&from, &dest] {
+                std::fs::create_dir_all(dir).unwrap();
+            }
+            std::fs::write(from.join("a"), "a").unwrap();
+            let batch = Batch {
+                history: Some(SharedUndo::at(t.path().join("history"))),
+                ..vec![item(from.join("a"), DropOp::Copy)].into()
+            };
+            let (tx, woke) = channel();
+            let mut job = PutJob::start_asking(batch, dest, ACTION_DEADLINE, move || {
+                let _ = tx.send(());
+            });
+            end(&mut job, &woke);
+            assert_eq!(job.filled().is_some(), holds, "{}", from.display());
+        }
+    }
+
     /// Three refreshes of a file as large as two fifths of the bin's limit.
     #[test]
     fn a_put_makes_room_in_the_bin_but_spares_what_the_history_needs() {
@@ -2446,7 +2474,7 @@ mod tests {
         assert_eq!(said(libc::ENOSPC), "The drive is full");
         let file = t.path().join("old");
         std::fs::write(&file, [0; 2048]).unwrap();
-        bins.trash_only(&file).unwrap();
+        bins.trash_only(&file, None).unwrap();
         assert_eq!(
             said(libc::ENOSPC),
             "The drive is full. Its Recycle Bin holds 2.00 KB"
@@ -2486,7 +2514,7 @@ mod tests {
                 let file = std::fs::File::create(p(n)).unwrap();
                 file.set_len(limit * 3 / 5).unwrap();
             }
-            let older = bins.trash_only(&p("older")).unwrap();
+            let older = bins.trash_only(&p("older"), None).unwrap();
             let info = std::fs::read_to_string(&older.info).unwrap();
             let (head, _) = info.split_once("DeletionDate=").unwrap();
             let dated = format!("{head}DeletionDate=2001-01-01T00:00:00\n");

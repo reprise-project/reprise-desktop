@@ -2155,7 +2155,7 @@ impl Explorer {
     }
 
     /// Cuts the bins that a put or an undo `filled` back to their limits, off the loop, once every
-    /// edit queued before is in the history ([`reprisefs::undo::SharedUndo::make_room`]).
+    /// edit queued before is in the history ([`reprisefs::undo::SharedUndo::make_all_room`]).
     pub(crate) fn make_room(&mut self, filled: reprisefs::undo::Filled, ctx: &Ctx) {
         self.edit_undos(ctx, move |undos| {
             let undos = undos.clone();
@@ -2163,7 +2163,7 @@ impl Explorer {
                 ex.sync_undo();
                 ex.spawn_job(ctx, move || {
                     if let Some(bins) = reprisefs::trash::Bins::system() {
-                        undos.make_room(&bins, filled);
+                        undos.make_all_room(&bins, filled);
                     }
                     Box::new(|ex: &mut Explorer, _: &mut Ctx| {
                         ex.sync_undo();
@@ -3836,7 +3836,7 @@ impl Explorer {
             return;
         }
         let (head, redo) = self.undos.heads();
-        let held = head.or(redo).and_then(|_| self.undos.held());
+        let held = head.or(redo).and_then(|_| self.undos.held_by_job());
         self.undo_held = held;
         let (head, redo) = (
             head.filter(|_| held.is_none()),

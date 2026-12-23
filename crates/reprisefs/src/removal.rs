@@ -9,13 +9,13 @@ use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Tota
 use crate::replace::Replacing;
 use crate::rights;
 use crate::trash::{self, Bins, Trashed};
-use crate::undo::Undoable;
+use crate::undo::{Filled, SharedUndo, Undoable};
 use reprisekit::tr;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// One item of a removal job.
@@ -65,10 +65,9 @@ pub enum Removal {
 /// What became of an item.
 #[derive(Debug)]
 pub enum Removed {
-    /// In the bin, with the `files/` paths of what was erased to make room for it.
+    /// In the bin.
     Trashed {
         trashed: Trashed,
-        purged: Vec<PathBuf>,
     },
     Erased,
     /// Back where [`trash::RestoredOver`] says, with the undo of a restore that sent a file to the
@@ -104,6 +103,7 @@ pub struct RemoveJob {
     events: Receiver<RemoveEvent>,
     meter: Arc<Meter>,
     finished: bool,
+    filled: Arc<Mutex<Option<Filled>>>,
 }
 
 impl Removal {
@@ -234,12 +234,31 @@ impl Removal {
         Some((path.clone(), folder))
     }
 
-    fn run(&self, bins: Option<&Bins>, m: &Meter) -> io::Result<Removed> {
+    /// Whether it moves something into a bin or out of one.
+    fn needs_bins(&self) -> bool {
+        matches!(self, Removal::Trash { .. } | Removal::Restore { .. })
+    }
+
+    /// `filled` takes what a Delete sends to the bins for the room to be made at the job's end;
+    /// without it each item makes its own.
+    fn run(
+        &self,
+        bins: Option<&Bins>,
+        filled: Option<&mut Filled>,
+        m: &Meter,
+    ) -> io::Result<Removed> {
         match self {
             Removal::Trash { path, known } => {
                 let bins = bins.ok_or_else(trash::NoTrash::error)?;
-                let (trashed, purged) = bins.trash_measured(path, *known)?;
-                Ok(Removed::Trashed { trashed, purged })
+                let trashed = match filled {
+                    Some(filled) => {
+                        let trashed = bins.trash_only(path, *known)?;
+                        filled.deleted(&trashed.files);
+                        trashed
+                    }
+                    None => bins.trash_measured(path, *known)?.0,
+                };
+                Ok(Removed::Trashed { trashed })
             }
             Removal::Erase(path) => {
                 trash::erase_with_record(path, Some(m)).map(|()| Removed::Erased)
@@ -358,7 +377,7 @@ impl RemoveJob {
     ) -> RemoveJob {
         Self::start_metered(
             items,
-            bins,
+            (bins, None),
             Arc::new(Meter::default()),
             ACTION_DEADLINE,
             Clock::Real,
@@ -367,14 +386,17 @@ impl RemoveJob {
     }
 
     /// [`Self::start`], holding a failed item for the host's [`Decision`] ([`Meter::decide`])
-    /// instead of stopping.
+    /// instead of stopping. The bins keep what the items need until the host recorded their steps
+    /// in `history` and hands [`Self::filled`] to [`SharedUndo::make_room`].
     pub fn start_asking(
         items: Vec<Removal>,
         bins: Option<Bins>,
+        history: SharedUndo,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> RemoveJob {
         let meter = Arc::new(Meter::default());
         meter.ask_on_failure();
+        let bins = (bins, Some(history));
         Self::start_metered(items, bins, meter, ACTION_DEADLINE, Clock::Real, wake)
     }
 
@@ -382,7 +404,7 @@ impl RemoveJob {
     /// headway, so a test can pause it before the thread runs or hold the time.
     fn start_metered(
         items: Vec<Removal>,
-        bins: Option<Bins>,
+        (bins, history): (Option<Bins>, Option<SharedUndo>),
         meter: Arc<Meter>,
         deadline: Duration,
         clock: Clock,
@@ -402,6 +424,8 @@ impl RemoveJob {
             (*watch_wake)();
         });
         let m = meter.clone();
+        let filled: Arc<Mutex<Option<Filled>>> = Arc::default();
+        let fills = filled.clone();
         #[cfg(test)]
         let gvfs = crate::netshare::silent::ROOT.with_borrow(Clone::clone);
         let spawned = std::thread::Builder::new()
@@ -410,8 +434,11 @@ impl RemoveJob {
                 #[cfg(test)]
                 crate::netshare::silent::ROOT.set(gvfs);
                 let _batch = crate::bincap::batch();
-                let finish = || {
+                let mut holds = (history.filter(|_| items.iter().any(Removal::needs_bins)))
+                    .map(|undos| undos.hold_bins());
+                let finish = |holds: Option<Filled>| {
                     if !ended.swap(true, Ordering::AcqRel) {
+                        *fills.lock().unwrap_or_else(PoisonError::into_inner) = holds;
                         let _ = tx.send(RemoveEvent::Finished);
                         (*wake)();
                     }
@@ -427,7 +454,7 @@ impl RemoveJob {
                     })
                     .collect::<Option<Vec<Totals>>>()
                 else {
-                    finish();
+                    finish(holds);
                     return;
                 };
                 let places: Vec<_> = (items.iter())
@@ -459,7 +486,7 @@ impl RemoveJob {
                     }
                     m.set_at(index);
                     m.set_current(it.name());
-                    let r = progress::metered(&m, || it.run(bins.as_ref(), &m));
+                    let r = progress::metered(&m, || it.run(bins.as_ref(), holds.as_mut(), &m));
                     let stop = r.is_err() && !matches!(it, Removal::Empty(_));
                     let cause = match (&r, &places[index]) {
                         (Err(e), Some((path, folder, drive))) => Cause::at(e, path, folder, *drive),
@@ -498,7 +525,7 @@ impl RemoveJob {
                     m.settle(done);
                     index += 1;
                 }
-                finish();
+                finish(holds);
             });
         if let Err(e) = spawned {
             log::error!("reprisefs: cannot spawn the removal thread: {e}");
@@ -507,7 +534,14 @@ impl RemoveJob {
             events,
             meter,
             finished: false,
+            filled,
         }
+    }
+
+    /// What a Delete or a Restore sent to the bins and its hold on them, once it finished. None for
+    /// a job without a history, and for one given up on, whose stuck call keeps the hold.
+    pub fn filled(&self) -> Option<Filled> {
+        (self.filled.lock().unwrap_or_else(PoisonError::into_inner)).take()
     }
 
     pub fn meter(&self) -> &Arc<Meter> {
@@ -660,7 +694,7 @@ mod tests {
         meter.set_paused(true);
         let job = RemoveJob::start_metered(
             vec![Removal::Erase(a.clone())],
-            None,
+            (None, None),
             meter.clone(),
             ACTION_DEADLINE,
             Clock::Real,
@@ -709,7 +743,7 @@ mod tests {
                     known: None,
                 },
             ],
-            Some(Bins::new(root.clone(), Vec::new())),
+            (Some(Bins::new(root.clone(), Vec::new())), None),
             Arc::new(Meter::default()),
             Duration::from_millis(300),
             clock.clone(),
@@ -753,7 +787,7 @@ mod tests {
         let (m, (wtx, woke)) = (meter.clone(), channel());
         let job = RemoveJob::start_metered(
             Removal::turns(&paths, true),
-            None,
+            (None, None),
             meter,
             ACTION_DEADLINE,
             Clock::Real,
@@ -859,7 +893,7 @@ mod tests {
             vec![Removal::Undo(Box::new(crate::undo::Step::alone(
                 crate::undo::Undoable::Copied(copy.clone(), landed),
             )))],
-            Some(Bins::new(root, Vec::new())),
+            (Some(Bins::new(root, Vec::new())), None),
             m.clone(),
             Duration::from_secs(30),
             Clock::Real,
@@ -893,7 +927,7 @@ mod tests {
         for n in ["a", "b"] {
             let at = p("dest").join(n);
             std::fs::write(&at, "old").unwrap();
-            let old = bins.trash_only(&at).unwrap();
+            let old = bins.trash_only(&at, None).unwrap();
             std::fs::write(&at, "new").unwrap();
             batch.push(Undoable::Binned {
                 old,
@@ -916,7 +950,7 @@ mod tests {
         let cancels = m.clone();
         let job = RemoveJob::start_metered(
             steps.map(|step| Removal::Undo(Box::new(step))).collect(),
-            Some(bins),
+            (Some(bins), None),
             m,
             Duration::from_secs(30),
             Clock::Real,
@@ -1204,7 +1238,7 @@ mod tests {
         }
         std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o555)).unwrap();
         let (wtx, woke) = channel();
-        let mut job = RemoveJob::start_asking(items, None, move || {
+        let mut job = RemoveJob::start_asking(items, None, SharedUndo::default(), move || {
             let _ = wtx.send(());
         });
         let until = std::time::Instant::now() + Duration::from_secs(30);
@@ -1496,6 +1530,56 @@ mod tests {
         assert!(crate::bincap::used(&bins.home) <= cap);
     }
 
+    /// Two Deletes of a file each that together pass the limit, in two windows.
+    #[test]
+    fn a_delete_job_keeps_its_items_until_its_steps_are_in_the_history() {
+        let t = tempfile::tempdir().unwrap();
+        let mut bins = Bins::new(t.path().join("Trash"), Vec::new());
+        bins.policy.global.max_percent = 1;
+        let cap = (bins.policy.global).cap(crate::bincap::drive_size(t.path()));
+        let store = || SharedUndo::at(t.path().join("reprise-undo"));
+        let (ours, other) = (store(), store());
+        bins.history = other.clone();
+        let sized = |name: &str| {
+            let path = t.path().join(name);
+            let file = std::fs::File::create(&path).unwrap();
+            file.set_len(cap / 5 * 3).unwrap();
+            path
+        };
+        let items = vec![Removal::Trash {
+            path: sized("a"),
+            known: None,
+        }];
+        let (tx, woke) = mpsc::channel();
+        let job = RemoveJob::start_asking(items, Some(bins.clone()), ours.clone(), move || {
+            let _ = tx.send(());
+        });
+        let mut job = job;
+        let mut events = Vec::new();
+        while !job.is_finished() {
+            events.extend(job.poll());
+            let _ = woke.recv_timeout(Duration::from_millis(50));
+        }
+        let RemoveEvent::Done {
+            removed: Removed::Trashed { trashed, .. },
+            ..
+        } = &events[0]
+        else {
+            panic!("{events:?}");
+        };
+        let filled = job.filled().expect("a Delete holds the bins");
+        let (b, purged) = bins.trash(&sized("b")).unwrap();
+        assert!(purged.is_empty() && trashed.files.exists() && b.files.exists());
+        ours.push(Undoable::Trash(trashed.clone()));
+        assert_eq!(
+            ours.make_room(&bins, filled),
+            [b.files],
+            "all but its own file"
+        );
+        assert!(trashed.files.exists());
+        assert!(ours.label().is_some());
+    }
+
     #[test]
     fn a_paused_removal_let_go_is_cancelled_and_its_threads_end() {
         let t = tempfile::tempdir().unwrap();
@@ -1506,7 +1590,7 @@ mod tests {
         meter.set_paused(true);
         let job = RemoveJob::start_metered(
             vec![Removal::Erase(a.clone())],
-            None,
+            (None, None),
             meter.clone(),
             ACTION_DEADLINE,
             Clock::Real,

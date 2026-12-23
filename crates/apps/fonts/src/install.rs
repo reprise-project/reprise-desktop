@@ -170,13 +170,15 @@ pub fn install(file: &Path, dir: &Path) -> Result<PathBuf, String> {
 /// first that stayed; the rest still go.
 pub fn remove(files: &[PathBuf]) -> Result<(), String> {
     let mut first = None;
+    let mut trashing = reprisefs::trash::Trashing::begin();
     for f in files {
-        match reprisefs::trash::trash(f, None) {
+        match trashing.trash(f, None) {
             Ok(_) => log::info!("moved {} to the Recycle Bin", f.display()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !f.exists() => {}
             Err(e) => drop(first.get_or_insert(e.to_string())),
         }
     }
+    drop(trashing);
     let mut dirs: Vec<&Path> = files.iter().filter_map(|f| f.parent()).collect();
     dirs.sort();
     dirs.dedup();

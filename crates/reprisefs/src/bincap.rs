@@ -2,9 +2,12 @@
 //! remove-immediately, and the trash size cap.
 
 use crate::bindir::BinDir;
+use crate::flock::Locked;
+use crate::ops::{refuse_holding_mount, refuse_mount_point};
+use crate::trash::Bins;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -563,127 +566,227 @@ pub(crate) fn gone(files: &Path) {
     }
 }
 
-/// Erase the trash at `root`'s oldest items but `keep`, never through a link, until it holds at
-/// most `cap` or the next is one that `needed` names (`files/` paths); returns each erased item's
-/// `files/` path. `needed` is asked after the items are listed, and None from it erases no more: an
-/// item that comes later is on no list, so it needs no naming. An item it cannot erase ends the
-/// purge with the trash over its cap.
-pub(crate) fn make_room(
-    root: &Path,
-    cap: u64,
-    keep: &OsStr,
-    mut needed: impl FnMut() -> Option<HashSet<PathBuf>>,
-) -> Vec<PathBuf> {
-    let mut purged = Vec::new();
-    if used(root) <= cap {
-        return purged;
-    }
-    let Ok(bin) = BinDir::open(root) else {
-        return purged;
-    };
-    // `seen` is `files/`'s stamp after the list was taken or this purge's last erase; a stamp
-    // that moves otherwise means another change, and the list is not kept.
-    let mut seen = stamp(root);
-    let mut whole = true;
-    let kept = lock(&TOTALS).get_or_insert_default().remove(root);
-    let (mut items, mut relisted) = match kept {
-        Some(Kept {
-            stamp,
-            dated: Some(items),
-            ..
-        }) if Some(stamp) == seen => (items, false),
-        _ => (dated(&bin, root), true),
-    };
-    let Some(mut spared) = needed() else {
-        return purged;
-    };
-    let mut used: u64 = items.iter().map(|(_, h)| h.size).sum();
-    // Every name whose `directorysizes` line goes; an erase that fails may have left part of a
-    // folder, so its size is read again too.
-    let mut unlined = Vec::new();
-    let mut stale = false;
-    let mut at = 0;
-    while used > cap && at < items.len() {
-        let (_, h) = &items[at];
-        if h.name == keep {
-            at += 1;
-            continue;
-        }
-        let files = root.join("files").join(&h.name);
-        if spared.contains(&files) {
-            break;
-        }
-        // `files/` can change under a kept list without its stamp moving (another program
-        // within the same timestamp tick): a name that is now another file lists the trash again.
-        if bin.stat(&h.name).map(|st| id(&st)) != Some(h.id) {
-            if relisted {
-                stale = true;
-                break;
-            }
-            seen = stamp(root);
-            whole = true;
-            items = dated(&bin, root);
-            let Some(again) = needed() else {
-                stale = true;
-                break;
-            };
-            spared = again;
-            used = items.iter().map(|(_, h)| h.size).sum();
-            relisted = true;
-            at = 0;
-            continue;
-        }
-        unlined.push(h.name.clone());
-        whole &= stamp(root) == seen;
-        let erased = bin.erase(&h.name, &files, None);
-        seen = stamp(root);
-        if let Err(e) = erased {
-            log::warn!(
-                "trash: could not erase {} to make room: {e}",
-                files.display()
-            );
-            stale = true;
-            break;
-        }
-        if let Err(e) = bin.unlink_info(&crate::trash::info_name(&h.name))
-            && e.kind() != io::ErrorKind::NotFound
-        {
-            log::warn!("trash: left the record of {} behind: {e}", files.display());
-        }
-        log::info!("trash: made room by erasing {}", files.display());
-        used -= h.size;
-        purged.push(files);
-        items.remove(at);
-    }
-    if !unlined.is_empty() {
-        let mut sizes = read_dir_sizes(&bin);
-        let lines = sizes.len();
-        for name in &unlined {
-            sizes.remove(name.as_bytes());
-        }
-        if sizes.len() != lines {
-            write_dir_sizes(&bin, root, &sizes);
+/// The trashes that a thread of this process clears. On a drive that stopped answering that thread
+/// hangs, in the open already, and no other is to join it.
+static CLEARED: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
+
+/// A trash's place in [`CLEARED`] until dropped.
+struct OnlyHere(PathBuf);
+
+impl OnlyHere {
+    fn begin(root: &Path) -> io::Result<OnlyHere> {
+        match lock(&CLEARED).insert(root.into()) {
+            true => Ok(OnlyHere(root.into())),
+            false => Err(io::ErrorKind::WouldBlock.into()),
         }
     }
-    // The list is kept only while it names every entry of `files/` as of the stamp; an entry
-    // made in TOTALS while the purge ran means `files/` changed alongside it.
-    let now = stamp(root);
-    let whole = whole && !stale && now == seen;
-    let mut totals = lock(&TOTALS);
-    let batched = BATCHES.load(std::sync::atomic::Ordering::Relaxed) > 0;
-    let totals = totals.get_or_insert_default();
-    if totals.remove(root).is_none()
-        && whole
-        && let Some(now) = now
-    {
-        let kept = Kept {
-            stamp: now,
-            total: used,
-            dated: batched.then_some(items),
+}
+
+impl Drop for OnlyHere {
+    fn drop(&mut self) {
+        lock(&CLEARED).remove(&self.0);
+    }
+}
+
+/// The only clearing of a trash, over all processes ([`BinDir::clear_alone`]).
+pub(crate) struct Clearing {
+    root: PathBuf,
+    bin: BinDir,
+    _alone: Locked,
+    _here: OnlyHere,
+}
+
+impl Clearing {
+    /// Starts one of the trash at `root`, which has to be one of `bins` ([`Bins::is_root`]), with
+    /// what others left aside ([`BinDir::set_aside`]); `WouldBlock` while another runs.
+    pub(crate) fn start(bins: &Bins, root: &Path) -> io::Result<Clearing> {
+        if !bins.is_root(root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is no trash of this session", root.display()),
+            ));
+        }
+        let here = OnlyHere::begin(root)?;
+        #[cfg(test)]
+        while lock(&DEAD).contains(root) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let bin = BinDir::open(root)?;
+        let alone = bin.clear_alone()?;
+        for (name, e) in bin.erase_left_aside() {
+            let (name, root) = (name.display(), root.display());
+            log::warn!("trash: could not erase all of {name}, out of {root}: {e}");
+        }
+        Ok(Clearing {
+            root: root.to_path_buf(),
+            bin,
+            _alone: alone,
+            _here: here,
+        })
+    }
+
+    /// Erase the oldest items but `keep`, never through a link, until the trash holds at most
+    /// `cap`; returns each one's `files/` path. Each `look` takes some out of the bin
+    /// ([`Room::take`]), and their erase follows. The last one is the look that returns false, or
+    /// the one with an item that is not erased to the end.
+    pub(crate) fn make_room(
+        &self,
+        cap: u64,
+        keep: &OsStr,
+        mut look: impl FnMut(&mut Room) -> bool,
+    ) -> Vec<PathBuf> {
+        let (root, bin) = (self.root.as_path(), &self.bin);
+        let mut purged = Vec::new();
+        if used(root) <= cap {
+            return purged;
+        }
+        let seen = stamp(root);
+        let kept = lock(&TOTALS).get_or_insert_default().remove(root);
+        let (items, relisted) = match kept {
+            Some(Kept {
+                stamp,
+                dated: Some(items),
+                ..
+            }) if Some(stamp) == seen => (items, false),
+            _ => (dated(bin, root), true),
         };
-        totals.insert(root.to_path_buf(), kept);
+        let mut room = Room {
+            root,
+            bin,
+            cap,
+            keep,
+            used: items.iter().map(|(_, h)| h.size).sum(),
+            items,
+            at: 0,
+            seen,
+            whole: true,
+            relisted,
+            aside: Vec::new(),
+        };
+        let mut goes_on = true;
+        while goes_on {
+            goes_on = look(&mut room);
+            for (files, aside) in room.aside.drain(..) {
+                match bin.erase_aside(&aside) {
+                    Ok(()) => log::info!("trash: made room by erasing {}", files.display()),
+                    Err(e) => {
+                        log::warn!("trash: could not erase all of {}: {e}", files.display());
+                        goes_on = false;
+                    }
+                }
+                purged.push(files);
+            }
+        }
+        if !purged.is_empty() {
+            let mut sizes = read_dir_sizes(bin);
+            let lines = sizes.len();
+            for name in purged.iter().filter_map(|files| files.file_name()) {
+                sizes.remove(name.as_bytes());
+            }
+            if sizes.len() != lines {
+                write_dir_sizes(bin, root, &sizes);
+            }
+        }
+        // The list is kept only while it names every entry of `files/` as of the stamp; an entry
+        // made in TOTALS while the purge ran means `files/` changed alongside it.
+        let now = stamp(root);
+        let whole = room.whole && now == room.seen;
+        let mut totals = lock(&TOTALS);
+        let batched = BATCHES.load(std::sync::atomic::Ordering::Relaxed) > 0;
+        let totals = totals.get_or_insert_default();
+        if totals.remove(root).is_none()
+            && whole
+            && let Some(now) = now
+        {
+            let kept = Kept {
+                stamp: now,
+                total: room.used,
+                dated: batched.then_some(room.items),
+            };
+            totals.insert(root.to_path_buf(), kept);
+        }
+        purged
     }
-    purged
+}
+
+/// Tests: the trashes whose drive does not answer.
+#[cfg(test)]
+pub(crate) static DEAD: std::sync::Mutex<BTreeSet<PathBuf>> =
+    std::sync::Mutex::new(BTreeSet::new());
+
+/// What a clearing has still to take out of a trash ([`Clearing::make_room`]).
+pub(crate) struct Room<'a> {
+    root: &'a Path,
+    bin: &'a BinDir,
+    cap: u64,
+    keep: &'a OsStr,
+    /// Oldest first, and the first of them that may go.
+    items: VecDeque<Dated>,
+    at: usize,
+    used: u64,
+    /// `files/`'s stamp after the list was taken or the last item went; a stamp that moves
+    /// otherwise means another change, and the list is not kept.
+    seen: Option<Stamp>,
+    whole: bool,
+    /// The list is this clearing's own, not one kept from before.
+    relisted: bool,
+    /// What went, by its `files/` path, with its name in `expunged/`, and is not erased yet.
+    aside: Vec<(PathBuf, OsString)>,
+}
+
+impl Room<'_> {
+    /// The `files/` path of the oldest item that may go; None once the trash is within its limit.
+    pub(crate) fn oldest(&mut self) -> Option<PathBuf> {
+        while self.used > self.cap {
+            let (_, h) = self.items.get(self.at)?;
+            if h.name == self.keep {
+                self.at += 1;
+                continue;
+            }
+            // `files/` can change under a kept list without its stamp moving (another program
+            // within the same timestamp tick): a name that is now another file lists the trash
+            // again.
+            if self.bin.stat(&h.name).map(|st| id(&st)) == Some(h.id) {
+                return Some(self.root.join("files").join(&h.name));
+            }
+            if self.relisted {
+                self.whole = false;
+                return None;
+            }
+            self.seen = stamp(self.root);
+            self.whole = true;
+            self.items = dated(self.bin, self.root);
+            self.used = self.items.iter().map(|(_, h)| h.size).sum();
+            self.relisted = true;
+            self.at = 0;
+        }
+        None
+    }
+
+    /// Takes [`Room::oldest`] out of the bin; false when it stays, for a mount in it or an error.
+    pub(crate) fn take(&mut self) -> bool {
+        let Some((_, h)) = self.items.get(self.at) else {
+            return false;
+        };
+        let files = self.root.join("files").join(&h.name);
+        self.whole &= stamp(self.root) == self.seen;
+        let aside = refuse_mount_point(&files)
+            .and_then(|()| refuse_holding_mount(&files))
+            .and_then(|()| self.bin.set_aside(&h.name, |st| id(st) == h.id));
+        self.seen = stamp(self.root);
+        match aside {
+            Ok(aside) => {
+                self.used -= h.size;
+                self.items.remove(self.at);
+                self.aside.push((files, aside));
+                true
+            }
+            Err(e) => {
+                log::warn!("trash: {} stays in the bin: {e}", files.display());
+                false
+            }
+        }
+    }
 }
 
 pub fn too_big_text(name: &str) -> String {
@@ -1224,7 +1327,7 @@ mod tests {
         put(&root, "new", 40, "2025-12-01T00:00:00", false);
 
         // 131 held, cap 100: 31 gone, the undated one and the oldest, the new one kept.
-        let purged = make_room(&root, 100, OsStr::new("new"), || Some(HashSet::new()));
+        let purged = make_room(&root, 100, OsStr::new("new"), |_| true);
         assert_eq!(
             purged,
             [root.join("files/undated"), root.join("files/oldest")]
@@ -1244,7 +1347,7 @@ mod tests {
         }
         assert_eq!(used(&root), 100);
 
-        assert!(make_room(&root, 100, OsStr::new("new"), || Some(HashSet::new())).is_empty());
+        assert!(make_room(&root, 100, OsStr::new("new"), |_| true).is_empty());
     }
 
     #[test]
@@ -1256,7 +1359,7 @@ mod tests {
         put(&root, "c", 30, "2026-03-01T00:00:00", false);
         let _batch = batch();
         assert_eq!(
-            make_room(&root, 60, OsStr::new(""), || Some(HashSet::new())),
+            make_room(&root, 60, OsStr::new(""), |_| true),
             [root.join("files/a")]
         );
 
@@ -1276,11 +1379,138 @@ mod tests {
         drop(totals);
 
         assert_eq!(
-            make_room(&root, 30, OsStr::new(""), || Some(HashSet::new())),
+            make_room(&root, 30, OsStr::new(""), |_| true),
             [root.join("files/c")]
         );
         assert!(root.join("files/b").exists(), "the newer b is kept");
         assert_eq!(used(&root), 30);
+    }
+
+    fn make_room(
+        root: &Path,
+        cap: u64,
+        keep: &OsStr,
+        mut may_go: impl FnMut(&Path) -> bool,
+    ) -> Vec<PathBuf> {
+        let clearing = Clearing::start(&Bins::new(root.into(), Vec::new()), root).unwrap();
+        clearing.make_room(cap, keep, |room| {
+            room.oldest().is_some_and(|files| may_go(&files)) && room.take()
+        })
+    }
+
+    /// Two items of 40 bytes, `a` the older, in a trash that may hold 30.
+    fn two_items() -> (tempfile::TempDir, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Trash");
+        put(&root, "a", 40, "2026-01-01T00:00:00", false);
+        put(&root, "b", 40, "2026-01-02T00:00:00", true);
+        (t, root)
+    }
+
+    fn kids(dir: PathBuf) -> Vec<String> {
+        let mut all: Vec<_> = (std::fs::read_dir(dir).unwrap())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_job_that_starts_while_room_is_made_keeps_every_later_item_with_its_record() {
+        let (_t, root) = two_items();
+        let mut asked = 0;
+        let purged = make_room(&root, 30, OsStr::new(""), |_| {
+            asked += 1;
+            asked == 1
+        });
+        assert_eq!(purged, [root.join("files/a")]);
+        assert_eq!(kids(root.join("files")), ["b"]);
+        assert_eq!(kids(root.join("info")), ["b.trashinfo"]);
+    }
+
+    #[test]
+    fn what_a_killed_purge_left_goes_with_the_next_one_and_with_an_empty() {
+        for empty in [false, true] {
+            let (_t, root) = two_items();
+            let bin = BinDir::open(&root).unwrap();
+            bin.set_aside(OsStr::new("b"), |_| true).unwrap();
+            assert_eq!(kids(root.join("files")), ["a"]);
+            assert_eq!(kids(root.join("info")), ["a.trashinfo"]);
+            assert_eq!(kids(root.join("expunged")).len(), 1);
+            if empty {
+                assert_eq!(crate::trash::empty_in(&root).unwrap(), 1);
+                assert!(kids(root.join("files")).is_empty());
+            } else {
+                make_room(&root, 1 << 20, OsStr::new(""), |_| false);
+                let left = kids(root.join("files"));
+                assert_eq!(left, ["a"], "a trash within its limit too");
+            }
+            assert!(kids(root.join("expunged")).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_home_trash_whose_files_lie_on_another_drive_keeps_its_items_whole() {
+        let (t, far) = crate::testfs::two_drives();
+        let root = t.path().join("Trash");
+        fs::create_dir(&root).unwrap();
+        std::os::unix::fs::symlink(far.path(), root.join("files")).unwrap();
+        put(&root, "a", 40, "2026-01-01T00:00:00", true);
+        put(&root, "b", 40, "2026-01-02T00:00:00", true);
+        let purged = make_room(&root, 60, OsStr::new(""), |_| true);
+        assert!(purged.is_empty(), "nothing moves from there to expunged/");
+        assert_eq!(kids(root.join("files")), ["a", "b"]);
+        assert_eq!(kids(root.join("info")), ["a.trashinfo", "b.trashinfo"]);
+    }
+
+    #[test]
+    fn an_item_that_took_the_name_of_an_erased_one_stays() {
+        let (_t, root) = two_items();
+        let bin = BinDir::open(&root).unwrap();
+        bin.set_aside(OsStr::new("a"), |_| true).unwrap();
+        put(&root, "a", 5, "2026-01-03T00:00:00", false);
+        make_room(&root, 1 << 20, OsStr::new(""), |_| false);
+        assert_eq!(kids(root.join("files")), ["a", "b"]);
+        assert_eq!(kids(root.join("info")), ["a.trashinfo", "b.trashinfo"]);
+        let other = bin.set_aside(OsStr::new("a"), |_| false);
+        assert!(other.is_err(), "not the item that was listed");
+        assert_eq!(kids(root.join("files")), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_purge_goes_into_folders_without_write_permission_and_an_empty_names_what_stays() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, root) = two_items();
+        let locked = |of: &Path| fs::set_permissions(of, PermissionsExt::from_mode(0o555)).unwrap();
+        fs::create_dir(root.join("files/b/in")).unwrap();
+        fs::write(root.join("files/b/in/x"), "x").unwrap();
+        locked(&root.join("files/b/in"));
+        let bin = BinDir::open(&root).unwrap();
+        let aside = bin.set_aside(OsStr::new("b"), |_| true).unwrap();
+        // Another program that takes the permission away again.
+        let inner = root.join("expunged").join(aside).join("in");
+        crate::ops::LISTED.set(Some(Box::new(move |name| {
+            if name == "in" {
+                locked(&inner);
+            }
+        })));
+        let said = crate::trash::empty_in(&root).unwrap_err().to_string();
+        crate::ops::LISTED.set(None);
+        assert!(said.contains("/in/x"), "{said}");
+        assert!(kids(root.join("files")).is_empty());
+        assert_eq!(crate::trash::empty_in(&root).unwrap(), 0);
+        assert!(kids(root.join("expunged")).is_empty());
+    }
+
+    #[test]
+    fn an_empty_counts_an_item_that_a_purge_took_meanwhile_as_gone() {
+        let (_t, root) = two_items();
+        let (from, to) = (root.join("files/b"), root.join("b"));
+        crate::ops::LISTED.set(Some(Box::new(move |_| fs::rename(&from, &to).unwrap())));
+        let emptied = crate::trash::empty_in(&root);
+        crate::ops::LISTED.set(None);
+        assert_eq!(emptied.unwrap(), 2);
+        assert!(kids(root.join("info")).is_empty());
     }
 
     #[test]

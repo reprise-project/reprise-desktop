@@ -3550,7 +3550,8 @@ fn delete_erases_a_name_that_is_not_utf8() {
     fs::write(&raw, "raw").unwrap();
     fs::write(&lossy, "lossy").unwrap();
 
-    delete(&raw, crate::bincap::Plan::Erase).unwrap();
+    let mut trashing = crate::trash::Trashing::begin();
+    delete(&raw, crate::bincap::Plan::Erase, &mut trashing).unwrap();
 
     assert!(!raw.exists(), "the named file is gone");
     assert_eq!(fs::read_to_string(&lossy).unwrap(), "lossy");
