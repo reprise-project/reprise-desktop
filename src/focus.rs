@@ -706,6 +706,23 @@ impl State {
         })
     }
 
+    /// Whether `w`, mapping at `now`, is handed the keyboard ([`mapfocus::Handover`]): by its
+    /// program's window that left with it, and as the answer to a close asked from outside.
+    fn handed(&self, w: WindowId, now: std::time::Instant) -> (bool, bool) {
+        let key = self.program_key(w);
+        let reprise = self.reprise_types() || self.desktop_holds();
+        let hands =
+            |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, &self.turns, now);
+        // The session end's box leaves the keyboard to a question it waits for.
+        let boxed = crate::sessionend::box_has_keys(self);
+        let answers =
+            |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
+        (
+            self.focus_handover.as_ref().is_some_and(hands),
+            self.close_answers.iter().any(answers),
+        )
+    }
+
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);
     /// `activated` is the trusted activation presented before the map. Uses up its
     /// launch either way; the window holds it until the focus first leaves it, and
@@ -717,21 +734,17 @@ impl State {
         let typing = self.reprise_types();
         let reprise = typing || self.desktop_holds();
         let (key, now) = (self.program_key(w), std::time::Instant::now());
-        let hands_to = |h: &mapfocus::Handover| h.hands_to(key, self.focused, &self.turns, now);
-        let hands = |h: &mapfocus::Handover| !reprise && hands_to(h);
-        let left = self.focus_handover.as_ref().is_some_and(hands);
+        let (left, answer) = self.handed(w, now);
         // The desktop's hold does not block it (`typing`, not `reprise`). A sticky note, not a
         // box of one, still needs a token.
         let taken = (self.win(w))
             .filter(|x| !x.is_note() || x.parent_handle().is_some())
             .and_then(|x| x.wl_client())
             .is_some_and(|c| self.last_press.drop_taken_by(&c.id()));
-        let dropped = taken && !typing && self.drop_handover.as_ref().is_some_and(hands_to);
-        // The session end's box leaves the keyboard to a question it waits for.
-        let boxed = crate::sessionend::box_has_keys(self);
-        let answers =
-            |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
-        let answer = self.close_answers.iter().any(answers);
+        let dropped = taken
+            && !typing
+            && (self.drop_handover.as_ref())
+                .is_some_and(|h| h.hands_to(key, self.focused, &self.turns, now));
         if left {
             self.focus_handover = None;
         }
@@ -864,6 +877,78 @@ impl State {
             || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
     }
 
+    /// How `w`, mapping, opens when its program asks that it not be given the keyboard
+    /// ([`State::x11_shown_unfocused`]) and a window has it: `Some(true)` on top, where that
+    /// window is its program's or `w` would have taken the keyboard, else `Some(false)`, behind.
+    /// None weighs it as any other window, as one made again in the place of a window that had
+    /// the keyboard (`kept`). What would have given it the keyboard stays for its program's next
+    /// window: its launch, a handover, and a launch in place of the token it used up (`activated`).
+    pub(crate) fn opens_unfocused(&self, w: WindowId, activated: bool, kept: bool) -> Option<bool> {
+        let front = (self.focused.filter(|&f| f != w).and_then(|f| self.win(f)))
+            .filter(|f| f.mapped && !f.hidden());
+        front.filter(|_| self.x11_shown_unfocused(w))?;
+        if self.focused_beside(w).is_some() {
+            return Some(true);
+        }
+        if kept {
+            return None;
+        }
+        let pid = self.client_pid(w);
+        let (lineage, session) = pid.map(mapfocus::lineage).unwrap_or_default();
+        let startup = self.win(w).and_then(|x| x.x11_startup.as_deref());
+        let turns = self.turns.count();
+        let launch = mapfocus::take_recorded_launch(&lineage, session, startup, turns);
+        let (left, answer) = self.handed(w, std::time::Instant::now());
+        let new = mapfocus::Arrival {
+            activated,
+            lineage: &lineage,
+            session,
+            launched: launch.as_ref().is_some_and(|l| self.launch_counts(l)),
+            handed: left || answer,
+            ..Default::default()
+        };
+        let holder = self.holder_over(w);
+        let takes = mapfocus::takes_focus(&new, holder)
+            || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f));
+        match (launch, pid) {
+            (Some(l), _) => mapfocus::give_back(l.left_by(&lineage, session), turns),
+            (None, Some(pid)) if activated => mapfocus::grant(pid, turns),
+            _ => {}
+        }
+        Some(takes)
+    }
+
+    /// Brings mapped `w`, whose start (`activated`: by a token) is heard only now, up as it would
+    /// have opened, where its program asks that it not be given the keyboard. False for any other
+    /// window ([`Self::opens_unfocused`]).
+    pub(crate) fn raise_unfocused(&mut self, w: WindowId, activated: bool) -> bool {
+        let Some(on_top) = self.opens_unfocused(w, activated, false) else {
+            return false;
+        };
+        if on_top && self.shown_here(w) && !self.desktop_locked() {
+            self.redraw_changed(|s| {
+                s.clear_attention(w);
+                s.map_on_top_unfocused(w);
+                s.redraw_taskbars();
+            });
+        }
+        true
+    }
+
+    /// Puts `w`, mapped on top without the keyboard, over the focused window and next after it in
+    /// `focus_order`. One that a fullscreen window still covers asks for attention.
+    pub(crate) fn map_on_top_unfocused(&mut self, w: WindowId) {
+        let Some(tree) = self.win(w).map(|x| x.tree) else {
+            return;
+        };
+        self.scene.raise_to_top(tree);
+        self.raise_children(w);
+        self.queue_focus(w, self.focused);
+        if (self.screen_keepers().iter()).any(|&k| self.takes_screen(w, k)) {
+            self.ask_attention(w);
+        }
+    }
+
     /// Whether launch `l` may focus a window: not a start of the first log on's behind Welcome.
     fn launch_counts(&self, l: &mapfocus::Launch) -> bool {
         !(l.at_login() && self.welcome_holds())
@@ -872,6 +957,9 @@ impl State {
     /// Mapped X11 window `w` told startup id `id` only now: it takes the launch `id` names, and
     /// the keyboard with it, as [`Self::takes_focus_on_map`] would have given it.
     pub fn take_launch_late(&mut self, w: WindowId, id: &str) {
+        if self.raise_unfocused(w, false) {
+            return;
+        }
         let turns = self.turns.count();
         let Some(launch) = mapfocus::take_recorded_launch(&[], None, Some(id), turns) else {
             return;
@@ -2060,6 +2148,322 @@ mod tests {
         assert_ne!(h.state.focused, Some(deaf), "it refuses input");
         let launcher = h.map_x11_override(&x, 300, 20, None);
         assert_eq!(h.state.focused, Some(launcher));
+    }
+
+    /// What a program sets on an X11 window it shows without the keyboard.
+    const UNFOCUSED: (&str, &[u32]) = ("_NET_WM_USER_TIME", &[0]);
+
+    /// Whether window `a` stacks over window `b`.
+    fn stacks_over(h: &crate::harness::Harness, a: WindowId, b: WindowId) -> bool {
+        let tree = |w| h.state.win(w).expect("the window").tree;
+        let layer = h.state.scene.parent(tree(a)).expect("a layer");
+        assert_eq!(h.state.scene.parent(tree(b)), Some(layer), "one layer");
+        let order = h.state.scene.children(layer);
+        let at = |w| order.iter().position(|&n| n == tree(w).node());
+        at(a) > at(b)
+    }
+
+    fn asks_attention(h: &crate::harness::Harness, w: WindowId) -> bool {
+        h.state.win(w).expect("the window").attention.is_some()
+    }
+
+    #[test]
+    fn an_x11_window_shown_unfocused_opens_over_its_programs_window_without_the_keyboard() {
+        let Some((mut h, x, _term, _)) = beside_x11(false) else {
+            return;
+        };
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(editor);
+        let owner = h.x11_id(editor);
+        let list = h.map_x11_owned_set(&x, "editor", (120, 80), owner, UNFOCUSED);
+        let palette = h.map_x11_set(&x, "editor", (120, 80), UNFOCUSED);
+        for w in [list, palette] {
+            assert_eq!(h.state.focused, Some(editor));
+            assert!(stacks_over(&h, w, editor));
+            assert!(!asks_attention(&h, w));
+        }
+        click_middle(&mut h, palette);
+        let active = ("_NET_WM_USER_TIME", &[1][..]);
+        let find = h.map_x11_owned_set(&x, "editor", (120, 80), owner, active);
+        assert_eq!(h.state.focused, Some(find), "another time takes it");
+    }
+
+    #[test]
+    fn the_window_an_x11_window_names_for_its_user_time_is_read_as_it_maps() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::PropMode;
+        use x11rb::wrapper::ConnectionExt as _;
+        let Some((mut h, x, _term, _)) = beside_x11(false) else {
+            return;
+        };
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(editor);
+        let list = h.map_x11(&x, "list", 120, 80);
+        let xid = h.hide_x11(&x, list);
+        let named = h.x11_id(editor);
+        let set = |window: u32, name: &str, kind: AtomEnum, value: u32| {
+            let atom = (x.conn().intern_atom(false, name.as_bytes())).expect("intern_atom");
+            let atom = atom.reply().expect("the atom").atom;
+            (x.conn())
+                .change_property32(PropMode::REPLACE, window, atom, kind, &[value])
+                .expect("the property");
+        };
+        set(xid, "_NET_WM_USER_TIME_WINDOW", AtomEnum::WINDOW, named);
+        for (time, keeps) in [(0, true), (1, false)] {
+            set(named, "_NET_WM_USER_TIME", AtomEnum::CARDINAL, time);
+            h.state.focus_window(editor);
+            let list = h.reshow_x11(&x, xid);
+            assert_eq!(h.state.focused == Some(editor), keeps, "time {time}");
+            h.hide_x11(&x, list);
+        }
+        x.conn().flush().expect("X flush");
+    }
+
+    #[test]
+    fn a_programs_only_window_shown_unfocused_has_the_keyboard_once_nothing_else_does() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let only = h.map_x11_set(&x, "player", (300, 200), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(only), "no window is in front");
+        h.hide_x11(&x, only);
+
+        let mut term = h.connect_as(TERMINAL);
+        let terminal = h.map_toplevel(&mut term, "foot", 400, 300);
+        let behind = h.map_x11_set(&x, "player", (300, 200), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(terminal.id));
+        assert!(stacks_over(&h, terminal.id, behind), "no one started it");
+        assert!(asks_attention(&h, behind));
+        h.state.focus_window(behind);
+        assert_eq!(h.state.focused, Some(behind), "picked on the taskbar");
+        h.hide_x11(&x, behind);
+        assert_eq!(h.state.focused, Some(terminal.id));
+    }
+
+    #[test]
+    fn a_window_reprise_started_and_shown_unfocused_opens_on_top_and_leaves_the_launch() {
+        // A pid no other test grants: the recorded launches are shared.
+        const SPLASH: i32 = i32::MAX - 705;
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let splash = h.map_x11_set(&x, "splash", (120, 80), UNFOCUSED);
+        h.state.win_mut(splash).expect("the splash").x11_pid = Some(SPLASH);
+        assert_eq!(h.state.opens_unfocused(splash, false, false), Some(false));
+        let turns = h.state.turns.count();
+        mapfocus::grant(SPLASH, turns);
+        assert_eq!(h.state.opens_unfocused(splash, false, false), Some(true));
+        assert!(mapfocus::waiting_launch(SPLASH, turns).is_some());
+        assert_eq!(
+            h.state.opens_unfocused(splash, false, true),
+            None,
+            "one made again in the place of a window that had the keyboard is weighed as any other"
+        );
+        h.state.input_to_reprise();
+        click_middle(&mut h, heir);
+        assert_eq!(h.state.opens_unfocused(splash, false, false), Some(false));
+    }
+
+    #[test]
+    fn a_token_used_up_by_a_window_shown_unfocused_counts_for_its_programs_next_one() {
+        // A pid no other test grants: the recorded launches are shared.
+        const VIEWER: i32 = i32::MAX - 707;
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let splash = h.map_x11_set(&x, "splash", (120, 80), UNFOCUSED);
+        let main = h.map_x11(&x, "viewer", 300, 200);
+        for w in [splash, main] {
+            h.state.win_mut(w).expect("a window").x11_pid = Some(VIEWER);
+        }
+        assert_eq!(h.state.focused, Some(heir));
+        assert_eq!(h.state.opens_unfocused(splash, true, false), Some(true));
+        assert!(h.state.takes_focus_on_map(main, false));
+        h.state.win_mut(main).expect("the viewer").launch = None;
+        assert!(!h.state.takes_focus_on_map(main, false), "it counts once");
+    }
+
+    #[test]
+    fn a_window_shown_unfocused_as_its_programs_one_closes_opens_on_top_and_leaves_the_handover() {
+        for asked_to_close in [false, true] {
+            let Some((mut h, x, term, heir)) = beside_x11(false) else {
+                return;
+            };
+            if asked_to_close {
+                let tool = h.map_x11(&x, "setup.exe", 200, 100);
+                h.state.note_close_asked(tool);
+            } else {
+                click_x11_box_away(&mut h, &x, heir, None);
+            }
+            let splash = h.map_x11_set(&x, "splash", (120, 80), UNFOCUSED);
+            assert_eq!(h.state.focused, Some(heir));
+            let asked = format!("asked to close: {asked_to_close}");
+            assert!(stacks_over(&h, splash, heir), "{asked}");
+            assert!(!asks_attention(&h, splash), "{asked}");
+            let next = h.map_x11(&x, "wizard", 300, 200);
+            assert_eq!(h.state.focused, Some(next), "{asked}");
+            h.hide_x11(&x, next);
+            h.state.focus_window(heir);
+            drop(term);
+            h.until("the window in front closes", |s| s.win(heir).is_none());
+            assert_eq!(h.state.focused, Some(splash), "{asked}");
+        }
+    }
+
+    #[test]
+    fn an_x11_window_shown_unfocused_under_a_fullscreen_one_asks_for_attention() {
+        let Some((mut h, x, _term, _)) = beside_x11(false) else {
+            return;
+        };
+        let show = h.map_x11(&x, "show", 400, 300);
+        h.state.focus_window(show);
+        h.state.set_fullscreen(show, true);
+        let owner = h.x11_id(show);
+        let own = h.map_x11_owned_set(&x, "show", (120, 80), owner, UNFOCUSED);
+        assert!(stacks_over(&h, own, show));
+        assert!(!asks_attention(&h, own));
+        let covered = h.map_x11_set(&x, "show", (120, 80), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(show));
+        assert!(asks_attention(&h, covered));
+    }
+
+    /// `x` asks for its X window `window` to be active.
+    fn send_ask(x: &X11Client, window: u32) {
+        use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+        let atom = x.conn().intern_atom(false, b"_NET_ACTIVE_WINDOW");
+        let atom = atom.expect("intern_atom").reply().expect("the atom").atom;
+        let event = ClientMessageEvent::new(32, window, atom, [2, 0, 0, 0, 0]);
+        let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (x.conn().send_event(false, x.root(), mask, event)).expect("the message");
+    }
+
+    /// [`send_ask`], and Reprise has heard it.
+    fn ask_active(h: &mut crate::harness::Harness, x: &X11Client, window: u32) {
+        use x11rb::protocol::xproto::PropMode;
+        use x11rb::wrapper::ConnectionExt as _;
+        send_ask(x, window);
+        // The window manager hears a client's requests in order, so the title comes after the ask.
+        static ASKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let nth = ASKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let title = format!("ask {nth}");
+        let (name, kind) = (AtomEnum::WM_NAME, AtomEnum::STRING);
+        (x.conn())
+            .change_property8(PropMode::REPLACE, window, name, kind, title.as_bytes())
+            .expect("WM_NAME");
+        x11rb::connection::Connection::flush(x.conn()).expect("X flush");
+        h.until("the ask is heard", |s| {
+            let titled = |x: &crate::window::Window| x.x11().is_some_and(|x| x.title() == title);
+            s.windows.iter().any(titled)
+        });
+    }
+
+    /// A desk with an X11 program's window in front and one it shows unfocused, which never had
+    /// the keyboard. The terminal is another program's.
+    fn shown_unfocused() -> Option<(
+        crate::harness::Harness,
+        X11Client,
+        crate::harness::TestClient,
+        [WindowId; 3],
+    )> {
+        let (mut h, x, term, terminal) = beside_x11(false)?;
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(editor);
+        let dialog = h.map_x11_set(&x, "editor", (120, 80), UNFOCUSED);
+        assert_eq!(h.state.focused, Some(editor));
+        Some((h, x, term, [terminal, editor, dialog]))
+    }
+
+    #[test]
+    fn an_x11_window_shown_unfocused_that_asks_to_be_active_takes_the_keyboard_from_its_program() {
+        let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
+            return;
+        };
+        let xid = h.x11_id(dialog);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(dialog));
+        h.hide_x11(&x, dialog);
+        h.state.focus_window(editor);
+        x.conn().map_window(xid).expect("map_window");
+        send_ask(&x, xid);
+        let dialog = h.reshow_x11(&x, xid);
+        h.until("it has it asked before it shows", |s| {
+            s.focused == Some(dialog)
+        });
+    }
+
+    #[test]
+    fn an_ask_to_be_active_counts_once_as_it_arrives() {
+        let Some((mut h, x, _term, [terminal, editor, dialog])) = shown_unfocused() else {
+            return;
+        };
+        let xid = h.x11_id(dialog);
+        h.state.focus_window(terminal);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(terminal), "another program in front");
+        h.state.focus_window(editor);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(editor), "a second ask");
+    }
+
+    #[test]
+    fn an_ask_to_be_active_for_a_window_that_had_the_keyboard_is_ignored() {
+        let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
+            return;
+        };
+        click_middle(&mut h, dialog);
+        h.state.focus_window(editor);
+        let xid = h.x11_id(dialog);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(editor));
+    }
+
+    #[test]
+    fn an_ask_to_be_active_under_the_lock_or_from_another_desktop_is_ignored() {
+        // A pid no other test grants: the recorded launches are shared.
+        const STARTED: i32 = i32::MAX - 708;
+        for locked in [true, false] {
+            let Some((mut h, x, _term, [_, editor, dialog])) = shown_unfocused() else {
+                return;
+            };
+            let xid = h.x11_id(dialog);
+            match locked {
+                true => crate::lockview::lock(&mut h.state),
+                false => h.state.move_to_desktop(&[dialog], 1),
+            }
+            h.dispatch();
+            // Started by Reprise, it would take the keyboard from any window.
+            h.state.win_mut(dialog).expect("the dialog").x11_pid = Some(STARTED);
+            mapfocus::grant(STARTED, h.state.turns.count());
+            let on = h.state.desktops.current;
+            ask_active(&mut h, &x, xid);
+            assert_eq!(h.state.focused, Some(editor), "locked: {locked}");
+            if locked {
+                crate::lockview::unlock(&mut h.state);
+                h.dispatch();
+            }
+            assert_eq!(
+                h.state.focused,
+                Some(editor),
+                "afterwards, locked: {locked}"
+            );
+            assert_eq!(h.state.desktops.current, on);
+        }
+    }
+
+    #[test]
+    fn an_ask_to_be_active_for_a_window_not_shown_unfocused_is_ignored() {
+        let Some((mut h, x, _term, terminal)) = beside_x11(false) else {
+            return;
+        };
+        let behind = h.map_x11(&x, "editor", 200, 100);
+        assert_eq!(h.state.focused, Some(terminal));
+        let editor = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(editor);
+        let xid = h.x11_id(behind);
+        ask_active(&mut h, &x, xid);
+        assert_eq!(h.state.focused, Some(editor));
     }
 
     #[test]
