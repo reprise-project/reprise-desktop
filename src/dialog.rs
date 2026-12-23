@@ -141,11 +141,13 @@ pub enum Placement {
     ClearOf(Rect),
 }
 
+/// Between a dialog and the window's box it stands beside.
+const GAP: i32 = 12;
+
 /// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else above,
 /// below, right or left of it, else where it covers the least of `other`'s buttons, then of the
 /// rest.
 pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
-    const GAP: i32 = 12;
     /// The bottom of a box that holds its buttons.
     const BUTTONS: i32 = 56;
     let across = other.x + (other.width - size.0) / 2;
@@ -170,6 +172,27 @@ pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
     };
     let kept = places.map(|p| crate::window::keep_inside(p, size, area));
     kept.into_iter().min_by_key(covered).unwrap_or(places[0])
+}
+
+/// Top-left of a dialog `size` and of `other` that show both whole in `area`, for one [`clear_of`]
+/// finds no room beside where it stands: the dialog above `other`, else left of it. None where
+/// `area` is too small for the two.
+pub fn share(other: Rect, area: Rect, size: (i32, i32)) -> Option<((i32, i32), (i32, i32))> {
+    let kept = |x, y, size| crate::window::keep_inside((x, y), size, area);
+    let across = other.x + (other.width - size.0) / 2;
+    let down = other.y + (other.height - size.1) / 2;
+    let (wide, high) = (size.0 + GAP + other.width, size.1 + GAP + other.height);
+    let whole = (other.width, other.height);
+    if high <= area.height && size.0.max(other.width) <= area.width {
+        let y = area.y + (area.height - high) / 2;
+        let below = y + size.1 + GAP;
+        return Some((kept(across, y, size), kept(other.x, below, whole)));
+    }
+    (wide <= area.width && size.1.max(other.height) <= area.height).then(|| {
+        let x = area.x + (area.width - wide) / 2;
+        let right = x + size.0 + GAP;
+        (kept(x, down, size), kept(right, other.y, whole))
+    })
 }
 
 /// Top-left of a dialog `size` in the corner of `area` nearest the Start button of a bar along

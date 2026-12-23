@@ -1124,3 +1124,24 @@ fn a_box_kept_clear_of_another_stays_centred_when_it_can_and_goes_beside_it_else
         "with no room it stays on the desktop"
     );
 }
+
+#[test]
+fn a_box_with_no_room_beside_another_shares_the_desktop_with_it_where_both_fit() {
+    let size = (415, 282);
+    let within = |area: Rect, other: Rect| {
+        share(other, area, size).map(|((x, y), (ox, oy))| {
+            let b = Rect::new(x, y, size.0, size.1);
+            let o = Rect::new(ox, oy, other.width, other.height);
+            assert!(!b.intersects(o), "{b:?} over {o:?}");
+            assert_eq!((b.intersect(&area), o.intersect(&area)), (b, o));
+            (b, o)
+        })
+    };
+    let area = Rect::new(0, 0, 960, 500);
+    let (b, o) = within(area, Rect::new(284, 192, 392, 140)).unwrap();
+    assert!(b.bottom() < o.y, "the dialog above");
+    assert_eq!(o.x, 284, "the box moves only down");
+    let (b, o) = within(area, Rect::new(284, 100, 392, 300)).unwrap();
+    assert!(b.right() < o.x, "the dialog left of a tall one");
+    assert!(within(area, Rect::new(180, 100, 600, 300)).is_none());
+}
