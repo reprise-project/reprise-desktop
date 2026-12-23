@@ -214,6 +214,9 @@ struct Paint {
     fonts: Option<Form>,
     /// The user closed the Fonts toolbar: picking the Text tool leaves it closed.
     fonts_closed: bool,
+    /// The press that picked the Fonts bar's Size field is down: its release selects the number,
+    /// so that typing replaces it, unless a drag has selected some of it.
+    size_pressed: bool,
     families: Vec<String>,
     dialog: Option<(dialogs::Kind, Form)>,
     prompt: Asks<Prompt>,
@@ -342,6 +345,7 @@ impl Paint {
             text: textbox::TextBox::default(),
             fonts: None,
             fonts_closed: false,
+            size_pressed: false,
             families: Vec::new(),
             dialog: None,
             prompt: Asks::new(PROMPT),

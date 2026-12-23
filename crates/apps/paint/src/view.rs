@@ -184,7 +184,10 @@ fn tool_hint(t: Tool) -> String {
 /// The options well's rows for `tool`: what the window draws, and which one is picked.
 pub enum Options {
     None,
+    /// What a moved selection covers.
     Opaque,
+    /// What the Text tool's text lies on.
+    TextOpaque,
     Eraser,
     Zoom,
     Tips,
@@ -195,7 +198,8 @@ pub enum Options {
 
 pub fn options_of(tool: Tool) -> Options {
     match tool {
-        Tool::Select | Tool::FreeSelect | Tool::Text => Options::Opaque,
+        Tool::Select | Tool::FreeSelect => Options::Opaque,
+        Tool::Text => Options::TextOpaque,
         Tool::Eraser => Options::Eraser,
         Tool::Magnifier => Options::Zoom,
         Tool::Brush => Options::Tips,
@@ -437,14 +441,20 @@ impl Paint {
         };
         match options_of(self.tool) {
             Options::None => (Vec::new(), None, 1),
-            Options::Opaque => (
-                vec![
-                    ch(tr!("option-opaque"), art::opaque_glyph(true, s)),
-                    ch(tr!("option-transparent"), art::opaque_glyph(false, s)),
-                ],
-                Some(if o.opaque { 0 } else { 1 }),
-                1,
-            ),
+            back @ (Options::Opaque | Options::TextOpaque) => {
+                let opaque = match back {
+                    Options::Opaque => o.opaque,
+                    _ => self.text.font.opaque,
+                };
+                (
+                    vec![
+                        ch(tr!("option-opaque"), art::opaque_glyph(true, s)),
+                        ch(tr!("option-transparent"), art::opaque_glyph(false, s)),
+                    ],
+                    Some(if opaque { 0 } else { 1 }),
+                    1,
+                )
+            }
             Options::Eraser => (
                 ERASERS
                     .iter()
@@ -663,7 +673,7 @@ impl Paint {
         let mut out = self.doc.composite(r);
         if let Some(b) = self.text_ink_box() {
             let moved = Rect::new(b.x - r.x, b.y - r.y, b.width, b.height);
-            if self.doc.opts.opaque {
+            if self.text.font.opaque {
                 out.fill_rect(moved, self.doc.secondary);
             }
             let cover = self.text.cover(b.width, b.height);

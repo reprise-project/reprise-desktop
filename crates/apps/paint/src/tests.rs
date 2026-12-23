@@ -803,15 +803,9 @@ fn a_pick_in_the_fonts_bar_gives_the_keyboard_back_and_loses_no_typing() {
     p.fonts.as_mut().unwrap().focus_id("size");
     p.event(FONTS, key(keysym::F4, false), &mut ctx);
     assert!(p.fonts.as_ref().unwrap().popup_open());
-    let end = KeyInput {
-        sym: keysym::END,
-        utf8: None,
-        mods: Mods::default(),
-        edit: reprisekit::textedit::key_for(keysym::END, false, false, None),
-    };
-    p.event(FONTS, Event::Key(end), &mut ctx);
+    p.event(FONTS, key(keysym::DOWN, false), &mut ctx);
     let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
-    assert_eq!(p.text.font.px, *textbox::SIZES.last().unwrap());
+    assert_eq!(p.text.font.px, 18, "the size after 16");
     assert_eq!(r.raise, Some(MAIN));
     p.event(FONTS, letter('i'), &mut ctx);
     assert_eq!(
@@ -862,7 +856,7 @@ fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
         p.doc.img = Bitmap::new(2400, 1800, WHITE);
         pick(&mut p, &mut ctx, Tool::Text);
         if win == FONTS {
-            ctx.size = (550, 36);
+            ctx.size = dialogs::FONTS_CLIENT;
         }
         let size = ctx.size;
         p.event(win, key(sym, true), &mut ctx);
@@ -894,6 +888,141 @@ fn shift_let_go_in_the_fonts_bar_no_longer_constrains_a_shape() {
     assert!(p.fonts.as_ref().unwrap().focus().is_some());
     p.event(FONTS, Event::KeyUp(shift(keysym::SHIFT_L)), &mut ctx);
     assert!(!p.shift);
+}
+
+#[test]
+fn text_shows_the_picture_between_its_letters_unless_opaque_background_is_ticked() {
+    reprisekit::pins::fonts();
+    const SKY: u32 = 0xFF80_C0FF;
+    for opaque in [false, true] {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(200, 100, SKY);
+        pick(&mut p, &mut ctx, Tool::Text);
+        if opaque {
+            p.event(FONTS, alt('o'), &mut ctx);
+        }
+        drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+        typed(&mut p, &mut ctx, "Hi");
+        let all = p.doc.img.bounds();
+        let preview = p.shown(all, false);
+        drag(&mut p, &mut ctx, (180, 90), (180, 90), BTN_LEFT);
+        assert!(p.doc.text_box.is_none());
+        assert!(p.doc.img == preview, "the open box shows what lands");
+        let ground = if opaque { WHITE } else { SKY };
+        assert_eq!(p.doc.img.get(110, 35), Some(ground), "opaque: {opaque}");
+        assert!(p.doc.img.px.contains(&BLACK), "the letters are there");
+    }
+}
+
+#[test]
+fn a_size_typed_in_the_fonts_bar_sets_the_text_and_a_bad_one_goes_back() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(600, 450, WHITE);
+    pick(&mut p, &mut ctx, Tool::Text);
+    let field = p.fonts.as_ref().unwrap().rect("size").unwrap();
+    let (x, y) = (field.x + 4, field.y + field.height / 2);
+    p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
+    p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
+    for ch in "300".chars() {
+        p.event(FONTS, letter(ch), &mut ctx);
+    }
+    assert_eq!(p.text.font.px, 300, "a click selects the old number");
+    let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(r.raise, Some(MAIN));
+    drag(&mut p, &mut ctx, (10, 10), (590, 440), BTN_LEFT);
+    typed(&mut p, &mut ctx, "H");
+    p.commit_text();
+    let inked = |y: i32| (0..600).any(|x| p.doc.img.get(x, y) != Some(WHITE));
+    let tall = (0..450).filter(|&y| inked(y)).count();
+    assert!(tall > 200, "an H of size 300 is {tall} px tall");
+
+    let shown = |p: &Paint| match &p.fonts.as_ref().unwrap().item("size").unwrap().control {
+        form::Control::Combo(c) => c.text().to_string(),
+        _ => unreachable!(),
+    };
+    for (typed, px) in [("0", 300), ("1200", 999), ("x", 999)] {
+        p.fonts.as_mut().unwrap().focus_id("size");
+        for ch in typed.chars() {
+            p.event(FONTS, letter(ch), &mut ctx);
+        }
+        p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
+        assert_eq!(p.text.font.px, px, "{typed}");
+        assert_eq!(shown(&p), px.to_string(), "{typed}");
+    }
+}
+
+#[test]
+fn a_click_on_the_size_with_its_list_open_leaves_the_keyboard_there() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+    let field = p.fonts.as_ref().unwrap().rect("size").unwrap();
+    let y = field.y + field.height / 2;
+    for (x, open) in [(field.right() - 6, true), (field.x + 4, false)] {
+        let press = p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
+        let release = p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
+        assert_eq!(p.fonts.as_ref().unwrap().popup_open(), open);
+        assert_eq!((press.raise, release.raise), (None, None));
+    }
+    for ch in "250".chars() {
+        p.event(FONTS, letter(ch), &mut ctx);
+    }
+    let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(r.raise, Some(MAIN));
+    assert_eq!(p.text.font.px, 250);
+    assert_eq!(p.text.edit.text(), "");
+}
+
+#[test]
+fn the_fonts_bar_fits_its_text() {
+    let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+        let font = textbox::Font {
+            px: textbox::MAX_SIZE,
+            ..textbox::Font::default()
+        };
+        vec![(
+            "fonts".into(),
+            dialogs::fonts_form(std::slice::from_ref(&font.family), &font),
+        )]
+    });
+    assert!(over.is_empty(), "{}", over.join("\n"));
+}
+
+#[test]
+fn a_long_font_name_leaves_the_size_whole() {
+    use reprisekit::controls::combo;
+    let short = reprisekit::interfaces::overflows(|_, theme, text| {
+        let font = textbox::Font {
+            family: "Long".repeat(15),
+            px: textbox::MAX_SIZE,
+            ..textbox::Font::default()
+        };
+        let f = dialogs::fonts_form(std::slice::from_ref(&font.family), &font);
+        let px = theme.fonts.size_px;
+        f.drawn_with(&theme.paint());
+        f.overflows(text, px);
+        let [family, size, bold] = ["family", "size", "bold"].map(|id| f.rect(id).unwrap());
+        let form::Control::Combo(c) = &f.item("size").unwrap().control else {
+            unreachable!()
+        };
+        let field = combo::layout(c, size, &theme.controls()).text;
+        let digits = text.measure(c.text(), false, px);
+        [
+            ("size", digits - field.width),
+            ("family", family.right() - size.x),
+            ("bold", size.right() - bold.x),
+        ]
+        .into_iter()
+        .filter(|&(_, over)| over > 0)
+        .map(|(id, over)| ("fonts".to_string(), id, over))
+        .collect()
+    });
+    assert!(short.is_empty(), "{}", short.join("\n"));
 }
 
 #[test]
@@ -2586,7 +2715,7 @@ fn a_text_box_right_of_the_view_draws() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.doc.img = Bitmap::new(160, 100, WHITE);
-    p.doc.opts.opaque = true;
+    p.text.font.opaque = true;
     pick(&mut p, &mut ctx, Tool::Text);
     drag(&mut p, &mut ctx, (10, 10), (90, 25), BTN_LEFT);
     let view = Rect::new(0, 0, 5, 20);

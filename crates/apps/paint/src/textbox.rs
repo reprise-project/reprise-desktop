@@ -9,7 +9,12 @@ use reprisekit::text::{Align, TextRenderer};
 use reprisekit::theme::{Color, FontConfig};
 use std::cell::RefCell;
 
-pub const SIZES: [u32; 12] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36];
+pub const SIZES: [u32; 18] = [
+    8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, 96, 144, 200, 300,
+];
+
+/// The largest size the toolbar's Size field takes: a headline on a camera's picture.
+pub const MAX_SIZE: u32 = 999;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Font {
@@ -18,6 +23,9 @@ pub struct Font {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// The secondary colour fills the box behind the text; else the picture shows between its
+    /// letters.
+    pub opaque: bool,
 }
 
 impl Default for Font {
@@ -28,6 +36,7 @@ impl Default for Font {
             bold: false,
             italic: false,
             underline: false,
+            opaque: false,
         }
     }
 }

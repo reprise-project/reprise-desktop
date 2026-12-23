@@ -13,6 +13,10 @@ use crate::theme::TextUnits;
 use super::item::Item;
 use super::{CHECK, Control, Form, RADIO_ROW};
 
+/// What an editable combo's field has room for, with the caret after it, whatever the controls
+/// beside it ask for: its text scrolls, so its listed values do not count.
+const EDITABLE_LEAST: &str = "000";
+
 impl Form {
     /// The rect item `it` is clipped to on the surface: the [`View`](super::View)'s, unless it is kept.
     pub(super) fn clip_of(&self, it: &Item) -> Option<Rect> {
@@ -311,9 +315,16 @@ impl Form {
                     } => fit::Kind::TextRight {
                         need: measure_label(it, text),
                     },
-                    Control::Combo(c) if c.elide || c.edit.is_some() => {
-                        fit::Kind::Stretch { need: 0 }
+                    Control::Combo(c) if c.edit.is_some() => {
+                        let inset = r.width - combo::layout(c, r, &cm).text.width;
+                        // An edit scrolls by its text's advances, which end past the ink.
+                        let advance = |px| text.measure(EDITABLE_LEAST, false, px);
+                        let digits = advance(px / s as u32).max((advance(px) + s - 1) / s);
+                        fit::Kind::Stretch {
+                            need: digits + 1 + inset,
+                        }
                     }
+                    Control::Combo(c) if c.elide => fit::Kind::Stretch { need: 0 },
                     Control::Combo(c) => {
                         let inset = r.width - combo::layout(c, r, &cm).text.width;
                         let widest = c.items.iter().map(|i| measure(&i.text)).max();
