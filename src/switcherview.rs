@@ -607,10 +607,7 @@ impl State {
             crate::notifyview::blur(self);
         }
         match entry {
-            Some(Entry::Window(w)) if self.win(w).is_some_and(|x| x.minimized) => {
-                self.set_minimized(w, false)
-            }
-            Some(Entry::Window(w)) => self.focus_window(w),
+            Some(Entry::Window(w)) => self.pick_window(w),
             Some(Entry::Dialog(id)) => self.focus_dialog(id),
             // Only ever minimizes: picking the desktop never restores.
             // The panel is gone already, so the minimizes find no

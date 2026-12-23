@@ -3122,6 +3122,35 @@ fn task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
     h.state.task_button_click(tree, i, false);
 }
 
+/// The taskbar's keys on the button holding `w`, then Enter, and Enter on `w`'s row when the
+/// button lists a group.
+fn enter_on_task_button(h: &mut crate::harness::Harness, w: super::WindowId) {
+    use crate::menuview::MenuKind;
+    use crate::taskbar::WindowListRow;
+    const ENTER: u32 = 28;
+    let bar = &h.state.bars[0];
+    let i = (bar.slots.iter())
+        .position(|s| s.windows.contains(&w))
+        .expect("the window's task button");
+    let tree = bar.tree;
+    (h.state).focus_bar_item(tree, reprisekit::taskbar::TaskbarHit::Task(i));
+    h.key(ENTER, true);
+    h.key(ENTER, false);
+    if crate::taskpreview::has_keys(&h.state) {
+        h.key(ENTER, true);
+        h.key(ENTER, false);
+    }
+    let row = h.state.menus.first().map(|m| match &m.kind {
+        MenuKind::WindowList { windows, rows, .. } => (rows.iter())
+            .position(|r| matches!(r, Some(WindowListRow::Window(k)) if windows[*k] == w))
+            .expect("the window's row"),
+        _ => panic!("no window list"),
+    });
+    if let Some(row) = row {
+        h.state.menu_activate(0, row);
+    }
+}
+
 fn alt_tab(h: &mut crate::harness::Harness) {
     const ALT: u32 = 56;
     const TAB: u32 = 15;
@@ -3230,6 +3259,347 @@ fn a_task_button_or_alt_tab_brings_a_family_up_with_its_modal_box_on_top() {
         }
         assert!(above(&h, folder.id, other.id), "{how}: the family comes up");
     }
+}
+
+/// A way to pick a window from outside it while another window has the keyboard.
+type Pick = fn(&mut crate::harness::Harness, super::WindowId);
+
+fn in_the_overview(h: &mut crate::harness::Harness, w: super::WindowId) {
+    h.state.open_overview();
+    let v = h.state.overview.view.as_ref().expect("the overview");
+    let i = (v.windows.iter()).position(|&x| x == w).expect("its tile");
+    h.state.overview_activate(i);
+}
+
+const PICKS: [(&str, Pick); 8] = [
+    ("task button", task_button),
+    ("Alt+Tab", |h, _| alt_tab(h)),
+    ("overview", in_the_overview),
+    ("window list", |h, w| h.state.bring_up(w)),
+    ("Task Manager", |h, w| h.state.activate_listed(w)),
+    ("next-window key", |h, _| h.state.cycle_focus()),
+    ("restore", |h, w| {
+        h.state.set_minimized(w, true);
+        h.state.set_minimized(w, false);
+    }),
+    ("snap assist", |h, w| {
+        h.state.snap_to_zone(w, Rect::new(0, 0, 512, 700))
+    }),
+];
+
+#[test]
+fn a_window_picked_from_outside_hands_the_keyboard_to_its_dialog_that_had_it_last() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    let question = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    let details = h.map_dialog(&mut c, "test.app", Some(question), "", (120, 60));
+    let other = h.map_toplevel(&mut c, "test.other", 500, 400);
+    for (how, pick) in PICKS {
+        for (last, name) in [
+            (find, "Find box"),
+            (question, "question"),
+            (details, "question's own box"),
+            (editor, "editor"),
+        ] {
+            h.state.focus_window(last.id);
+            h.state.focus_window(other.id);
+            pick(&mut h, editor.id);
+            assert_eq!(h.state.focused, Some(last.id), "{how}: the {name}");
+            assert_eq!(keyboard(&h), Some(last.id), "{how}: the {name} is typed in");
+            for w in [editor, other] {
+                assert!(
+                    w.id == last.id || above(&h, last.id, w.id),
+                    "{how}: the {name} is on top"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_click_in_a_window_takes_the_keyboard_from_its_find_box_and_a_pick_leaves_it_there() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    assert_eq!(h.state.focused, Some(find.id));
+    click_in(&mut h, editor.id);
+    assert_eq!(
+        h.state.focused,
+        Some(editor.id),
+        "the click goes to the editor"
+    );
+    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    assert_eq!(h.state.focused, Some(other.id));
+    task_button(&mut h, editor.id);
+    assert_eq!(h.state.focused, Some(editor.id), "it had the keyboard last");
+    h.state.focus_window(find.id);
+    task_button(&mut h, editor.id);
+    assert!(
+        h.state.win(editor.id).unwrap().minimized,
+        "the button of the family in front minimizes it"
+    );
+    task_button(&mut h, editor.id);
+    assert_eq!(h.state.focused, Some(find.id), "and brings the box back");
+}
+
+#[test]
+fn a_picked_window_keeps_the_keyboard_from_a_dialog_that_cannot_take_it_back() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let rolled = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    let away = h.map_toplevel(&mut c, "test.app", 200, 100);
+    h.state.set_shaded(rolled.id, true);
+    h.state.set_minimized(away.id, true);
+    set_parent(&mut h, &mut c, away, editor);
+    let mut b = h.connect_as(i32::MAX - 816);
+    let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+    h.state.focus_window(other.id);
+    let unseen = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    assert_eq!(h.state.focused, Some(other.id), "the box maps behind");
+    assert!(!h.state.win(unseen.id).unwrap().hidden());
+    h.state.activate_listed(editor.id);
+    assert_eq!(h.state.focused, Some(editor.id));
+}
+
+#[test]
+fn a_modal_box_covers_the_dialog_that_had_the_keyboard_last_but_not_one_of_its_own() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let save = h.map_modal(&mut c, "test.app", editor, (200, 100));
+    let details = h.map_dialog(&mut c, "test.app", Some(save), "", (120, 60));
+    h.map_toplevel(&mut c, "test.other", 500, 400);
+    task_button(&mut h, editor.id);
+    assert_eq!(h.state.focused, Some(details.id), "the box's own dialog");
+
+    c.destroy(details);
+    c.destroy(save);
+    let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    h.state.focus_window(find.id);
+    let mut b = h.connect_as(i32::MAX - 816);
+    let front = h.map_toplevel(&mut b, "test.front", 500, 400);
+    h.state.focus_window(front.id);
+    let save = h.map_modal(&mut c, "test.app", editor, (200, 100));
+    assert_eq!(h.state.focused, Some(front.id), "the box maps behind");
+    task_button(&mut h, editor.id);
+    assert_eq!(h.state.focused, Some(save.id), "the box covers the family");
+}
+
+#[test]
+fn a_window_picked_on_another_desktop_hands_the_keyboard_to_its_dialog() {
+    let mut h = forgetful();
+    h.state.set_desktop_count(2);
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let question = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    let other = h.map_toplevel(&mut c, "test.other", 500, 400);
+    h.state.move_to_desktop(&[editor.id], 1);
+    assert_eq!(h.state.focused, Some(other.id));
+    h.state.ask_attention(question.id);
+    h.state.activate_listed(editor.id);
+    assert_eq!(h.state.desktops.current, 1);
+    assert_eq!(keyboard(&h), Some(question.id));
+    assert!(
+        h.state.win(question.id).unwrap().attention.is_none(),
+        "the question stops asking for attention"
+    );
+}
+
+#[test]
+fn an_x11_window_picked_from_outside_hands_the_keyboard_to_its_question() {
+    let mut h = forgetful();
+    let Some(x) = h.connect_x11() else {
+        return;
+    };
+    let writer = h.map_x11(&x, "writer", 400, 300);
+    let owner = h.x11_id(writer);
+    let question = h.map_x11_owned_set(&x, "writer", (200, 100), owner, ("_NET_WM_DESKTOP", &[0]));
+    h.state.focus_window(question);
+    let mut c = h.connect();
+    let other = h.map_toplevel(&mut c, "test.other", 500, 400);
+    for (how, pick) in PICKS {
+        h.state.focus_window(other.id);
+        pick(&mut h, writer);
+        assert_eq!(keyboard(&h), Some(question), "{how}");
+    }
+
+    let toolbar = h.map_x11_owned_set(&x, "writer", (200, 50), owner, ("_NET_WM_DESKTOP", &[0]));
+    x.refuse_input(h.x11_id(toolbar));
+    h.until("the toolbar refuses input", |s| {
+        use smithay::xwayland::xwm::WmInputModel;
+        let x11 = s.win(toolbar).and_then(super::Window::x11);
+        x11.is_some_and(|x| x.input_model() == WmInputModel::None)
+    });
+    h.state.focus_window(writer);
+    h.state.focus_window(toolbar);
+    h.state.focus_window(other.id);
+    h.state.activate_listed(writer);
+    assert_eq!(
+        keyboard(&h),
+        Some(writer),
+        "a toolbar that refuses input passes it on"
+    );
+    enter_on_task_button(&mut h, writer);
+    assert_eq!(
+        keyboard(&h),
+        Some(question),
+        "Enter on the button passes the toolbar over too"
+    );
+}
+
+#[test]
+fn a_pick_of_the_window_whose_own_box_has_the_keyboard_leads_back_to_the_window() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let find = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    h.map_toplevel(&mut c, "test.other", 500, 400);
+    let ways: [(&str, Pick); 2] = [
+        ("Alt+Tab round to its own entry", |h, _| {
+            const ALT: u32 = 56;
+            const TAB: u32 = 15;
+            h.key(ALT, true);
+            for _ in 0..2 {
+                h.key(TAB, true);
+                h.key(TAB, false);
+            }
+            h.key(ALT, false);
+        }),
+        ("Enter on its task button", enter_on_task_button),
+    ];
+    for (how, pick) in ways {
+        h.state.focus_window(find.id);
+        pick(&mut h, editor.id);
+        assert_eq!(keyboard(&h), Some(editor.id), "{how}");
+    }
+    h.state.focus_window(find.id);
+    in_the_overview(&mut h, editor.id);
+    assert_eq!(
+        keyboard(&h),
+        Some(find.id),
+        "the overview starts on the current window, so a pick of it stays"
+    );
+
+    let save = h.map_modal(&mut c, "test.app", editor, (120, 60));
+    for (how, pick) in ways {
+        h.state.focus_window(save.id);
+        pick(&mut h, editor.id);
+        assert_eq!(keyboard(&h), Some(save.id), "{how}: the modal box keeps it");
+    }
+}
+
+#[test]
+fn enter_on_a_task_button_goes_back_and_forth_between_a_window_and_its_newest_box() {
+    use crate::config::TaskbarButtons;
+    for (how, group, pinned) in [
+        ("a lone window", false, false),
+        ("a group's list", true, false),
+        ("a group's previews", true, true),
+    ] {
+        let mut config = crate::config::Config::default();
+        config.taskbar.pinned = pinned;
+        config.taskbar.buttons = TaskbarButtons::Combine;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        if group {
+            h.map_toplevel(&mut c, "test.app", 300, 200);
+        }
+        let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+        enter_on_task_button(&mut h, editor.id);
+        assert_eq!(keyboard(&h), Some(editor.id), "{how}: with no box");
+        h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+        let question = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+        h.state.focus_window(editor.id);
+        for to in [question, editor, question] {
+            enter_on_task_button(&mut h, editor.id);
+            assert_eq!(keyboard(&h), Some(to.id), "{how}");
+        }
+    }
+}
+
+#[test]
+fn enter_on_a_task_button_reaches_a_box_that_never_had_the_keyboard_past_one_that_cannot() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let editor = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut b = h.connect_as(i32::MAX - 816);
+    let other = h.map_toplevel(&mut b, "test.other", 300, 200);
+    h.state.focus_window(other.id);
+    let unseen = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    assert_eq!(h.state.focused, Some(other.id), "the box maps behind");
+    h.state.focus_window(editor.id);
+    let away = h.map_toplevel(&mut c, "test.app", 200, 100);
+    let rolled = h.map_dialog(&mut c, "test.app", Some(editor), "", (200, 100));
+    h.state.set_shaded(rolled.id, true);
+    h.state.set_minimized(away.id, true);
+    set_parent(&mut h, &mut c, away, editor);
+    h.state.focus_window(editor.id);
+    alt_tab(&mut h);
+    alt_tab(&mut h);
+    assert_eq!(
+        keyboard(&h),
+        Some(editor.id),
+        "Alt+Tab stays with the window"
+    );
+    enter_on_task_button(&mut h, editor.id);
+    assert_eq!(keyboard(&h), Some(unseen.id));
+}
+
+#[test]
+fn a_tab_picked_from_outside_hands_the_keyboard_to_its_question() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let one = h.map_toplevel(&mut c, "test.one", 400, 300);
+    let mut b = h.connect();
+    let two = h.map_toplevel(&mut b, "test.two", 400, 300);
+    h.state.join_tabs(two.id, one.id, usize::MAX, false);
+    let ask_two = h.map_dialog(&mut b, "test.two", Some(two), "", (200, 100));
+    h.state.select_tab(one.id);
+    let ask_one = h.map_dialog(&mut c, "test.one", Some(one), "", (200, 100));
+    assert_eq!(h.state.focused, Some(ask_one.id));
+
+    let press_tab = |h: &mut crate::harness::Harness, w: WindowId| {
+        let shown = h.state.tabs.groups.shown_of(w);
+        let r = h.state.win(shown).unwrap().frame_rect();
+        let y = f64::from(r.y + 12);
+        let x = (r.x..r.right())
+            .map(f64::from)
+            .find(|&x| (h.state.tab_at(shown, x, y)).is_some_and(|(t, m)| m == w && !t.close))
+            .expect("the tab");
+        h.click(x, y);
+    };
+    let tabs: [(&str, Pick); 4] = [
+        ("a press", press_tab),
+        ("next tab", |h, _| h.state.step_tab(false)),
+        ("Task Manager", |h, w| h.state.activate_listed(w)),
+        ("task button", |h, w| h.state.bring_up(w)),
+    ];
+    for (how, pick) in tabs {
+        for (tab, question) in [(two, ask_two), (one, ask_one)] {
+            pick(&mut h, tab.id);
+            assert_eq!(h.state.tabs.groups.shown_of(one.id), tab.id, "{how}");
+            assert_eq!(keyboard(&h), Some(question.id), "{how}: the tab's question");
+        }
+    }
+    press_tab(&mut h, one.id);
+    assert_eq!(
+        h.state.focused,
+        Some(one.id),
+        "a press on the tab showing is one on its window"
+    );
+    c.destroy(ask_one);
+    c.destroy(one);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        keyboard(&h),
+        Some(ask_two.id),
+        "the tab left when the one showing closed"
+    );
 }
 
 #[test]

@@ -354,7 +354,7 @@ impl State {
             && self.tabs.groups.is_hidden(self.home(f))
         {
             let shown = self.tabs.groups.shown_of(self.home(f));
-            self.focus_window(shown);
+            self.focus_family(shown);
         }
     }
 
@@ -545,7 +545,7 @@ impl State {
         let home = self.home(f);
         if let Some(next) = self.tabs.groups.step(home, backwards) {
             self.select_tab(next);
-            self.focus_window(next);
+            self.focus_family(next);
         }
     }
 
@@ -554,7 +554,7 @@ impl State {
     /// `w` leaves it alone. Either must be [`State::tabbable`].
     pub fn join_tabs(&mut self, w: WindowId, target: WindowId, slot: usize, whole: bool) {
         if self.join_tabs_quiet(w, target, slot, whole) {
-            self.focus_window(w);
+            self.focus_family(w);
         }
     }
 
@@ -745,7 +745,7 @@ impl State {
             front
         };
         if self.join_group(w, leader, slot, false, front) && front && had_focus {
-            self.focus_window(w);
+            self.focus_family(w);
         }
     }
 
@@ -791,7 +791,7 @@ impl State {
         }
         self.pulled_out(w);
         self.step_off_group(w);
-        self.focus_window(w);
+        self.focus_family(w);
     }
 
     /// `[windows] tabs` turned off: every group comes apart, each window
@@ -886,8 +886,7 @@ impl State {
         let rest: Vec<WindowId> = g.members.into_iter().filter(|&m| m != w).collect();
         self.retab(&rest, Some(w));
         if was_focused && now != w {
-            self.focus_order.retain(|&p| p != now);
-            self.focus_order.push(now);
+            self.queue_family(now);
         }
     }
 
@@ -1086,6 +1085,14 @@ impl State {
         double: bool,
     ) {
         use crate::input::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
+        if button == BTN_LEFT && !hit.close && !double && member != window {
+            // `window` goes behind without having the keyboard, or it would no longer give it to
+            // its question when picked again ([`State::last_holder`]).
+            self.select_tab(member);
+            self.focus_family(member);
+        } else {
+            self.focus_window(window);
+        }
         match button {
             BTN_MIDDLE => self.close(member),
             BTN_RIGHT => self.open_window_menu(member, at, false),
@@ -1104,8 +1111,6 @@ impl State {
                 self.set_maximized(window, !maximized);
             }
             BTN_LEFT => {
-                self.select_tab(member);
-                self.focus_window(member);
                 self.tabs.held = Some((member, hit));
                 self.interaction = Interaction::TabPress {
                     window: member,
@@ -1196,7 +1201,7 @@ impl State {
         let members = self.tabs.groups.members_of(w);
         self.regrouped(&members);
         self.retab(&members, Some(lead));
-        self.focus_window(w);
+        self.focus_family(w);
     }
 
     /// A press on a tab's close box closes its window when the release lands on the box too.

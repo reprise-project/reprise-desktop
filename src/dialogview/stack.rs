@@ -363,7 +363,7 @@ impl State {
         if let Some(id) = self.dialogs.views.last().map(|v| v.id)
             && let Some(w) = self.window_over_dialog(id)
         {
-            self.focus_window(w);
+            self.focus_family(w);
         }
     }
 

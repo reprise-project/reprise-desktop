@@ -186,7 +186,7 @@ impl State {
     pub(crate) fn hand_back(&mut self, k: BarKeys) {
         match k.back {
             Back::Window(w) if self.win(w).is_some_and(|x| x.mapped && !x.minimized) => {
-                self.focus_window(w)
+                self.focus_family(w)
             }
             Back::Dialog(id) if self.dialogs.views.iter().any(|v| v.id == id) => {
                 self.focus_dialog(id)
@@ -263,7 +263,8 @@ impl State {
     /// Enter (`BTN_LEFT`) or the Menu key (`BTN_RIGHT`) on item `at` of bar
     /// `tree`: the click on the item's middle. Enter on Start opens the
     /// Start menu as the Start key does; on the button of the window the bar
-    /// took the keyboard from it hands the keyboard back to that window. A
+    /// took the keyboard from it hands the keyboard to that window's newest box
+    /// ([`State::newest_box`]), else back to the window. A
     /// menu it opens takes the arrows with its access keys shown, and Escape
     /// there comes back to the bar. A kept touchpad swipe springs back first, as on a
     /// reader's click.
@@ -278,11 +279,12 @@ impl State {
             && let Some(w) = b.slots.get(i).and_then(|s| returns_to(back, &s.windows))
             && self.win(w).is_some_and(|x| !x.minimized)
         {
+            let to = self.newest_box(w).unwrap_or(w);
             self.bar_shared.keys = None;
             self.redraw_taskbar(tree);
             crate::trayreveal::keys_gone(self, tree);
             crate::taskpreview::keys_gone(self);
-            self.focus_window(w);
+            self.focus_window(to);
             return;
         }
         if button == BTN_LEFT
@@ -673,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn close_from_a_task_buttons_menu_hands_the_keyboard_to_the_closing_window() {
+    fn close_from_a_task_buttons_menu_hands_the_keyboard_to_the_closing_window_or_its_question() {
         use crate::menuview::MenuKind;
         use crate::winmenu::WindowMenuRow;
         let mut h = crate::harness::Harness::with_config(crate::config::Config::default());
@@ -682,28 +684,31 @@ mod tests {
         let [a, _, top] =
             ["test.a", "test.b", "test.c"].map(|app| h.map_toplevel(&mut c, app, 300, 200));
         h.roundtrip(&mut c);
-        assert_eq!(h.state.focused, Some(top.id));
-        let tree = h.state.bars[0].tree;
-        let i = (h.state.bars[0].slots.iter())
-            .position(|s| s.windows.contains(&a.id))
-            .expect("its button");
-        h.state.focus_bar_item(tree, TaskbarHit::Task(i));
-        shift_f10(&mut h);
-        let close = match &h.state.menus[0].kind {
-            MenuKind::Window { window, rows } => {
-                assert_eq!(*window, a.id);
-                rows.iter().position(|r| *r == Some(WindowMenuRow::Close))
-            }
-            _ => None,
-        };
-        h.state
-            .menu_activate(0, close.expect("the window menu's Close"));
-        assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
-        assert_eq!(
-            h.state.focused,
-            Some(a.id),
-            "the closing window has the keys"
-        );
+        let question = h.map_dialog(&mut c, "test.a", Some(a), "", (200, 100));
+        for (last, has) in [
+            (a, "the closing window"),
+            (question, "the question it has up"),
+        ] {
+            h.state.focus_window(last.id);
+            h.state.focus_window(top.id);
+            let tree = h.state.bars[0].tree;
+            let i = (h.state.bars[0].slots.iter())
+                .position(|s| s.windows.contains(&a.id))
+                .expect("its button");
+            h.state.focus_bar_item(tree, TaskbarHit::Task(i));
+            shift_f10(&mut h);
+            let close = match &h.state.menus[0].kind {
+                MenuKind::Window { window, rows } => {
+                    assert_eq!(*window, a.id);
+                    rows.iter().position(|r| *r == Some(WindowMenuRow::Close))
+                }
+                _ => None,
+            };
+            h.state
+                .menu_activate(0, close.expect("the window menu's Close"));
+            assert!(h.state.bar_shared.keys.is_none(), "the bar lets go");
+            assert_eq!(h.state.focused, Some(last.id), "{has} has the keys");
+        }
     }
 
     #[test]

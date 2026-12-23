@@ -4,6 +4,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::output::Output;
 
 use crate::compositor::State;
+use crate::focus::Keys;
 use crate::raster::Rect;
 
 use super::{Kind, Window, WindowId};
@@ -442,7 +443,12 @@ impl State {
     }
 
     pub fn set_minimized(&mut self, w: WindowId, on: bool) {
-        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, on, true)));
+        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, on, Some(Keys::LastHolder))));
+    }
+
+    /// Restores `w` with the keyboard as `keys` says.
+    pub(crate) fn restore_with(&mut self, w: WindowId, keys: Keys) {
+        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, Some(keys))));
     }
 
     /// `w`'s client restores it (X11 `WM_CHANGE_STATE`): focused as `takes_focus_on_restore`
@@ -466,7 +472,7 @@ impl State {
             crate::mapfocus::holder(reprise, window),
         );
         if takes {
-            self.set_minimized(w, false);
+            self.bring_up_named(w);
             return;
         }
         log::info!("window {w:?} restores itself behind the focused one");
@@ -476,11 +482,11 @@ impl State {
 
     /// Restores `w` behind the focused window, or where it stood with none focused.
     pub fn restore_unfocused(&mut self, w: WindowId) {
-        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, false)));
+        self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, None)));
     }
 
-    /// `focus`: a restored `w` takes the focus, else it goes behind the focused window.
-    fn minimize(&mut self, w: WindowId, on: bool, focus: bool) {
+    /// `focus`: a restored `w` takes the focus so, else it goes behind the focused window.
+    fn minimize(&mut self, w: WindowId, on: bool, focus: Option<Keys>) {
         let w = if on { self.tabs.groups.shown_of(w) } else { w };
         let shown = self.ripple_frame(w);
         self.toplevels.dirty = true;
@@ -521,10 +527,9 @@ impl State {
                 self.focus_top();
             }
         } else {
-            if focus {
-                self.focus_window(w);
-            } else {
-                self.place_behind_focus(w);
+            match focus {
+                Some(keys) => self.focus_with(w, keys),
+                None => self.place_behind_focus(w),
             }
             // Once restacked: a focused fullscreen window is back in its own layer. One brought
             // from another desktop shows with the desktop switch's picture instead.
