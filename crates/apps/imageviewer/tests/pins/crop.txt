@@ -1,6 +1,9 @@
-Classic x1 14de00d0a72ab566
-Classic x2 fc937b9ec344d857
-Blue x1 f6f5e9c0b41c25d0
-Blue x2 5f54a0a510bc1266
-Glass x1 1c6ecb654b964556
-Glass x2 880e7fcbc6e6ecc2
+Classic x1 8f14b2dcbe87bcca
+Classic x2 db49c0622d0ed34f
+Classic wide, square 0d7022b8a33d0184
+Blue x1 c21fb4278f360c3e
+Blue x2 e759222be3dae2e7
+Blue wide, square e1032372c0d55ea0
+Glass x1 3d5128955b71c125
+Glass x2 b7659ff2d0cf0f9b
+Glass wide, square 797e46900a854f0e

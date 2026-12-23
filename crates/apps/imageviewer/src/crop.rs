@@ -1,6 +1,7 @@
-//! Image > Crop: a frame on the picture shown and a bar over it with Crop and Cancel. Crop, or
-//! Enter, opens Save As for what the frame holds, as a new file or over the shown one; the frame
-//! stays until that is saved, Esc or Cancel takes it off, or another picture shows.
+//! Image > Crop: a frame on the picture shown and a bar over it with Crop, Cancel and the shapes
+//! the frame can keep. Crop, or Enter, opens Save As for what the frame holds, as a new file or
+//! over the shown one; the frame stays until that is saved, Esc or Cancel takes it off, or another
+//! picture shows.
 
 use super::*;
 use crate::save::Shown;
@@ -8,7 +9,7 @@ use repriseapp::{KeyInput, PointerInput};
 use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::cropframe::{self, CropFrame};
+use reprisekit::controls::cropframe::{self, Aspect, CropFrame};
 use reprisekit::controls::form::{self, Form, Item, button_need};
 use reprisekit::controls::imageview::{Layout, device};
 use reprisekit::keycap::shown_chord;
@@ -19,9 +20,21 @@ use reprisekit::textedit::keysym;
 const CROP: &str = "crop";
 const CANCEL: &str = "cancel";
 const SIZE: &str = "size";
+const SHAPE: &str = "shape";
+const SHAPES: [(&str, Aspect); 4] = [
+    ("free", Aspect::Free),
+    ("square", Aspect::Square),
+    ("3:2", Aspect::ThreeTwo),
+    ("4:5", Aspect::FourFive),
+];
 
 const MARGIN: i32 = 8;
 const BAR_H: i32 = BUTTON_H + 2 * MARGIN;
+/// What a second row adds to the bar, in a window too narrow for the shapes beside the buttons.
+const ROW_H: i32 = 24;
+const LABEL_H: i32 = 13;
+/// Between two shapes.
+const SHAPE_GAP: i32 = 12;
 /// The room the bar gives the frame's size, "99999 x 99999" with some to spare.
 const SIZE_W: i32 = 160;
 /// Device px a tick scrolls the picture at most while a drag rests past the box.
@@ -30,11 +43,14 @@ const SCROLL_STEP: i32 = 24;
 pub(crate) struct Crop {
     pub(crate) frame: CropFrame,
     bar: Form,
+    /// Where the buttons end and how far the shapes reach from their label on, 100% px.
+    ends: (i32, i32),
     /// The pointer during a drag of the frame, logical px.
     at: (i32, i32),
 }
 
-fn bar(ctx: &Ctx) -> Form {
+/// The bar and its [`Crop::ends`], the shapes placed from 0 on.
+fn bar(ctx: &Ctx) -> (Form, (i32, i32)) {
     let u = ctx.theme.text;
     let px = ctx.theme.fonts.size_px;
     let mut x = MARGIN;
@@ -45,12 +61,54 @@ fn bar(ctx: &Ctx) -> Form {
         items.push(Item::button(id, r, &label, true, id == CROP));
         x += w + 6;
     }
-    items.push(Item::label(
-        SIZE,
-        Rect::new(x + 6, MARGIN + 5, SIZE_W, 13),
-        "",
-    ));
-    Form::new(items)
+    let buttons = x + 6;
+    items.push(Item::label(SIZE, Rect::new(0, 0, SIZE_W, LABEL_H), ""));
+    let need = |label: &str| {
+        let (shown, _) = reprisekit::text::split_mnemonic(label);
+        u.design(ctx.text.measure(&shown, false, px))
+    };
+    let label = tr!("crop-shape");
+    let w = need(&label);
+    items.push(Item::label(SHAPE, Rect::new(0, 0, w, LABEL_H), &label));
+    x = w + SHAPE_GAP;
+    let labels = [
+        tr!("crop-free"),
+        tr!("crop-square"),
+        tr!("crop-three-two"),
+        tr!("crop-four-five"),
+    ];
+    let mark = u.design(ctx.theme.controls().radio_label);
+    for ((id, aspect), label) in SHAPES.into_iter().zip(labels) {
+        items.push(Item::radio(id, x, 0, &label, SHAPE).checked(aspect == Aspect::Free));
+        x += mark + need(&label) + SHAPE_GAP;
+    }
+    (Form::new(items), (buttons, x))
+}
+
+impl Crop {
+    /// Whether a bar `w` 100% px wide has the shapes in a second row.
+    fn two_rows(&self, w: i32) -> bool {
+        self.ends.0 + self.ends.1 > w
+    }
+
+    /// Places the shapes and the frame's size for a bar `w` 100% px wide.
+    fn place(&mut self, w: i32) {
+        let (buttons, shapes) = self.ends;
+        let (x, y, size) = match self.two_rows(w) {
+            true => (MARGIN, MARGIN + ROW_H, buttons),
+            false => (buttons, MARGIN, buttons + shapes),
+        };
+        let from = self.bar.item(SHAPE).map_or(0, |i| i.rect.x);
+        for id in SHAPES.map(|(id, _)| id).into_iter().chain([SHAPE]) {
+            if let Some(it) = self.bar.item_mut(id) {
+                it.rect.x += x - from;
+                it.rect.y = y + (BUTTON_H - it.rect.height) / 2;
+            }
+        }
+        if let Some(it) = self.bar.item_mut(SIZE) {
+            (it.rect.x, it.rect.y) = (size, MARGIN + (BUTTON_H - LABEL_H) / 2);
+        }
+    }
 }
 
 /// Logical `(x, y)` in the layout's device px.
@@ -65,9 +123,11 @@ impl Viewer {
         }
         self.focus_pane(strip::Pane::Picture, false, ctx);
         self.view.release();
+        let (bar, ends) = bar(ctx);
         self.crop = Some(Crop {
             frame: CropFrame::new(self.view.shown_size()),
-            bar: bar(ctx),
+            bar,
+            ends,
             at: (0, 0),
         });
         self.note = Some(tr!(
@@ -118,8 +178,10 @@ impl Viewer {
 
     /// The bar's height over the picture's box, 0 without a crop.
     pub(crate) fn crop_bar_h(&self, ctx: &Ctx) -> i32 {
-        match self.crop {
-            Some(_) => ctx.theme.text.len(BAR_H),
+        let u = ctx.theme.text;
+        match &self.crop {
+            Some(k) if k.two_rows(u.design(self.client(ctx).width)) => u.len(BAR_H + ROW_H),
+            Some(_) => u.len(BAR_H),
             None => 0,
         }
     }
@@ -137,6 +199,7 @@ impl Viewer {
             return;
         };
         let f = k.frame.rect();
+        k.place(ctx.theme.text.design(r.width));
         k.bar.origin = (r.x, r.y);
         k.bar.set_enabled(CROP, !k.frame.whole());
         let size = tr!(
@@ -156,6 +219,12 @@ impl Viewer {
         match repriseapp::keys::form_input(&mut k.bar, ev, ctx) {
             Some(form::Event::Pressed(CROP)) => self.apply_crop(),
             Some(form::Event::Pressed(CANCEL)) => self.end_crop(),
+            Some(form::Event::Changed(id)) => {
+                if let Some((_, aspect)) = SHAPES.into_iter().find(|s| s.0 == id) {
+                    k.frame.keep(aspect);
+                }
+                Reply::redraw()
+            }
             Some(form::Event::None) | None => Reply::none(),
             Some(_) => Reply::redraw(),
         }
