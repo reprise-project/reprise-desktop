@@ -749,9 +749,23 @@ launcher-search = Search
 launcher-results = Results
 
 ## replacebox
+# $files is what becomes of the files that both folders have: a question follows for each ("asked"), for each but those found to be the same ("asked-unless-same"), or for none, as an answer was given for all files ("answered"), or only for those that would not go to the Recycle Bin ("answered-unless-gone"). In the two "answered-unless-same" ones the user chose to skip the files that are the same. "replaced" is a folder in a zip, where no question follows and no Recycle Bin keeps the old file. A restore has none of those three.
 replacebox-merge-text = { $op ->
-    [restore] If files in the existing folder have the same names as files in the folder you are restoring, they will be moved to the Recycle Bin and replaced. Do you still want to restore the folder?
-   *[put] If files in the existing folder have the same names as files in the folder you are moving or copying, they will be replaced. Do you still want to move or copy the folder?
+    [restore] { $files ->
+        [asked-unless-same] The files in the existing folder stay, and you are asked about each one that has the same name as a file you are restoring, but not about those that are the same. Do you still want to restore the folder?
+        [answered] The files in the existing folder stay. Those with the same name as a file you are restoring get the answer you gave for all. Do you still want to restore the folder?
+        [answered-unless-gone] The files in the existing folder stay. Those with the same name as a file you are restoring get the answer you gave for all, but you are asked about each one that would be deleted permanently. Do you still want to restore the folder?
+       *[asked] The files in the existing folder stay, and you are asked about each one that has the same name as a file you are restoring. Do you still want to restore the folder?
+    }
+   *[put] { $files ->
+        [asked-unless-same] The files in the existing folder stay, and you are asked about each one that has the same name as a file coming in, but not about those that are the same. Do you want to put the two folders together?
+        [answered] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all. Do you want to put the two folders together?
+        [answered-unless-gone] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but you are asked about each one that would be deleted permanently. Do you want to put the two folders together?
+        [answered-unless-same] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but files that are the same are skipped. Do you want to put the two folders together?
+        [answered-unless-same-or-gone] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but files that are the same are skipped, and you are asked about each one that would be deleted permanently. Do you want to put the two folders together?
+        [replaced] The files in the existing folder that have the same name as a file coming in are replaced and deleted permanently. You are not asked about each one. The other files stay. Do you want to put the two folders together?
+       *[asked] The files in the existing folder stay, and you are asked about each one that has the same name as a file coming in. Do you want to put the two folders together?
+    }
 }
 
 ## traycustomize
@@ -1353,8 +1367,8 @@ replacebox-others-unread = { $count ->
 replacebox-for-all = Do this for &all
 ## Whatever the answer, leaves out every later file of the put that is byte for byte the file there.
 replacebox-skip-same = { $moves ->
-    [yes] Skip &later files with the same contents (they are not moved)
-   *[no] Skip &later files with the same contents
+    [yes] Skip the other fi&les that are the same (they are not moved)
+   *[no] Skip the other fi&les that are the same
 }
 ## In the place of that check box while the later files are compared.
 replacebox-comparing = Comparing files: { $done } of { $count }

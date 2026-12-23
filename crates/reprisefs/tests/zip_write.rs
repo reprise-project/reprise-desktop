@@ -5,7 +5,7 @@
 use reprisefs::archive::{self, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
-use reprisefs::zipwrite::{self, Adding, Bound, Password, Rekey};
+use reprisefs::zipwrite::{self, Adding, Bound, Over, Password, Rekey};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -93,7 +93,7 @@ fn add(dir: &Path, names: &[&str]) -> Vec<Adding> {
         dir: dir.to_path_buf(),
         names: names.iter().map(PathBuf::from).collect(),
         under: PathBuf::new(),
-        fresh: false,
+        over: Over::Replaces,
     }]
 }
 
@@ -213,7 +213,7 @@ fn files_added_into_a_folder_of_the_zip_land_below_it_and_merge() {
         dir: drop.join("src"),
         names: vec!["a.txt".into(), "more".into()],
         under: "docs/deep".into(),
-        fresh: false,
+        over: Over::Replaces,
     }];
     rewrite(&zip, &adds).expect("added");
     assert_eq!(
@@ -230,6 +230,55 @@ fn files_added_into_a_folder_of_the_zip_land_below_it_and_merge() {
 }
 
 #[test]
+fn a_folder_that_keeps_the_zips_files_brings_in_only_what_the_zip_lacks() {
+    let dir = fresh(&[("docs/deep/a.txt", b"old a"), ("docs/deep/b.txt", b"old b")]);
+    std::fs::write(dir.join("src/docs/deep/l"), b"old l").expect("write");
+    let held = [
+        "docs",
+        "docs/deep",
+        "docs/deep/a.txt",
+        "docs/deep/b.txt",
+        "docs/deep/l",
+    ];
+    let zip = zip_of(&dir, &held);
+    let drop = fresh(&[
+        ("deep/a.txt", b"new a!"),
+        ("deep/c.txt", b"c"),
+        ("deep/more/d.txt", b"d"),
+    ]);
+    std::os::unix::fs::symlink("c.txt", drop.join("src/deep/l")).expect("a link");
+    std::os::unix::fs::symlink("c.txt", drop.join("src/deep/new link")).expect("a link");
+    std::fs::create_dir(drop.join("src/deep/empty")).expect("mkdir");
+    let adds = [Adding {
+        dir: drop.join("src"),
+        names: vec!["deep".into()],
+        under: "docs".into(),
+        over: Over::Keeps,
+    }];
+    rewrite(&zip, &adds).expect("added");
+    assert_eq!(
+        sorted(listing(&zip)),
+        sorted(vec![
+            ("docs".into(), Kind::Folder, 0),
+            ("docs/deep".into(), Kind::Folder, 0),
+            ("docs/deep/a.txt".into(), Kind::File, 5),
+            ("docs/deep/b.txt".into(), Kind::File, 5),
+            ("docs/deep/c.txt".into(), Kind::File, 1),
+            ("docs/deep/empty".into(), Kind::Folder, 0),
+            ("docs/deep/l".into(), Kind::File, 5),
+            ("docs/deep/more".into(), Kind::Folder, 0),
+            ("docs/deep/more/d.txt".into(), Kind::File, 1),
+        ])
+    );
+    assert_eq!(read_entry(&zip, "docs/deep/a.txt"), b"old a");
+    let names = Command::new("bsdtar").arg("-tf").arg(&zip).output();
+    let names = String::from_utf8(names.expect("bsdtar").stdout).expect("UTF-8");
+    let count = |name: &str| names.lines().filter(|l| *l == name).count();
+    assert_eq!(count("docs/deep/new link"), 1, "a new link goes in");
+    assert_eq!(count("docs/deep/l"), 1, "one onto a file is left out");
+}
+
+#[test]
 fn files_added_below_a_file_of_the_zip_or_under_a_path_that_leaves_are_refused() {
     let dir = fresh(&[("notes", b"n")]);
     let zip = zip_of(&dir, &["notes"]);
@@ -240,7 +289,7 @@ fn files_added_below_a_file_of_the_zip_or_under_a_path_that_leaves_are_refused()
             dir: drop.join("src"),
             names: vec!["a.txt".into()],
             under: under.into(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         assert!(rewrite(&zip, &adds).is_err(), "{under} is refused");
     }
@@ -260,7 +309,7 @@ fn files_added_through_a_link_the_zip_holds_are_refused() {
             dir: drop.join("src"),
             names: vec!["b.txt".into()],
             under: under.into(),
-            fresh: false,
+            over: Over::Replaces,
         }];
         let why = rewrite(&zip, &adds).expect_err(under);
         assert_eq!(
@@ -281,7 +330,7 @@ fn a_fresh_name_the_zip_already_holds_is_refused_not_replaced() {
         dir: drop.join("src"),
         names: vec!["New Folder".into()],
         under: "docs".into(),
-        fresh: true,
+        over: Over::Fresh,
     }];
     assert!(rewrite(&zip, &adds).is_err());
     assert_eq!(std::fs::read(&zip).expect("read"), before);

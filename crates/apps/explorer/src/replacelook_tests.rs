@@ -49,7 +49,7 @@ fn pictures(ex: &Explorer) -> [Option<u32>; 2] {
             assert_eq!((c.width, c.height), (40, 20), "never past its own size");
             Some(c.pixels[c.pixels.len() / 2])
         }),
-        replacebox::Subject::Folder => panic!("a file clash"),
+        replacebox::Subject::Folder(_) => panic!("a file clash"),
     }
 }
 

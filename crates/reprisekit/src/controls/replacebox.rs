@@ -30,7 +30,7 @@ use crate::theme::TextUnits;
 pub const YES: &str = "yes";
 /// The "Do this for all" check box.
 pub const ALL: &str = "all";
-/// The "Skip later files with the same contents" check box.
+/// The "Skip the other files that are the same" check box.
 pub const SAME: &str = "same";
 pub const KEEP_BOTH: &str = "keep_both";
 pub const NO: &str = "no";
@@ -89,6 +89,42 @@ impl Side {
     }
 }
 
+/// What becomes of the files inside a folder asked about that have the name of a file coming in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Inside {
+    /// A question follows for each.
+    #[default]
+    Asked,
+    /// A question follows for each but those found to be the same, which are left out.
+    AskedUnlessSame,
+    /// They get the answer given for all.
+    Answered,
+    /// They get the answer given for all, a Yes that no question about a file deleted for good was
+    /// given: a question follows for each of those.
+    AnsweredUnlessGone,
+    /// [`Inside::Answered`], but those found to be the same are left out.
+    AnsweredUnlessSame,
+    /// [`Inside::AnsweredUnlessGone`], but those found to be the same are left out.
+    AnsweredUnlessSameOrGone,
+    /// They are replaced for good and no question follows: the folder is in a zip.
+    Replaced,
+}
+
+impl Inside {
+    /// The `$files` selector of the folder prompt's text.
+    fn key(self) -> &'static str {
+        match self {
+            Inside::Asked => "asked",
+            Inside::AskedUnlessSame => "asked-unless-same",
+            Inside::Answered => "answered",
+            Inside::AnsweredUnlessGone => "answered-unless-gone",
+            Inside::AnsweredUnlessSame => "answered-unless-same",
+            Inside::AnsweredUnlessSameOrGone => "answered-unless-same-or-gone",
+            Inside::Replaced => "replaced",
+        }
+    }
+}
+
 /// What the prompt asks about.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Subject {
@@ -98,7 +134,7 @@ pub enum Subject {
         incoming: Box<Side>,
     },
     /// A folder onto a folder: the two merge.
-    Folder,
+    Folder(Inside),
 }
 
 /// What lands on the taken name.
@@ -121,7 +157,7 @@ pub enum Work {
     Restore,
 }
 
-/// The "Skip later files with the same contents" check box.
+/// The "Skip the other files that are the same" check box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkipSame {
     pub ticked: bool,
@@ -184,7 +220,7 @@ impl Fields {
     pub fn title(&self) -> String {
         match self.subject {
             Subject::File { .. } => tr!("replacebox-title-file"),
-            Subject::Folder => tr!("replacebox-title-folder"),
+            Subject::Folder(_) => tr!("replacebox-title-folder"),
         }
     }
 }
@@ -507,7 +543,7 @@ fn plan_of(
 ) -> Plan {
     let what = match f.subject {
         Subject::File { .. } => "file",
-        Subject::Folder => "folder",
+        Subject::Folder(_) => "folder",
     };
     let foot = foot(f);
     let over = |rows: &[i32]| rows.last().map_or(0, |y| y + BUTTON_H + MARGIN - height);
@@ -547,8 +583,12 @@ fn plan_of(
                 button_right: FILE_BUTTON_RIGHT,
             }
         }
-        Subject::Folder => {
-            let merge = tr!("replacebox-merge-text", op = op_key(f.op));
+        Subject::Folder(inside) => {
+            let merge = tr!(
+                "replacebox-merge-text",
+                op = op_key(f.op),
+                files = inside.key()
+            );
             let para = crate::text::wrap(text, &merge, u.len(FOLDER_WRAP_W), px);
             let button_y = FOLDER_PARA_Y + para.len() as i32 * LINE_H + FOLDER_BUTTON_GAP;
             let (below, below_gives) = foot_rows(foot.len(), button_y, FOLDER_BUTTON_GIVE);
@@ -577,7 +617,7 @@ fn plan_of(
 fn whole_first_line(f: &Fields) -> String {
     let what = match f.subject {
         Subject::File { .. } => "file",
-        Subject::Folder => "folder",
+        Subject::Folder(_) => "folder",
     };
     first_line_of(what, f.folder.as_deref(), &f.name)
 }
@@ -843,7 +883,7 @@ mod tests {
             op: Op::Put,
             name: "Reports".into(),
             folder: None,
-            subject: Subject::Folder,
+            subject: Subject::Folder(Inside::Asked),
             icon: Some(Canvas::new(32, 32)),
             others: Others::default(),
             for_all: Some(false),
@@ -1414,11 +1454,11 @@ mod tests {
         );
         assert_eq!(
             label(&copy, SAME),
-            "Skip &later files with the same contents"
+            "Skip the other fi&les that are the same"
         );
         assert_eq!(
             label(&moving, SAME),
-            "Skip &later files with the same contents (they are not moved)"
+            "Skip the other fi&les that are the same (they are not moved)"
         );
         assert!(copy.item(ALL).unwrap().rect.bottom() <= copy.item(SAME).unwrap().rect.y);
         assert!(copy.item(SAME).unwrap().rect.bottom() <= copy.item(YES).unwrap().rect.y);
@@ -1721,18 +1761,72 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        assert_eq!(
-            words(&restore(folder())),
-            "If files in the existing folder have the same names as files in the folder you are \
-             restoring, they will be moved to the Recycle Bin and replaced. Do you still want to \
-             restore the folder?"
-        );
-        assert_eq!(
-            words(&folder()),
-            "If files in the existing folder have the same names as files in the folder you are \
-             moving or copying, they will be replaced. Do you still want to move or copy the \
-             folder?"
-        );
+        let merges = |inside| Fields {
+            subject: Subject::Folder(inside),
+            ..folder()
+        };
+        for (inside, put, restored) in [
+            (
+                Inside::Asked,
+                "The files in the existing folder stay, and you are asked about each one that has \
+                 the same name as a file coming in. Do you want to put the two folders together?",
+                "The files in the existing folder stay, and you are asked about each one that has \
+                 the same name as a file you are restoring. Do you still want to restore the \
+                 folder?",
+            ),
+            (
+                Inside::AskedUnlessSame,
+                "The files in the existing folder stay, and you are asked about each one that has \
+                 the same name as a file coming in, but not about those that are the same. Do you \
+                 want to put the two folders together?",
+                "The files in the existing folder stay, and you are asked about each one that has \
+                 the same name as a file you are restoring, but not about those that are the same. \
+                 Do you still want to restore the folder?",
+            ),
+            (
+                Inside::Answered,
+                "The files in the existing folder stay. Those with the same name as a file coming \
+                 in get the answer you gave for all. Do you want to put the two folders together?",
+                "The files in the existing folder stay. Those with the same name as a file you are \
+                 restoring get the answer you gave for all. Do you still want to restore the \
+                 folder?",
+            ),
+            (
+                Inside::AnsweredUnlessGone,
+                "The files in the existing folder stay. Those with the same name as a file coming \
+                 in get the answer you gave for all, but you are asked about each one that would \
+                 be deleted permanently. Do you want to put the two folders together?",
+                "The files in the existing folder stay. Those with the same name as a file you are \
+                 restoring get the answer you gave for all, but you are asked about each one that \
+                 would be deleted permanently. Do you still want to restore the folder?",
+            ),
+        ] {
+            assert_eq!(words(&merges(inside)), put);
+            assert_eq!(words(&restore(merges(inside))), restored);
+        }
+        for (inside, put) in [
+            (
+                Inside::AnsweredUnlessSame,
+                "The files in the existing folder stay. Those with the same name as a file coming \
+                 in get the answer you gave for all, but files that are the same are skipped. Do \
+                 you want to put the two folders together?",
+            ),
+            (
+                Inside::AnsweredUnlessSameOrGone,
+                "The files in the existing folder stay. Those with the same name as a file coming \
+                 in get the answer you gave for all, but files that are the same are skipped, and \
+                 you are asked about each one that would be deleted permanently. Do you want to \
+                 put the two folders together?",
+            ),
+            (
+                Inside::Replaced,
+                "The files in the existing folder that have the same name as a file coming in are \
+                 replaced and deleted permanently. You are not asked about each one. The other \
+                 files stay. Do you want to put the two folders together?",
+            ),
+        ] {
+            assert_eq!(words(&merges(inside)), put);
+        }
         assert_eq!(
             words(&restore(file())),
             "Would you like to move the existing file to the Recycle Bin and replace it with this \

@@ -14,7 +14,7 @@ use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::listing::Item;
 use reprisefs::ops::{DropOp, PutError};
 use reprisefs::replace::{Asker, Clash, Found, KeepBoth, Seen};
-use reprisefs::zipwrite::{Adding, Made};
+use reprisefs::zipwrite::{Adding, Made, Over};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -197,22 +197,28 @@ impl Explorer {
         Reply::redraw()
     }
 
-    /// Starts the job adding what is left of `pending` after its prompts into its zip.
+    /// Starts the job adding what is left of `pending` after its prompts into its zip. A folder's
+    /// files go over the zip's, or stay out where Skip stood for all files.
     pub(crate) fn start_zip_add(&mut self, pending: PendingPut, ctx: &Ctx) {
-        let mut by_dir: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        let mut by_dir: BTreeMap<(PathBuf, bool), Vec<PathBuf>> = BTreeMap::new();
         for it in &pending.items {
             let (Some(dir), Some(name)) = (it.src.parent(), it.src.file_name()) else {
                 continue;
             };
-            by_dir.entry(dir.into()).or_default().push(name.into());
+            let keeps = it.replace.as_ref().is_some_and(|r| r.keeps);
+            let names = by_dir.entry((dir.into(), keeps)).or_default();
+            names.push(name.into());
         }
         let under = (pending.zip.as_ref()).map_or_else(PathBuf::new, |z| z.inner.clone());
         let adds = (by_dir.into_iter())
-            .map(|(dir, names)| Adding {
+            .map(|((dir, keeps), names)| Adding {
                 dir,
                 names,
                 under: under.clone(),
-                fresh: false,
+                over: match keeps {
+                    true => Over::Keeps,
+                    false => Over::Replaces,
+                },
             })
             .collect();
         self.queue_archive_job(
@@ -262,6 +268,7 @@ pub(crate) fn zip_clashes(
             Some(Found {
                 clash,
                 seen: Seen::default(),
+                // No question follows for them: the folder's own says what becomes of them.
                 inside: Vec::new(),
             })
         })

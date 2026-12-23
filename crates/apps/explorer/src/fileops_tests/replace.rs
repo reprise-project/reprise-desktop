@@ -202,7 +202,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
                     ("3 bytes", "1 byte")
                 );
             }
-            replacebox::Subject::Folder => panic!("a file clash shows both files"),
+            replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
         },
         _ => panic!("the replace prompt is up"),
     }
@@ -851,6 +851,131 @@ fn ticked(ex: &Explorer) -> Option<bool> {
     }
 }
 
+/// Whether the replace prompt says that an answer for all stands for the files in its folder.
+fn files_answered(ex: &Explorer) -> bool {
+    use reprisekit::controls::replacebox::{Inside, Subject};
+    matches!(ex.dialog(), Some(Dialog::Replace(r))
+        if r.fields.subject == Subject::Folder(Inside::Answered))
+}
+
+/// What the box about a folder says of its files is what the questions after its Yes do: `follow`
+/// is how many of its two files are asked about.
+#[test]
+fn a_folders_box_says_which_of_its_files_are_asked_about() {
+    use reprisefs::replace::{Answer, Asker, Clash, Found, KeepBoth, Same, Step};
+    use reprisekit::controls::replacebox::Inside;
+    let found = |clash, inside: &[&str]| {
+        let inside = inside
+            .iter()
+            .map(|n| (PathBuf::from(n), Default::default()));
+        Some(Found {
+            clash,
+            seen: Default::default(),
+            inside: inside.collect(),
+        })
+    };
+    let batch = || {
+        let folder = found(Clash::Folder, &["a.txt", "b.txt"]);
+        Asker::new(vec![found(Clash::File, &[]), folder])
+    };
+    let gone = |files: &[(usize, Option<&str>)]| {
+        let files = files
+            .iter()
+            .map(|(i, under)| (*i, under.map(PathBuf::from)));
+        batch().losing(files.collect())
+    };
+    let b = (1, Some("b.txt"));
+    let mut same = batch();
+    let t = tempfile::tempdir().expect("a temp dir");
+    let sides = ["in.txt", "there.txt"].map(|n| t.path().join(n));
+    for side in &sides {
+        std::fs::write(side, "one text").expect("write");
+    }
+    let alike = Same::of(&sides[0], &sides[1], &Default::default(), |_, read| read());
+    let alike = alike.expect("the same bytes");
+    let skip_a = |asker: &mut Asker| {
+        asker.skip_same([((1, Some(PathBuf::from("a.txt"))), alike.clone())].into());
+    };
+    skip_a(&mut same);
+    let (mut same_yes, mut same_no, mut same_gone) = (batch(), batch(), gone(&[b]));
+    for asker in [&mut same_yes, &mut same_no, &mut same_gone] {
+        skip_a(asker);
+    }
+    for (what, mut asker, all, says, follow) in [
+        ("a Yes to one file", batch(), None, Inside::Asked, 2),
+        ("same ones skipped", same, None, Inside::AskedUnlessSame, 1),
+        (
+            "a Yes for all",
+            batch(),
+            Some(Answer::Yes),
+            Inside::Answered,
+            0,
+        ),
+        (
+            "a Skip for all",
+            gone(&[b]),
+            Some(Answer::No),
+            Inside::Answered,
+            0,
+        ),
+        (
+            "a Yes for all that said nothing of b.txt",
+            gone(&[b]),
+            Some(Answer::Yes),
+            Inside::AnsweredUnlessGone,
+            1,
+        ),
+        (
+            "a Yes for all to a file deleted for good",
+            gone(&[(0, None), b]),
+            Some(Answer::Yes),
+            Inside::Answered,
+            0,
+        ),
+        (
+            "a Yes for all, same ones skipped",
+            same_yes,
+            Some(Answer::Yes),
+            Inside::AnsweredUnlessSame,
+            0,
+        ),
+        (
+            "a Skip for all, same ones skipped",
+            same_no,
+            Some(Answer::No),
+            Inside::Answered,
+            0,
+        ),
+        (
+            "a Yes for all that said nothing of b.txt, same ones skipped",
+            same_gone,
+            Some(Answer::Yes),
+            Inside::AnsweredUnlessSameOrGone,
+            1,
+        ),
+        (
+            "Keep both for all, not taken inside a folder",
+            batch().keeping(KeepBoth::Items),
+            Some(Answer::KeepBoth),
+            Inside::Asked,
+            2,
+        ),
+    ] {
+        match all {
+            Some(a) => asker.answer_all(a),
+            None => asker.answer(Answer::Yes),
+        };
+        assert_eq!(inside_of(&asker, false), says, "{what}");
+        let mut asked = 0;
+        let mut step = asker.answer(Answer::Yes);
+        while let Step::Ask { .. } = step {
+            asked += 1;
+            step = asker.answer(Answer::Yes);
+        }
+        assert_eq!(asked, follow, "{what}");
+    }
+}
+
 /// A click in the middle of item `id` of the box up.
 fn click_box(ex: &mut Explorer, id: &str, ctx: &mut repriseapp::Ctx) {
     let r = ex.box_form(ctx.size).expect("the prompt's form");
@@ -897,6 +1022,7 @@ fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
                 "{key}: the folder is asked about, b.txt is not"
             );
             assert_eq!(ticked(&ex), None, "{key}: no later folder");
+            assert!(files_answered(&ex), "{key}: r.txt gets the answer given");
             ex.dialog_event(key_event_alt('y'), &mut ctx);
             assert!(ex.dialog().is_none(), "{key}: r.txt is a file");
             ex.finish_puts(&mut ctx);
@@ -1206,7 +1332,7 @@ fn there(dir: &std::path::Path) -> Vec<String> {
     names
 }
 
-/// With "Skip later files with the same contents" ticked, Keep both for all makes no double of a
+/// With "Skip the other files that are the same" ticked, Keep both for all makes no double of a
 /// file that is the same, from the keyboard and from the pointer, and no box follows.
 #[test]
 fn keep_both_for_all_makes_no_double_of_the_same_files() {

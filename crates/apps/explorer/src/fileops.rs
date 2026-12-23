@@ -1562,7 +1562,10 @@ impl Explorer {
                 let subject = replacebox::Subject::File { existing, incoming };
                 (subject, Some([a, b]))
             }
-            None => (replacebox::Subject::Folder, None),
+            None => {
+                let inside = inside_of(&asker, pending.zip().is_some());
+                (replacebox::Subject::Folder(inside), None)
+            }
         };
         let icon = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
         let op = match pending {
@@ -3834,6 +3837,23 @@ pub(crate) fn undo_failure(e: &std::io::Error, redoing: bool) -> (String, String
     match redoing {
         true => (tr!("redo-failed-title"), tr!("redo-failed", e = e)),
         false => (tr!("undo-failed-title"), tr!("undo-failed", e = e)),
+    }
+}
+
+/// What the box about the folder `asker` asks about says of the files inside. A put `into_zip` asks
+/// about none of them: the zip's go, unless Skip stands for all files
+/// ([`Explorer::start_zip_add`]).
+fn inside_of(asker: &Asker, into_zip: bool) -> replacebox::Inside {
+    use replacebox::Inside;
+    match (asker.files_answer(), asker.skips_same()) {
+        (Some(Answer::No), _) => Inside::Answered,
+        _ if into_zip => Inside::Replaced,
+        (Some(_), true) if asker.asks_for_good() => Inside::AnsweredUnlessSameOrGone,
+        (Some(_), true) => Inside::AnsweredUnlessSame,
+        (Some(_), false) if asker.asks_for_good() => Inside::AnsweredUnlessGone,
+        (Some(_), false) => Inside::Answered,
+        (None, true) => Inside::AskedUnlessSame,
+        (None, false) => Inside::Asked,
     }
 }
 
