@@ -176,20 +176,26 @@ impl LeftOut {
                 | Why::Unfinished(_) => {}
             }
         }
-        self.listed(name, |name, items| match moving {
-            true => tr!("left-out-move", name = name, items = items),
-            false => tr!("left-out-copy", name = name, items = items),
+        self.listed(name, |name, count, items| match moving {
+            true => tr!("left-out-move", name = name, count = count, items = items),
+            false => tr!("left-out-copy", name = name, count = count, items = items),
         })
     }
 
-    /// The entries by reason, in the text `about` puts around them for the item `name`.
-    pub(crate) fn listed(&self, name: &str, about: impl Fn(&str, &str) -> String) -> Message {
+    /// The entries by reason, in the text `about` puts around them and their count for the item
+    /// `name`.
+    pub(crate) fn listed(
+        &self,
+        name: &str,
+        about: impl Fn(&str, usize, &str) -> String,
+    ) -> Message {
         let shown = on_a_line(name);
+        let count = self.named.len() + self.more.values().sum::<usize>();
         let mut items = ByReason::default();
         items.left(name, self, |why| Reason::Left(Why::Failed(why)));
         let items = items.message();
-        let whole = about(&shown, &items.whole);
-        items.within(|items| about(&shown, items)).whole(whole)
+        let whole = about(&shown, count, &items.whole);
+        (items.within(|items| about(&shown, count, items))).whole(whole)
     }
 }
 
@@ -597,7 +603,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             text,
-            "Cannot copy 2 items: no\na\\u{a}b\nc\\u{202e}gpj\n\nCannot copy d\\u{1b}: gone"
+            "Cannot copy 2 items: no\na\\u{a}b\nc\\u{202e}gpj\n\nCannot copy 'd\\u{1b}': gone."
         );
         assert_eq!(text.whole, text.text);
         let mut left = LeftOut::default();
@@ -605,7 +611,7 @@ mod tests {
         let text = left.text("a\nb", false);
         assert_eq!(
             text,
-            "These items of a\\u{a}b were not copied:\n\n\
+            "This item of a\\u{a}b was not copied:\n\n\
              a\\u{a}b/x\\u{a}y (it is not a file or a folder)"
         );
         assert_eq!(text.whole, text.text);
@@ -643,11 +649,15 @@ mod tests {
         Reason::Put(DropOp::Copy, why.into())
     }
 
+    fn failed(why: &str) -> super::super::PutError {
+        std::io::Error::other(why).into()
+    }
+
     /// A job that failed at each of `items`, a name and why.
     fn told<'a>(items: impl IntoIterator<Item = (&'a str, &'a str)>) -> Told {
         let mut told = Told::default();
         for (name, why) in items {
-            told.failed(DropOp::Copy.failure(name, &why), name, copy(why));
+            told.failed(DropOp::Copy.failure(name, &failed(why)), name, copy(why));
         }
         told
     }
@@ -676,7 +686,7 @@ mod tests {
             text,
             "Cannot copy 3 items: Access is denied.\nb\nd\nf\n\n\
              Cannot copy 2 items: It is gone.\nc\ne\n\n\
-             Cannot copy a: The disk is full.\n\
+             Cannot copy 'a': The disk is full.\n\
              proj/pipe (it is not a file or a folder)"
         );
         assert_eq!(text.whole, text.text);
@@ -686,7 +696,7 @@ mod tests {
     #[test]
     fn a_box_of_one_failed_item_tells_it_in_its_own_line() {
         let (_, text) = told([("a", "Access is denied.")]).into_box().unwrap();
-        assert_eq!(text, "Cannot copy a: Access is denied.");
+        assert_eq!(text, "Cannot copy 'a': Access is denied.");
     }
 
     #[test]
@@ -708,7 +718,7 @@ mod tests {
             "Cannot copy 200 items: Access is denied.\nf0\n",
             "\nf28\nand 171 more items\n\nCannot copy 90 items: It is gone.\nf200\n",
             "\nf228\nand 61 more items\n\nCannot copy 5 items: It is in use.\nf290\n",
-            "\nf294\n\nCannot copy f295: The disk is full.",
+            "\nf294\n\nCannot copy 'f295': The disk is full.",
         ] {
             assert!(text.contains(part), "{part:?} in {text}");
         }
@@ -758,7 +768,7 @@ mod tests {
         let (_, text) = told.into_box().unwrap();
         assert_eq!(
             text,
-            "Cannot copy 5 items: no\nlast\nproj/a\nproj/b\ndocs/a\ndocs/b\n\nCannot copy first: gone"
+            "Cannot copy 5 items: no\nlast\nproj/a\nproj/b\ndocs/a\ndocs/b\n\nCannot copy 'first': gone."
         );
     }
 
@@ -789,7 +799,7 @@ mod tests {
     fn the_item_skip_all_was_picked_at_counts_and_one_skipped_alone_does_not() {
         let mut told = Told::default();
         let item = |name: &str| {
-            let failure = DropOp::Copy.failure(name, &"full");
+            let failure = DropOp::Copy.failure(name, &failed("full"));
             (failure, name.to_string(), copy("full"))
         };
         told.asks(Some(item("skipped")));
@@ -800,7 +810,7 @@ mod tests {
         told.asks(Some(item("later")));
         told.asks(None);
         told.skipped_all();
-        assert_eq!(told.last_failed(), Some("Cannot copy b: full"));
+        assert_eq!(told.last_failed(), Some("Cannot copy 'b': full."));
         let (_, text) = told.into_box().unwrap();
         assert_eq!(text, "Cannot copy 2 items: full\na\nb");
     }
@@ -820,7 +830,7 @@ mod tests {
         left.stayed = Stayed::Part((0, 0));
         let text = left.text("proj", true);
         assert!(
-            text.starts_with("These items of proj stay where they were:"),
+            text.starts_with("This item of proj stays where it was:"),
             "{text}"
         );
         assert!(

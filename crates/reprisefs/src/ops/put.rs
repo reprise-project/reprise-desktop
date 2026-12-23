@@ -263,6 +263,14 @@ impl From<io::Error> for PutError {
 }
 
 impl PutError {
+    /// [`super::copy::met_in_tree`] of an io error.
+    pub(crate) fn met_in_tree(&self) -> Option<(&Path, String)> {
+        match self {
+            PutError::Io(e) => super::copy::met_in_tree(e),
+            _ => None,
+        }
+    }
+
     /// [`in_tree`] of an io error; the other kinds name no entry.
     pub(crate) fn in_tree(self, under: &Path) -> Self {
         match self {

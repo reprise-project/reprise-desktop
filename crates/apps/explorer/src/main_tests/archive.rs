@@ -436,7 +436,7 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
         panic!("a question");
     };
     assert!(
-        asked.text.starts_with("Cannot compress Docs/shut"),
+        asked.text.starts_with("Cannot compress 'Docs/shut"),
         "{}",
         asked.text
     );
@@ -461,18 +461,13 @@ fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
     std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o555)).expect("chmod");
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.zip_paths(vec![docs], &mut ctx);
-    wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
-    ex.dialog_outcome(
-        reprisekit::controls::form::Event::Pressed(skip_all),
-        &mut ctx,
-    );
     wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
     std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o755)).expect("chmod");
     let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
-        panic!("a box says that no zip was made");
+        panic!("a box says that no zip was made, with no question before it");
     };
     assert_eq!(*title, reprisefs::compress::failure_title());
-    assert!(text.starts_with("Cannot compress Docs (2).zip: "), "{text}");
+    assert!(text.starts_with("Cannot create 'Docs (2).zip': "), "{text}");
 }
 
 #[test]
@@ -591,7 +586,7 @@ fn an_extract_here_names_the_files_it_left_as_they_were() {
     assert_eq!(title, "Some Items Were Not Extracted");
     assert_eq!(
         *text,
-        "These items of pack.zip were not extracted:\n\n\
+        "This item of pack.zip was not extracted:\n\n\
          pack.zip/docs/a.txt (an item of that name is there already)"
     );
 }

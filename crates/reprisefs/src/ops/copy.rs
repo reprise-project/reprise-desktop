@@ -603,6 +603,12 @@ struct InTree {
     error: io::Error,
 }
 
+/// The path [`in_tree`] named `e` by and why it was met; None for an error not named.
+pub(crate) fn met_in_tree(e: &io::Error) -> Option<(&Path, String)> {
+    let InTree { under, error } = e.get_ref()?.downcast_ref()?;
+    Some((under, reprisekit::ioerr::why(error)))
+}
+
 impl std::fmt::Display for InTree {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let why = reprisekit::ioerr::why(&self.error);

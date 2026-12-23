@@ -1297,7 +1297,7 @@ impl State {
                     }
                     Err(e) => {
                         log::warn!("drop into {}: {e}", dir.display());
-                        failed = Some(op.failure(&name, &e));
+                        failed = Some(op.failure(&name, &e.into()));
                         break;
                     }
                 }

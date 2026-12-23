@@ -280,7 +280,7 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Result<(), String> {
             }
             Err(e) => {
                 failed.get_or_insert(match link {
-                    Uri::Picture { .. } => DropOp::Copy.failure(&name, &e).1,
+                    Uri::Picture { .. } => DropOp::Copy.failure(&name, &e.into()).1,
                     _ => tr!(
                         "drag-write-links-cannot-create-name-e",
                         name = name,
