@@ -392,6 +392,8 @@ pub enum Pin {
     Icon(std::path::PathBuf),
     /// The user's own Start menu entry in this file.
     Entry(std::path::PathBuf),
+    /// The Start menu entries a program uninstalled under Wine left, two or more.
+    Leftovers(Vec<reprisefs::wine::Leftover>),
 }
 
 /// Documents to open in an AppImage, which go into the recent files with `recent` once it runs.

@@ -770,6 +770,13 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
                 crate::dialog::Pin::Button("tool.desktop".into()),
             ),
         ),
+        (
+            "ask_remove_uninstalled",
+            Dialog::ask_remove_uninstalled(
+                "Tool",
+                crate::dialog::Pin::Button("tool.desktop".into()),
+            ),
+        ),
         ("file_gone", Dialog::file_gone(&tool)),
         (
             "ask_launcher",
@@ -1294,6 +1301,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_mount",
         "ask_remove_from_start",
         "ask_remove_pin",
+        "ask_remove_uninstalled",
         "file_gone",
         "ask_launcher",
         "ask_undo_erase",

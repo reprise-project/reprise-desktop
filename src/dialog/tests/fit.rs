@@ -584,6 +584,17 @@ fn bar_dialogs() -> Vec<Dialog> {
             &reprisefs::apps::Gone::File("/d/a|b.AppImage".into()),
             crate::dialog::Pin::Icon("/d/a|b.desktop".into()),
         ),
+        Dialog::ask_remove_uninstalled("a|b", crate::dialog::Pin::Button("a|b.desktop".into())),
+        Dialog::ask_remove_uninstalled(
+            "a|b",
+            crate::dialog::Pin::Leftovers(vec![
+                reprisefs::wine::Leftover {
+                    name: "a|b".into(),
+                    file: "/d/a|b.desktop".into(),
+                };
+                12
+            ]),
+        ),
         Dialog::confirm_hide(crate::desktop::Place::Computer, "a|b"),
         Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a|b".into()]),
         Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false),

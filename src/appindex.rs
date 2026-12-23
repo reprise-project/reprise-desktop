@@ -154,6 +154,22 @@ impl State {
             .filter(|f| reprisefs::apps::is_users_entry(f))
             .map(|f| f.path.clone())
     }
+
+    /// The entries in the Start menu folder Wine made for the program of entry `id`, it among them,
+    /// with their files ([`reprisefs::wine::program_folder`]).
+    pub(crate) fn wine_entries_beside(
+        &self,
+        id: &reprisefs::apps::DesktopId,
+    ) -> Vec<(reprisefs::apps::AppEntry, PathBuf)> {
+        let folder = |id| (self.app_files.get(id)).and_then(reprisefs::wine::program_folder);
+        let Some(of) = folder(id) else {
+            return Vec::new();
+        };
+        (self.app_index.iter())
+            .filter(|a| folder(&a.id).as_ref() == Some(&of))
+            .filter_map(|a| Some((a.clone(), self.app_file(&a.id)?)))
+            .collect()
+    }
 }
 
 /// What to watch the folders `bins` for: a Wine that brings no entry coming or going

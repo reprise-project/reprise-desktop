@@ -410,12 +410,28 @@ impl State {
     /// Sends the desktop icon at `path`, its box having asked, or the user's own menu entry there to
     /// the Recycle Bin. Without a bin for it, Delete asks again, as the icon would go for good.
     pub(crate) fn recycle_icon(&mut self, path: PathBuf) {
+        self.recycle(vec![path], |_| true);
+    }
+
+    /// [`State::recycle_icon`] on the Start menu entries `left`, but for one whose program is back
+    /// since the box asked.
+    pub(crate) fn recycle_leftovers(&mut self, left: Vec<reprisefs::wine::Leftover>) {
+        let files = left.into_iter().map(|l| l.file).collect();
+        self.recycle(files, reprisefs::wine::is_left);
+    }
+
+    /// Sends those of `files` that `still` holds for, asked off the loop, to the Recycle Bin.
+    fn recycle(&mut self, mut files: Vec<PathBuf>, still: fn(&Path) -> bool) {
         self.spawn_job(move || {
-            let done = reprisefs::trash::trash(&path, None);
+            files.retain(|f| {
+                still(f)
+                    && reprisefs::trash::trash(f, None)
+                        .inspect_err(|e| log::warn!("{}: {e}", f.display()))
+                        .is_err()
+            });
             Box::new(move |state: &mut State| {
-                if let Err(e) = done {
-                    log::warn!("{}: {e}", path.display());
-                    state.trash_files(vec![path]);
+                if !files.is_empty() {
+                    state.trash_files(files);
                 }
             })
         });
