@@ -53,21 +53,25 @@ impl State {
     }
 
     /// Notes focused `w` leaving ([`mapfocus::Handover`]), once `focus_order` has dropped it: the
-    /// keyboard goes where [`State::focus_top`] puts it.
+    /// keyboard goes where [`State::focus_top`] puts it. An override-redirect window hands nothing
+    /// on: it may take the keyboard as it maps, unasked.
     pub(crate) fn note_handover(&mut self, w: WindowId) {
+        if self.win(w).is_none_or(|x| x.override_redirect) {
+            return;
+        }
         let heir = match self.dialogs.active || crate::layer::holds_keyboard(self) {
             true => None,
             false => (self.focus_order.iter().rev().copied()).find(|&p| self.falls_to(p)),
         };
-        let turns = self.turns.count();
-        self.focus_handover =
-            (self.win(w).and_then(|x| x.wl_client())).map(|c| mapfocus::Handover {
-                client: client_key(&c),
-                heir,
-                turns,
-                at: std::time::Instant::now(),
-                within: mapfocus::HANDOVER,
-            });
+        let x11 = self.win(w).is_some_and(|x| x.x11().is_some());
+        self.focus_handover = self.program_key(w).map(|client| mapfocus::Handover {
+            client,
+            heir,
+            turns: self.turns.count(),
+            inputs: x11.then(|| self.turns.inputs()),
+            at: std::time::Instant::now(),
+            within: mapfocus::HANDOVER,
+        });
     }
 
     /// `client` took a drop of a drag begun in window `from.0` by a press on `from.1`: its next
@@ -83,6 +87,7 @@ impl State {
             client: client_key(client),
             heir: self.focused,
             turns: self.turns.count(),
+            inputs: None,
             at: std::time::Instant::now(),
             within: crate::activation::PICK_GRACE,
         });
@@ -91,7 +96,7 @@ impl State {
     /// Notes `w` asked to close from outside it ([`mapfocus::CLOSE_ANSWER`]): its program's answer
     /// may take the keyboard from the focused window, and brings `w` up ([`State::reveal_owners`]).
     pub(crate) fn note_close_asked(&mut self, w: WindowId) {
-        let Some(client) = self.answer_key(w) else {
+        let Some(client) = self.program_key(w) else {
             return;
         };
         let now = std::time::Instant::now();
@@ -99,6 +104,7 @@ impl State {
             client,
             heir: self.focused,
             turns: self.turns.count(),
+            inputs: None,
             at: now,
             within: mapfocus::CLOSE_ANSWER,
         };
@@ -116,13 +122,13 @@ impl State {
         let Some(since) = self.win_mut(w).and_then(|x| x.answered_close.take()) else {
             return;
         };
-        let Some(client) = self.answer_key(w) else {
+        let Some(client) = self.program_key(w) else {
             return;
         };
         let now = std::time::Instant::now();
         let ids: Vec<WindowId> = self.windows.iter().map(|x| x.id).collect();
         for x in ids {
-            if x == w || self.answer_key(x) != Some(client) {
+            if x == w || self.program_key(x) != Some(client) {
                 continue;
             }
             if let Some(mark) = self.win_mut(x).and_then(|x| x.close_asked.as_mut())
@@ -147,7 +153,7 @@ impl State {
         let now = std::time::Instant::now();
         let boxes: Vec<(usize, std::time::Instant)> = (self.windows.iter())
             .filter(|x| x.id != w && x.mapped)
-            .filter_map(|x| Some((self.answer_key(x.id)?, x.answered_close?)))
+            .filter_map(|x| Some((self.program_key(x.id)?, x.answered_close?)))
             .collect();
         (self.owner_chain(w).into_iter())
             .filter_map(|p| self.win(p)?.close_asked)
@@ -172,7 +178,6 @@ impl State {
     /// and has moved or been used since the close; that tab's button asks for attention instead.
     pub(crate) fn reveal_owners(&mut self, w: WindowId) {
         let now = std::time::Instant::now();
-        let turns = self.turns.count();
         for p in self.owner_chain(w) {
             if !self.tabs.groups.is_hidden(p) {
                 continue;
@@ -180,7 +185,7 @@ impl State {
             let held = (self.focused.map(|f| self.home(f)))
                 .is_some_and(|f| self.tabs.groups.members_of(p).contains(&f));
             let handed = (self.win(p).and_then(|x| x.close_asked))
-                .is_some_and(|a| a.hands_to(Some(a.client), self.focused, turns, now));
+                .is_some_and(|a| a.hands_to(Some(a.client), self.focused, &self.turns, now));
             if held && !handed {
                 self.ask_attention(p);
                 return;
@@ -190,9 +195,10 @@ impl State {
         self.restore_owners(w);
     }
 
-    /// The program a close answer is matched by: `w`'s Wayland client, or for an X11 window,
-    /// whose client is Xwayland's and shared, its process (X-Resource), as in `serves_focus`.
-    fn answer_key(&self, w: WindowId) -> Option<usize> {
+    /// The program a handover ([`mapfocus::Handover`]) is matched by: `w`'s Wayland client, or for
+    /// an X11 window, whose client is Xwayland's and shared, its process (X-Resource), as in
+    /// `serves_focus`.
+    fn program_key(&self, w: WindowId) -> Option<usize> {
         let win = self.win(w)?;
         match win.wl_client() {
             Some(c) => Some(client_key(&c)),
@@ -501,9 +507,9 @@ impl State {
         let new_pid = pid(self, w);
         let typing = self.dialogs.active || self.bar_shared.keys.is_some();
         let reprise = typing || self.desktop_holds();
-        let (key, now) = (client(self, w), std::time::Instant::now());
-        let turns = self.turns.count();
-        let hands = |h: &mapfocus::Handover| !reprise && h.hands_to(key, self.focused, turns, now);
+        let (key, now) = (self.program_key(w), std::time::Instant::now());
+        let hands_to = |h: &mapfocus::Handover| h.hands_to(key, self.focused, &self.turns, now);
+        let hands = |h: &mapfocus::Handover| !reprise && hands_to(h);
         let left = self.focus_handover.as_ref().is_some_and(hands);
         // The desktop's hold does not block it (`typing`, not `reprise`). A sticky note, not a
         // box of one, still needs a token.
@@ -511,27 +517,22 @@ impl State {
             .filter(|x| !x.is_note() || x.parent_handle().is_some())
             .and_then(|x| x.wl_client())
             .is_some_and(|c| self.last_press.drop_taken_by(&c.id()));
-        let dropped = taken
-            && (self.drop_handover.as_ref())
-                .is_some_and(|h| !typing && h.hands_to(key, self.focused, turns, now));
-        let answer_key = self.answer_key(w);
-        let answers =
-            |h: &mapfocus::Handover| !reprise && h.hands_to(answer_key, self.focused, turns, now);
-        let answer = self.close_answers.iter().any(answers);
+        let dropped = taken && !typing && self.drop_handover.as_ref().is_some_and(hands_to);
+        let answer = self.close_answers.iter().any(hands);
         if left {
             self.focus_handover = None;
         }
         if dropped {
             self.drop_handover = None;
         }
-        (self.close_answers)
-            .retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == answer_key));
+        (self.close_answers).retain(|h| !h.lapsed(now) && !(answer && Some(h.client) == key));
         if answer {
             self.close_answered = Some(w);
         }
         let handed = left || answer || dropped;
         let (lineage, session) = new_pid.map(mapfocus::lineage).unwrap_or_default();
         let startup = self.win(w).and_then(|x| x.x11_startup.clone());
+        let turns = self.turns.count();
         let launch = mapfocus::take_recorded_launch(&lineage, session, startup.as_deref(), turns);
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
@@ -1304,6 +1305,128 @@ mod tests {
             Some(editor.id),
             "another program's box maps behind"
         );
+    }
+
+    /// The user clicks in a box of `x`'s program and it closes, the keyboard back on `heir`.
+    /// `pid` is the box's process, when not the one its next window has. Its class is its own, so
+    /// that window is not the box made again ([`mapfocus::Departure`]).
+    fn click_x11_box_away(
+        h: &mut crate::harness::Harness,
+        x: &crate::harness::x11::X11Client,
+        heir: WindowId,
+        pid: Option<i32>,
+    ) {
+        let first = h.map_x11(x, "language", 200, 100);
+        h.state.focus_window(first);
+        click_middle(h, first);
+        if pid.is_some() {
+            h.state.win_mut(first).expect("the box").x11_pid = pid;
+        }
+        h.hide_x11(x, first);
+        assert_eq!(h.state.focused, Some(heir), "the keyboard falls");
+    }
+
+    fn click_middle(h: &mut crate::harness::Harness, w: WindowId) {
+        let v = h.state.win(w).expect("the window");
+        let c = v.geom.client;
+        let (x, y) = (v.x + c.x + c.width / 2, v.y + c.y + c.height / 2);
+        h.click(f64::from(x), f64::from(y));
+        assert_eq!(h.state.focused, Some(w), "the click lands on the window");
+    }
+
+    /// A desk with an X11 client and a window of another program, X11 or Wayland, that has the
+    /// keyboard.
+    fn beside_x11(
+        x11_heir: bool,
+    ) -> Option<(
+        crate::harness::Harness,
+        crate::harness::x11::X11Client,
+        crate::harness::TestClient,
+        WindowId,
+    )> {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let x = h.connect_x11()?;
+        let mut term = h.connect_as(TERMINAL);
+        let mut heir = h.map_toplevel(&mut term, "foot", 400, 300).id;
+        if x11_heir {
+            heir = h.map_x11(&x, "editor", 400, 300);
+            h.state.win_mut(heir).expect("the editor").x11_pid = Some(OTHER);
+            h.state.focus_window(heir);
+        }
+        Some((h, x, term, heir))
+    }
+
+    #[test]
+    fn the_next_window_of_an_x11_program_takes_the_place_of_its_closed_one() {
+        for x11_heir in [false, true] {
+            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
+                return;
+            };
+            click_x11_box_away(&mut h, &x, heir, None);
+            let next = h.map_x11(&x, "setup.exe", 500, 360);
+            assert_eq!(h.state.focused, Some(next), "over an X11 one: {x11_heir}");
+            h.state.focus_window(heir);
+            h.map_x11(&x, "setup.exe", 200, 100);
+            assert_eq!(h.state.focused, Some(heir), "only the first one");
+        }
+    }
+
+    #[test]
+    fn a_closed_override_redirect_window_hands_the_keyboard_to_no_next_one() {
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let splash = h.map_x11_override(&x, 200, 100, None);
+        h.state.focus_window(splash);
+        h.hide_x11(&x, splash);
+        assert_eq!(h.state.focused, Some(heir), "the keyboard falls");
+        h.map_x11(&x, "setup.exe", 300, 200);
+        assert_eq!(h.state.focused, Some(heir));
+    }
+
+    #[test]
+    fn an_x11_programs_next_window_maps_behind_late_after_input_or_for_another_program() {
+        const KEY_A: u32 = 30;
+        type Between = fn(&mut crate::harness::Harness, WindowId);
+        let cases: [(&str, Option<i32>, Between); 5] = [
+            ("another program's box closed", Some(JOB), |_, _| {}),
+            ("a key into the heir", None, |h, _| {
+                h.key(KEY_A, true);
+                h.key(KEY_A, false);
+            }),
+            ("a click into the heir", None, click_middle),
+            ("input to Reprise", None, |h, _| h.state.input_to_reprise()),
+            ("a moment late", None, |h, _| {
+                let handover = h.state.focus_handover.as_mut().expect("a handover");
+                handover.at -= mapfocus::HANDOVER;
+            }),
+        ];
+        for x11_heir in [false, true] {
+            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
+                return;
+            };
+            for (why, pid, between) in cases {
+                click_x11_box_away(&mut h, &x, heir, pid);
+                between(&mut h, heir);
+                let next = h.map_x11(&x, "setup.exe", 300, 200);
+                assert_eq!(
+                    h.state.focused,
+                    Some(heir),
+                    "{why}, over an X11 one: {x11_heir}"
+                );
+                h.hide_x11(&x, next);
+            }
+            let first = h.map_x11(&x, "splash", 200, 100);
+            assert_eq!(h.state.focused, Some(heir), "it opens behind");
+            h.hide_x11(&x, first);
+            h.map_x11(&x, "setup.exe", 300, 200);
+            assert_eq!(
+                h.state.focused,
+                Some(heir),
+                "the one that closed had no keyboard"
+            );
+        }
     }
 
     #[test]
