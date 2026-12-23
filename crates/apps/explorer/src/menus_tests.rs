@@ -696,6 +696,11 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Expand", true, Command::ToggleNode),
         ("Open", true, Command::OpenNode),
         ("Open in New Tab", true, Command::Node(Verb::OpenInNewTab)),
+        (
+            "Open in New Window",
+            true,
+            Command::Node(Verb::OpenInNewWindow),
+        ),
         ("Pin to Places", true, Command::NodePin(true)),
         ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
         ("Sharing and Security...", false, Command::Nothing),
@@ -743,11 +748,13 @@ fn a_folders_menu_explores_and_a_files_opens_with() {
     let m = item_menu(&s, ItemKind::Folder, &[], &[]);
     assert_eq!(label(m.items(), 1), "Open in New Tab");
     assert_eq!(m.command(&[1]), Command::OpenInNewTab);
-    assert_eq!(label(m.items(), 2), "Explore");
-    assert_eq!(m.command(&[2]), Command::Explore);
-    assert_eq!(label(m.items(), 4), "Disk Usage");
-    assert_eq!(m.command(&[4]), Command::DiskUsage);
-    assert_eq!(label(m.items(), 6), "Sharing and Security...");
+    assert_eq!(label(m.items(), 2), "Open in New Window");
+    assert_eq!(m.command(&[2]), Command::OpenInNewWindow);
+    assert_eq!(label(m.items(), 3), "Explore");
+    assert_eq!(m.command(&[3]), Command::Explore);
+    assert_eq!(label(m.items(), 5), "Disk Usage");
+    assert_eq!(m.command(&[5]), Command::DiskUsage);
+    assert_eq!(label(m.items(), 7), "Sharing and Security...");
     let m = item_menu(&s, ItemKind::File, &[("Notepad".into(), None)], &[]);
     assert_eq!(label(m.items(), 1), "Open With");
     assert!(enabled(m.items(), 1));
@@ -1240,8 +1247,8 @@ fn only_a_removable_drives_menu_has_eject() {
     ));
     assert!(matches!(rows[at - 1], MenuItem::Separator));
     assert!(matches!(rows[at + 1], MenuItem::Separator));
-    assert_eq!(label(rows, 3), "Disk Usage", "on a drive too");
-    assert_eq!(label(rows, 5), "Sharing and Security...");
+    assert_eq!(label(rows, 4), "Disk Usage", "on a drive too");
+    assert_eq!(label(rows, 6), "Sharing and Security...");
     assert_eq!(label(rows, at + 3), "Copy", "Cut then Copy follow Eject");
 }
 
@@ -1446,10 +1453,10 @@ fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
     let s = MenuState::default();
     let folder = item_menu(&s, ItemKind::Folder, &[], &[]);
     assert_eq!(
-        rows(&folder)[3],
+        rows(&folder)[4],
         ("Open in Terminal".into(), Command::OpenTerminal)
     );
-    assert!(enabled(folder.items(), 3));
+    assert!(enabled(folder.items(), 4));
     let back = background_menu(&s);
     assert_eq!(
         rows(&back)[4],
@@ -1492,14 +1499,14 @@ fn a_lone_folders_menu_pins_or_unpins_it() {
         ..MenuState::default()
     };
     let m = item_menu(&pinned(Some(false)), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 4), "Pin to Places");
-    assert_eq!(m.command(&[4]), Command::Pin(true));
+    assert_eq!(label(m.items(), 5), "Pin to Places");
+    assert_eq!(m.command(&[5]), Command::Pin(true));
     let m = item_menu(&pinned(Some(true)), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 4), "Unpin from Places");
-    assert_eq!(m.command(&[4]), Command::Pin(false));
-    assert_eq!(label(m.items(), 5), "Disk Usage", "under the pin row");
+    assert_eq!(label(m.items(), 5), "Unpin from Places");
+    assert_eq!(m.command(&[5]), Command::Pin(false));
+    assert_eq!(label(m.items(), 6), "Disk Usage", "under the pin row");
     let m = item_menu(&pinned(None), ItemKind::Folder, &[], &[]);
-    assert_eq!(label(m.items(), 4), "Disk Usage", "no pin row");
+    assert_eq!(label(m.items(), 5), "Disk Usage", "no pin row");
 }
 
 #[test]
@@ -1553,13 +1560,20 @@ fn a_shell_rows_menu_opens_it_and_has_properties_where_its_place_has_a_sheet() {
         let labels: Vec<&str> = (0..rows.len()).map(|i| label(rows, i)).collect();
         assert_eq!(
             labels,
-            ["Open", "Open in New Tab", "Explore", "", "Properties"],
+            [
+                "Open",
+                "Open in New Tab",
+                "Open in New Window",
+                "Explore",
+                "",
+                "Properties"
+            ],
             "{place:?}"
         );
         assert!(matches!(rows[0], MenuItem::Entry { bold: true, .. }));
-        assert_eq!(enabled(rows, 4), sheet, "{place:?}'s Properties");
+        assert_eq!(enabled(rows, 5), sheet, "{place:?}'s Properties");
         assert_eq!(m.command(&[0]), Command::Open);
-        assert_eq!(m.command(&[4]), Command::Properties);
+        assert_eq!(m.command(&[5]), Command::Properties);
     }
 }
 

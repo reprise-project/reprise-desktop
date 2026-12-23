@@ -5,11 +5,11 @@
 //! cameras mount and unmount through gvfs. The calls can wait on a polkit
 //! prompt or the device, so they run as jobs and finish at a wake.
 
-use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::place::{self, Place};
 use crate::shares::Asking;
 use crate::zipkey::Unlocks;
+use crate::{Explorer, Follow};
 use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
@@ -126,7 +126,7 @@ impl Explorer {
     }
 
     /// The phone or camera behind Computer's row `it`, with its mount.
-    fn row_device(&self, it: &Item) -> Option<Device> {
+    pub(crate) fn row_device(&self, it: &Item) -> Option<Device> {
         let joined = portable::with_mounts(&self.portable, &self.shares.shares);
         place::row_device(&joined, it).cloned()
     }
@@ -416,7 +416,14 @@ impl Explorer {
         };
         let (path, exec) = (it.path.clone(), it.exec);
         let how = reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts);
-        self.open_file(&path, exec, repriseconf::current().script_open, how, ctx)
+        self.open_file(
+            &path,
+            exec,
+            repriseconf::current().script_open,
+            how,
+            Follow::Here,
+            ctx,
+        )
     }
 
     /// Eject: safely remove the drive under the single selected row, or unmount and detach the

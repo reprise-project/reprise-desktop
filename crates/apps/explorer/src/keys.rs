@@ -460,6 +460,10 @@ impl Explorer {
                 self.sv.selection.click(i, Mods::default());
                 self.refresh_chrome(ctx);
             }
+            let several = self.sv.selection.len() > 1;
+            if several && std::mem::replace(&mut self.enter_held, true) {
+                return Reply::none();
+            }
             return self.open_selected(ctx);
         }
         // In the middle of a typed name a Space goes on with it when an entry has it there.

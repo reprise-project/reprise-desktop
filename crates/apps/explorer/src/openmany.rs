@@ -1,0 +1,242 @@
+//! Open, Open in New Tab and Open in New Window over several picked items.
+
+use crate::place::{self, Place};
+use crate::shares::Asking;
+use crate::{Explorer, Follow};
+use repriseapp::{Ctx, Reply};
+use reprisefs::listing::Item;
+use reprisefs::program::Confirm;
+use reprisekit::tr;
+
+/// The most items opened at once without a question.
+const UNASKED: usize = 10;
+
+impl Explorer {
+    /// Opens every picked item as [`Explorer::open_items`] does, after a question when they are
+    /// more than [`UNASKED`]; `only_folders` leaves the files out.
+    pub(crate) fn open_picked(&mut self, to: Follow, only_folders: bool, ctx: &mut Ctx) -> Reply {
+        // A server connects in this tab, so several have nowhere to go.
+        if matches!(self.place, Place::Network(_)) {
+            return Reply::none();
+        }
+        let picked = self.sv.selection.set.iter();
+        let items: Vec<Item> = (picked.filter_map(|&i| self.items.get(i)))
+            .filter(|it| it.is_dir || !only_folders)
+            .cloned()
+            .collect();
+        let opens = items.iter().filter(|it| !self.waits_for_mount(it)).count();
+        if opens <= UNASKED {
+            return self.open_items(items, to, ctx);
+        }
+        let text = tr!("open-many", count = opens);
+        let about = Asking::OpenMany(items, to);
+        self.ask_yes_no(tr!("open-many-title"), text, about, ctx)
+    }
+
+    /// Opens `items`: a file as a double click does, a folder `to` a tab or window of its own and an
+    /// archive that opens as one in a tab. This tab stays where it is, as the paths of a compressed
+    /// folder's items name them only from there. A box names the drives left out.
+    pub(crate) fn open_items(&mut self, items: Vec<Item>, to: Follow, ctx: &mut Ctx) -> Reply {
+        let open = repriseconf::current().script_open;
+        let how = Confirm::on_open(repriseconf::current().confirm_scripts);
+        self.app_index.ready();
+        let mut reply = Reply::none();
+        let (unmounted, items): (Vec<Item>, Vec<Item>) =
+            items.into_iter().partition(|it| self.waits_for_mount(it));
+        for mut it in items {
+            let opened = if self.opens_as_archive(&it) {
+                self.open_in_new_tab(Place::Archive(it.path, Default::default()), ctx)
+            } else if it.is_dir {
+                self.resolve_link(&mut it, ctx);
+                let in_archive = self.place.archive_entry(&it.path).is_some();
+                self.open_beside(&it, if in_archive { Follow::NewTab } else { to }, ctx)
+            } else {
+                self.open_item(it, open, how, Follow::NewTab, ctx)
+            };
+            reply = reply.and(opened);
+        }
+        let Some(first) = unmounted.first() else {
+            return reply;
+        };
+        let text = tr!(
+            "open-many-unmounted",
+            count = unmounted.len(),
+            name = first.label()
+        );
+        reply.and(self.message_box(&tr!("open-many-title"), text, ctx))
+    }
+
+    /// Opens folder item `it` `to` a tab or window: a Desktop row with no folder, such as Computer,
+    /// gets its window too.
+    pub(crate) fn open_beside(&mut self, it: &Item, to: Follow, ctx: &mut Ctx) -> Reply {
+        match Place::of_row(&it.path) {
+            Some(place) if matches!(to, Follow::OwnWindow | Follow::NewWindow) => {
+                self.window_on(&place)
+            }
+            _ => self.open_folder(it, to, ctx),
+        }
+    }
+
+    /// Whether `it` is a drive or phone to mount first, which then opens in this tab.
+    fn waits_for_mount(&self, it: &Item) -> bool {
+        self.place == Place::Computer
+            && (place::unmounted_volume(&self.volumes, it).is_some()
+                || self.row_device(it).is_some_and(|d| d.mount.is_none()))
+    }
+
+    fn opens_as_archive(&self, it: &Item) -> bool {
+        !it.is_dir
+            && it.shortcut.is_none()
+            && self.place.archive_entry(&it.path).is_none()
+            && (self.globs.mime_of_name(&it.name))
+                .is_some_and(|m| reprisefs::archive::opens_as_folder(&m, &self.app_index))
+    }
+
+    /// Puts what the link `it` names in its place, as only one link is followed at a time
+    /// ([`Explorer::take_followed`]); a target slow to answer opens by the link's own path.
+    fn resolve_link(&self, it: &mut Item, ctx: &Ctx) {
+        if !std::mem::take(&mut it.is_link) {
+            return;
+        }
+        let link = it.path.clone();
+        if let Ok(Ok(target)) = self.read_job(ctx, move || std::fs::canonicalize(link)) {
+            it.path = target;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::Command;
+    use crate::tests::{test_ctx, test_explorer};
+    use std::sync::Arc;
+
+    /// A window on a folder of `folders` folders, a text file and an archive, all picked.
+    fn picked(folders: usize) -> (tempfile::TempDir, Ctx, Explorer) {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for i in 0..folders {
+            std::fs::create_dir(dir.path().join(format!("folder {i}"))).expect("mkdir");
+        }
+        std::fs::write(dir.path().join("notes.txt"), "x").expect("write");
+        std::fs::write(dir.path().join("pack.zip"), "x").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+            "50:text/plain:*.txt\n50:application/zip:*.zip\n",
+        ]));
+        ex.sv.selection.set = (0..folders + 2).collect();
+        (dir, ctx, ex)
+    }
+
+    fn tab_places(ex: &Explorer) -> Vec<Place> {
+        let behind = ex.tabs.list.iter().skip(1);
+        behind.map(|t| t.place.clone()).collect()
+    }
+
+    #[test]
+    fn open_opens_every_picked_folder_and_archive_in_a_tab_of_its_own() {
+        let (dir, mut ctx, mut ex) = picked(2);
+        std::os::unix::fs::symlink(dir.path().join("folder 1"), dir.path().join("link"))
+            .expect("link");
+        ex.run(Command::Refresh, &mut ctx);
+        ex.sv.selection.set = (0..ex.items.len())
+            .filter(|&i| ex.items[i].name != "notes.txt")
+            .collect();
+        ex.folders.new_window = false;
+        ex.open_selected(&mut ctx);
+        let at = |name: &str| dir.path().join(name);
+        let folder = |name: &str| Place::Folder(at(name));
+        let want = [
+            folder("folder 0"),
+            folder("folder 1"),
+            folder("folder 1"),
+            Place::Archive(at("pack.zip"), Default::default()),
+        ];
+        assert_eq!(tab_places(&ex), want, "the link opens what it names");
+        assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+    }
+
+    #[test]
+    fn open_in_new_window_leaves_the_picked_files_out() {
+        let (dir, mut ctx, mut ex) = picked(2);
+        let reply = ex.run(Command::OpenInNewWindow, &mut ctx);
+        let window = |name: &str| {
+            let folder = dir.path().join(name).into_os_string();
+            vec!["reprise-explorer".into(), "--new-window".into(), folder]
+        };
+        assert_eq!(reply.spawn, [window("folder 0"), window("folder 1")]);
+        assert_eq!(tab_places(&ex), []);
+    }
+
+    #[test]
+    fn open_in_new_window_in_the_tree_opens_one_more_of_the_folder_on_view() {
+        let (dir, mut ctx, mut ex) = picked(1);
+        let here = Place::Folder(dir.path().to_path_buf());
+        ex.folders.show_hidden = true;
+        ex.build_tree(&mut ctx);
+        ex.tree_follow(&here, &mut ctx);
+        ex.node_menu(&mut ctx);
+        let row = Command::Node(reprisefs::itemmenu::Verb::OpenInNewWindow);
+        let new = ex.run(row, &mut ctx).spawn;
+        let folder = dir.path().as_os_str();
+        assert_eq!(new[0][1..], ["--new-window".as_ref(), folder]);
+        let own = ex.followed(here, Follow::OwnWindow, &mut ctx).spawn;
+        assert_eq!(own[0][1..], [folder], "a window on it comes forward");
+    }
+
+    #[test]
+    fn open_takes_several_items_when_scripts_run_unasked_and_a_run_row_none() {
+        let (_dir, mut ctx, mut ex) = picked(2);
+        ex.folders.new_window = false;
+        ex.sv.selection.set = (0..2).collect();
+        let open = repriseconf::current().script_open;
+        ex.open_selected_as(open, &mut ctx);
+        assert_eq!(tab_places(&ex), []);
+        ex.open_selection(open, Confirm::on_open(false), &mut ctx);
+        assert_eq!(tab_places(&ex).len(), 2);
+    }
+
+    #[test]
+    fn explore_over_several_folders_leaves_this_tab_where_it_is() {
+        let (dir, mut ctx, mut ex) = picked(2);
+        ex.folders.new_window = false;
+        ex.run(Command::Explore, &mut ctx);
+        let folder = |name: &str| Place::Folder(dir.path().join(name));
+        assert_eq!(tab_places(&ex), [folder("folder 0"), folder("folder 1")]);
+        assert_eq!(ex.place, Place::Folder(dir.path().to_path_buf()));
+    }
+
+    #[test]
+    fn a_held_enter_opens_several_items_once() {
+        use reprisekit::textedit::keysym;
+        let (_dir, mut ctx, mut ex) = picked(2);
+        ex.folders.new_window = false;
+        ex.sv.selection.set = (0..2).collect();
+        let enter = || repriseapp::KeyInput {
+            sym: keysym::RETURN,
+            utf8: None,
+            mods: Default::default(),
+            edit: None,
+        };
+        let mut send = |ev| ex.event(repriseapp::MAIN, ev, &mut ctx);
+        send(repriseapp::Event::Key(enter()));
+        send(repriseapp::Event::Key(enter()));
+        send(repriseapp::Event::KeyUp(enter()));
+        assert_eq!(tab_places(&ex).len(), 2, "the repeat opens nothing");
+        ex.event(repriseapp::MAIN, repriseapp::Event::Key(enter()), &mut ctx);
+        assert_eq!(tab_places(&ex).len(), 4, "a new press opens them again");
+    }
+
+    #[test]
+    fn more_than_ten_items_open_only_after_a_yes() {
+        let (_dir, mut ctx, mut ex) = picked(UNASKED + 1);
+        ex.run(Command::OpenInNewTab, &mut ctx);
+        assert_eq!(tab_places(&ex), []);
+        ex.question_answered(None, &mut ctx);
+        assert_eq!(tab_places(&ex), []);
+        ex.run(Command::OpenInNewTab, &mut ctx);
+        ex.question_answered(Some(0), &mut ctx);
+        assert_eq!(tab_places(&ex).len(), UNASKED + 1);
+    }
+}

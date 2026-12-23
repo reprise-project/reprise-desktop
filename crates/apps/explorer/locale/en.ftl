@@ -183,6 +183,7 @@ menu-item-delete = &Delete
 menu-item-rename = Rena&me
 menu-shell-row-open = &Open
 menu-shell-row-open-in-new-tab = Open in New Ta&b
+menu-shell-row-open-in-new-window = Open in New &Window
 menu-shell-row-explore = E&xplore
 menu-shell-row-properties = P&roperties
 menu-bin-item-restore = R&estore
@@ -359,6 +360,19 @@ rename-replan-name-in-use = name in use
 rename-replan-no-date = no date
 rename-batch-rename-answered-rename = Rename
 rename-batch-renamed-rename = Rename
+
+## Open over many items
+open-many-title = Open
+# $count is more than ten.
+open-many = This opens { NUMBER($count, useGrouping: "false") } items at once, each in a program, tab or window of its own.
+
+    Do you want to open them all?
+# Drives among the items, which only mount when opened alone. $name is the one there is.
+open-many-unmounted =
+    { $count ->
+        [one] { $name } is not mounted, so it was not opened. Open it alone to mount it.
+       *[other] { NUMBER($count, useGrouping: "false") } drives are not mounted, so they were not opened. Open each alone to mount it.
+    }
 
 ## browse
 browse-rename-error-title-error-renaming-file-or-folder = Error Renaming File or Folder

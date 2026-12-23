@@ -653,6 +653,30 @@ fn select_all_on_an_unmounted_drives_node_selects_in_the_view_by_key_and_by_menu
     }
 }
 
+#[test]
+fn a_drive_not_mounted_among_several_picked_is_named_as_left_out() {
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.volumes_changed(unmounted_cd(), &mut ctx);
+    ex.folders.new_window = false;
+    let cd = ex.index_of(Path::new("/dev/sr0")).expect("the CD's row");
+    let home = (ex.items.iter())
+        .position(|it| Place::from_path(&it.path) == Place::Home)
+        .expect("Home's row");
+    ex.sv.selection.set = [home, cd].into();
+    ex.open_selected(&mut ctx);
+    let tabs: Vec<_> = ex.tabs.list.iter().skip(1).map(|t| &t.place).collect();
+    assert_eq!(tabs, [&Place::Home]);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box is up");
+    };
+    let want = format!(
+        "{} is not mounted, so it was not opened.",
+        ex.items[cd].label()
+    );
+    assert!(text.to_string().starts_with(&want), "{text}");
+}
+
 /// Enter in the tree opens the selected node.
 #[test]
 fn enter_in_the_tree_opens_the_selected_node() {

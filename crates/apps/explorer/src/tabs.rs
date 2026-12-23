@@ -338,9 +338,13 @@ impl Explorer {
     /// File > New Window and Ctrl+N: the place shown in another window; a compressed folder
     /// opens there at its top, and a server's shares by connecting to the server.
     pub(crate) fn new_window(&self) -> Reply {
-        let place: Vec<OsString> = match (&self.place, self.place.path()) {
+        self.window_on(&self.place)
+    }
+
+    pub(crate) fn window_on(&self, place: &Place) -> Reply {
+        let place: Vec<OsString> = match (place, place.path()) {
             (Place::Archive(file, _), _) => vec!["--archive".into(), file.into()],
-            (Place::Network(uri), _) if self.place != Place::network() => vec![uri.into()],
+            (Place::Network(uri), _) if *place != Place::network() => vec![uri.into()],
             (_, Some(dir)) => vec![dir.into()],
             (p, None) => reopen_arg(p).into_iter().map(OsString::from).collect(),
         };

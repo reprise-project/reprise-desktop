@@ -3,7 +3,7 @@ use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::menus;
 use crate::place::Place;
 use crate::window::Popup;
-use crate::{Explorer, LIST_WAIT, TREE_WAIT};
+use crate::{Explorer, Follow, LIST_WAIT, TREE_WAIT};
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
@@ -607,6 +607,7 @@ impl Explorer {
         };
         match verb {
             Verb::OpenInNewTab => self.open_in_new_tab(Place::Folder(dir), ctx),
+            Verb::OpenInNewWindow => self.followed(Place::Folder(dir), Follow::NewWindow, ctx),
             Verb::DiskUsage => crate::commands::disk_usage(dir),
             Verb::Compress => self.zip_paths(vec![dir], ctx),
             Verb::Paste => {
