@@ -71,6 +71,8 @@ encoding-label = &Encoding:
 # Open's first Encoding row: the file's BOM, else whether it is valid UTF-8, else the system's
 # language picks the encoding.
 encoding-auto = Auto-Detect
+# The heading over the encodings the status bar's encoding opens: a pick reads the file again.
+read-again-heading = Read the file again as
 # An encoding's name in the Encoding rows, the status bar and sentences; $encoding is utf-8,
 # utf-8-bom, utf-16-le, utf-16-be, utf-16 (either byte order), cp1252, cp1250 or iso-8859-2.
 encoding-name =

@@ -2,7 +2,7 @@
 //! like an Edit menu. A host opens [`tree`] as a [`PopupMenu`] and maps the chosen path back
 //! through [`command`], or holds a whole open [`Menu`] and runs a pick as its [`shortcut`].
 
-use super::hosted::Chain;
+use super::hosted::{Anchor, Chain};
 use super::menu::{MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
 use crate::access::Tree;
 use crate::raster::{Canvas, Rect};
@@ -149,8 +149,8 @@ pub fn shortcut(cmd: Command) -> (u32, bool) {
 pub struct Menu {
     tree: MenuTree,
     chain: PopupMenu,
-    /// Rows the host added under the edit ones ([`Menu::open_with`]).
-    extra: usize,
+    /// The index of the host's first row ([`Menu::open_with`], [`Menu::of_rows`]).
+    first_extra: Option<usize>,
 }
 
 /// What a key, press or pick did to an open [`Menu`].
@@ -162,7 +162,8 @@ pub enum Step {
     Close,
     /// It closed on this pick.
     Run(Command),
-    /// It closed on the host's row `i` of [`Menu::open_with`]'s `extra`.
+    /// It closed on the host's row `i`: of [`Menu::open_with`]'s `extra`, or of
+    /// [`Menu::of_rows`].
     Extra(usize),
 }
 
@@ -180,18 +181,31 @@ impl Menu {
         cx: &MenuCtx,
         by_keyboard: bool,
     ) -> Menu {
-        let n = extra.len();
         let mut rows = items(live);
-        if n > 0 {
+        let first_extra = (!extra.is_empty()).then(|| {
             rows.push(MenuItem::Separator);
-            rows.extend(extra);
-        }
+            rows.len()
+        });
+        rows.extend(extra);
         let tree = MenuTree::flat(rows);
         let chain = PopupMenu::open(&tree, at, cx, by_keyboard);
         Menu {
             tree,
             chain,
-            extra: n,
+            first_extra,
+        }
+    }
+
+    /// A menu of the host's `rows` alone, for a part of its window that opens one on a press:
+    /// under `part`, or over it when there is no room below.
+    pub fn of_rows(rows: Vec<MenuItem>, part: Rect, cx: &MenuCtx) -> Menu {
+        let tree = MenuTree::flat(rows);
+        let mut chain = PopupMenu::open(&tree, (part.x, part.bottom()), cx, false);
+        chain.set_anchor(Anchor::Below(part));
+        Menu {
+            tree,
+            chain,
+            first_extra: Some(0),
         }
     }
 
@@ -255,13 +269,11 @@ impl Chain for Menu {
 
 impl Menu {
     fn step(&self, act: MenuAction) -> Step {
-        let first_extra = ROWS.len() + 1;
-        match act {
-            MenuAction::Chosen(path) => match path[..] {
-                [i] if self.extra > 0 && i >= first_extra => Step::Extra(i - first_extra),
-                _ => command(&path).map_or(Step::Close, Step::Run),
-            },
-            other => step(other),
+        match (act, self.first_extra) {
+            (MenuAction::Chosen(path), Some(first)) if path.first() >= Some(&first) => {
+                Step::Extra(path[0] - first)
+            }
+            (act, _) => step(act),
         }
     }
 }
@@ -374,6 +386,24 @@ mod tests {
         let mut m = Menu::open_with(Live::default(), Vec::new(), (10, 10), &cx, true);
         assert_eq!(m.tree().iter().count(), 9, "no separator without rows");
         assert_eq!(m.key(0, Some("a"), &cx), Step::Run(Command::SelectAll));
+    }
+
+    #[test]
+    fn a_menu_of_the_hosts_rows_opens_off_its_part_and_gives_back_their_index() {
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        let theme = Theme::default();
+        let cx = MenuCtx {
+            text: &text,
+            theme: &theme,
+            px: theme.fonts.size_px,
+            within: Rect::new(0, 0, 800, 600),
+        };
+        let part = Rect::new(20, 30, 100, 18);
+        let rows = vec![MenuItem::heading("Colors"), MenuItem::item("&Undo")];
+        let mut m = Menu::of_rows(rows, part, &cx);
+        assert_eq!((m.rect().x, m.rect().y), (20, 48));
+        assert_eq!(m.chain().spots()[0].anchor, Anchor::Below(part));
+        assert_eq!(m.key(0, Some("u"), &cx), Step::Extra(1));
     }
 
     #[test]

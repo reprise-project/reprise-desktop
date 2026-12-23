@@ -222,6 +222,23 @@ pub fn access(sb: &StatusBar, r: Rect, u: TextUnits, tree: &mut Tree, parent: No
     id
 }
 
+/// Makes panel `i` of the bar [`access`] added as `status` a button that opens a menu, for a host
+/// that opens one on a press there. No key reaches it.
+pub fn access_menu_panel(
+    sb: &StatusBar,
+    r: Rect,
+    u: TextUnits,
+    tree: &mut Tree,
+    status: NodeId,
+    i: usize,
+) {
+    if let Some(node) = tree.get_mut(Tree::id_of(status, i)) {
+        *node = access::button(layout(sb, r, u)[i], &sb.panels[i].text, true, false);
+        node.set_has_popup(accesskit::HasPopup::Menu);
+        node.remove_action(accesskit::Action::Focus);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

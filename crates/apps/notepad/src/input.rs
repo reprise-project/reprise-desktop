@@ -146,10 +146,15 @@ impl Notepad {
                     }
                     Action::Ignored => {}
                 }
-                if let Some((bar, r)) = self.status(ctx)
-                    && statusbar::hit_grip(&bar, r, x, y)
-                {
-                    return Reply::resize();
+                if let Some((bar, r)) = self.status(ctx) {
+                    if statusbar::hit_grip(&bar, r, x, y) {
+                        return Reply::resize();
+                    }
+                    let panel = statusbar::layout(&bar, r, ctx.theme.text)[window::ENCODING_PANEL];
+                    if self.path.is_some() && panel.contains(x, y) {
+                        self.open_encodings(panel, ctx);
+                        return Reply::redraw();
+                    }
                 }
                 let el = self.edit_layout(ctx);
                 if self.corner_grip(&el, ctx).is_some_and(|g| g.contains(x, y)) {
