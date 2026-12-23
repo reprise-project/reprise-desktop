@@ -1101,8 +1101,9 @@ impl State {
     /// [`State::spawn_command_activated`]. A path may stand in quotes, or with its spaces bare when
     /// it is there ([`crate::spawn::spaced_path`]). Each closes the box. A line whose program is not there
     /// keeps the box open under a notice, a name typed from habit runs the Reprise program
-    /// instead, and a line that is a Start menu name starts that entry ([`program_line`]). The
-    /// paths are checked off the loop on a [`State::spawn_job`], so a mount that does not answer
+    /// instead, and a line that is a Start menu name starts that entry ([`program_line`]). A
+    /// `file://` address is read as its path, and any other as [`address_line`] says. The paths are
+    /// checked off the loop on a [`State::spawn_job`], so a mount that does not answer
     /// stalls neither the loop nor the launch.
     /// The box takes no second OK while its line is checked, and a check that lands after the box
     /// closed runs nothing.
@@ -1110,6 +1111,17 @@ impl State {
         if self.dialogs.checking.contains(&from) {
             return;
         }
+        let typed = cmd.to_string();
+        let address = reprisefs::apps::unquoted(cmd.trim()).unwrap_or(cmd.trim().to_string());
+        let file = reprisefs::dropdata::file_uri_path(&address);
+        if file.is_none()
+            && let Some(line) = address_line(&address)
+        {
+            return self.run_line_checked(&address, from, line);
+        }
+        let cmd = &file.map_or(typed.clone(), |p| {
+            format!("'{}'", p.to_string_lossy().replace('\'', r"'\''"))
+        });
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let folder = crate::spawn::command_folder(cmd, home.as_deref());
         let program = crate::spawn::command_program(cmd, home.as_deref());
@@ -1164,9 +1176,12 @@ impl State {
                 (None, Some((word, p))) => {
                     program_line(&cmd, word, p.missing(path.as_deref()), &terminal, named)
                 }
-                (None, None) => shell_line(&cmd, &terminal, named),
+                (None, None) => match crate::spawn::quoted_program(&cmd, home.as_deref()) {
+                    Some((program, word, args)) => quoted_line(&program, word, args),
+                    None => shell_line(&cmd, &terminal, named),
+                },
             };
-            Box::new(move |state: &mut State| state.run_line_checked(&cmd, from, line))
+            Box::new(move |state: &mut State| state.run_line_checked(&typed, from, line))
         });
         if !started {
             self.dialogs.checking.retain(|&id| id != from);
@@ -1201,8 +1216,14 @@ impl State {
         let Some(i) = self.dialog_index(from) else {
             return;
         };
-        if let RunLine::Missing(word) = &line {
-            let d = crate::dialog::Dialog::run_not_found(word);
+        let refused = match &line {
+            RunLine::Missing(word) => Some(crate::dialog::Dialog::run_not_found(word)),
+            RunLine::OtherComputer(address, share) => {
+                Some(crate::dialog::Dialog::run_other_computer(address, share))
+            }
+            _ => None,
+        };
+        if let Some(d) = refused {
             return self.open_dialog_over_id(d, Some(from));
         }
         self.close_dialog_at(i);
@@ -1222,7 +1243,8 @@ impl State {
                 self.spawn_command_activated(&line);
             }
             RunLine::Named(app) => self.launch_entry(&app),
-            RunLine::Command | RunLine::Missing(_) => {
+            RunLine::Address(argv) => self.spawn_argv_activated(&argv),
+            RunLine::Command | RunLine::Missing(_) | RunLine::OtherComputer(..) => {
                 self.spawn_command_activated(cmd);
             }
         }
@@ -1663,8 +1685,51 @@ enum RunLine {
     Instead(String),
     /// The Start menu entry the whole line names ([`reprisefs::apps::named`]).
     Named(Box<reprisefs::apps::AppEntry>),
+    /// What opens it when it is an address ([`address_line`]).
+    Address(Vec<std::ffi::OsString>),
+    /// A `file://` address of another computer, and the SMB address of the same.
+    OtherComputer(String, String),
     /// Anything else, for `sh`.
     Command,
+}
+
+/// What Run does with `line` when all of it is an address: Explorer opens a server's, as it opens it
+/// typed there, and the browser a web page's. The box says why any other opens nothing: `sh` would
+/// write it to the journal with the password in it.
+fn address_line(line: &str) -> Option<RunLine> {
+    use reprisefs::{dropdata, netshare};
+    if let Some(server) = netshare::Address::parse(line) {
+        let uri = server.uri();
+        return Some(RunLine::Address(reprisefs::apps::open_folder_argv(
+            uri.as_ref(),
+        )));
+    }
+    if dropdata::is_web_url(line) {
+        return Some(RunLine::Address(vec!["xdg-open".into(), line.into()]));
+    }
+    let shown = netshare::without_password(line);
+    if let Some(share) = dropdata::file_uri_share(&shown) {
+        return Some(RunLine::OtherComputer(shown, share));
+    }
+    let word = shown.split_whitespace().next()?;
+    let (scheme, _) = word.split_once("://")?;
+    let named = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+    (!scheme.is_empty() && scheme.chars().all(named)).then(|| RunLine::Missing(word.to_string()))
+}
+
+/// What a Run line does that starts with the path of `program` in quotes, `word`, and goes on with
+/// `args`: `sh` reads no `~` inside quotes, so the program goes to it by its full path.
+fn quoted_line(program: &std::path::Path, word: &str, args: &str) -> RunLine {
+    match std::fs::metadata(program) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            RunLine::Missing(reprisefs::apps::unquoted(word).unwrap_or_else(|| word.to_string()))
+        }
+        _ => {
+            // The scope is named after the program, which is read from the line as an `Exec=` one.
+            let program = reprisefs::apps::exec_arg(&program.to_string_lossy());
+            RunLine::Instead(format!("{program}{args}"))
+        }
+    }
 }
 
 /// What Run line `cmd` with program `word` does, `missing` saying whether `word` is on `PATH`. A
@@ -5067,6 +5132,88 @@ pub(crate) mod tests {
                 let want = format!("Reprise cannot find '{dir}/{name}'.");
                 assert!(said.starts_with(&want), "{said}");
             }
+        }
+    }
+
+    #[test]
+    fn a_run_line_opens_a_file_address_as_its_path_and_a_quoted_program_takes_arguments() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::harness::scratch().join("run-address");
+        std::fs::create_dir_all(dir.join("my notes")).unwrap();
+        let tool = dir.join("my tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |line: String| {
+            let mut h = run_box(&line);
+            tap(&mut h, ENTER);
+            h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+            let said = h.state.dialogs.views.last().map(|v| v.dialog.text.clone());
+            (crate::spawn::recorded(), said.unwrap_or_default())
+        };
+        let dir = dir.display();
+        for (line, starts) in [
+            (format!("file://{dir}/my%20notes"), "reprise-explorer"),
+            (format!("\"{dir}/my tool\" --all"), "my tool"),
+            ("https://example.com/a?b=c&d".into(), "xdg-open"),
+            ("smb://nas/public".into(), "reprise-explorer"),
+            ("\"smb://nas/public\"".into(), "reprise-explorer"),
+            (format!("file:{dir}/my notes"), "reprise-explorer"),
+            (format!("FILE://{dir}/my%20notes"), "reprise-explorer"),
+        ] {
+            assert_eq!(run(line.clone()).0, [starts], "{line}");
+        }
+        let (ran, said) = run(format!("'{dir}/no tool' --all"));
+        assert!(ran.is_empty(), "nothing runs: {ran:?}");
+        let want = format!("Reprise cannot find '{dir}/no tool'.");
+        assert!(said.starts_with(&want), "{said}");
+        let (ran, said) = run("file://nas/share".into());
+        assert!(ran.is_empty(), "nothing runs: {ran:?}");
+        assert_eq!(
+            said,
+            "Reprise cannot open 'file://nas/share': it names a file on another computer. \
+             To open a shared folder there, type smb://nas/share."
+        );
+    }
+
+    #[test]
+    fn a_run_address_goes_to_explorer_without_its_password_or_to_the_browser() {
+        let opened = |line| match address_line(line) {
+            Some(RunLine::Address(argv)) => argv.join(" ".as_ref()),
+            other => panic!("{line}: {other:?}"),
+        };
+        let web = "https://example.com/a?b=c&d";
+        assert_eq!(opened(web), *format!("xdg-open {web}"));
+        assert_eq!(
+            opened("smb://bob:pw@nas/a"),
+            "reprise-explorer smb://bob@nas/a"
+        );
+        for line in ["/tmp", "firefox", "javascript:x", "A=smb://bob:pw@nas/a b"] {
+            assert_eq!(address_line(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_run_address_nothing_opens_stays_in_the_box_without_its_password() {
+        for (line, word) in [
+            ("webdav://bob:pw@nas/a", "webdav://bob@nas/a"),
+            (
+                "https://bob:pw@example.com and more",
+                "https://bob@example.com",
+            ),
+            ("file://localhost", "file://localhost"),
+        ] {
+            let missing = RunLine::Missing(word.into());
+            assert_eq!(address_line(line), Some(missing), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_run_history_keeps_a_server_address_without_its_password() {
+        for line in ["smb://bob:pw@nas/a", "'smb://bob:pw@nas/a'"] {
+            let mut h = run_box(line);
+            tap(&mut h, ENTER);
+            assert_eq!(crate::spawn::recorded(), ["reprise-explorer"], "{line}");
+            assert_eq!(h.state.dialogs.run_history, ["smb://bob@nas/a"]);
         }
     }
 

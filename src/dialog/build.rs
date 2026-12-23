@@ -636,6 +636,13 @@ impl Dialog {
         Dialog::error(word, tr!("dlg-run-not-found", word = word))
     }
 
+    /// Run's answer to file `address` on another computer, `share` being the SMB address to type
+    /// instead; the Run box stays open under it.
+    pub fn run_other_computer(address: &str, share: &str) -> Dialog {
+        let text = tr!("dlg-run-other-computer", address = address, share = share);
+        Dialog::error(address, text)
+    }
+
     /// The error for a picked program at `path` whose name is not
     /// UTF-8: a command line and a desktop entry's `Exec` hold text only,
     /// so it cannot be run from one.
