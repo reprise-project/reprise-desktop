@@ -334,7 +334,7 @@ pub fn write_document_with(
     saved.map_err(|e| save_error(path, e))
 }
 
-/// The drive went away between the two steps of a save, which leaves the new text only under the
+/// The drive went away between two steps of a save, which leaves the new text whole only under the
 /// temporary name `temp`.
 #[derive(Debug)]
 struct LeftUnder {
@@ -438,6 +438,19 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// Renames the whole new file `tmp`, beside the file `path`, over it as a save does: a drive that
+/// can't rename over a file gets the old one rewritten in place, and one that lost the old file, or
+/// left it half written, on the way keeps the new one, under its own name if need be
+/// ([`LeftUnder`]). `tmp` is gone else.
+pub(crate) fn rename_over(tmp: &Path, path: &Path) -> io::Result<()> {
+    let spot = Spot::of(path, false)?;
+    let tmp = super::at::c_name(tmp.file_name().unwrap_or_default())?;
+    match spot.rename_over(&tmp) {
+        Err(e) => spot.replace_after(&tmp, e).map_err(|e| save_error(path, e)),
+        done => done,
+    }
 }
 
 /// Where a document save lands: its folder, held open so every write goes there, and the name in
@@ -747,9 +760,10 @@ impl Spot {
     }
 
     /// The save once renaming `tmp`, the whole new text, over the old file failed with `e`. On a
-    /// drive that cannot rename over a file the old one is rewritten in place. A drive may replace
-    /// by removing the old file first (libsmbclient does) and fail between the two: `tmp` then takes
-    /// the free name, or stays, as it may be the only copy there, and the error names it.
+    /// drive that cannot rename over a file the old one is rewritten in place, and `tmp` stays when
+    /// that leaves it half written. A drive may replace by removing the old file first
+    /// (libsmbclient does) and fail between the two: `tmp` then takes the free name, or stays. An
+    /// error names a `tmp` that stays, as it may be the only copy there.
     fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<()> {
         use std::os::{fd::AsFd, unix::fs::MetadataExt};
         let Some(old) = &self.meta else {
@@ -767,29 +781,36 @@ impl Spot {
                 let done = match cannot_replace && old.is_file() {
                     true => {
                         let flags = libc::O_RDONLY | libc::O_NOFOLLOW;
-                        open_at(Some(&self.dir), tmp, flags, 0).and_then(|mut new| {
-                            write_in_place_at(self, |mut f| {
-                                std::io::copy(&mut new, &mut f).map(drop)
-                            })
+                        let new = open_at(Some(&self.dir), tmp, flags, 0);
+                        new.map_err(Unwritten::from).and_then(|mut new| {
+                            rewrite_at(self, |mut f| std::io::copy(&mut new, &mut f).map(drop))
                         })
                     }
-                    false => Err(e),
+                    false => Err(e.into()),
                 };
-                self.unlink(tmp);
-                done
+                match done {
+                    Err(Unwritten { why, torn: true }) => Err(self.left_under(tmp, why)),
+                    done => {
+                        self.unlink(tmp);
+                        done.map_err(|e| e.why)
+                    }
+                }
             }
             Ok(_) => {
                 self.unlink(tmp);
                 Err(e)
             }
-            Err(_) => self.rename_over(tmp).map_err(|_| {
-                let temp = tmp.to_string_lossy().into_owned();
-                let shown = self.shown.display();
-                log::error!("save {shown}: {e}; the new text stays in {temp}");
-                let why = reprisekit::ioerr::why(&crate::netshare::met(&self.shown, e));
-                io::Error::new(io::ErrorKind::NotConnected, LeftUnder { temp, why })
-            }),
+            Err(_) => (self.rename_over(tmp)).map_err(|_| self.left_under(tmp, e)),
         }
+    }
+
+    /// The error of a save that failed with `e` and leaves the new text only in `tmp`.
+    fn left_under(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Error {
+        let temp = tmp.to_string_lossy().into_owned();
+        let shown = self.shown.display();
+        log::error!("save {shown}: {e}; the new text stays in {temp}");
+        let why = reprisekit::ioerr::why(&crate::netshare::met(&self.shown, e));
+        io::Error::new(io::ErrorKind::NotConnected, LeftUnder { temp, why })
     }
 
     fn unlink(&self, leaf: &std::ffi::CStr) {
@@ -920,16 +941,37 @@ pub(crate) fn write_in_place(
     write_in_place_at(&Spot::of(path, false)?, fill)
 }
 
-/// Rewrites the file the walk found at `spot` in its own inode, a synced 0600 copy of the old bytes
-/// beside it (in memory up to [`HELD_BACKUP_MAX`] where none fits) restored on a failed write.
+/// [`rewrite_at`] for a save with no other copy of the new text.
 fn write_in_place_at(
     spot: &Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
+    rewrite_at(spot, fill).map_err(|e| e.why)
+}
+
+/// Why [`rewrite_at`] failed.
+struct Unwritten {
+    why: io::Error,
+    /// The old bytes could not be put back either, so the file may hold a part of the new ones.
+    torn: bool,
+}
+
+impl From<io::Error> for Unwritten {
+    fn from(why: io::Error) -> Unwritten {
+        Unwritten { why, torn: false }
+    }
+}
+
+/// Rewrites the file the walk found at `spot` in its own inode, a synced 0600 copy of the old bytes
+/// beside it (in memory up to [`HELD_BACKUP_MAX`] where none fits) restored on a failed write.
+fn rewrite_at(
+    spot: &Spot,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> Result<(), Unwritten> {
     use std::io::Seek;
     use std::os::unix::fs::MetadataExt;
     let Some(held) = &spot.held else {
-        return Err(io::ErrorKind::NotFound.into());
+        return Err(io::Error::from(io::ErrorKind::NotFound).into());
     };
     let f = reopen_held_as(held.try_clone()?.into(), true)?;
     let (was, now) = (
@@ -939,7 +981,7 @@ fn write_in_place_at(
     // Another file at the name since the walk: the save may be tried again. The held file keeps
     // its inode number from being reused meanwhile.
     if (was.dev(), was.ino()) != (now.dev(), now.ino()) {
-        return Err(io::Error::from_raw_os_error(libc::EAGAIN));
+        return Err(io::Error::from_raw_os_error(libc::EAGAIN).into());
     }
     let backup = match backup_beside(spot, &f) {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
@@ -948,25 +990,19 @@ fn write_in_place_at(
         }
         made => made?,
     };
-    let written = (|| {
-        f.set_len(0)?;
-        (&f).rewind()?;
-        fill(&f)?;
-        f.sync_all()
-    })();
-    if let Err(e) = written {
-        match restore(&f, &backup) {
-            Ok(()) => backup.discard(spot),
-            Err(r) => match &backup {
-                Backup::Beside(_, at) => log::error!(
-                    "restore {} from {}: {r}; the old text stays there",
-                    spot.shown.display(),
-                    at.to_string_lossy()
-                ),
-                Backup::Held(_) => log::error!("restore {}: {r}", spot.shown.display()),
-            },
+    if let Err(why) = refill(&f, fill) {
+        let restored = restore(&f, &backup);
+        match (&restored, &backup) {
+            (Ok(()), _) => backup.discard(spot),
+            (Err(r), Backup::Beside(_, at)) => log::error!(
+                "restore {} from {}: {r}; the old text stays there",
+                spot.shown.display(),
+                at.to_string_lossy()
+            ),
+            (Err(r), Backup::Held(_)) => log::error!("restore {}: {r}", spot.shown.display()),
         }
-        return Err(e);
+        let torn = restored.is_err();
+        return Err(Unwritten { why, torn });
     }
     backup.discard(spot);
     Ok(())
@@ -1002,18 +1038,31 @@ fn backup_beside(spot: &Spot, mut old: &std::fs::File) -> io::Result<Backup> {
     }
 }
 
-fn restore(mut f: &std::fs::File, backup: &Backup) -> io::Result<()> {
+fn restore(f: &std::fs::File, backup: &Backup) -> io::Result<()> {
     use std::io::{Seek, Write};
-    f.set_len(0)?;
-    f.rewind()?;
-    match backup {
+    refill(f, |mut f| match backup {
         Backup::Beside(back, _) => {
             let mut back = back;
             back.rewind()?;
-            std::io::copy(&mut back, &mut f)?;
+            std::io::copy(&mut back, &mut f).map(drop)
         }
-        Backup::Held(bytes) => f.write_all(bytes)?,
+        Backup::Held(bytes) => f.write_all(bytes),
+    })
+}
+
+/// Empties `f` and writes it anew with `fill`, synced.
+fn refill(
+    mut f: &std::fs::File,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::Seek;
+    f.set_len(0)?;
+    #[cfg(test)]
+    if REFILL_FAILS.get() {
+        return Err(io::Error::from_raw_os_error(libc::EIO));
     }
+    f.rewind()?;
+    fill(f)?;
     f.sync_all()
 }
 
@@ -1131,9 +1180,9 @@ fn keeps_no_modes(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::EOPNOTSUPP | libc::ENOSYS))
 }
 
-/// Gives a save's new file `f`, made 0600, the mode of the file it replaces. A file system that
+/// Gives a new file `f` `mode`, that of the file it replaces or is made from. A file system that
 /// keeps no modes leaves it as made, unless that lets the group or others do what `mode` does not.
-fn take_mode(f: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
+pub(crate) fn take_mode(f: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let wanted = mode.mode();
     match set_mode(f, mode) {
@@ -1163,6 +1212,8 @@ thread_local! {
     /// removed first.
     pub(crate) static RENAME_FAILS: std::cell::Cell<&'static [(i32, bool)]> =
         const { std::cell::Cell::new(&[]) };
+    /// Tests: whether every write in place on this thread, a restore too, fails once the file is empty.
+    pub(crate) static REFILL_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: whether [`on_a_gadget`] takes every path on this thread to be on a phone or camera
     /// ([`OnAGadget`]).
     static GADGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

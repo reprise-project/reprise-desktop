@@ -243,10 +243,7 @@ fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std
     let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
     let written = (|| {
         file.write_all(text)?;
-        // SAFETY: the fd is open for the call.
-        if unsafe { libc::fchmod(fd, mode as libc::mode_t) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        crate::ops::take_mode(&file, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
         if created {
             // A file system without `user.` xattrs keeps the list once emptied: nothing marks it as Reprise's.
             // SAFETY: the fd is open, the name NUL-terminated and the
@@ -356,6 +353,17 @@ mod tests {
         assert_eq!(read(t.path()), "", "the user's list stays, emptied");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "the list keeps its mode");
+    }
+
+    #[test]
+    fn a_share_that_keeps_no_modes_takes_the_list() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join(FILE), "x\n").unwrap();
+        crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
+        let listed = edit(t.path(), &[os("y")], &[]);
+        crate::ops::MODE_FAILS.set(None);
+        listed.unwrap();
+        assert_eq!(read(t.path()), "x\ny\n");
     }
 
     #[test]
