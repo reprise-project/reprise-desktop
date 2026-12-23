@@ -1680,10 +1680,15 @@ pub enum Editor {
     Text,
 }
 
+/// The photo types Paint opens but saves only under a new name.
+const PHOTO_EXTS: [&str; 4] = ["heic", "heif", "tif", "tiff"];
+
 /// Edit's program for the file at `path` of type `mime`: Paint for a picture of a type it saves
-/// ([`StillKind::of_name`]), the text editor for text; None when the file gets no Edit.
+/// ([`StillKind::of_name`]) or a photo, the text editor for text; None when the file gets no Edit.
 pub fn editor(path: &Path, mime: Option<&str>) -> Option<Editor> {
-    if StillKind::of_name(path).is_some() {
+    let photo = (path.extension().and_then(|e| e.to_str()))
+        .is_some_and(|e| PHOTO_EXTS.iter().any(|p| p.eq_ignore_ascii_case(e)));
+    if photo || StillKind::of_name(path).is_some() {
         Some(Editor::Paint)
     } else if mime.is_some_and(|m| m.starts_with("text/")) {
         Some(Editor::Text)

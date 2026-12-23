@@ -1827,10 +1827,22 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
 }
 
 #[test]
-fn edit_opens_a_picture_paint_saves_in_paint_and_text_in_the_text_editor() {
+fn edit_opens_a_picture_or_photo_in_paint_whose_entry_lists_it_and_text_in_the_text_editor() {
     let editor = |name: &str, mime: &str| super::editor(Path::new(name), Some(mime));
-    assert_eq!(editor("/d/cat.PNG", "image/png"), Some(Editor::Paint));
-    assert_eq!(editor("/d/cat.jpeg", "image/jpeg"), Some(Editor::Paint));
+    let entry = include_str!("../../../../data/apps/reprise-paint.desktop");
+    let types = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
+    for (name, mime) in [
+        ("/d/cat.PNG", "image/png"),
+        ("/d/cat.jpeg", "image/jpeg"),
+        ("/d/cat.jxl", "image/jxl"),
+        ("/d/cat.HEIC", "image/heic"),
+        ("/d/cat.heif", "image/heif"),
+        ("/d/cat.tif", "image/tiff"),
+    ] {
+        assert_eq!(editor(name, mime), Some(Editor::Paint), "{name}");
+        let listed = types.is_some_and(|t| t.split(';').any(|t| t == mime));
+        assert!(listed, "Open With offers Paint for {mime}");
+    }
     assert_eq!(editor("/d/cat.gif", "image/gif"), None);
     assert_eq!(editor("/d/notes.txt", "text/plain"), Some(Editor::Text));
     assert_eq!(editor("/d/a.pdf", "application/pdf"), None);
