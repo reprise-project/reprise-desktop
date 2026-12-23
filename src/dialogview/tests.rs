@@ -1037,6 +1037,50 @@ fn a_browse_dialog_opens_over_run_on_runs_output_past_a_place_kept_on_another() 
 }
 
 #[test]
+fn a_dialog_draws_no_composed_text_in_the_next_field() {
+    use crate::dialog::{FormDialog, Kind, Placement, Style};
+    use reprisekit::controls::form::{Control, Form, Item};
+    use reprisekit::controls::updown::UpDown;
+    for next in ["second", "count"] {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut m = h.connect();
+        m.input_method();
+        h.roundtrip(&mut m);
+        let row = |y| Rect::new(0, y, 100, 20);
+        let mut form = Form::new(vec![
+            Item::edit("first", row(0), "", true),
+            Item::edit("second", row(30), "", true),
+            Item::new("count", row(60), Control::UpDown(UpDown::new(10, 0, 99))),
+        ]);
+        form.focus_id("first");
+        let form = FormDialog::from_client((120, 90), form, Kind::EndSession);
+        h.state.open_dialog(Dialog::new(
+            "Fields",
+            Style::Form(Box::new(form)),
+            Placement::Center,
+        ));
+        h.roundtrip(&mut m);
+        m.im_preedit_string(0, "ni");
+        h.roundtrip(&mut m);
+        assert!(h.state.ime.field.preedit().is_some(), "{next}: composing");
+        let shown = |h: &Harness| {
+            let buffer = h.state.dialogs.views[0].buffer;
+            let c = h.state.scene.buffer_canvas(buffer);
+            c.expect("the dialog's raster").to_vec()
+        };
+        let form = h.state.dialogs.views[0].dialog.form_mut();
+        form.expect("a form").form.focus_id(next);
+        h.state.redraw_dialog(0);
+        h.state.ime_field_sync();
+        assert_eq!(h.state.ime.field.preedit(), None, "{next}");
+        let left = shown(&h);
+        h.state.redraw_dialog(0);
+        assert!(left == shown(&h), "{next}: drawn again without the text");
+    }
+}
+
+#[test]
 fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
     use crate::dialog::{FormDialog, Kind, Placement, Style};
     use crate::dialogview::DialogKey;

@@ -29,13 +29,18 @@ impl TextInput {
         self.client.preedit.as_ref()
     }
 
-    pub fn sync(&mut self, win: WinId, spot: Option<TextSpot>) {
+    /// [`ImeClient::sync`] for the field a frame of `win` drew. True when that dropped the preedit
+    /// the frame shows, so the window draws again.
+    #[must_use]
+    pub fn sync(&mut self, win: WinId, spot: Option<TextSpot>) -> bool {
         if self.entered != Some(win) {
-            return;
+            return false;
         }
+        let composing = self.preedit().is_some();
         for r in self.client.sync(spot) {
             self.request(r);
         }
+        composing && self.preedit().is_none()
     }
 
     fn request(&self, r: Request) {

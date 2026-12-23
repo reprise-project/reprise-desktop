@@ -638,6 +638,12 @@ impl Preedit {
         e.set_selection(caret, caret);
         (e, run, self.cursor.is_some())
     }
+
+    /// The line, `thick` px and as far under `baseline`, that marks the preedit between the pens
+    /// of its two ends, in either order.
+    pub fn underline(a: i32, b: i32, baseline: i32, thick: i32) -> crate::raster::Rect {
+        crate::raster::Rect::new(a.min(b), baseline + thick, (a - b).abs(), thick)
+    }
 }
 
 /// Most surrounding text an input method takes, in bytes: what fits in one Wayland message.

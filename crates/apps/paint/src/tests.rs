@@ -2824,17 +2824,24 @@ fn the_text_boxs_caret_blinks_alone_at_every_zoom() {
 }
 
 #[test]
-fn only_a_text_caret_in_view_asks_for_blinks() {
+fn a_text_caret_out_of_view_blinks_in_one_px_and_keeps_the_candidates_in_view() {
     reprisekit::pins::fonts();
     let mut ctx = test_ctx();
     let mut p = typing(&mut ctx, Zoom::times(8));
-    assert!(caret_of(&mut p, &ctx).is_some());
+    assert!(caret_of(&mut p, &ctx).is_some_and(|r| r.height > 1));
+    let shown = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
     p.vscroll.top = 1500;
     p.hold_scroll(&ctx);
-    assert_eq!(caret_of(&mut p, &ctx), None, "scrolled away");
+    let v = p.lay(&ctx).view;
+    let one = Rect::new(v.x, v.y, 1, 1);
+    assert_eq!(caret_of(&mut p, &ctx), Some(one), "scrolled away");
+    let away = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
+    assert_eq!(away.caret.intersect(&v), away.caret, "{away:?}");
+    assert_eq!(away.field, shown.field, "scrolling ends no composing");
     p.vscroll.top = 0;
     p.commit_text();
     assert_eq!(caret_of(&mut p, &ctx), None, "no text box");
+    assert_eq!(composing(&mut p, &ctx, "", 0).take_spot(), None);
 }
 
 /// Ctrl with `sym`, holding the edit key it stands for as the host sends it.
@@ -2942,6 +2949,143 @@ fn the_edit_keys_stay_with_an_open_text_box() {
     assert_eq!(press(0x5a, true).1, "", "Ctrl+Shift+Z");
     let (pasted, _) = press(0x76, false);
     assert!(pasted.paste && !pasted.paste_image, "Ctrl+V");
+}
+
+/// The main window drawn while an input method composes `text`, its caret at byte `cursor`, or
+/// hidden below 0.
+fn composing(p: &mut Paint, ctx: &Ctx, text: &str, cursor: i32) -> Canvas {
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    c.set_preedit(reprisekit::textedit::Preedit::new(
+        text.into(),
+        cursor,
+        cursor,
+    ));
+    p.draw(MAIN, &mut c, ctx);
+    c
+}
+
+#[test]
+fn text_being_composed_shows_underlined_at_the_text_boxs_caret() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = open_text_box_on_480x320(&mut ctx);
+    p.doc.primary = 0xFFFF_0000;
+    typed(&mut p, &mut ctx, "Hi");
+    let before = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
+    let mut c = composing(&mut p, &ctx, "abc", 3);
+    let spot = c.take_spot().expect("a spot");
+    assert!(spot.multiline);
+    assert_eq!(spot.field, before.field, "composing stays in one field");
+    assert_eq!(spot.surrounding, before.surrounding);
+    let around = spot.surrounding.as_ref().expect("the box's text");
+    assert_eq!((&*around.text, around.cursor), ("Hi", 2));
+    assert!(spot.caret.x > before.caret.x + 10, "{spot:?}, {before:?}");
+    assert_eq!(spot.caret.height, p.text.line_h());
+    assert_eq!(p.text.edit.text(), "Hi", "nothing is typed yet");
+
+    let mut other = open_text_box_on_480x320(&mut ctx);
+    other.doc.primary = 0xFFFF_0000;
+    typed(&mut other, &mut ctx, "Hiabc");
+    let mut plain = composing(&mut other, &ctx, "", 0);
+    let typed_caret = plain.take_spot().expect("a spot").caret;
+    assert_eq!(spot.caret, typed_caret, "the caret ends the text");
+    let (w, h) = ctx.size;
+    let line: Vec<(i32, i32)> = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| c.get(x, y) != plain.get(x, y))
+        .collect();
+    let (from, to) = (line[0], line[line.len() - 1]);
+    assert_eq!(from.1, to.1, "only a line one px thick differs");
+    assert_eq!((from.0, to.0 + 1), (before.caret.x, spot.caret.x));
+    assert!(line.iter().all(|&(x, y)| c.get(x, y) == 0xFFFF_0000));
+}
+
+#[test]
+fn a_clicked_box_grows_with_the_text_being_composed_and_lands_only_what_was_typed() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut open = || {
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(200, 100, WHITE);
+        pick(&mut p, &mut ctx, Tool::Text);
+        drag(&mut p, &mut ctx, (10, 10), (10, 10), BTN_LEFT);
+        typed(&mut p, &mut ctx, "Hi");
+        p
+    };
+    let (mut p, mut plain) = (open(), open());
+    let b = p.doc.text_box.expect("the box is open");
+    let field = composing(&mut p, &ctx, "", 0).take_spot().map(|s| s.field);
+    let small = p.text.fit(b);
+    let long = "a long run of text to compose in rows";
+    let mut c = composing(&mut p, &ctx, long, -1);
+    let grown = p.text.fit(b);
+    assert_eq!(grown.right(), 200, "as wide as the picture lets it");
+    assert!(grown.height > small.height, "then in rows");
+    assert_eq!(c.take_spot().map(|s| s.field), field);
+    let all = p.doc.img.bounds();
+    let hidden = p.shown(all, true) == p.shown(all, false);
+    assert!(hidden, "the input method hides the caret");
+    for p in [&mut p, &mut plain] {
+        drag(p, &mut ctx, (190, 90), (190, 90), BTN_LEFT);
+        assert!(p.doc.text_box.is_none());
+    }
+    assert_eq!(p.doc.img, plain.doc.img);
+}
+
+#[test]
+fn composed_text_reaches_the_layer_and_lands_when_committed() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = typing(&mut ctx, view::ACTUAL);
+    at_output(&mut p, 1.5, &mut ctx);
+    let layer = |p: &mut Paint, text: &str| {
+        composing(p, &ctx, text, text.len() as i32);
+        let at = p.layer(MAIN).expect("the picture's layer").scaled_by(1.5);
+        let mut c = Canvas::new(at.width as u32, at.height as u32);
+        p.draw_layer(MAIN, &mut c, &ctx);
+        (p.layer_key(MAIN, &ctx), c.pixels)
+    };
+    let (key, px) = layer(&mut p, "");
+    let (composed_key, composed_px) = layer(&mut p, "ab");
+    assert_ne!(key, composed_key, "a changed key draws the layer again");
+    assert!(px != composed_px);
+    assert_eq!(layer(&mut p, "ab").0, composed_key, "as it was");
+    let commit = Event::Key(KeyInput {
+        sym: 0,
+        utf8: Some("ab".into()),
+        mods: Mods::default(),
+        edit: Some(reprisekit::textedit::EditKey::Insert("ab".into())),
+    });
+    p.event(MAIN, commit, &mut ctx);
+    assert_eq!(p.text.edit.text(), "Hiab");
+}
+
+#[test]
+fn the_menu_keys_take_the_input_method_off_the_text_box() {
+    reprisekit::pins::fonts();
+    for mut ctx in [test_ctx(), glass_ctx((1000, 600))] {
+        let mut p = typing(&mut ctx, view::ACTUAL);
+        let mut spot = |sym: u32| {
+            p.event(MAIN, key(sym, false), &mut ctx);
+            composing(&mut p, &ctx, "", 0).take_spot()
+        };
+        assert_eq!(spot(keysym::F10), None, "letters pick a menu");
+        assert!(spot(keysym::F10).is_some());
+    }
+}
+
+#[test]
+fn escape_while_text_is_composed_leaves_the_text_box_open() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = typing(&mut ctx, view::ACTUAL);
+    composing(&mut p, &ctx, "ab", 2);
+    p.event(MAIN, key(keysym::ESCAPE, false), &mut ctx);
+    assert!(p.doc.text_box.is_some());
+    assert_eq!(p.text.edit.text(), "Hi");
+    composing(&mut p, &ctx, "", 0);
+    p.event(MAIN, key(keysym::ESCAPE, false), &mut ctx);
+    assert!(p.doc.text_box.is_none(), "with nothing composed it closes");
 }
 
 #[test]

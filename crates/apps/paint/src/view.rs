@@ -18,6 +18,7 @@ use reprisekit::controls::toolbox::{self, Choice, ToolBox};
 use reprisekit::look::widgets::{
     draw_hscrollbar, draw_picture_marquee, draw_scroll_corner, draw_scrollbar, draw_workspace,
 };
+use reprisekit::textedit::TextSpot;
 use reprisekit::theme::Color;
 use reprisekit::trackbar::TrackBar;
 use std::cell::RefCell;
@@ -623,8 +624,13 @@ impl Paint {
             }
         }
         c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
-        if let Some(r) = self.caret_shown(&l) {
-            c.report_caret(r);
+        if let Some(spot) = self.text_spot(&l) {
+            // A caret out of view blinks nowhere: one pixel stands for it.
+            let nowhere = Rect::new(l.view.x, l.view.y, 1, 1);
+            c.report_caret(self.caret_shown(&l).unwrap_or(nowhere));
+            if !self.bar.is_active() && !self.ribbon.active() {
+                c.report_spot(spot);
+            }
         }
         if l.ribbon.is_none() {
             let cue = |focus: Option<usize>| focus.filter(|_| self.focus_cue);
@@ -670,12 +676,29 @@ impl Paint {
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
     }
 
-    /// The open text box's caret on the picture, empty when it lies off it.
-    fn text_caret(&self) -> Option<Rect> {
+    /// The open text box's [`Paint::text_ink_box`] and its caret, which may lie below that.
+    fn box_and_caret(&self) -> Option<(Rect, Rect)> {
         let b = self.text_ink_box()?;
         let k = self.text.caret(b.width);
         let k = Rect::new(b.x + k.x.min(b.width - 1), b.y + k.y, 1, k.height);
+        Some((b, k))
+    }
+
+    /// The open text box's caret on the picture, empty when it lies off it.
+    fn text_caret(&self) -> Option<Rect> {
+        let (b, k) = self.box_and_caret()?;
         Some(k.intersect(&b))
+    }
+
+    /// What an input method gets of the open text box, the caret held in the view so that the
+    /// candidates stay by it. The field is the view, not the box: a box that grows with the text
+    /// being composed would count as another field, which ends the composing.
+    fn text_spot(&self, l: &Lay) -> Option<TextSpot> {
+        let (v, k) = (l.view, l.map.logical_rect(self.box_and_caret()?.1));
+        let (w, h) = (k.width.max(1), k.height.clamp(1, v.height.max(1)));
+        let x = k.x.min(v.right() - w).max(v.x);
+        let y = k.y.min(v.bottom() - h).max(v.y);
+        Some(self.text.edit.spot(v, Rect::new(x, y, w, h)))
     }
 
     /// The window's px the text box's caret blinks in; `None` while none of it shows.
@@ -699,6 +722,7 @@ impl Paint {
             }
             let cover = self.text.cover(b.width, b.height);
             doc::blend_cover(&mut out, moved, &cover, self.doc.primary);
+            let caret_on = caret_on && self.text.caret_shows();
             if let Some(k) = self.text_caret().filter(|_| caret_on) {
                 out.invert_rect(Rect::new(k.x - r.x, k.y - r.y, k.width, k.height));
             }

@@ -239,6 +239,10 @@ impl Paint {
     /// A key in the open text box; `None` when the box has no use for it.
     fn text_key(&mut self, k: &KeyInput) -> Option<Reply> {
         if k.sym == keysym::ESCAPE {
+            // It belongs to the text being composed, even when the input method passes it on.
+            if self.text.composing() {
+                return Some(Reply::none());
+            }
             self.doc.text_box = None;
             self.text.clear();
             return Some(Reply::redraw());
@@ -304,8 +308,9 @@ impl Paint {
         }
     }
 
-    /// Lays the text box's text on the picture.
+    /// Lays the text box's text on the picture, without what an input method is still composing.
     pub(crate) fn commit_text(&mut self) {
+        self.text.compose(None);
         let Some(b) = self.text_ink_box() else {
             return;
         };
