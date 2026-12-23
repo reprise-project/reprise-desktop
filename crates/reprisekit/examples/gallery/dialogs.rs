@@ -333,6 +333,7 @@ pub fn render_import_sheet(with_blue: bool) -> Canvas {
         now: now.into(),
         new: new.into(),
         greyed,
+        shortcut: false,
     };
     let sources = || {
         vec![

@@ -78,6 +78,9 @@ pub enum Setting {
     Favourite(Launcher),
     /// Not found but implied by favourites: the Quick Launch programs lead the task row.
     Pinned(bool),
+    /// A keyboard shortcut the user changed or added, its action and its chords, for the
+    /// Shortcuts page.
+    Shortcut(String),
     /// Found, but Reprise has no setting for it: what it is, its value and why.
     Other {
         what: String,
@@ -203,6 +206,7 @@ impl Setting {
             HotCorner(_) => tr!("import-hot-corner"),
             Favourite(_) => tr!("import-quick-launch"),
             Pinned(_) => tr!("import-quick-launch-as-task-buttons"),
+            Shortcut(_) => tr!("import-shortcut"),
             Other { what, .. } => what.clone(),
         }
     }
@@ -261,7 +265,7 @@ impl Setting {
             Desktops(n) => s.desktops = (*n).clamp(1, model::DESKTOPS_MAX),
             HotCorner(b) => s.hot_corner = if *b { "top-left" } else { "none" }.into(),
             Pinned(b) => s.taskbar_pinned = *b,
-            Favourite(_) | Other { .. } => {}
+            Favourite(_) | Shortcut(_) | Other { .. } => {}
         }
     }
 
@@ -318,7 +322,7 @@ impl Setting {
             Desktops(_) => s.desktops.to_string(),
             HotCorner(_) => label(HOT_CORNERS, &s.hot_corner),
             Pinned(_) => on(s.taskbar_pinned),
-            Favourite(_) | Other { .. } => String::new(),
+            Favourite(_) | Shortcut(_) | Other { .. } => String::new(),
         }
     }
 }
@@ -387,7 +391,7 @@ pub enum Write {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub name: &'static str,
-    /// The rows: changes first, then greyed.
+    /// The rows: changes, then shortcuts, then the other greyed ones.
     pub lines: Vec<Line>,
     /// Parallel to the changes among `lines`.
     pub writes: Vec<Write>,
@@ -422,11 +426,13 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
     let s = model::load(config);
     let mut changes: Vec<(Line, Write)> = Vec::new();
     let mut greyed: Vec<Line> = Vec::new();
+    let mut shortcuts: Vec<Line> = Vec::new();
     let grey = |what: String, why: &str, value: String| Line {
         what,
         now: why.into(),
         new: value,
         greyed: true,
+        shortcut: false,
     };
     let quick = sys.quick_launch();
     let mut favourites = 0;
@@ -440,6 +446,10 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
     for f in found {
         let what = f.what();
         match f {
+            Setting::Shortcut(value) => shortcuts.push(Line {
+                shortcut: true,
+                ..grey(what, &tr!("import-shortcut-why"), value.clone())
+            }),
             Setting::Other { value, why, .. } => greyed.push(grey(what, why, value.clone())),
             Setting::Favourite(l) => {
                 let app = match l {
@@ -469,6 +479,7 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
                     now: String::new(),
                     new: app.name.clone(),
                     greyed: false,
+                    shortcut: false,
                 };
                 changes.push((line, Write::QuickLaunch(Box::new(app), file)));
             }
@@ -497,12 +508,14 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
                     now: f.shown(&s),
                     new: f.shown(&t),
                     greyed: false,
+                    shortcut: false,
                 };
                 changes.push((line, Write::Config(f.clone())));
             }
         }
     }
     let (mut lines, writes): (Vec<Line>, Vec<Write>) = changes.into_iter().unzip();
+    lines.extend(shortcuts);
     lines.extend(greyed);
     Plan {
         name,
