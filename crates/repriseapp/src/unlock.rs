@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 
+use reprisefs::udisks::{Error, ErrorKind};
 use reprisekit::access::Tree;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -138,16 +139,17 @@ fn icon(ctx: &mut Ctx, names: &[&str], waits: &mut IconWaits) -> Option<Canvas> 
     waits.first(&mut ctx.icons, names, px)
 }
 
-/// The status line for a failed unlock with UDisks2 `message`.
-pub fn failure(message: &str) -> String {
+/// The status line for an unlock that failed with `e`.
+pub fn failure(e: &Error) -> String {
     // Wrong-passphrase wording varies by cryptsetup version.
-    let m = message.to_lowercase();
-    let wrong = ["passphrase", "not permitted", "no key"]
-        .iter()
-        .any(|w| m.contains(w));
+    let m = e.message.to_lowercase();
+    let wrong = e.kind == ErrorKind::Other
+        && ["passphrase", "not permitted", "no key"]
+            .iter()
+            .any(|w| m.contains(w));
     match wrong {
         true => self::wrong(),
-        false => message.to_string(),
+        false => e.message.clone(),
     }
 }
 
@@ -489,6 +491,10 @@ mod tests {
                 forms_of.push((format!("unlock{tag}"), d.form.clone()));
                 d.fail(&wrong());
                 forms_of.push((format!("wrong{tag}"), d.form.clone()));
+                for late in reprisefs::udisks::unlock_late() {
+                    d.fail(&late);
+                    forms_of.push((format!("late{tag}"), d.form.clone()));
+                }
                 d.fail(&reprisekit::tr!("unlock-retype"));
                 forms_of.push((format!("retype{tag}"), d.form.clone()));
                 d.set_caps_lock(true);
@@ -976,14 +982,15 @@ mod tests {
 
     #[test]
     fn a_refused_passphrase_reads_as_wrong_and_other_failures_as_given() {
+        let failed = |message| {
+            let name = "org.freedesktop.UDisks2.Error.Failed";
+            failure(&reprisefs::udisks::classify(name, message))
+        };
         assert_eq!(
-            failure("Error unlocking /dev/sdc: Failed to activate device: Operation not permitted"),
+            failed("Error unlocking /dev/sdc: Failed to activate device: Operation not permitted"),
             "The passphrase is not correct."
         );
-        assert_eq!(
-            failure("Device /dev/sdc is busy"),
-            "Device /dev/sdc is busy"
-        );
+        assert_eq!(failed("Device /dev/sdc is busy"), "Device /dev/sdc is busy");
     }
 
     #[test]

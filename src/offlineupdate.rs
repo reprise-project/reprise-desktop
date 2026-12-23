@@ -68,7 +68,9 @@ impl Bus for PackageKit {
     fn withdraw(&self, ending: bool) {
         match ending {
             true => reprisebus::polkit::withdraw_ending(),
-            false => reprisebus::polkit::withdraw(),
+            false => {
+                reprisebus::polkit::withdraw();
+            }
         }
     }
 }

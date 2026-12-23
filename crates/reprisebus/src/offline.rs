@@ -189,6 +189,7 @@ fn to_tell(e: &zbus::Error) -> Option<Told> {
         Some(Refusal::Dismissed) => None,
         Some(Refusal::Denied) => Some(Told::NotAllowed),
         Some(Refusal::TimedOut) => Some(Told::TimedOut),
+        Some(Refusal::GaveUp) => Some(Told::GaveUp),
         None => Some(Told::Text(
             crate::error::message(e).map_or_else(|| e.to_string(), String::from),
         )),

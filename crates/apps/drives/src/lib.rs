@@ -490,7 +490,7 @@ impl DrivesApp {
             Err(e) => {
                 let u = self.unlock.as_mut().filter(|_| open)?;
                 log::info!("unlocking {volume}: {e}");
-                u.fail(&unlock::failure(&e.message));
+                u.fail(&unlock::failure(&e));
                 None
             }
         }

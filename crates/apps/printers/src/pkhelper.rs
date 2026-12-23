@@ -104,10 +104,10 @@ fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> E
     match reprisebus::polkit::refusal(&e, |n| n == NOT_PRIVILEGED, dismissed) {
         Some(Refusal::Dismissed) => return Error::Dismissed,
         Some(Refusal::Denied) => return Error::NotAuthorized,
-        Some(Refusal::TimedOut) if reprisebus::polkit::gave_up(&e) => {
+        _ if reprisebus::polkit::gave_up(&e) => {
             return Error::Refused(reprisekit::kit_tr!("polkit-gave-up"));
         }
-        Some(Refusal::TimedOut) | None => {}
+        Some(Refusal::TimedOut | Refusal::GaveUp) | None => {}
     }
     log::warn!("{method}: {e}");
     Error::Refused(tr!("pkhelper-failed-with", why = e.to_string()))

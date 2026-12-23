@@ -78,13 +78,17 @@ fn failed(e: zbus::Error) -> Error {
     Error::Failed(reprisebus::error::message(&e).map_or_else(|| e.to_string(), sentence))
 }
 
-/// fwupd answers `AuthFailed` for a dismissed prompt and a refused password
-/// alike; `dismissed` tells them apart.
-fn install_failed(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Error {
+/// fwupd answers `AuthFailed` for a prompt [`install`] has `withdrawn`, a dismissed one and a
+/// refused password alike; `dismissed` tells the last two apart.
+fn install_failed(e: zbus::Error, withdrawn: bool, dismissed: impl FnOnce() -> bool) -> Error {
+    use reprisebus::polkit::Refusal;
     let refused = |n: &str| n == "org.freedesktop.fwupd.AuthFailed";
-    match reprisebus::polkit::refusal(&e, refused, dismissed) {
-        Some(reprisebus::polkit::Refusal::Dismissed) => Error::Dismissed,
-        Some(reprisebus::polkit::Refusal::TimedOut) => Error::Failed(unfinished()),
+    match reprisebus::polkit::refusal(&e, refused, || !withdrawn && dismissed()) {
+        Some(Refusal::Dismissed) => Error::Dismissed,
+        Some(Refusal::Denied) if withdrawn => {
+            Error::Failed(reprisekit::kit_tr!("polkit-timed-out"))
+        }
+        _ if reprisebus::error::timed_out(&e) => Error::Failed(unfinished()),
         _ => failed(e),
     }
 }
@@ -106,18 +110,30 @@ enum Next {
 /// before the prompt, and another client's download set it too.
 struct Prompt {
     timer: Option<async_io::Timer>,
+    /// How often more it is waited for as long again.
+    rounds: u32,
+    /// [`install`] withdrew it.
+    withdrawn: bool,
     /// fwupd said it waits for authentication, which it sets just before its polkit check
     /// (deferred 250 ms, so a check that needs no prompt may never show it).
     asked: bool,
 }
 
 impl Prompt {
+    /// How often a wait starts again, so that a daemon that hangs holds an install for minutes.
+    const ROUNDS: u32 = 2;
+
     fn new() -> Prompt {
-        let timer = async_io::Timer::after(reprisebus::polkit::PROMPT_TIMEOUT);
         Prompt {
-            timer: Some(timer),
+            timer: Some(Prompt::timer()),
+            rounds: Prompt::ROUNDS,
+            withdrawn: false,
             asked: false,
         }
+    }
+
+    fn timer() -> async_io::Timer {
+        async_io::Timer::after(reprisebus::polkit::PROMPT_TIMEOUT)
     }
 
     /// fwupd's status became `s`: past the prompt once it leaves waiting for authentication, or,
@@ -128,6 +144,19 @@ impl Prompt {
         } else if self.asked || at_device(s) {
             self.past();
         }
+    }
+
+    /// The wait is over, and a withdrawal took `up` prompts (None: reprise-polkit did not answer).
+    /// It starts again for fwupd's answer to the withdrawal, for a password typed just now and for
+    /// a prompt yet to come, as the cabinet still loads; past [`Prompt::ROUNDS`] the install fails.
+    fn over(&mut self, up: Option<u32>) -> Result<(), Error> {
+        let Some(up) = up else {
+            return Err(Error::Failed(reprisekit::kit_tr!("polkit-gave-up")));
+        };
+        self.withdrawn |= up > 0;
+        self.rounds = (self.rounds.checked_sub(1)).ok_or_else(|| Error::Failed(unfinished()))?;
+        self.timer = Some(Prompt::timer());
+        Ok(())
     }
 
     /// The install is past its prompt, or nothing more will say so.
@@ -625,13 +654,12 @@ pub async fn install(
         };
         match next {
             Next::Done(r) => break r,
-            // Dropping the call withdraws its prompt.
             Next::PromptOver => {
                 log::warn!(
                     "{name}: no install after {:?}",
                     reprisebus::polkit::PROMPT_TIMEOUT
                 );
-                return Err(Error::Failed(reprisekit::kit_tr!("polkit-timed-out")));
+                prompt.over(reprisebus::polkit::withdraw())?;
             }
             Next::Signal(None | Some(Signal::OwnerChanged)) => {
                 listening = false;
@@ -674,7 +702,7 @@ pub async fn install(
             }
         }
     };
-    done.map_err(|e| install_failed(e, reprisebus::polkit::dismissed))?;
+    done.map_err(|e| install_failed(e, prompt.withdrawn, reprisebus::polkit::dismissed))?;
     let flags = devices(conn)
         .await?
         .iter()
@@ -707,21 +735,37 @@ mod tests {
     fn auth_failed_is_a_dismissal_or_a_refusal() {
         let error = |name| reprisebus::error::reply(name, "Failed to obtain auth");
         let auth_failed = || error("org.freedesktop.fwupd.AuthFailed");
-        assert_eq!(install_failed(auth_failed(), || true), Error::Dismissed);
         assert_eq!(
-            install_failed(auth_failed(), || false),
+            install_failed(auth_failed(), false, || true),
+            Error::Dismissed
+        );
+        assert_eq!(
+            install_failed(auth_failed(), false, || false),
             Error::Failed("Failed to obtain auth.".into())
         );
-        let other = install_failed(error("org.freedesktop.fwupd.Internal"), || {
-            panic!("only AuthFailed asks whether the prompt was dismissed")
-        });
-        assert_eq!(other, Error::Failed("Failed to obtain auth.".into()));
+        for withdrawn in [false, true] {
+            let e = error("org.freedesktop.fwupd.Internal");
+            let other = install_failed(e, withdrawn, || {
+                panic!("only AuthFailed asks whether the prompt was dismissed")
+            });
+            assert_eq!(other, Error::Failed("Failed to obtain auth.".into()));
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_prompt_says_nothing_was_changed() {
+        let e = reprisebus::error::reply("org.freedesktop.fwupd.AuthFailed", "Failed");
+        let failed = install_failed(e, true, || panic!("Reprise withdrew it"));
+        assert_eq!(
+            failed,
+            Error::Failed(reprisekit::kit_tr!("polkit-timed-out"))
+        );
     }
 
     #[test]
     fn an_install_past_its_limit_says_fwupd_stopped_answering() {
         let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
-        let failed = install_failed(late, || panic!("a timeout is no dismissal"));
+        let failed = install_failed(late, false, || panic!("a timeout is no dismissal"));
         assert_eq!(failed, Error::Failed(unfinished()));
     }
 
@@ -748,6 +792,28 @@ mod tests {
         let mut waiting = Prompt::new();
         waiting.status(STATUS_WAITING_FOR_USER);
         assert!(!waiting.timer.is_some());
+    }
+
+    #[test]
+    fn a_wait_starts_again_a_few_times_and_ends_for_good_once_fwupd_works() {
+        let mut hung = Prompt::new();
+        assert_eq!(hung.over(Some(0)), Ok(()));
+        assert!(!hung.withdrawn, "no prompt was up yet");
+        assert_eq!(hung.over(Some(1)), Ok(()));
+        assert!(hung.withdrawn && hung.timer.is_some());
+        assert_eq!(hung.over(Some(0)), Err(Error::Failed(unfinished())));
+        assert!(hung.withdrawn);
+
+        let mut works = Prompt::new();
+        assert_eq!(works.over(Some(0)), Ok(()));
+        works.status(STATUS_DEVICE_WRITE);
+        assert!(
+            works.timer.is_none(),
+            "only the install's own limit is left"
+        );
+
+        let gave_up = Error::Failed(reprisekit::kit_tr!("polkit-gave-up"));
+        assert_eq!(Prompt::new().over(None), Err(gave_up));
     }
 
     #[test]

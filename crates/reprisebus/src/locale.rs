@@ -54,12 +54,14 @@ pub async fn set_system(
     .map(|_| ())
 }
 
-/// [`set_system`] with interaction allowed, then the system locale as it reads after. Blocks on a
-/// connection of its own with no method timeout, since a password prompt may stay up a while.
+/// [`set_system`] with interaction allowed, under [`crate::polkit::asking`], then the system locale
+/// as it reads after. Blocks on a connection of its own with no method timeout, since a password
+/// prompt may stay up a while.
 pub fn set_system_interactive(pairs: &[(String, String)]) -> zbus::Result<Vec<(String, String)>> {
     let conn = crate::connect(zbus::connection::Builder::system())?;
     crate::wait(async {
-        set_system(&conn, pairs, true).await?;
+        let set = set_system(&conn, pairs, true);
+        crate::polkit::asking(crate::polkit::PROMPT_TIMEOUT, true, set).await?;
         system(&conn).await
     })
 }

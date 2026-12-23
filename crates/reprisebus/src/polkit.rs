@@ -103,10 +103,10 @@ pub fn dismissed() -> bool {
 }
 
 /// Withdraw the password prompts reprise-polkit shows for this process: the service that asked
-/// polkit gets no password, so one typed later changes nothing. Blocks for at most
-/// [`crate::METHOD_TIMEOUT`].
-pub fn withdraw() {
-    withdraw_with("Withdraw");
+/// polkit gets no password, so one typed later changes nothing. The number withdrawn, None when
+/// reprise-polkit does not answer. Blocks for at most [`crate::METHOD_TIMEOUT`].
+pub fn withdraw() -> Option<u32> {
+    withdraw_with("Withdraw")
 }
 
 /// [`withdraw`] as this process's session ends: a prompt a service is about to open for it within
@@ -115,40 +115,105 @@ pub fn withdraw_ending() {
     withdraw_with("WithdrawEnding");
 }
 
-fn withdraw_with(method: &str) {
+fn withdraw_with(method: &str) -> Option<u32> {
     let answer = ask_agent(method)
         .and_then(|reply| (reply.body().deserialize::<u32>()).map_err(|e| e.to_string()));
-    match answer {
+    match &answer {
         Ok(0) => {}
         Ok(n) => log::info!("withdrew {n} password prompt(s)"),
         Err(e) => log::warn!("no password prompt withdrawn: {e}"),
     }
+    answer.ok()
 }
 
 /// How long a call that may open a password prompt waits, the change it then makes included:
 /// time to read the prompt, find the password and type it. Past it the prompt is withdrawn.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// [`within`](crate::within) for a call that lets polkit ask for a password when `interactive`. A call that
-/// gives up on its prompt ([`gave_up`]) or is dropped meanwhile leaves the prompt open; since
-/// [`withdraw`] takes every prompt of this process, the last such call to end withdraws them.
+/// How long a call past its limit waits on for the service's own answer once its prompt is
+/// withdrawn: a refusal comes at once, a change whose password was typed just before is made first
+/// (a drive's unlock takes some seconds).
+pub const LAST_ANSWER: Duration = Duration::from_secs(30);
+
+/// [`within`](crate::within) for a call that lets polkit ask for a password when `interactive`.
+/// Past `limit` it withdraws the prompt and then fails as [`unanswered`], unless the service still
+/// says within [`LAST_ANSWER`] how the call went; with no word from it either the call
+/// [`gave_up`]. A service that stops waiting for its prompt before that (systemd's do after 25 s)
+/// has dropped the change: its prompt is withdrawn too, and with one still up the call fails as
+/// [`unanswered`]. [`withdraw`] takes every prompt of this process, so with others of these calls
+/// under way a call gives up at once and the last to end withdraws them, as it does the prompt of
+/// a call dropped meanwhile.
 pub async fn asking<T>(
     limit: Duration,
     interactive: bool,
     call: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {
-    asking_with(limit, interactive, call, &IN_FLIGHT, withdraw).await
+    match interactive {
+        true => asking_by(limit, withdraw, call).await,
+        false => {
+            let start = std::time::Instant::now();
+            (within(limit, call).await).map_err(|e| classified(e, start.elapsed()))
+        }
+    }
+}
+
+/// [`asking`] for a call that may prompt, taking its prompts back through `withdraw`.
+pub async fn asking_by<T>(
+    limit: Duration,
+    withdraw: impl Fn() -> Option<u32>,
+    call: impl Future<Output = zbus::Result<T>>,
+) -> zbus::Result<T> {
+    asking_with(Limits::of(limit), call, &IN_FLIGHT, withdraw).await
+}
+
+/// How long [`asked`] waits.
+struct Limits {
+    /// For the call, its prompt included.
+    call: Duration,
+    /// For the service's own answer after that, [`LAST_ANSWER`].
+    last: Duration,
+    /// [`SERVICE_GAVE_UP`].
+    service: Duration,
+}
+
+impl Limits {
+    fn of(call: Duration) -> Limits {
+        Limits {
+            call,
+            last: LAST_ANSWER,
+            service: SERVICE_GAVE_UP,
+        }
+    }
 }
 
 /// A `NoReply` this long after the call is the service giving up on its prompt (systemd's
 /// services wait 25 s); one sooner is the service quitting under the call.
 const SERVICE_GAVE_UP: Duration = Duration::from_secs(20);
 
-/// Whether `e`, from [`asking`], is its call giving up on the prompt: [`within`]'s timeout, or
-/// the service's late `NoReply`. The change may have been made as the call gave up.
+/// Whether `e`, from [`asking`], is its call giving up on the prompt: its limit, or the service's
+/// late `NoReply`. The change may have been made as the call gave up, unless `e` is
+/// [`unanswered`].
 pub fn gave_up(e: &zbus::Error) -> bool {
     matches!(e, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
 }
+
+/// Whether `e`, from [`asking`], is its call failing as its prompt was withdrawn: this call
+/// changed nothing.
+pub fn unanswered(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::InputOutput(io)
+        if io.get_ref().is_some_and(|e| e.is::<Unanswered>()))
+}
+
+#[derive(Debug)]
+struct Unanswered;
+
+impl std::fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the password prompt was open too long and was withdrawn")
+    }
+}
+
+impl std::error::Error for Unanswered {}
 
 /// What a program tells the user after a call that may open a password prompt. The texts are
 /// the program's: [`told_text!`](crate::told_text) turns one into reprisekit's words for it.
@@ -183,32 +248,76 @@ fn timeout() -> zbus::Error {
     zbus::Error::InputOutput(std::sync::Arc::new(e))
 }
 
+/// Whether `e` is a `NoReply`.
+fn no_reply(e: &zbus::Error) -> bool {
+    crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
+}
+
 /// `e` from a call that took `after`, with a late `NoReply` read as a timeout.
 fn classified(e: zbus::Error, after: Duration) -> zbus::Error {
-    let no_reply =
-        crate::error::name(&e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply");
-    match no_reply && after >= SERVICE_GAVE_UP {
+    match no_reply(&e) && after >= SERVICE_GAVE_UP {
         true => timeout(),
         false => e,
     }
 }
 
-async fn asking_with<T, W: FnOnce()>(
-    limit: Duration,
-    interactive: bool,
+async fn asking_with<T>(
+    limits: Limits,
     call: impl Future<Output = zbus::Result<T>>,
     flight: &InFlight,
-    withdraw: W,
+    withdraw: impl Fn() -> Option<u32>,
 ) -> zbus::Result<T> {
-    let start = std::time::Instant::now();
-    let ending = interactive.then(|| Ending::new(flight, withdraw));
-    let answer = within(limit, call)
-        .await
-        .map_err(|e| classified(e, start.elapsed()));
-    if let Some(ending) = ending {
-        ending.end(matches!(&answer, Err(e) if gave_up(e)));
+    match asked(limits, call, flight, withdraw).await {
+        (Err(e), true) if !gave_up(&e) => {
+            log::info!("the call whose prompt was withdrawn: {e}");
+            let e = std::io::Error::new(std::io::ErrorKind::TimedOut, Unanswered);
+            Err(zbus::Error::InputOutput(std::sync::Arc::new(e)))
+        }
+        (answer, _) => answer,
     }
-    answer
+}
+
+/// `call`'s answer, waited on for the last of `limits` once its prompt is withdrawn; and whether a
+/// prompt was up to withdraw.
+async fn asked<T>(
+    limits: Limits,
+    call: impl Future<Output = zbus::Result<T>>,
+    flight: &InFlight,
+    withdraw: impl Fn() -> Option<u32>,
+) -> (zbus::Result<T>, bool) {
+    let start = std::time::Instant::now();
+    let ending = Ending::new(flight, &withdraw);
+    let mut call = std::pin::pin!(call);
+    let mut answer = answered(limits.call, call.as_mut()).await;
+    let dropped =
+        matches!(&answer, Some(Err(e)) if no_reply(e)) && start.elapsed() >= limits.service;
+    let mut withdrawn = false;
+    if (answer.is_none() || dropped)
+        && flight.alone()
+        && let Some(n) = withdraw()
+    {
+        withdrawn = n > 0;
+        if answer.is_none() {
+            answer = answered(limits.last, call).await;
+        }
+    }
+    let answer = match answer {
+        None => Err(timeout()),
+        Some(Err(_)) if dropped && !withdrawn => Err(timeout()),
+        Some(Err(e)) if !dropped => Err(classified(e, start.elapsed())),
+        Some(answer) => answer,
+    };
+    ending.end(matches!(&answer, Err(e) if gave_up(e)));
+    (answer, withdrawn)
+}
+
+/// `call`'s output; None once `limit` passes.
+async fn answered<T>(limit: Duration, call: impl Future<Output = T>) -> Option<T> {
+    let late = async {
+        async_io::Timer::after(limit).await;
+        None
+    };
+    futures_lite::future::or(async { Some(call.await) }, late).await
 }
 
 /// The calls that may prompt under way in this process, and whether one that ended left its
@@ -220,6 +329,11 @@ static IN_FLIGHT: InFlight = InFlight(std::sync::Mutex::new((0, false)));
 impl InFlight {
     fn begin(&self) {
         crate::mutex::lock(&self.0).0 += 1;
+    }
+
+    /// Whether one call alone is under way.
+    fn alone(&self) -> bool {
+        crate::mutex::lock(&self.0).0 == 1
     }
 
     /// One call ended, leaving its prompt `open`; whether to withdraw the prompts now.
@@ -236,13 +350,13 @@ impl InFlight {
 }
 
 /// A call under way in [`InFlight`]; dropped before [`Ending::end`], it left its prompt open.
-struct Ending<'a, W: FnOnce()> {
+struct Ending<'a, W: Fn() -> Option<u32>> {
     flight: &'a InFlight,
-    withdraw: Option<W>,
+    withdraw: Option<&'a W>,
 }
 
-impl<'a, W: FnOnce()> Ending<'a, W> {
-    fn new(flight: &'a InFlight, withdraw: W) -> Self {
+impl<'a, W: Fn() -> Option<u32>> Ending<'a, W> {
+    fn new(flight: &'a InFlight, withdraw: &'a W) -> Self {
         flight.begin();
         Ending {
             flight,
@@ -263,7 +377,7 @@ impl<'a, W: FnOnce()> Ending<'a, W> {
     }
 }
 
-impl<W: FnOnce()> Drop for Ending<'_, W> {
+impl<W: Fn() -> Option<u32>> Drop for Ending<'_, W> {
     fn drop(&mut self) {
         self.finish(true);
     }
@@ -276,22 +390,27 @@ pub enum Refusal {
     Dismissed,
     /// The password was refused, or polkit allows no one.
     Denied,
-    /// The service stopped waiting for the password prompt and answered
-    /// `NoReply` (systemd's services wait 25 s), or the caller's own method
-    /// timeout ran out first.
+    /// The password prompt was open too long and was withdrawn ([`unanswered`]): nothing was
+    /// changed.
     TimedOut,
+    /// The call ended with no word on the change ([`gave_up`]), which may have been made.
+    GaveUp,
 }
 
-/// The refusal `e` is, when its error name passes `refused` or is `NoReply`, or
-/// it is the connection's method timeout; None for any other error. `dismissed`, normally [`dismissed`], is asked only for a
-/// refusal, since asking forgets the dismissal.
+/// The refusal `e`, from [`asking`], is, when its error name passes `refused` or the call gave up
+/// on its prompt; None for any other error, a service that quit under the call included.
+/// `dismissed`, normally [`dismissed`], is asked only for a refusal, since asking forgets the
+/// dismissal.
 pub fn refusal(
     e: &zbus::Error,
     refused: impl FnOnce(&str) -> bool,
     dismissed: impl FnOnce() -> bool,
 ) -> Option<Refusal> {
-    if crate::error::timed_out(e) {
+    if unanswered(e) {
         return Some(Refusal::TimedOut);
+    }
+    if gave_up(e) {
+        return Some(Refusal::GaveUp);
     }
     let name = crate::error::name(e)?;
     refused(&name).then(|| {
@@ -365,19 +484,24 @@ struct Checked {
 
 /// polkit's `CheckAuthorization` for the owner of `conn` with a prompt; None when allowed. A
 /// password for an `auth_admin_keep` action lets the service it guards go ahead for some minutes.
+/// Never [`Refusal::GaveUp`]: the check alone changes nothing.
 pub async fn authorize(conn: &zbus::Connection, action: &str) -> zbus::Result<Option<Refusal>> {
     const ALLOW_USER_INTERACTION: u32 = 1;
-    let c = asking(
-        PROMPT_TIMEOUT,
-        true,
-        checked(conn, action, ALLOW_USER_INTERACTION),
-    )
-    .await?;
-    Ok(match c {
-        c if c.authorized => None,
-        c if c.details.contains_key("polkit.dismissed") => Some(Refusal::Dismissed),
-        _ => Some(Refusal::Denied),
-    })
+    let call = checked(conn, action, ALLOW_USER_INTERACTION);
+    let limits = Limits::of(PROMPT_TIMEOUT);
+    let (answer, withdrawn) = asked(limits, call, &IN_FLIGHT, withdraw).await;
+    authorized(answer, withdrawn)
+}
+
+fn authorized(answer: zbus::Result<Checked>, withdrawn: bool) -> zbus::Result<Option<Refusal>> {
+    match answer {
+        Ok(c) if c.authorized => Ok(None),
+        Ok(_) if withdrawn => Ok(Some(Refusal::TimedOut)),
+        Ok(c) if c.details.contains_key("polkit.dismissed") => Ok(Some(Refusal::Dismissed)),
+        Ok(_) => Ok(Some(Refusal::Denied)),
+        Err(e) if withdrawn || gave_up(&e) => Ok(Some(Refusal::TimedOut)),
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether polkit would keep a password the owner of `conn` types for `action` (`*_keep`); false
@@ -583,36 +707,158 @@ mod tests {
         InFlight(std::sync::Mutex::new((0, false)))
     }
 
-    #[test]
-    fn only_an_interactive_call_that_gave_up_withdraws_its_prompt() {
-        let limit = Duration::from_millis(20);
-        let withdrawn = |interactive: bool, call: zbus::Result<()>| {
-            let n = std::cell::Cell::new(0);
-            let call = async {
-                match call {
-                    Ok(()) => futures_lite::future::pending().await,
-                    Err(e) => Err(e),
-                }
+    const SHORT: Duration = Duration::from_millis(20);
+    const BRIEF: Limits = Limits {
+        call: SHORT,
+        last: SHORT,
+        service: SERVICE_GAVE_UP,
+    };
+
+    /// A service's prompt: `call` ends as its test says once the prompt is withdrawn.
+    #[derive(Default)]
+    struct Prompted {
+        /// How many prompts a withdrawal finds; None for no reprise-polkit.
+        open: Option<u32>,
+        withdrawals: std::cell::Cell<u32>,
+    }
+
+    impl Prompted {
+        fn up(open: Option<u32>) -> Prompted {
+            Prompted {
+                open,
+                ..Prompted::default()
+            }
+        }
+
+        fn withdraw(&self) -> Option<u32> {
+            self.withdrawals.set(self.withdrawals.get() + 1);
+            self.open
+        }
+
+        /// `answer` a moment after the first withdrawal; never without one.
+        async fn answers(&self, answer: zbus::Result<u8>) -> zbus::Result<u8> {
+            while self.withdrawals.get() == 0 {
+                async_io::Timer::after(Duration::from_millis(2)).await;
+            }
+            async_io::Timer::after(SHORT).await;
+            answer
+        }
+
+        fn asking(&self, call: impl Future<Output = zbus::Result<u8>>) -> zbus::Result<u8> {
+            let limits = Limits {
+                last: Duration::from_secs(20),
+                ..BRIEF
             };
-            let f = flight();
-            let withdraw = || n.set(n.get() + 1);
-            let _: zbus::Result<()> =
-                zbus::block_on(asking_with(limit, interactive, call, &f, withdraw));
-            n.get()
-        };
-        assert_eq!(withdrawn(true, Ok(())), 1, "past its limit");
-        assert_eq!(withdrawn(false, Ok(())), 0, "no prompt to withdraw");
-        let no_reply = error("org.freedesktop.DBus.Error.NoReply");
-        assert_eq!(
-            withdrawn(true, Err(no_reply)),
-            0,
-            "the service quit at once"
-        );
-        let denied = error("org.freedesktop.DBus.Error.AccessDenied");
-        assert_eq!(withdrawn(true, Err(denied)), 0, "the prompt was answered");
+            zbus::block_on(asking_with(limits, call, &flight(), || self.withdraw()))
+        }
+    }
+
+    #[test]
+    fn a_call_past_its_limit_withdraws_its_prompt_and_fails_as_unanswered() {
+        let denied = || error("org.freedesktop.UDisks2.Error.NotAuthorizedDismissed");
+        let p = Prompted::up(Some(1));
+        let e = p.asking(p.answers(Err(denied()))).unwrap_err();
+        assert!(unanswered(&e) && gave_up(&e), "{e}");
+        assert_eq!(p.withdrawals.get(), 1);
+        let never = refusal(&e, |_| true, || panic!("a timeout is no dismissal"));
+        assert_eq!(never, Some(Refusal::TimedOut));
+    }
+
+    #[test]
+    fn a_password_typed_as_the_prompt_is_withdrawn_is_told_as_the_service_answers() {
+        for open in [0, 1] {
+            let p = Prompted::up(Some(open));
+            assert_eq!(p.asking(p.answers(Ok(7))).unwrap(), 7, "{open} open");
+        }
+        let p = Prompted::up(Some(0));
+        let failed = error("org.freedesktop.UDisks2.Error.Failed");
+        let e = p.asking(p.answers(Err(failed))).unwrap_err();
+        assert!(!gave_up(&e), "the password was typed, the change failed");
+    }
+
+    #[test]
+    fn a_call_with_no_last_word_may_have_made_its_change() {
+        let gone = Prompted::up(None);
+        let e = gone.asking(futures_lite::future::pending()).unwrap_err();
+        assert!(gave_up(&e) && !unanswered(&e), "no agent took the prompt");
+        assert_eq!(refusal(&e, |_| true, || false), Some(Refusal::GaveUp));
+        let p = Prompted::up(Some(1));
+        let pending = futures_lite::future::pending::<zbus::Result<u8>>();
         let f = flight();
-        let answered = zbus::block_on(asking_with(limit, true, async { Ok(7) }, &f, || panic!()));
-        assert_eq!(answered.unwrap(), 7);
+        let call = asking_with(BRIEF, pending, &f, || p.withdraw());
+        let e = zbus::block_on(call).unwrap_err();
+        assert!(gave_up(&e) && !unanswered(&e), "the service never answered");
+    }
+
+    #[test]
+    fn a_service_that_gave_up_on_its_prompt_first_changed_nothing_when_the_prompt_was_still_up() {
+        let ends = |open, beside: bool| {
+            let (f, p) = (flight(), Prompted::up(open));
+            if beside {
+                f.begin();
+            }
+            let call = async {
+                async_io::Timer::after(SHORT).await;
+                zbus::Result::<u8>::Err(error("org.freedesktop.DBus.Error.NoReply"))
+            };
+            let limits = Limits {
+                call: Duration::from_secs(20),
+                service: SHORT,
+                ..BRIEF
+            };
+            let e = zbus::block_on(asking_with(limits, call, &f, || p.withdraw())).unwrap_err();
+            assert!(gave_up(&e), "{open:?}");
+            (refusal(&e, |_| true, || false), p.withdrawals.get() > 0)
+        };
+        assert_eq!(ends(Some(1), false), (Some(Refusal::TimedOut), true));
+        for open in [Some(0), None] {
+            assert_eq!(ends(open, false), (Some(Refusal::GaveUp), true), "{open:?}");
+        }
+        assert_eq!(ends(Some(2), true), (Some(Refusal::GaveUp), false));
+    }
+
+    #[test]
+    fn only_a_call_past_its_limit_withdraws_its_prompt() {
+        let p = Prompted::up(Some(1));
+        assert_eq!(p.asking(async { Ok(7) }).unwrap(), 7);
+        for name in ["NoReply", "AccessDenied"] {
+            let e = error(&format!("org.freedesktop.DBus.Error.{name}"));
+            assert!(!gave_up(&p.asking(async { Err(e) }).unwrap_err()), "{name}");
+        }
+        assert_eq!(p.withdrawals.get(), 0);
+    }
+
+    #[test]
+    fn a_call_beside_another_leaves_that_ones_prompt_up() {
+        let (f, p) = (flight(), Prompted::up(Some(2)));
+        f.begin();
+        let pending = futures_lite::future::pending::<zbus::Result<u8>>();
+        let e = zbus::block_on(asking_with(BRIEF, pending, &f, || p.withdraw()));
+        assert!(!unanswered(&e.unwrap_err()));
+        assert_eq!(p.withdrawals.get(), 0);
+        assert!(f.end(false), "the other call takes both back as it ends");
+    }
+
+    #[test]
+    fn a_withdrawn_check_is_no_dismissal_and_changes_nothing() {
+        let checked = |authorized, dismissed: bool| Checked {
+            authorized,
+            challenge: false,
+            details: (dismissed.then(|| ("polkit.dismissed".into(), "true".into())))
+                .into_iter()
+                .collect(),
+        };
+        let of = |answer, withdrawn| authorized(answer, withdrawn).unwrap();
+        assert_eq!(of(Ok(checked(true, false)), true), None, "typed in time");
+        assert_eq!(of(Ok(checked(false, true)), true), Some(Refusal::TimedOut));
+        assert_eq!(of(Err(timeout()), false), Some(Refusal::TimedOut));
+        let quit = error("org.freedesktop.DBus.Error.NoReply");
+        assert_eq!(of(Err(quit), true), Some(Refusal::TimedOut));
+        assert_eq!(
+            of(Ok(checked(false, true)), false),
+            Some(Refusal::Dismissed)
+        );
+        assert_eq!(of(Ok(checked(false, false)), false), Some(Refusal::Denied));
     }
 
     #[test]
@@ -646,15 +892,14 @@ mod tests {
 
     #[test]
     fn a_call_dropped_while_its_prompt_is_up_withdraws_it() {
-        let (f, n) = (flight(), std::cell::Cell::new(0));
+        let (f, p) = (flight(), Prompted::up(Some(1)));
         let pending = futures_lite::future::pending::<zbus::Result<()>>();
-        let mut call = Box::pin(asking_with(PROMPT_TIMEOUT, true, pending, &f, || {
-            n.set(n.get() + 1)
-        }));
+        let limits = Limits::of(PROMPT_TIMEOUT);
+        let mut call = Box::pin(asking_with(limits, pending, &f, || p.withdraw()));
         assert!(zbus::block_on(futures_lite::future::poll_once(&mut call)).is_none());
-        assert_eq!(n.get(), 0);
+        assert_eq!(p.withdrawals.get(), 0);
         drop(call);
-        assert_eq!(n.get(), 1);
+        assert_eq!(p.withdrawals.get(), 1);
     }
 
     #[test]
@@ -733,17 +978,17 @@ mod tests {
     }
 
     #[test]
-    fn no_reply_is_a_timed_out_prompt_whatever_the_service_refuses_with() {
-        let timed_out = refusal(
+    fn a_service_that_quit_under_the_call_is_no_prompt_open_too_long() {
+        let quit = refusal(
             &error("org.freedesktop.DBus.Error.NoReply"),
             |n| n.ends_with("PermissionDenied"),
-            || panic!("asking forgets a dismissal a timeout has no claim to"),
+            || panic!("only a refusal asks about the prompt"),
         );
-        assert_eq!(timed_out, Some(Refusal::TimedOut));
+        assert_eq!(quit, None);
     }
 
     #[test]
-    fn the_callers_own_method_timeout_is_a_timed_out_prompt() {
+    fn the_callers_own_method_timeout_leaves_the_change_unknown() {
         let io = zbus::Error::from(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "timed out",
@@ -753,24 +998,17 @@ mod tests {
             |_| true,
             || panic!("asking forgets a dismissal a timeout has no claim to"),
         );
-        assert_eq!(timed_out, Some(Refusal::TimedOut));
+        assert_eq!(timed_out, Some(Refusal::GaveUp));
         let reset = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
         assert_eq!(refusal(&reset, |_| true, || false), None);
     }
 
     #[test]
-    fn a_reply_named_in_the_dbus_namespace_is_a_refusal_or_a_timeout_too() {
+    fn a_reply_named_in_the_dbus_namespace_is_a_refusal_too() {
         let reply = |name| crate::error::reply(name, "Permission denied");
         let denied = reply("org.freedesktop.DBus.Error.AccessDenied");
         let refused = |n: &str| n == "org.freedesktop.DBus.Error.AccessDenied";
         assert_eq!(refusal(&denied, refused, || true), Some(Refusal::Dismissed));
         assert_eq!(refusal(&denied, refused, || false), Some(Refusal::Denied));
-        let no_reply = reply("org.freedesktop.DBus.Error.NoReply");
-        let timed_out = refusal(
-            &no_reply,
-            |_| false,
-            || panic!("asking forgets a dismissal a timeout has no claim to"),
-        );
-        assert_eq!(timed_out, Some(Refusal::TimedOut));
     }
 }

@@ -198,21 +198,30 @@ pub fn apply(change: &Change) -> Result<System, Failure> {
     if let Some(on) = change.auto_zone {
         repriseconf::save_auto_time_zone(on).map_err(Failure::Text)?;
     }
+    let mut made = change.auto_zone.is_some();
     zbus::block_on(async {
         let conn = connect(None).await.map_err(text)?;
-        apply_on(&conn, change).await
+        apply_on(&conn, change, &mut made).await
     })
+    .map_err(|e| e.after(made))
 }
 
-async fn apply_on(conn: &zbus::Connection, change: &Change) -> Result<System, Failure> {
+/// `made` is set once a part of `change` is made.
+async fn apply_on(
+    conn: &zbus::Connection,
+    change: &Change,
+    made: &mut bool,
+) -> Result<System, Failure> {
     if asks_for_time_first(change) {
         authorize_time(conn).await?;
     }
     if change.ntp == Some(false) {
         call(conn, "SetNTP", &(false, true)).await?;
+        *made = true;
     }
     if let Some(zone) = &change.zone {
         call(conn, "SetTimezone", &(zone.as_str(), true)).await?;
+        *made = true;
         reprisefs::locale::refresh_zone();
     }
     if let Some(t) = change.time {
@@ -225,6 +234,7 @@ async fn apply_on(conn: &zbus::Connection, change: &Change) -> Result<System, Fa
             t.s as i32,
         );
         call(conn, "SetTime", &(secs * 1_000_000, false, true)).await?;
+        *made = true;
     }
     if change.ntp == Some(true) {
         call(conn, "SetNTP", &(true, true)).await?;
@@ -248,8 +258,10 @@ async fn authorize_time(conn: &zbus::Connection) -> Result<(), Failure> {
     match polkit::authorize(conn, SET_TIME).await {
         Ok(None) => Ok(()),
         Ok(Some(Refusal::Dismissed)) => Err(Failure::Dismissed),
-        Ok(Some(_)) => Err(Failure::Denied(reprisekit::kit_tr!("polkit-not-allowed"))),
-        Err(e) if polkit::gave_up(&e) => Err(Failure::TimedOut),
+        Ok(Some(Refusal::TimedOut | Refusal::GaveUp)) => Err(Failure::TimedOut),
+        Ok(Some(Refusal::Denied)) => {
+            Err(Failure::Denied(reprisekit::kit_tr!("polkit-not-allowed")))
+        }
         Err(e) => {
             log::info!("polkit did not answer for {SET_TIME}: {e}");
             Ok(())
@@ -262,19 +274,30 @@ async fn authorize_time(conn: &zbus::Connection) -> Result<(), Failure> {
 pub enum Failure {
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
-    /// timedated stopped waiting for the password prompt.
+    /// The password prompt was open too long, and nothing was changed.
     TimedOut,
+    /// The password prompt was open too long, and the change, or a part of it, may have been made.
+    GaveUp,
     /// polkit refused the call; timedated's message.
     Denied(String),
     Text(String),
 }
 
 impl Failure {
+    /// This failure of a change of which a part was `made` before.
+    fn after(self, made: bool) -> Failure {
+        match self {
+            Failure::TimedOut if made => Failure::GaveUp,
+            e => e,
+        }
+    }
+
     /// The message box text; None for a dismissal.
     pub fn message(&self) -> Option<String> {
         match self {
             Failure::Dismissed => None,
             Failure::TimedOut => Some(reprisekit::kit_tr!("polkit-timed-out")),
+            Failure::GaveUp => Some(reprisekit::kit_tr!("polkit-gave-up")),
             Failure::Denied(msg) | Failure::Text(msg) => {
                 Some(tr!("change-failed", error = msg.as_str()))
             }
@@ -290,7 +313,9 @@ async fn call<B>(conn: &zbus::Connection, method: &str, body: &B) -> Result<(), 
 where
     B: serde::Serialize + zbus::DynamicType,
 {
-    conn.call_method(Some(DEST), PATH, Some(IFACE), method, body)
+    use reprisebus::polkit::{PROMPT_TIMEOUT, asking};
+    let call = conn.call_method(Some(DEST), PATH, Some(IFACE), method, body);
+    asking(PROMPT_TIMEOUT, true, call)
         .await
         .map(|_| ())
         .map_err(|e| describe(method, e, reprisebus::polkit::dismissed))
@@ -306,8 +331,12 @@ fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> F
             return Failure::Dismissed;
         }
         Some(reprisebus::polkit::Refusal::TimedOut) => {
-            log::warn!("{method}: timedated stopped waiting for the password prompt");
+            log::warn!("{method}: {e}");
             return Failure::TimedOut;
+        }
+        Some(reprisebus::polkit::Refusal::GaveUp) => {
+            log::warn!("{method}: {e}");
+            return Failure::GaveUp;
         }
         Some(reprisebus::polkit::Refusal::Denied) => {
             log::warn!("{method}: {e}");
@@ -383,18 +412,23 @@ mod tests {
 
     #[test]
     fn a_prompt_open_too_long_says_to_try_again() {
-        let no_reply = error(
-            "org.freedesktop.DBus.Error.NoReply",
-            "Method call timed out",
-        );
-        let failure = describe("SetNTP", no_reply, || {
+        let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
+        let failure = describe("SetNTP", late, || {
             panic!("a timeout does not ask whether the prompt was dismissed")
         });
-        assert_eq!(failure, Failure::TimedOut);
+        assert_eq!(failure, Failure::GaveUp);
         assert_eq!(
             failure.message().as_deref(),
+            Some(
+                "The password prompt was open too long, so the change may not have been made. \
+                 Check it and try again."
+            )
+        );
+        assert_eq!(
+            Failure::TimedOut.after(false).message().as_deref(),
             Some("The password prompt was open too long, so nothing was changed. Try again.")
         );
+        assert_eq!(Failure::TimedOut.after(true), Failure::GaveUp);
         assert_eq!(Failure::Dismissed.message(), None);
         assert_eq!(
             Failure::Text("NTP is on".into()).message().as_deref(),
@@ -423,6 +457,8 @@ mod tests {
         }
 
         struct State {
+            /// SetNTP fails once this many calls were made.
+            ntp_fails_after: usize,
             prompt: Prompt,
             calls: Vec<String>,
         }
@@ -465,8 +501,13 @@ mod tests {
         #[zbus::interface(name = "org.freedesktop.timedate1")]
         impl Timedated {
             #[zbus(name = "SetNTP")]
-            fn set_ntp(&self, on: bool, _interactive: bool) {
-                self.0.lock().unwrap().calls.push(format!("SetNTP {on}"));
+            fn set_ntp(&self, on: bool, _interactive: bool) -> zbus::fdo::Result<()> {
+                let mut st = self.0.lock().unwrap();
+                if st.calls.len() >= st.ntp_fails_after {
+                    return Err(zbus::fdo::Error::Failed("no NTP".into()));
+                }
+                st.calls.push(format!("SetNTP {on}"));
+                Ok(())
             }
 
             fn set_timezone(&self, zone: String, _interactive: bool) {
@@ -506,8 +547,20 @@ mod tests {
 
         /// [`applied`], with no polkit on the bus for `prompt` None.
         fn applied_with(prompt: Option<Prompt>, change: &Change) -> Applied {
+            applied_to(prompt, usize::MAX, change).map(|(answer, calls, _)| (answer, calls))
+        }
+
+        /// [`applied_with`] where SetNTP fails after that many calls; and whether a part of
+        /// `change` was made.
+        fn applied_to(
+            prompt: Option<Prompt>,
+            ntp_fails_after: usize,
+            change: &Change,
+        ) -> Option<(Result<(), Failure>, Vec<String>, bool)> {
             let bus = reprisebus::testbus::bus_with_no_services()?;
+            let mut made = false;
             let state = Arc::new(Mutex::new(State {
+                ntp_fails_after,
                 prompt: prompt.unwrap_or(Prompt::Kept),
                 calls: Vec::new(),
             }));
@@ -523,10 +576,32 @@ mod tests {
                 }
                 let _service = b.build().await.expect("serve");
                 let client = reprisebus::testbus::connect(&bus.1).await;
-                apply_on(&client, change).await.map(|_| ())
+                apply_on(&client, change, &mut made).await.map(|_| ())
             });
             let calls = state.lock().unwrap().calls.clone();
-            Some((answer, calls))
+            Some((answer, calls, made))
+        }
+
+        #[test]
+        fn a_change_that_stops_at_its_second_part_was_made_in_part() {
+            let on_in_budapest = Change {
+                zone: Some("Europe/Budapest".into()),
+                ntp: Some(true),
+                ..Change::default()
+            };
+            for (fails_after, made) in [(0, false), (1, true)] {
+                let zone = (fails_after == 1).then(|| "Europe/Budapest".to_string());
+                let change = Change {
+                    zone,
+                    ..on_in_budapest.clone()
+                };
+                let Some((answer, _, was)) = applied_to(Some(Prompt::Kept), fails_after, &change)
+                else {
+                    return;
+                };
+                assert!(matches!(answer, Err(Failure::Text(_))), "{answer:?}");
+                assert_eq!(was, made, "after {fails_after}");
+            }
         }
 
         fn off_and_set() -> Change {
