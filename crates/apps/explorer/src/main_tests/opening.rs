@@ -72,9 +72,9 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
         "the config's terminal keeps it open"
     );
     assert_eq!(
-        term_argv.last(),
-        a_sh.to_str().as_ref(),
-        "the script is the last argument"
+        term_argv[term_argv.len() - 2..],
+        [a_sh.to_str().unwrap(), "a.sh"],
+        "the script, then the terminal's title"
     );
 
     open(1, &mut ex, &mut ctx);
@@ -251,7 +251,10 @@ fn opening_an_executable_script_asks_before_it_runs() {
         Some(crate::Launch::Run(path, argv, ..)) => {
             assert_eq!(*path, script);
             assert_ne!(argv[0], script, "a terminal runs it");
-            assert_eq!(argv.last(), Some(&script.clone().into_os_string()));
+            assert_eq!(
+                argv.iter().nth_back(1),
+                Some(&script.clone().into_os_string())
+            );
         }
         _ => panic!("nothing runs"),
     }
@@ -671,11 +674,11 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     ex.sv.selection.set_only(Some(0));
     ex.start_menu_changed(path.clone(), added(), &mut ctx);
     assert_eq!(ex.status.panels[0].text, SAID);
+    ex.refresh(&mut ctx);
+    assert_eq!(ex.status.panels[0].text, SAID, "the list read again");
     ex.sv.selection.set_only(Some(1));
     ex.refresh_chrome(&mut ctx);
     assert_ne!(ex.status.panels[0].text, SAID);
-    ex.refresh(&mut ctx);
-    assert_eq!(ex.status.panels[0].text, SAID, "the list read again");
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     assert_ne!(ex.status.panels[0].text, SAID, "said once");

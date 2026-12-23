@@ -1531,3 +1531,17 @@ fn a_greyed_classic_edit_inks_its_text_gray_text() {
         "a greyed edit inks gray_text and no button_text"
     );
 }
+
+#[test]
+fn a_reader_hears_the_ampersand_of_a_file_name_in_a_boxs_text() {
+    let said = "Do you want to run \"a & b.sh\"?";
+    let f = Form::new(vec![Item::lines(
+        "text",
+        Rect::new(10, 10, 200, 13),
+        &[said],
+    )]);
+    let mut t = crate::access::Tree::window("", (300, 60));
+    f.access(&mut t, crate::access::ROOT, &tr(), PX);
+    let read = t.nodes().any(|(_, n)| n.value() == Some(said));
+    assert!(read, "the & is no access key there");
+}
