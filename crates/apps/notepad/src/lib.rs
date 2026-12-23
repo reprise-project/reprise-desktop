@@ -402,7 +402,9 @@ impl Notepad {
         for (b, ask) in self.asks.iter_mut() {
             if b.fields.icon.is_none() {
                 b.fields.icon = match ask {
-                    Ask::NotFound | Ask::Opening | Ask::Saving => self.info_icon.clone(),
+                    Ask::NotFound | Ask::Replaced | Ask::Opening | Ask::Saving => {
+                        self.info_icon.clone()
+                    }
                     _ => self.warn_icon.clone(),
                 };
             }

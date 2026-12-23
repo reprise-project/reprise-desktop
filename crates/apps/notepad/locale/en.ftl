@@ -63,6 +63,12 @@ title-open = Open
 title-save-as = Save As
 go-to-line-number = &Line Number:
 go-to-past-end = The line number is beyond the total number of lines.
+# After Replace All: how many places in the text it changed.
+replaced =
+    { $count ->
+        [one] { $count } occurrence was replaced.
+       *[other] { $count } occurrences were replaced.
+    }
 go-to-not-a-line = Type a line number of 1 or more.
 font-size-range = Type a whole number of points from 1 to { NUMBER($max, useGrouping: "false") }.
 open-button = Open
