@@ -432,7 +432,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
                 edit: None,
             });
             d.event(MAIN, press, &mut ctx);
-            assert!(d.confirm.is_empty() && !d.looking, "{chord}");
+            assert!(d.confirm.is_empty() && d.looking.is_empty(), "{chord}");
         }
     }
     d.event(MAIN, key(keysym::DELETE), &mut ctx);
@@ -440,6 +440,30 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let asked = d.confirm.up().map(|(_, p)| p.clone());
     reprisefs::configfile::set_path(None);
     assert_eq!(asked, Some(r.join("notes.txt")), "a bare Delete asks first");
+}
+
+#[test]
+fn a_second_item_deleted_while_the_first_is_looked_at_is_asked_about_too() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("data");
+    fs::create_dir(&r).unwrap();
+    files(&r);
+    fs::write(r.join("more.txt"), "more").unwrap();
+    let config = t.path().join("config.toml");
+    fs::write(&config, "[recycle_bin]\nconfirm = true\n").unwrap();
+    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    reprisefs::configfile::set_path(Some(config));
+    let mut d = counted(&r);
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    for name in ["notes.txt", "notes.txt", "more.txt"] {
+        pick(&mut d, name);
+        d.event(MAIN, key(keysym::DELETE), &mut ctx);
+    }
+    wake_until(&mut d, "every look answered", |d| d.looking.is_empty());
+    reprisefs::configfile::set_path(None);
+    let mut asked: Vec<PathBuf> = d.confirm.iter().map(|(_, p)| p.clone()).collect();
+    asked.sort();
+    assert_eq!(asked, [r.join("more.txt"), r.join("notes.txt")]);
 }
 
 #[test]

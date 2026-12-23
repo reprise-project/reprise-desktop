@@ -203,8 +203,8 @@ struct DiskUsage {
     confirm: Asks<PathBuf>,
     note: NoticeBox,
     trashed: Option<(Poster<Trashed>, Receiver<Trashed>)>,
-    /// A Move to Recycle Bin waits for [`Trashed::Looked`].
-    looking: bool,
+    /// The items whose Move to Recycle Bin waits for [`Trashed::Looked`].
+    looking: Vec<PathBuf>,
     waker: Option<repriseapp::Waker>,
     trash_icon: Option<Canvas>,
     /// Browse...'s folder dialog while it is up.
@@ -283,7 +283,7 @@ impl DiskUsage {
             confirm: Asks::new(CONFIRM),
             note: NoticeBox::default(),
             trashed: None,
-            looking: false,
+            looking: Vec::new(),
             waker: None,
             trash_icon: None,
             pick: None,
@@ -556,9 +556,10 @@ impl DiskUsage {
         let Some((poster, _)) = &self.trashed else {
             return Reply::none();
         };
-        if std::mem::replace(&mut self.looking, true) {
+        if self.looking.contains(&path) {
             return Reply::none();
         }
+        self.looking.push(path.clone());
         let poster = poster.clone();
         let is_dir = self.picked().is_some_and(|l| l.kind == Kind::Dir);
         let kind = ConfirmKind::of(1, is_dir);
@@ -622,7 +623,7 @@ impl DiskUsage {
                     confirm,
                     others,
                 } => {
-                    self.looking = false;
+                    self.looking.retain(|p| *p != path);
                     match confirm || others.ask() {
                         true => self.ask_binning(path, kind, &others),
                         false => self.trash(path),
