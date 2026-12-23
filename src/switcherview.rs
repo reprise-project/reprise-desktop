@@ -1195,13 +1195,14 @@ impl State {
         }
     }
 
-    /// What `sw` says for entry `e`: its title, after its place in the list while that holds more
-    /// than the panel shows at once.
+    /// What `sw` says for entry `e`: its title, after its place among the windows while the panel
+    /// does not show the whole list at once.
     fn panel_title(&self, sw: &Switcher, e: Entry) -> String {
         let title = self.entry_title(e);
-        let count = sw.entries.len();
-        match sw.entries.iter().position(|&x| x == e) {
-            Some(i) if count > sw.layout.cells.len() => {
+        let windows = || sw.entries.iter().filter(|&&x| x != Entry::Desktop);
+        let count = windows().count();
+        match windows().position(|&x| x == e) {
+            Some(i) if sw.entries.len() > sw.layout.cells.len() => {
                 tr!(
                     "bar-switcher-paged-title",
                     n = i + 1,
@@ -1499,8 +1500,7 @@ mod tests {
             let sw = h.state.switcher.panel.as_ref().expect("the panel");
             h.state.panel_title(sw, sw.entries[i])
         };
-        // Glass lists the desktop too, after the windows.
-        for (look, count) in [("classic", 63), ("glass", 64)] {
+        for look in ["classic", "glass"] {
             let (mut h, mut c) = glide_panel(look, false);
             assert_eq!(named(&h, 1), "Bravo", "all three are in view");
             h.state.switcher_cancel();
@@ -1508,8 +1508,11 @@ mod tests {
                 h.map_titled(&mut c, "more", &format!("More {i}"), (300, 200));
             }
             h.state.open_switcher(crate::keys::MOD_ALT);
-            assert_eq!(named(&h, 1), format!("2 of {count}: More 58"), "{look}");
-            assert_eq!(named(&h, 62), format!("63 of {count}: Alpha"), "{look}");
+            assert_eq!(named(&h, 1), "2 of 63: More 58", "{look}");
+            assert_eq!(named(&h, 62), "63 of 63: Alpha", "{look}");
+            if look == "glass" {
+                assert_eq!(named(&h, 63), "Desktop", "listed, but no window");
+            }
         }
     }
 
