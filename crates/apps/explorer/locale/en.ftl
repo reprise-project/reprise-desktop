@@ -378,12 +378,20 @@ rename-replan-folder = folders keep their names
 # Beside a photo or film that is named by the date the camera wrote in it, and one whose old name gives the date.
 rename-replan-date-in-file = date in the file
 rename-replan-date-in-name = date in its name
-# Beside a raw file, edits or a Live Photo's film that get their photo's new name.
-rename-replan-along = with its photo
-# Beside a new name that would put a photo with another photo's raw file, edits or film.
-rename-replan-other-photo = another photo's name
-# Under the empty preview, while the files beside the picked photos are looked up.
-rename-replan-reading-folder = Reading the folder...
+# Beside a file that gets the new name of the one it belongs to: a photo's raw file, a film's subtitles.
+rename-replan-along = goes along
+# Beside a photo or film that a picked file belongs to, and that gets a new name with it though it was not picked itself.
+rename-replan-not-picked = not picked
+# Beside a file that is of use with another one only, like the lyrics of a song, when that one was not picked and keeps its name.
+rename-replan-apart = without its file
+# Beside a new name that would mix up what belongs together: a photo with another photo's raw file, or a film with another film's subtitles.
+rename-replan-other-file = another file's name
+# Under the empty preview, while the files beside the picked ones are looked up.
+rename-replan-reading-folder = Reading the folder for files that belong together...
+# Under the empty preview. $name is the folder, $why the reason, like "Access is denied".
+rename-replan-folder-unread = Cannot read the folder { $name }: { $why }
+# Under either of the two before. "Keep extensions" is the check box of this dialog.
+rename-replan-each-by-itself = With Keep extensions off, each file is renamed by itself.
 rename-batch-rename-answered-rename = Rename
 rename-batch-renamed-rename = Rename
 

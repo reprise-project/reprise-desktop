@@ -113,7 +113,7 @@ fn forms() -> Vec<form::Form> {
         }
     });
     batchrename::set_preview(&mut date, &rows, true);
-    batchrename::set_files(&mut date, 2, 1);
+    batchrename::set_files(&mut date, 2, 1, 1);
     let mut long = batchrename::form(&fields);
     let rows: Vec<Row> = (43..46)
         .map(|n| Row {

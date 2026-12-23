@@ -1347,16 +1347,17 @@ batchrename-undated =
         [one] { $count } item has no date and keeps its name.
        *[other] { $count } items have no date and keep their names.
     }
-# Files in the preview that get their photo's new name: its raw file, edits and Live Photo's film.
-batchrename-go-along = { $count ->
-        [one] { $count } file goes along with its photo.
-       *[other] { $count } files go along with their photos.
-    }
-# Files beside a photo that gets a new name, with its name and another ending, which the rename leaves out.
+# Files with the name of a renamed one and another ending, like a film's subtitles, which the rename leaves out.
 batchrename-left =
     { $count ->
-        [one] { $count } file named after a photo keeps its name.
-       *[other] { $count } files named after a photo keep their names.
+        [one] { $count } file named after another one keeps its name.
+       *[other] { $count } files named after another one keep their names.
+    }
+# Files a browser is still writing, like film.mkv.part.
+batchrename-loading =
+    { $count ->
+        [one] { $count } download is not finished and keeps its name.
+       *[other] { $count } downloads are not finished and keep their names.
     }
 batchrename-bad-names =
     { $count ->

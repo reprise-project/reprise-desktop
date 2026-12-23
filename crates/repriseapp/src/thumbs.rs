@@ -459,6 +459,15 @@ pub fn named_read<T: Send + 'static>(
     NAMED_READS.run(path, call)
 }
 
+/// [`named_read`] with a deadline of its own.
+pub fn named_read_within<T: Send + 'static>(
+    path: &std::path::Path,
+    within: Duration,
+    call: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    Deadlines::new(within).run(path, call)
+}
+
 /// A call refused at once, untried, because earlier calls on its mount or in the process have not
 /// returned: a `TimedOut` that says nothing about the file it was for ([`budget_full`]).
 #[derive(Debug)]

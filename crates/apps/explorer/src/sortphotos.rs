@@ -7,7 +7,7 @@ use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::fileops::{JobDone, Pending, PendingPut};
 use crate::place::Place;
-use repriseapp::thumbs::{WITHIN, budget_full, named_read};
+use repriseapp::thumbs::{WITHIN, budget_full, named_read_within};
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
 use reprisefs::batchrename::Folder;
@@ -142,18 +142,34 @@ fn list(dir: &Path, globs: &MimeDb) -> io::Result<([Vec<PathBuf>; 2], Beside)> {
         }
         beside.files.push(name);
     }
+    let loading = bydate::downloads(&beside).into_keys().map(OsStr::to_owned);
+    let loading: Vec<OsString> = loading.collect();
+    beside.links.extend(loading);
     Ok(([pictures, films], beside))
 }
 
-/// [`named_read`], waiting up to its deadline for a place while the window's other reads (its
-/// thumbnails and columns) hold all of the drive's.
+/// How long the list of a folder may take that Rename waits for: without it no file is renamed that
+/// others may belong to, and a large folder on a slow share takes longer than [`WITHIN`].
+const LIST_WITHIN: Duration = Duration::from_secs(30);
+
+/// [`read_within`] the deadline of a small read.
 fn read_in_turn<T: Send + 'static>(
     path: &Path,
     call: impl FnOnce() -> io::Result<T> + Clone + Send + 'static,
 ) -> io::Result<T> {
-    let until = Instant::now() + WITHIN;
+    read_within(path, WITHIN, call)
+}
+
+/// [`named_read_within`], waiting up to the deadline for a place while the window's other reads (its
+/// thumbnails and columns) hold all of the drive's.
+fn read_within<T: Send + 'static>(
+    path: &Path,
+    within: Duration,
+    call: impl FnOnce() -> io::Result<T> + Clone + Send + 'static,
+) -> io::Result<T> {
+    let until = Instant::now() + within;
     loop {
-        match named_read(path, call.clone()) {
+        match named_read_within(path, within, call.clone()) {
             Err(e) if budget_full(&e) && Instant::now() < until => {
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -179,13 +195,13 @@ pub(crate) fn dates(
     })
 }
 
-/// The names the photos of `picked` may have up to the extension: a photo's own, and its raw file's
-/// or edits' without one or two of theirs.
+/// The names the photos of `picked` may have up to the extension: a photo's own, and those of its
+/// files without each of the endings they have.
 pub(crate) fn stems<'a>(picked: impl Iterator<Item = &'a Path>) -> HashSet<OsString> {
     let stem = |p: &'a Path| p.file_stem().map(Path::new);
+    let shorter = move |p: &&'a Path| p.extension().and(stem(p));
     (picked.filter_map(stem))
-        .flat_map(|s| [Some(s), stem(s)])
-        .flatten()
+        .flat_map(|s| std::iter::successors(Some(s), shorter))
         .map(|s| s.as_os_str().to_owned())
         .collect()
 }
@@ -229,19 +245,21 @@ fn live(
 
 /// The photos right in `dir` by name, films among them but those of Live Photos, and what is beside
 /// them. Only films with one of the names `of` are looked at, or all. Each read has a deadline of
-/// its own. None once `stop` is set.
+/// its own, the list `within`. None once `stop` is set.
 fn listed(
     dir: &Path,
+    within: Duration,
     of: Option<&HashSet<OsString>>,
     unread: Unread,
     globs: &Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<PathBuf>, Beside)>> {
     let (at, globs) = (dir.to_path_buf(), globs.clone());
-    let ([mut pictures, films], mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
-        Ok(listed) => listed,
-        Err(e) => return Some(Err(e)),
-    };
+    let ([mut pictures, films], mut beside) =
+        match read_within(dir, within, move || list(&at, &globs)) {
+            Ok(listed) => listed,
+            Err(e) => return Some(Err(e)),
+        };
     let films_of = (bydate::films(&pictures, &beside).into_iter())
         .filter(|film| {
             let stem = Path::new(film).file_stem();
@@ -285,19 +303,19 @@ pub(crate) fn folders(
     of: &HashSet<OsString>,
     globs: &Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
-) -> Option<io::Result<Vec<Folder>>> {
+) -> Option<Result<Vec<Folder>, (PathBuf, io::Error)>> {
     let mut out = Vec::with_capacity(dirs.len());
     for dir in dirs {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        match listed(&dir, Some(of), Unread::Alone, globs, stop)? {
+        match listed(&dir, LIST_WITHIN, Some(of), Unread::Alone, globs, stop)? {
             Ok((pictures, beside)) => out.push(Folder {
                 dir,
                 pictures,
                 beside,
             }),
-            Err(e) => return Some(Err(e)),
+            Err(e) => return Some(Err((dir, e))),
         }
     }
     Some(Ok(out))
@@ -314,10 +332,11 @@ fn read(
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<Photo>, Beside)>> {
     let of = (picked.as_ref()).map(|picked| stems(picked.iter().map(|(p, _)| p.as_path())));
-    let (pictures, mut beside) = match listed(dir, of.as_ref(), Unread::Fails, &globs, stop)? {
-        Ok(listed) => listed,
-        Err(e) => return Some(Err(e)),
-    };
+    let (pictures, mut beside) =
+        match listed(dir, WITHIN, of.as_ref(), Unread::Fails, &globs, stop)? {
+            Ok(listed) => listed,
+            Err(e) => return Some(Err(e)),
+        };
     if let Some(picked) = &picked {
         let picked: HashSet<&OsStr> = picked.iter().filter_map(|(p, _)| p.file_name()).collect();
         let files = beside.files.iter();
@@ -713,7 +732,7 @@ pub(crate) mod tests {
     pub(crate) fn opened(dir: &Path, ctx: &mut Ctx) -> Explorer {
         let mut ex = test_explorer(Place::Folder(dir.into()), ctx);
         ex.globs = Arc::new(MimeDb::parse([
-            "50:image/jpeg:*.jpg\n50:text/plain:*.txt\n",
+            "50:image/jpeg:*.jpg\n50:video/x-matroska:*.mkv\n50:text/plain:*.txt\n",
         ]));
         ex.globs_landed = true;
         for it in &mut ex.items {
@@ -1664,7 +1683,7 @@ pub(crate) mod tests {
             let (dir, open) = (t.path().to_path_buf(), open.clone());
             let (tx, rx) = std::sync::mpsc::channel();
             held.push(std::thread::spawn(move || {
-                let read = named_read(&dir, move || {
+                let read = repriseapp::thumbs::named_read(&dir, move || {
                     let _ = tx.send(());
                     while !open.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(1));

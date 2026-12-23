@@ -4,9 +4,10 @@
 //! is the camera's own clock, so a folder or name does not depend on where the computer stands, but
 //! for a film or name that gives it in UTC.
 //!
-//! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`) and the short film of a Live
-//! Photo along: the files beside it with its name up to the extension (`a.nef`, `a.xmp`, `a.mov` for
-//! `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of such a raw file (`a.nef.xmp`). Each
+//! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`, `.pp3`, `.dop`) and the
+//! short film of a Live Photo along: the files beside it with its name up to the extension (`a.nef`,
+//! `a.xmp`, `a.mov` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of such a raw file
+//! (`a.nef.xmp`). Each
 //! goes with one photo, of several with its name the one the camera made ([`rank`]), else the first
 //! of the list that moves. But edits named after a whole file of the folder are that file's alone and
 //! stay when it stays, and a film that is not known to run at most [`LIVE_MOST`] seconds is one of
@@ -14,8 +15,9 @@
 //! with it, unless the picked one is the camera's. A raw file no photo has the name of leads its
 //! files in a rename and a sort by the date of change; by the date taken none is sorted by itself.
 //!
-//! By the date of change a file also goes with the one it is named after ([`leaders`]):
-//! `a.nef.pp3` with `a.nef`, and `film.srt` with `film.mkv` when no other file has that name.
+//! In a rename and a sort by the date of change a file also goes with the one it is named after
+//! ([`kin`]): `bill.pdf.sig` with `bill.pdf`, and `film.srt` with `film.mkv` when no other file has
+//! that name.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -117,12 +119,12 @@ pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
 }
 
 /// Files that say something of another one of their name, as subtitles and lyrics do.
-const SIDE: [&str; 15] = [
-    "ass", "cue", "dop", "idx", "lrc", "nfo", "pp3", "sbv", "smi", "srt", "ssa", "sub", "sup",
-    "thm", "vtt",
+const SIDE: [&str; 13] = [
+    "ass", "cue", "idx", "lrc", "nfo", "sbv", "smi", "srt", "ssa", "sub", "sup", "thm", "vtt",
 ];
 
-fn is_side(name: &Path) -> bool {
+/// Whether `name` is of use with another file of its name only.
+pub(crate) fn is_side(name: &Path) -> bool {
     has_ext(name, &SIDE) || is_edits(name)
 }
 
@@ -162,8 +164,10 @@ fn is_export(photo: &Path) -> bool {
     rank(photo) == 3
 }
 
-fn is_edits(name: &Path) -> bool {
-    has_ext(name, &["xmp", "aae"])
+/// Whether `name` is a file of the edits of a photo, which a raw converter or a phone leaves beside
+/// it.
+pub(crate) fn is_edits(name: &Path) -> bool {
+    has_ext(name, &["aae", "dop", "pp3", "xmp"])
 }
 
 /// The most seconds the film of a Live Photo runs.
@@ -194,10 +198,13 @@ fn goes_along(name: &Path) -> bool {
     is_raw(name) || is_edits(name)
 }
 
-/// Whether `name` is a raw file's, edits' or a film's, which can belong to a photo beside it.
-pub fn may_belong(name: &str) -> bool {
-    let name = Path::new(name);
-    goes_along(name) || is_film(name)
+/// Which files of a folder go with which other one by the names alone ([`kin`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sides {
+    /// By the file they are named after, the files that go with it.
+    pub of: HashMap<OsString, Vec<OsString>>,
+    /// Those that may belong to several files, so they stay.
+    pub unsure: HashSet<OsString>,
 }
 
 /// What else the photos' folder holds.
@@ -205,18 +212,16 @@ pub fn may_belong(name: &str) -> bool {
 pub struct Beside {
     /// The names in it that are no folder's.
     pub files: Vec<OsString>,
-    /// Those of `files` that are links or no plain files, which go along with no photo.
+    /// Those of `files` that are links, no plain files or not all there yet ([`downloads`]), which
+    /// go along with no photo.
     pub links: HashSet<OsString>,
     /// Those of `files` that are the film of a Live Photo ([`films`]).
     pub live: HashSet<OsString>,
     /// Those of `files` that are neither pictures nor films, nor links or hidden: they have only a
     /// date of change and take none of a photo's files along.
     pub others: HashSet<OsString>,
-    /// By the file they are named after, the files that go with it in a sort by the date of change
-    /// ([`leaders`]).
-    pub sides: HashMap<OsString, Vec<OsString>>,
-    /// Those that may belong to several files, so they stay ([`leaders`]).
-    pub unsure: HashSet<OsString>,
+    /// Which files go with another in a sort by the date of change ([`leaders`]).
+    pub sides: Sides,
     /// Files to sort that belong to a photo which is not sorted, so they stay ([`leaders`]).
     pub strays: usize,
     /// Downloads to sort that are not finished, so they stay ([`leaders`]).
@@ -305,7 +310,9 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         let held_by = p.path.parent().and_then(Path::file_name);
         if held_by == Some(folder.as_ref()) {
             let unit = p.path.file_name().into_iter().collect();
-            let sides = with_sides(unit, beside).into_iter().map(|(side, _)| side);
+            let sides = with_sides(unit, &beside.sides)
+                .into_iter()
+                .map(|(side, _)| side);
             let sides: Vec<_> = sides.filter(|side| picked(side)).collect();
             out.placed += 1 + sides.len();
             told.extend(sides);
@@ -322,7 +329,14 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         }
         moves.push((&p.path, folder));
     }
-    let sides = || beside.sides.values().flatten().chain(&beside.unsure);
+    let sides = || {
+        beside
+            .sides
+            .of
+            .values()
+            .flatten()
+            .chain(&beside.sides.unsure)
+    };
     let own: HashSet<&OsStr> = (photos.iter().filter_map(|p| p.path.file_name()))
         .chain(sides().map(OsString::as_os_str))
         .collect();
@@ -331,7 +345,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let mut leading: Vec<(usize, &Path)> = leading.collect();
     leading.sort_by_key(|(_, p)| rank(p));
     let named_after: Vec<&Path> = leading.iter().map(|(_, p)| *p).collect();
-    out.companions += left(&named_after, &own, beside);
+    out.companions += left(&named_after, &own, beside).len();
     let mut belong = belonging(leading.into_iter(), &own, &picked, beside);
     // The sides that go along, and those that stay as nothing is to.
     let (mut go, mut stay) = (0, 0);
@@ -354,7 +368,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
             let with = raw.map_or_else(|| photo.clone(), |raw| photo.with_file_name(raw));
             (out.moves).push(of(photo.with_file_name(name), Some(with)));
         }
-        let sides = with_sides(unit, beside);
+        let sides = with_sides(unit, &beside.sides);
         told.extend(sides.iter().map(|(side, _)| *side));
         if !along {
             stay += sides.len();
@@ -374,13 +388,16 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     out
 }
 
-/// The files that go along with those of `unit` by [`Beside::sides`], each with the one it is named
-/// after, which comes before it.
-fn with_sides<'a>(mut unit: Vec<&'a OsStr>, beside: &'a Beside) -> Vec<(&'a OsStr, &'a OsStr)> {
+/// The files that go along with those of `unit` by `sides`, each with the one it is named after,
+/// which comes before it.
+pub(crate) fn with_sides<'a>(
+    mut unit: Vec<&'a OsStr>,
+    sides: &'a Sides,
+) -> Vec<(&'a OsStr, &'a OsStr)> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(&file) = unit.get(at) {
-        for side in beside.sides.get(file).into_iter().flatten() {
+        for side in sides.of.get(file).into_iter().flatten() {
             out.push((side.as_os_str(), file));
             unit.push(side);
         }
@@ -392,7 +409,7 @@ fn with_sides<'a>(mut unit: Vec<&'a OsStr>, beside: &'a Beside) -> Vec<(&'a OsSt
 /// The files of `beside` that go along with each of `photos`, by its place among them, when those
 /// `picked` move. A raw file among `photos` leads its edits when no other of them has its name but
 /// exports that nobody picked, else it goes along too.
-pub(crate) fn along<'a>(
+fn along<'a>(
     photos: &[&'a Path],
     picked: &dyn Fn(&OsStr) -> bool,
     beside: &'a Beside,
@@ -414,17 +431,26 @@ pub(crate) fn along<'a>(
         .collect()
 }
 
-/// Of `files`, those a sort by the date of change moves for themselves. The rest go along with a
-/// photo of the folder's `pictures`, or by `beside`'s [`Beside::sides`] with the file they are named
-/// after: `a.nef.pp3` with `a.nef`, and one that is of use with another only ([`SIDE`]) with the one
-/// file that has its name up to the extension. This sets who stays there too.
-pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -> Vec<PathBuf> {
-    let downloads = downloads(beside);
-    let (loading, files): (Vec<_>, Vec<_>) = (files.into_iter())
-        .partition(|p| (p.file_name()).is_some_and(|name| downloads.contains_key(name)));
-    let loading: HashSet<&&OsStr> = (loading.iter())
-        .filter_map(|p| downloads.get(p.file_name()?))
-        .collect();
+/// Which files of a folder belong together.
+pub(crate) struct Kin<'a> {
+    /// The raw files, edits and Live Photo's film of each photo that has any.
+    pub along: HashMap<&'a OsStr, Vec<&'a OsStr>>,
+    /// The photo each of those goes along with.
+    pub photo_of: HashMap<&'a OsStr, &'a OsStr>,
+    pub sides: Sides,
+}
+
+/// The files of `beside` that belong together when those `picked` move or get another name.
+/// `pictures` are all of the folder, those that shall have the files of their name first; the rest
+/// go with the file they are named after: `bill.pdf.sig` with `bill.pdf`, and one that is of use with
+/// another only ([`is_side`]) with the one file that has its name up to the extension. `downloads`
+/// ([`downloads`]) go with none.
+pub(crate) fn kin<'a>(
+    pictures: &[&'a Path],
+    picked: &dyn Fn(&OsStr) -> bool,
+    beside: &'a Beside,
+    downloads: &HashMap<&OsStr, &OsStr>,
+) -> Kin<'a> {
     let there: HashSet<&OsStr> = beside.files.iter().map(OsString::as_os_str).collect();
     let whole = |name: &OsStr| {
         let of = Path::new(name).file_stem()?;
@@ -433,17 +459,13 @@ pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -
             .copied()
             .filter(|of| Path::new(of).extension().is_some())
     };
-    let sorted: HashSet<&OsStr> = files.iter().filter_map(|p| p.file_name()).collect();
-    let is_sorted = |name: &OsStr| sorted.contains(name);
-    let stays = |p: &Path| !p.file_name().is_some_and(is_sorted);
     let named = |p: &&Path| p.file_name().is_some_and(|name| whole(name).is_none());
-    let mut photos: Vec<&Path> = (pictures.iter().map(PathBuf::as_path))
-        .filter(named)
+    let photos: Vec<&Path> = pictures.iter().copied().filter(named).collect();
+    let along: HashMap<&OsStr, Vec<&OsStr>> = (along(&photos, picked, beside).into_iter())
+        .filter_map(|(i, names)| Some((photos[i].file_name()?, names)))
         .collect();
-    photos.sort_by_key(|p| (stays(p), rank(p)));
-    let photo_of: HashMap<&OsStr, &Path> = (along(&photos, &is_sorted, beside).into_iter())
-        .flat_map(|(i, names)| names.into_iter().map(move |name| (name, i)))
-        .map(|(name, i)| (name, photos[i]))
+    let photo_of: HashMap<&OsStr, &OsStr> = (along.iter())
+        .flat_map(|(photo, names)| names.iter().map(|name| (*name, *photo)))
         .collect();
     // The one file of a name up to the extension, None for several. A photo's files are one with it.
     let mut one: HashMap<&OsStr, Option<&OsStr>> = HashMap::new();
@@ -452,16 +474,13 @@ pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -
         if is_side(path) || has_ext(path, &LOADING) {
             continue;
         }
-        let of = photo_of
-            .get(name)
-            .and_then(|p| p.file_name())
-            .unwrap_or(name);
+        let of = *photo_of.get(name).unwrap_or(&name);
         if let Some(stem) = path.file_stem() {
             let had = one.entry(stem).or_insert(Some(of));
             *had = had.filter(|had| *had == of);
         }
     }
-    let (mut sides, mut unsure) = (HashMap::<OsString, Vec<OsString>>::new(), HashSet::new());
+    let mut sides = Sides::default();
     let mut names: Vec<&OsStr> = (beside.others.iter().map(OsString::as_os_str))
         .chain(pictures.iter().filter_map(|p| p.file_name()))
         .filter(|name| !downloads.contains_key(name) && !photo_of.contains_key(name))
@@ -471,28 +490,56 @@ pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -
         let path = Path::new(name);
         let by_stem = || one.get(path.file_stem()?).filter(|_| is_side(path));
         match whole(name).map(Some).or_else(|| by_stem().copied()) {
-            Some(Some(of)) => sides.entry(of.into()).or_default().push(name.into()),
-            Some(None) => drop(unsure.insert(name.to_owned())),
+            Some(Some(of)) => (sides.of.entry(of.into()).or_default()).push(name.into()),
+            Some(None) => drop(sides.unsure.insert(name.to_owned())),
             None => {}
         }
     }
-    let beside_one: HashSet<&OsStr> = (sides.values().flatten().chain(&unsure))
-        .map(OsString::as_os_str)
+    Kin {
+        along,
+        photo_of,
+        sides,
+    }
+}
+
+/// The names of the files one of which `name` goes with when it is of use with another only, up to
+/// their extension.
+pub(crate) fn side_of(name: &str) -> Option<&str> {
+    let path = Path::new(name);
+    is_side(path).then(|| path.file_stem()?.to_str()).flatten()
+}
+
+/// Of `files`, those a sort by the date of change moves for themselves; the rest go with one of the
+/// folder's `pictures` or another file ([`kin`]). This sets who stays there too.
+pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -> Vec<PathBuf> {
+    let downloads = downloads(beside);
+    let (loading, files): (Vec<_>, Vec<_>) = (files.into_iter())
+        .partition(|p| (p.file_name()).is_some_and(|name| downloads.contains_key(name)));
+    let loading: HashSet<&&OsStr> = (loading.iter())
+        .filter_map(|p| downloads.get(p.file_name()?))
         .collect();
-    let photo_of = |p: &PathBuf| photo_of.get(p.file_name()?);
+    let sorted: HashSet<&OsStr> = files.iter().filter_map(|p| p.file_name()).collect();
+    let is_sorted = |name: &OsStr| sorted.contains(name);
+    let mut photos: Vec<&Path> = pictures.iter().map(PathBuf::as_path).collect();
+    photos.sort_by_key(|p| (!p.file_name().is_some_and(is_sorted), rank(p)));
+    let kin = kin(&photos, &is_sorted, beside, &downloads);
+    let photo_of = |p: &PathBuf| kin.photo_of.get(p.file_name()?);
     let strays = files
         .iter()
         .filter_map(photo_of)
-        .filter(|p| stays(p))
+        .filter(|photo| !is_sorted(photo))
         .count();
+    let beside_one: HashSet<&OsStr> = (kin.sides.of.values().flatten())
+        .chain(&kin.sides.unsure)
+        .map(OsString::as_os_str)
+        .collect();
     let leads = (files.iter())
         .filter(|p| photo_of(p).is_none())
         .filter(|p| p.file_name().is_none_or(|name| !beside_one.contains(name)))
         .cloned()
         .collect();
-    let loading = loading.len();
+    let (sides, loading) = (kin.sides, loading.len());
     beside.sides = sides;
-    beside.unsure = unsure;
     (beside.strays, beside.loading) = (strays, loading);
     leads
 }
@@ -508,17 +555,18 @@ fn names(photo: &Path) -> impl Iterator<Item = &OsStr> {
     [photo.file_stem(), photo.file_name()].into_iter().flatten()
 }
 
-/// How many files of the folder are named after one of the `renamed` photos and keep their names,
+/// The files of the folder that are named after one of the `renamed` photos and keep their names,
 /// being none of `items`.
 pub(crate) fn left<'a>(
     renamed: &[&'a Path],
     items: &HashSet<&'a OsStr>,
     beside: &'a Beside,
-) -> usize {
+) -> Vec<&'a OsStr> {
     let renamed = renamed.iter().copied().enumerate();
-    (belonging(renamed, items, &|_| true, beside).values())
-        .map(Vec::len)
-        .sum()
+    (belonging(renamed, items, &|_| true, beside).into_values())
+        .flatten()
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// The files of `beside` that belong to each of `photos`, by the number given with it, with the raw
@@ -765,6 +813,7 @@ mod tests {
                 "a.jpg",
                 "a.XMP",
                 "a.jpg.xmp",
+                "a.NEF.pp3",
                 "a.NEF.xmp",
                 "a.AAE",
                 "a.MOV",
@@ -793,21 +842,25 @@ mod tests {
                 ("/p/a.AAE", "2024", with),
                 ("/p/a.MOV", "2024", with),
                 ("/p/a.NEF", "2024", with),
+                ("/p/a.NEF.pp3", "2024", Some("/p/a.NEF")),
                 ("/p/a.NEF.xmp", "2024", Some("/p/a.NEF")),
                 ("/p/a.XMP", "2024", with),
                 ("/p/a.jpg.xmp", "2024", with),
             ]
         );
-        assert_eq!(sorted.folders, [("2024".to_string(), 7)].into());
+        assert_eq!(sorted.folders, [("2024".to_string(), 8)].into());
         assert_eq!(
             (sorted.along, sorted.companions),
-            (6, 3),
+            (7, 3),
             "a link and a long film stay"
         );
         assert_eq!(sorted.undated, ["alone.nef", "b.jpg"]);
         let left = plan(&photos, By::Year, false, &beside);
         assert_eq!(moved(&left), [("/p/a.jpg", "2024", None)]);
-        assert_eq!((left.along, left.companions, left.undated.len()), (0, 9, 2));
+        assert_eq!(
+            (left.along, left.companions, left.undated.len()),
+            (0, 10, 2)
+        );
         assert_eq!(left.folders, [("2024".to_string(), 1)].into());
     }
 
@@ -1312,9 +1365,12 @@ mod tests {
             files: ["a.mkv", "a.srt", "b.mkv", "b.srt", "c.mkv", "c.srt"]
                 .map(OsString::from)
                 .into(),
-            sides: ["a", "b", "c"]
-                .map(|n| (format!("{n}.mkv").into(), vec![format!("{n}.srt").into()]))
-                .into(),
+            sides: Sides {
+                of: ["a", "b", "c"]
+                    .map(|n| (format!("{n}.mkv").into(), vec![format!("{n}.srt").into()]))
+                    .into(),
+                ..Sides::default()
+            },
             in_way: ["2022".to_string()].into(),
             ..Beside::default()
         };
