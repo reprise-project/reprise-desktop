@@ -170,6 +170,7 @@ impl State {
             app_index,
             icons,
             desktop,
+            config,
             ..
         } = self;
         let Some(v) = start_panel.as_mut() else {
@@ -180,7 +181,9 @@ impl State {
         let query = v.model.query();
         let settings: Vec<(String, String)> = (v.result_settings.iter())
             .map(|s| {
-                let detail = s.detail(query, app_index).unwrap_or_default();
+                let detail = s
+                    .detail(query, app_index, config.startmenu_style)
+                    .unwrap_or_default();
                 (s.name(app_index), detail.to_string())
             })
             .collect();
