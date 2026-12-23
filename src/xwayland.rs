@@ -115,6 +115,9 @@ pub struct Xwayland {
     /// The USSize each X window gave at its first map ([`State::x11_user_size`]), until it is
     /// destroyed.
     asked: std::collections::HashMap<X11Window, Option<(i32, i32)>>,
+    /// The X windows shown with user time 0 whose program asked for them to be active since
+    /// they last asked to map ([`State::x11_shown_unfocused`]).
+    called: std::collections::HashSet<X11Window>,
     /// The startup ids X windows told of before they had a surface ([`State::x11_started`]), the
     /// newest [`STARTUPS_MAX`].
     startups: Vec<(X11Window, String)>,
@@ -179,6 +182,7 @@ impl Xwayland {
             pressed: Vec::new(),
             grabbing: Vec::new(),
             asked: Default::default(),
+            called: Default::default(),
             startups: Vec::new(),
             #[cfg(test)]
             listening: false,
@@ -625,6 +629,14 @@ impl State {
             Some(&asked) => asked,
             None => user_size(x),
         }
+    }
+
+    /// Whether `w`'s program asks that it not be given the keyboard as it maps: an X11 window
+    /// with user time 0, not asked to be active since.
+    pub(crate) fn x11_shown_unfocused(&self, w: WindowId) -> bool {
+        (self.win(w).and_then(Window::x11)).is_some_and(|x| {
+            x.user_time() == Some(0) && !self.xwayland.called.contains(&x.window_id())
+        })
     }
 
     /// An X11 program rang the bell from X11 window `top` (a toplevel or its frame), else from
@@ -1305,6 +1317,7 @@ impl XwmHandler for State {
     /// shrunk first, before Xwayland allocates its picture, and one a rule
     /// or the app's memory sizes gets that size, so its first frame has it.
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.xwayland.called.remove(&window.window_id());
         (self.xwayland.asked)
             .entry(window.window_id())
             .or_insert_with(|| user_size(&window));
@@ -1355,6 +1368,7 @@ impl XwmHandler for State {
         }
         self.unexport_x11(window.window_id());
         self.xwayland.asked.remove(&window.window_id());
+        self.xwayland.called.remove(&window.window_id());
         (self.xwayland.startups).retain(|(x, _)| *x != window.window_id());
     }
 
@@ -1462,6 +1476,29 @@ impl XwmHandler for State {
 
     fn undemands_attention_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.x11_demands_attention(&window, false);
+    }
+
+    /// A program that shows a window without the keyboard and then asks for it to be active, as
+    /// Wine does, has it weighed as a map without that wish, once per map. Asks for other windows
+    /// are ignored.
+    fn active_window_request(
+        &mut self,
+        _xwm: XwmId,
+        window: X11Surface,
+        _timestamp: u32,
+        _active: Option<X11Surface>,
+    ) {
+        if window.user_time() != Some(0) || !self.xwayland.called.insert(window.window_id()) {
+            return;
+        }
+        let waits = (self.mapped_x11(&window))
+            .filter(|&w| self.shown_here(w) && !self.desktop_locked())
+            .filter(|&w| self.win(w).is_some_and(|x| x.keyboard_seq.is_none()));
+        if let Some(w) = waits
+            && self.takes_focus_on_map(w, false)
+        {
+            self.focus_window(w);
+        }
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {
@@ -1788,6 +1825,58 @@ mod tests {
         let token = h.state.new_activation_token();
         h.x11_says_started(&x, tool, &token);
         h.until("the window comes up", |s| s.focused == Some(tool));
+    }
+
+    #[test]
+    fn a_startup_id_heard_after_a_window_shown_unfocused_raises_it_and_leaves_the_launch() {
+        // A process of its own: the recorded launches are shared.
+        let mut program = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("sleep");
+        let pid = i32::try_from(program.id()).expect("a pid");
+        for by_token in [true, false] {
+            let Some((mut h, x, (files_client, files))) = typing_beside_x11() else {
+                break;
+            };
+            let proc = &h.state.xwayland.proc;
+            let own = proc.join(std::process::id().to_string());
+            std::os::unix::fs::symlink(own, proc.join(pid.to_string())).unwrap();
+            let splash = h.map_x11_set(&x, "tool", (300, 200), ("_NET_WM_USER_TIME", &[0]));
+            let win = h.state.win_mut(splash).unwrap();
+            assert!(win.attention.is_some(), "it opened behind");
+            win.x11_pid = Some(pid);
+            win.x11_pidfd = Some(crate::hang::process_pidfd(pid).expect("a pidfd"));
+            let turns = h.state.turns.count();
+            let id = match by_token {
+                true => h.state.new_activation_token(),
+                false => {
+                    let id = format!("start-of-{pid}");
+                    crate::mapfocus::grant_on(i32::MAX - 706, turns, None, Some(id.clone()));
+                    id
+                }
+            };
+            h.x11_says_started(&x, splash, &id);
+            h.until("the start is heard", |s| {
+                s.win(splash).is_some_and(|w| w.x11_startup.is_some())
+            });
+            assert_eq!(h.state.focused, Some(files), "by token: {by_token}");
+            let win = h.state.win(splash).unwrap();
+            assert!(win.attention.is_none(), "by token: {by_token}");
+            let rect = win.frame_rect();
+            let middle = (rect.x + rect.width / 2, rect.y + rect.height / 2);
+            let hit = (h.state).scene_hit((f64::from(middle.0), f64::from(middle.1)).into());
+            assert!(
+                matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == splash),
+                "{hit:?}"
+            );
+            let left = crate::mapfocus::take_recorded_launch(&[pid], None, None, turns);
+            assert!(left.is_some(), "for the next window; by token: {by_token}");
+            drop(files_client);
+            h.until("it has the keyboard", |s| s.focused == Some(splash));
+        }
+        program.kill().expect("kill");
+        program.wait().expect("wait");
     }
 
     #[test]

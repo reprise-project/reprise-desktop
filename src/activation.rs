@@ -889,7 +889,10 @@ impl State {
         );
         let focused = self.focused == Some(w);
         if trusted && !self.desktop_locked() {
-            self.bring_up_named(w);
+            let minimized = self.win(w).is_some_and(|x| x.minimized);
+            if minimized || !self.raise_unfocused(w, true) {
+                self.bring_up_named(w);
+            }
         } else if !focused {
             self.ask_attention(w);
             self.redraw_taskbars();

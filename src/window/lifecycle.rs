@@ -708,9 +708,13 @@ impl State {
         // other windows come back behind it, unflagged.
         let restored_focus = took.and_then(|b| crate::session::restored_focus(self, w, b));
         let mut quiet = false;
+        let mut on_top = false;
         let on_map = (!closing).then(|| {
             crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
+                let unfocused = self.opens_unfocused(w, a, kept);
+                on_top = unfocused == Some(true);
                 let weighed = match returning {
+                    _ if unfocused.is_some() => false,
                     Some(_) if kept => true,
                     // Only the window itself, shown again, keeps a place without the keyboard;
                     // one made again in its place is weighed as new.
@@ -722,6 +726,7 @@ impl State {
                     Some(RestoredFocus::Active) => true,
                     Some(RestoredFocus::Behind) if !a && !self.launched_by_user(w) => {
                         quiet = true;
+                        on_top = false;
                         false
                     }
                     _ => weighed,
@@ -755,6 +760,7 @@ impl State {
                 }
                 self.focus_window(w);
             }
+            Some(OnMap::Behind | OnMap::Attention) if on_top => self.map_on_top_unfocused(w),
             Some(OnMap::Behind) => {
                 // A window that flickers back keeps its place unflagged, unless it lost the
                 // keyboard to the user's turn meanwhile.

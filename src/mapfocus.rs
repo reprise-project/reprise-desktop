@@ -77,6 +77,16 @@ impl Launch {
         self.turns == crate::activation::LOGIN_TURNS
     }
 
+    /// This launch, left for the next window of the process of `lineage`: one that took it by its
+    /// startup id alone is the only one to present that id.
+    pub fn left_by(self, lineage: &[i32], session: Option<i32>) -> Launch {
+        let pid = (lineage.first()).filter(|_| !self.names(lineage, session, None));
+        Launch {
+            pid: pid.copied().unwrap_or(self.pid),
+            ..self
+        }
+    }
+
     pub fn names_token(&self, token: &str) -> bool {
         self.token.as_deref() == Some(token)
     }
@@ -1480,6 +1490,22 @@ mod tests {
             Some(Launch { turns: 2, ..first }),
             "the next window takes the launch back with its time, at the count it was handed back"
         );
+    }
+
+    #[test]
+    fn a_launch_taken_by_its_startup_id_is_left_for_the_process_that_took_it() {
+        let launch = Launch {
+            pid: 42,
+            at: Instant::now(),
+            turns: 0,
+            output: None,
+            token: Some("id".into()),
+        };
+        let left = |lineage: &[i32], session| launch.clone().left_by(lineage, session).pid;
+        assert_eq!(left(&[70, 7], Some(7)), 70, "by the id alone");
+        assert_eq!(left(&[70, 42], Some(7)), 42, "a child of the start");
+        assert_eq!(left(&[70, 7], Some(42)), 42, "in the session it leads");
+        assert_eq!(left(&[], None), 42, "a process unknown");
     }
 
     #[test]
