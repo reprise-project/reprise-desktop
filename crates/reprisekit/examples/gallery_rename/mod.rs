@@ -53,6 +53,7 @@ fn forms() -> Vec<form::Form> {
             new: old.replace("IMG_", "Holiday ").replace("img_", "Holiday "),
             problem: (i == 2).then(|| "in use".to_string()),
             note: None,
+            undated: false,
         })
         .collect();
     batchrename::set_preview(&mut replace, &rows, false);
@@ -70,6 +71,7 @@ fn forms() -> Vec<form::Form> {
                 new: format!("Photo ({}).{ext}", i + 1),
                 problem: None,
                 note: None,
+                undated: false,
             }
         })
         .collect();
@@ -93,10 +95,11 @@ fn forms() -> Vec<form::Form> {
             new,
             problem: None,
             note: (!dated).then(|| "no date".into()),
+            undated: !dated,
         }
     });
     batchrename::set_preview(&mut date, &rows, true);
-    batchrename::set_companions(&mut date, 2);
+    batchrename::set_files(&mut date, 2, 1);
     let mut long = batchrename::form(&fields);
     let rows: Vec<Row> = (43..46)
         .map(|n| Row {
@@ -104,6 +107,7 @@ fn forms() -> Vec<form::Form> {
             new: "Letter to the housing office number 44.txt".into(),
             problem: (n != 44).then(|| "name in use".into()),
             note: None,
+            undated: false,
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);

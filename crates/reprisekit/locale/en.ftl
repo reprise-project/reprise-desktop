@@ -1314,7 +1314,8 @@ batchrename-undated =
         [one] { $count } item has no date and keeps its name.
        *[other] { $count } items have no date and keep their names.
     }
-batchrename-companions =
+# Files beside a photo that gets a new name, with its name and another ending, which the rename leaves out.
+batchrename-left =
     { $count ->
         [one] { $count } file named after a photo keeps its name.
        *[other] { $count } files named after a photo keep their names.
