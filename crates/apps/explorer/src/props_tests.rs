@@ -713,6 +713,30 @@ fn the_sheets_rename_keeps_the_type_of_a_file_it_hides_and_lets_a_folders_link_g
     assert_eq!(name(&link, "node", false), Ok("node".into()));
 }
 
+#[test]
+fn a_file_renamed_through_its_sheet_stays_selected() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.path().join(name), name).expect("write");
+    }
+    let mut ctx = crate::tests::test_ctx();
+    let place = crate::place::Place::Folder(dir.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(place, &mut ctx);
+    ex.select_paths(&[dir.path().join("a.txt")]);
+    ex.properties(&mut ctx);
+    ex.finish_puts(&mut ctx);
+    let sheet = &mut ex.props.as_mut().expect("the sheet").sheet;
+    match &mut sheet.open_mut().item_mut(NAME).expect("Name").control {
+        reprisekit::controls::form::Control::Edit { edit, .. } => {
+            *edit = TextEdit::new("z.txt", false);
+        }
+        _ => panic!("Name is a field"),
+    }
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(ex.selection_paths(), [dir.path().join("z.txt")]);
+}
+
 /// Renaming the shown folder through its own sheet puts the new path in its history slot, so Back
 /// then Forward lands on it.
 #[test]
