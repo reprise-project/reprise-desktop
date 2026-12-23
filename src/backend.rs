@@ -11,6 +11,7 @@
 
 mod commit;
 mod devices;
+mod drivercache;
 #[cfg(test)]
 pub mod fake;
 mod feedback;
@@ -149,6 +150,7 @@ pub struct Backend {
     default_feedback: DmabufFeedback,
     pub shm_textures: crate::shmtex::ShmTextures,
     pub uploads: crate::dmaupload::Uploads,
+    driver_cache: drivercache::DriverCache,
     /// The warm-up last scheduled (`shaders`); None before the first frame.
     pub warm: Option<crate::shaders::Warm>,
 }
@@ -688,6 +690,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         default_feedback: feedback,
         shm_textures,
         uploads,
+        driver_cache: drivercache::DriverCache::new(&state.env.gl_renderer),
         warm: None,
     });
     let others = secondaries(state.config.all_gpus, &seat_gpus, node);
