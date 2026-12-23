@@ -1506,6 +1506,42 @@ fn scratch_cache() {
         let dir = std::env::temp_dir().join(format!("imageviewer-cache-{}", std::process::id()));
         // SAFETY: std serialises its own env access; no other test reads this variable.
         unsafe { std::env::set_var("XDG_CACHE_HOME", dir) };
+#[test]
+fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
+    use menu::{row, title};
+    use reprisekit::controls::pagesetup::Scaling;
+    let dir = folder(&[("1.bmp", 60, 40), ("2.bmp", 40, 60), ("3.bmp", 40, 40)]);
+    let mut ctx = test_ctx();
+    let mut v = opened(dir.path().join("1.bmp"));
+    let sheet = |v: &mut Viewer, ctx: &Ctx| {
+        v.command(title::FILE, row::PAGE_SETUP, ctx);
+        (v.printing.setup.landscape, v.printing.setup.scaling)
+    };
+    let step = |v: &mut Viewer| v.step(Step::Next);
+    assert_eq!(sheet(&mut v, &ctx), (true, Scaling::Fit));
+    ctrl(&mut v, u32::from(b'r'), &mut ctx);
+    assert!(!sheet(&mut v, &ctx).0, "a turned picture stands");
+    step(&mut v);
+    assert!(!sheet(&mut v, &ctx).0);
+    let paper = repriseapp::print::PAGE_SETUP;
+    let landscape = Event::Key(KeyInput {
+        sym: u32::from('a'),
+        utf8: Some("a".into()),
+        mods: Mods {
+            alt: true,
+            ..Mods::default()
+        },
+        edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
+    });
+    v.event(paper, landscape, &mut ctx);
+    v.event(paper, key(keysym::RETURN, Mods::default()), &mut ctx);
+    for _ in 0..5 {
+        assert!(sheet(&mut v, &ctx).0, "Landscape stays for every picture");
+        v.event(paper, key(keysym::RETURN, Mods::default()), &mut ctx);
+        step(&mut v);
+    }
+}
+
     });
 }
 

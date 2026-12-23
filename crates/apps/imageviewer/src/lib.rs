@@ -127,6 +127,8 @@ struct Viewer {
     status_bar: bool,
     /// File > Menu Bar keeps the menu bar shown in a look with a command bar.
     menu_kept: bool,
+    /// Page Setup laid the sheet the other way than the picture shown.
+    sheet_picked: bool,
     /// Full screen as asked of the compositor: no menu bar or status bar, a black ground.
     full: bool,
     /// Device px per logical px of the main window's last draw.
@@ -233,7 +235,8 @@ impl Viewer {
             strip_focus: None,
             icons_at: (0, 0),
             context: None,
-            printing: Printing::new(&tr!("name")),
+            printing: print::printing(),
+            sheet_picked: false,
             status_bar: true,
             menu_kept: false,
             full: false,

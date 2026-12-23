@@ -166,7 +166,7 @@ impl Viewer {
                 return self.spawn_on_current(reprisefs::apps::open_location_argv);
             }
             (title::FILE, row::BACKGROUND) => return self.set_background(ctx),
-            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
+            (title::FILE, row::PAGE_SETUP) => self.open_page_setup(ctx),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, row::EXIT) => return self.leave(save::Leave::Quit),
