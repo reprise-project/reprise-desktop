@@ -241,7 +241,7 @@ pub enum StartRow {
     Forget(String),
     OpenFileLocation(String),
     AddToDesktop(String),
-    /// A greyed Add to desktop: the desktop holds a copy.
+    /// A greyed Add to Desktop: the desktop holds a copy.
     OnDesktop,
     Uninstall(String),
     /// A greyed Uninstall: its infotip says why.
@@ -424,7 +424,7 @@ pub enum Uninstall {
     Absent,
 }
 
-/// The name Add to desktop copies `id`'s `file` under: its file name (`kde-foo.desktop` stored as
+/// The name Add to Desktop copies `id`'s `file` under: its file name (`kde-foo.desktop` stored as
 /// `kde/foo.desktop` is `foo.desktop`), else the id.
 fn copied_name(id: &reprisefs::apps::DesktopId, file: Option<&std::path::Path>) -> String {
     (file.and_then(std::path::Path::file_name))
@@ -485,7 +485,7 @@ pub fn uninstall_offers(
 }
 
 /// The context menu of program `app`: Open (bold), Open file location, Pin to or Unpin from
-/// the taskbar and the Start menu, Add to desktop (greyed when `on_desktop`), Remove from this
+/// the taskbar and the Start menu, Add to Desktop (greyed when `on_desktop`), Remove from this
 /// list for a frequent row (`in_frequent`), Uninstall as `uninstall` has it, and Properties.
 /// Returns the rows and, parallel to them, what each does (None at a separator).
 pub fn program_menu(
@@ -915,7 +915,7 @@ mod tests {
                 "",
                 "Unpin from Tas&kbar",
                 "Pin to Start Men&u",
-                "Add to &desktop",
+                "Add to &Desktop",
                 "",
                 "Remove from this &list",
                 "",
@@ -981,12 +981,12 @@ mod tests {
             rows[at],
             Some(StartRow::OpenFileLocation("c.desktop".into()))
         );
-        let at = row(&items, "Add to &desktop");
+        let at = row(&items, "Add to &Desktop");
         assert_eq!(rows[at], Some(StartRow::AddToDesktop("c.desktop".into())));
         assert!(items[at].selectable());
 
         let (items, rows) = program_menu("c.desktop", false, false, false, true, Uninstall::Absent);
-        let at = row(&items, "Add to &desktop");
+        let at = row(&items, "Add to &Desktop");
         assert!(
             !items[at].selectable(),
             "greyed while the desktop holds a copy"
