@@ -242,6 +242,8 @@ copy-unfit-name = { $char ->
    *[other] This drive cannot hold a name with the character '{ $char }'.
 }
 copy-unfit-char = '{ $char }'
+# In place of copy-unfit-name for a name whose bytes are no Unicode text, such as one in Latin-1.
+copy-unread-name = This drive cannot hold this name, as some letters in it are in an old form the drive does not read. Rename it first.
 # The folder on a drive that items go into takes nothing from this person. $kind is root, person (the
 # full name is $name) or unknown.
 copy-folder-theirs = { $kind ->
