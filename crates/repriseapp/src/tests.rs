@@ -1774,6 +1774,20 @@ fn a_snapped_window_keeps_its_zone_size_when_the_bounds_change() {
     assert_follows_its_pick(unsnapped);
 }
 
+/// A program asks for another minimum while its window is snapped or full screen, and then not.
+#[test]
+fn a_snapped_window_keeps_its_zone_size_when_its_minimum_changes() {
+    let ask = |w, h| (Some(w), Some(h));
+    let held = explorer_opened().configured((None, None), SCALE1, false, false);
+    let snapped = held.configured(ask(944, 1002), SCALE1, false, true);
+    let more = snapped.refitted((240, 280), None, Some((1912, 1016)), 100);
+    assert_eq!(more.size, (944, 1002));
+    let less = more.refitted((120, 60), None, Some((1912, 1016)), 100);
+    assert_eq!(less.size, (944, 1002));
+    let unsnapped = less.configured(ask(1904, 1002), SCALE1, false, false);
+    assert_follows_its_pick(unsnapped);
+}
+
 /// A fixed 800x680 window was asked 600x400 inside its 680x465 bounds. Its new 817x700 pick
 /// is cut to the bounds and held there, so larger bounds give it all.
 #[test]

@@ -135,6 +135,11 @@ impl Shown {
             ..self
         }
     }
+
+    /// Whether Save As writes other pixels than the picture shown.
+    fn edited(&self) -> bool {
+        self.resize.is_some() || self.crop.is_some()
+    }
 }
 
 /// Where the viewer goes from a picture turned on screen only, once asked whether to save it.
@@ -551,12 +556,26 @@ impl Viewer {
         ));
     }
 
+    /// `path` holds a crop or a resized copy of the picture shown, which stays, so Next goes on
+    /// from it.
+    fn saved_beside(&mut self, path: &Path) {
+        self.slide_due = None;
+        self.end_crop();
+        if self.walk.is_none() {
+            self.folder.add(path);
+            self.list_folder();
+        }
+        self.recent.record(path);
+        self.note = Some(tr!("saved-as", name = reprisefs::bincap::label(path)));
+    }
+
     /// On `Event::Wake`: a write that ended lands. Save As's file shows with its folder's
-    /// pictures, unless Save As was opened on leaving a turn, which then goes where it was
-    /// headed; a turned file's picture shows turned, and a changed one as it is now. A close
-    /// box pressed meanwhile quits, unless the write failed with a turn on screen only: then Save
-    /// As stays and quits once a later save lands. A copy that lost the color profile or the Exif
-    /// says so in a box, which keeps the viewer from quitting, on the copy.
+    /// pictures, unless it is a crop or a resized copy ([`Viewer::saved_beside`]) or Save As was
+    /// opened on leaving a turn, which then goes where it was headed; a turned file's picture
+    /// shows turned, and a changed one as it is now. A close box pressed meanwhile quits, unless
+    /// the write failed with a turn on screen only: then Save As stays and quits once a later save
+    /// lands. A copy that lost the color profile or the Exif says so in a box, which keeps the
+    /// viewer from quitting.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -581,28 +600,34 @@ impl Viewer {
             _ => None,
         };
         match done {
-            Ok(Saved::As { .. }) => match self.saveas.take().and_then(|s| s.then) {
-                Some(Leave::Quit) if missing.is_none() => close = true,
-                Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
-                    let before = self.folder.current().map(Path::to_path_buf);
-                    let stepping = matches!(to, Leave::Step(_));
-                    if self.walk.is_none() {
-                        self.folder.add(&path);
-                        if self.order != crate::folder::BY_NAME {
-                            self.list_folder();
+            Ok(Saved::As { .. }) => {
+                let saved = self.saveas.take();
+                let beside =
+                    (saved.as_ref()).is_some_and(|s| s.from.edited() && s.from.path != path);
+                match saved.and_then(|s| s.then) {
+                    Some(Leave::Quit) if missing.is_none() => close = true,
+                    Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
+                        let before = self.folder.current().map(Path::to_path_buf);
+                        let stepping = matches!(to, Leave::Step(_));
+                        if self.walk.is_none() {
+                            self.folder.add(&path);
+                            if self.order != crate::folder::BY_NAME {
+                                self.list_folder();
+                            }
+                        }
+                        self.go_to(to);
+                        if stepping && self.folder.current() == before.as_deref() {
+                            self.slide_due = None;
+                            self.show(path);
                         }
                     }
-                    self.go_to(to);
-                    if stepping && self.folder.current() == before.as_deref() {
+                    Some(Leave::Quit) | None if beside => self.saved_beside(&path),
+                    Some(Leave::Quit) | None => {
                         self.slide_due = None;
-                        self.show(path);
+                        self.show_saved(path);
                     }
                 }
-                Some(Leave::Quit) | None => {
-                    self.slide_due = None;
-                    self.show_saved(path);
-                }
-            },
+            }
             Ok(Saved::Turned {
                 canvas,
                 bytes,

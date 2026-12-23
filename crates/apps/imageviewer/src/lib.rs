@@ -38,6 +38,7 @@ use repriseapp::{
 };
 use repriseconf::wallpaper::Screens;
 use reprisekit::access::Tree;
+use reprisekit::controls::cropframe::Aspect;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::imageview::ImageView;
@@ -150,6 +151,8 @@ struct Viewer {
     resize: Option<resize::Dialog>,
     /// Image > Crop's frame on the picture.
     crop: Option<crop::Crop>,
+    /// The shape last picked for the frame.
+    crop_shape: Aspect,
     /// Save As's last JPEG quality.
     quality: u8,
     /// Save As's question whether to replace a file, and the type to write it as.
@@ -181,6 +184,8 @@ struct Viewer {
     turned: Arc<AtomicBool>,
     /// Where growing the window to the picture it launched on stands.
     grow: Grow,
+    /// The client size the viewer picks: [`window::OPENING`], or the one it grew the window to.
+    pick: (i32, i32),
 }
 
 /// The window grows once, to show the picture it launched on at 100% where the screen has room.
@@ -245,6 +250,7 @@ impl Viewer {
             saveas: None,
             resize: None,
             crop: None,
+            crop_shape: Aspect::Free,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             questions: Asks::new(save::QUESTION),
             saving: None,
@@ -265,6 +271,7 @@ impl Viewer {
             opening: None,
             turned: Arc::default(),
             grow,
+            pick: window::OPENING,
         };
         v.sync_menus();
         v
@@ -709,7 +716,7 @@ impl App for Viewer {
         "reprise.imageviewer".into()
     }
     fn initial_size(&self) -> (i32, i32) {
-        (720, 540)
+        self.pick
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
@@ -931,8 +938,11 @@ impl Extended for Viewer {
     }
 
     fn min_size(&self, win: WinId) -> Option<(i32, i32)> {
-        matches!(win, OPEN | save::SAVE_AS)
-            .then(|| self.file_dlg(win).map_or(CLIENT, FileDlg::min_client))
+        match win {
+            MAIN => (self.crop.as_ref()).map(|_| self.forms.text.size(window::CROP_MIN)),
+            OPEN | save::SAVE_AS => Some(self.file_dlg(win).map_or(CLIENT, FileDlg::min_client)),
+            _ => None,
+        }
     }
 
     fn popup(&mut self, win: WinId, ctx: &Ctx) -> Option<Box<dyn Hosted + '_>> {
