@@ -138,8 +138,8 @@ pub fn draw(
     let body_s = lay.body.scaled(s);
     c.with_clip(body_s, |c| {
         for (h, g) in lay.headers.iter().zip(&sv.groups) {
-            if h.intersects(lay.body) {
-                let u = lay.controls.text;
+            let u = lay.controls.text;
+            if h.intersects(lay.body) && c.reaches_rows(h.scaled(s), u.len(listview::ROW_H) * s) {
                 listview::draw_list_heading(c, text, p, h.scaled(s), &g.title, u, px);
             }
         }
@@ -151,6 +151,11 @@ pub fn draw(
             continue;
         }
         let editing = matches!(&sv.edit, Some((j, _)) if *j == i);
+        let (cell_s, visible_s) = (cell.scaled(s), visible.scaled(s));
+        // The rename box always draws: it says where the caret is.
+        if !editing && !c.reaches(visible_s) {
+            continue;
+        }
         let icon = shellgrid::faded(entry, list_icon(entry, slot, s).map(|c| &**c));
         let row = ListRow {
             name: &entry.name,
@@ -160,7 +165,6 @@ pub fn draw(
             selected: sv.selection.is(i) || sv.drop_target == Some(i),
             label: !editing,
         };
-        let (cell_s, visible_s) = (cell.scaled(s), visible.scaled(s));
         draw_list_row(c, text, p, &row, cell_s, visible_s, px);
         if editing && !label_area(cell_s, s, slot).intersect(&visible_s).is_empty() {
             let label = label_rect(sv, lay, i, text, px);

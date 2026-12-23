@@ -428,6 +428,9 @@ pub(crate) fn draw_heading(
     }
 }
 
+/// How far the ink of an entry or a heading may run past its rect, at 100% text.
+const DRAWS_PAST: i32 = 8;
+
 /// The three icon modes' body, into a canvas of its own so a cell scrolled past an edge clips.
 pub(crate) fn draw_grid(
     c: &mut Canvas,
@@ -449,7 +452,7 @@ pub(crate) fn draw_grid(
     let off = |r: Rect| moved(r.scaled(s));
     for (h, g) in lay.headers.iter().zip(&sv.groups) {
         let r = off(*h);
-        if !r.intersect(&all).is_empty() {
+        if !r.intersect(&all).is_empty() && bc.reaches_rows(r, u.len(DRAWS_PAST) * s) {
             let title_box = (u.len(GROUP_TITLE_Y) * s, px as i32 + u.len(3) * s);
             match p.look.style().and_then(|st| st.panes) {
                 Some(panes) => {
@@ -485,7 +488,9 @@ pub(crate) fn draw_grid(
         let (Some(e), Some(&at)) = (sv.entries.get(i), lay.cells.get(i)) else {
             continue;
         };
-        if off(at).intersect(&all).is_empty() {
+        // The entry being renamed always draws: its box says where the caret is.
+        let near = off(at).inset(-u.len(DRAWS_PAST) * s);
+        if off(at).intersect(&all).is_empty() || (Some(i) != renamed && !bc.reaches(near)) {
             continue;
         }
         let label = moved(label_of(sv.mode, at, e, text, px, u, s));
