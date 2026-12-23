@@ -16,6 +16,8 @@ use std::path::{Component, Path, PathBuf};
 /// The most of a `.trashinfo` read: a record is a path and a date.
 const INFO_MAX: u64 = 64 * 1024;
 
+const EXFAT_SUPER_MAGIC: libc::__fsword_t = 0x2011_BAB0;
+
 /// The most of a `directorysizes` read: a line per trashed folder.
 const SIZES_MAX: u64 = 1024 * 1024;
 
@@ -313,7 +315,6 @@ impl BinDir {
         stems: impl Iterator<Item = String>,
         body: &str,
     ) -> io::Result<String> {
-        use std::io::Write;
         let (Sub::Dir(files), Sub::Dir(info)) = (&self.files, &self.info) else {
             return Err(io::ErrorKind::NotFound.into());
         };
@@ -334,8 +335,7 @@ impl BinDir {
                 Err(e) => return Err(e),
             };
             let to = c_name(OsStr::new(&stem))?;
-            let moved = std::fs::File::from(claim)
-                .write_all(body.as_bytes())
+            let moved = write_record(claim.into(), body)
                 .and_then(|()| rename_free(dir, name, files.as_fd(), &to));
             match moved {
                 Ok(())
@@ -519,6 +519,8 @@ thread_local! {
     /// Tests: what runs at each step of a clearing on this thread.
     pub(crate) static CLEARING: std::cell::RefCell<OnClearing> =
         const { std::cell::RefCell::new(None) };
+    /// Tests: how many records [`write_record`] handed to the drive on this thread.
+    pub(crate) static RECORDS_HANDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: how many records [`BinDir::read_info`] read on this thread.
     pub(crate) static INFO_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -651,6 +653,28 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
         return Err(e);
     }
     Ok(true)
+}
+
+/// Writes `body` to a new record before its item moves. The text is handed to the drive at once: a
+/// file system that gives a file its place only when it writes it back (ext4, btrfs) could else keep
+/// the later move and an empty record when the drive goes away. A sync of each record would take
+/// fifty times as long. FAT and exFAT write a file's size on their own, later still after this call,
+/// so there the record goes when the file is closed (the `flush` mount option) or with the rest.
+pub(crate) fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
+    use std::io::Write;
+    record.write_all(body.as_bytes())?;
+    // SAFETY: a `statfs` of zeros is a valid value for `fstatfs` to write to.
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `record` is open and `fs` is a live local.
+    let known = unsafe { libc::fstatfs(record.as_raw_fd(), &mut fs) } == 0;
+    if known && !matches!(fs.f_type, libc::MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC) {
+        #[cfg(test)]
+        RECORDS_HANDED.set(RECORDS_HANDED.get() + 1);
+        // SAFETY: `record` is open; the call takes no memory. A file system without it writes the
+        // record back in its own time.
+        unsafe { libc::sync_file_range(record.as_raw_fd(), 0, 0, libc::SYNC_FILE_RANGE_WRITE) };
+    }
+    Ok(())
 }
 
 /// A new name for `files/NAME` in `expunged/`, no longer than its record's.
