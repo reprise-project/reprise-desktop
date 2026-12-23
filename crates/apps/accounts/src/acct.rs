@@ -1126,9 +1126,19 @@ fn kept_home(home: &Path, uid: u32) -> bool {
     std::fs::symlink_metadata(home).is_ok_and(|m| m.is_dir() && m.uid() == uid)
 }
 
+/// Whether Delete Files may take `home`: a folder, not a link, that the account `uid` owns, or
+/// nothing at all. AccountsService has `userdel` delete whatever is there.
+fn removable_home(home: &Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(home) {
+        Ok(m) => m.is_dir() && m.uid() == uid,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// The home of the account `login` that stays to be handed over: none when its files go too, and
 /// none for root where it is no folder of the account's. An account that was picked to get such a
-/// home would get nothing, so the delete is refused.
+/// home would get nothing, and Delete Files would take somebody else's, so either is refused.
 fn kept_for<'a>(
     files: &Files,
     home: &'a Path,
@@ -1137,7 +1147,12 @@ fn kept_for<'a>(
 ) -> Result<Option<&'a Path>, Failure> {
     let kept = kept_home(home, uid).then_some(home);
     match files {
-        Files::Remove => Ok(None),
+        Files::Remove if removable_home(home, uid) => Ok(None),
+        Files::Remove => Err(Failure::Text(tr!(
+            "account-files-not-its-own",
+            login = login,
+            home = home.display().to_string()
+        ))),
         Files::Keep => Ok(kept),
         Files::Give(_) if kept.is_some() => Ok(kept),
         Files::Give(to) => Err(Failure::Text(tr!(
@@ -2039,7 +2054,34 @@ mod tests {
             );
             assert_eq!(kept_for(&Files::Keep, odd, uid, "sam"), Ok(None));
         }
-        assert_eq!(kept_for(&Files::Remove, &home, uid, "sam"), Ok(None));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn delete_files_refuses_a_home_that_is_a_link_or_somebody_elses() {
+        use std::os::unix::fs::MetadataExt;
+        let d = scratch("remove-refused");
+        let home = d.join("ann");
+        std::fs::create_dir(&home).unwrap();
+        let uid = std::fs::metadata(&home).unwrap().uid();
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        for (home, uid) in [(&home, uid), (&d.join("gone"), uid)] {
+            assert_eq!(kept_for(&Files::Remove, home, uid, "sam"), Ok(None));
+        }
+        let root = PathBuf::from("/");
+        for (odd, uid) in [(&home, uid + 1), (&link, uid), (&root, uid + 1)] {
+            assert_eq!(
+                kept_for(&Files::Remove, odd, uid, "sam"),
+                Err(Failure::Text(format!(
+                    "The account sam was not deleted: {} is a link, or belongs to somebody else, \
+                     and Delete Files would delete what is in it. Choose Keep Files to delete the \
+                     account alone.",
+                    odd.display()
+                )))
+            );
+            assert_eq!(kept_for(&Files::Keep, odd, uid, "sam"), Ok(None));
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 

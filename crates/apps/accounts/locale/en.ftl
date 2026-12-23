@@ -253,6 +253,8 @@ account-not-all-given =
        *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root. Make { $to } the owner of the folder and of all that is in it.{ $why }
     }
 account-home-not-its-own = The account { $login } was not deleted, because its files cannot go to { $to }: { $home } is a link, or no folder of that account. Pick who can open them again, or delete them.
+# After Delete Files. Keep Files is accounts-keep-files.
+account-files-not-its-own = The account { $login } was not deleted: { $home } is a link, or belongs to somebody else, and Delete Files would delete what is in it. Choose Keep Files to delete the account alone.
 account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-not-made = The account { $login } was not made.{ $why }
