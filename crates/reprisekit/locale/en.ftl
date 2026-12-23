@@ -281,7 +281,7 @@ endsession-intro-restart = These programs must close before the computer can res
 endsession-outro = To end the programs now, click End Now. Unsaved work is lost unless the list says it is kept. To go back to your programs, click Cancel.
 # The same once programs have closed. $back is "yes" when Cancel starts them again, "no" when it does not.
 endsession-outro-closed = To end the programs now, click End Now. Unsaved work is lost unless the list says it is kept. To go back to your programs, click Cancel. { $back ->
-        [yes] Programs that have already closed then start again, many of them without their documents, and some stay closed.
+        [yes] Programs that have already closed then start again, some of them without their documents, and some stay closed.
        *[no] Programs that have already closed stay closed.
     }
 # The session-end box when Reprise could not ask the programs whether they hold unsaved work.
