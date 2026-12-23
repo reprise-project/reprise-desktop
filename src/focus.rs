@@ -53,8 +53,8 @@ impl State {
     }
 
     /// Notes focused `w` leaving ([`mapfocus::Handover`]), once `focus_order` has dropped it: the
-    /// keyboard goes where [`State::focus_top`] puts it. An override-redirect window hands nothing
-    /// on: it may take the keyboard as it maps, unasked.
+    /// keyboard goes where [`State::focus_top`] puts it. An override-redirect window (a splash, a
+    /// launcher) hands nothing on.
     pub(crate) fn note_handover(&mut self, w: WindowId) {
         if self.win(w).is_none_or(|x| x.override_redirect) {
             return;
@@ -499,13 +499,8 @@ impl State {
     pub fn takes_focus_on_map(&mut self, w: WindowId, activated: bool) -> bool {
         #[cfg(test)]
         WEIGHED.with(|n| n.set(n.get() + 1));
-        // Every X11 window is Xwayland's client, so an X11 window has no
-        // client to compare.
-        let client =
-            |s: &State, w: WindowId| s.win(w).and_then(|x| x.wl_client()).map(|c| client_key(&c));
-        let pid = |s: &State, w: WindowId| s.client_pid(w);
-        let new_pid = pid(self, w);
-        let typing = self.dialogs.active || self.bar_shared.keys.is_some();
+        let new_pid = self.client_pid(w);
+        let typing = self.reprise_types();
         let reprise = typing || self.desktop_holds();
         let (key, now) = (self.program_key(w), std::time::Instant::now());
         let hands_to = |h: &mapfocus::Handover| h.hands_to(key, self.focused, &self.turns, now);
@@ -537,25 +532,15 @@ impl State {
         if let Some(win) = self.win_mut(w) {
             win.launch = launch.clone();
         }
-        let window = self
-            .focused
-            .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
-            .map(|f| mapfocus::Holder {
-                client: client(self, f),
-                pid: pid(self, f),
-                owns: self.is_owner_of(f, w),
-            });
-        let holder = mapfocus::holder(reprise, window);
+        let holder = self.holder_over(w);
         let new_prompt = self.prompt_pid(w);
         let keyring = self.keyring_grant.focuses(w);
         let new = mapfocus::Arrival {
             activated,
-            client: client(self, w),
+            client: self.connection_key(w),
             lineage: &lineage,
             session,
-            launched: launch
-                .as_ref()
-                .is_some_and(|l| !(l.at_login() && self.welcome_holds())),
+            launched: launch.as_ref().is_some_and(|l| self.launch_counts(l)),
             prompt: keyring
                 || new_prompt.is_some_and(|pid| {
                     mapfocus::is_prompt_window(pid, self.win(w).is_some_and(|x| x.device_prompt))
@@ -592,6 +577,78 @@ impl State {
             );
         }
         takes
+    }
+
+    /// Whether Reprise itself has the keyboard, in a dialog or the taskbar.
+    fn reprise_types(&self) -> bool {
+        self.dialogs.active || self.bar_shared.keys.is_some()
+    }
+
+    /// `w`'s Wayland connection; None for an X11 window, as every one of them is Xwayland's.
+    fn connection_key(&self, w: WindowId) -> Option<usize> {
+        self.win(w)?.wl_client().map(|c| client_key(&c))
+    }
+
+    /// Who holds the keyboard as `w` maps.
+    fn holder_over(&self, w: WindowId) -> Option<mapfocus::Holder> {
+        let window = self
+            .focused
+            .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
+            .map(|f| mapfocus::Holder {
+                client: self.connection_key(f),
+                pid: self.client_pid(f),
+                owns: self.is_owner_of(f, w),
+            });
+        mapfocus::holder(self.reprise_types() || self.desktop_holds(), window)
+    }
+
+    /// The focused window, where X11 window `w` is another one of its program: of its process, or
+    /// of its family where a process is unknown.
+    pub(crate) fn focused_beside(&self, w: WindowId) -> Option<WindowId> {
+        let f = self.focused.filter(|&f| f != w)?;
+        let (new, front) = (self.win(w)?, self.win(f)?);
+        (new.x11()).and(front.x11())?;
+        let own = match (new.x11_pid, front.x11_pid) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.home(w) == self.home(f),
+        };
+        own.then_some(f)
+    }
+
+    /// Whether a press on `w` gives it the keyboard. X11 leaves an override-redirect window to its
+    /// program, which grabs the keyboard or moves the X focus itself: one that has no use for the
+    /// keyboard, or whose program is in front, moves nothing.
+    pub(crate) fn focuses_on_press(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| {
+            x.wants_focus() && !(x.override_redirect && self.focused_beside(w).is_some())
+        })
+    }
+
+    /// Whether override-redirect `w`, mapping, takes the keyboard: as a press would give it, where
+    /// a toplevel would take it ([`Self::takes_focus_on_map`]), but for one that only names the
+    /// focused window as its parent. A launcher the user started needs it, since Xwayland hears its
+    /// grab's keys only while an X11 window has the keyboard. The launch stays for the program's
+    /// main window.
+    pub(crate) fn override_redirect_takes_focus(&self, w: WindowId) -> bool {
+        if self.desktop_locked() || !self.focuses_on_press(w) {
+            return false;
+        }
+        let (lineage, session) = (self.client_pid(w).map(mapfocus::lineage)).unwrap_or_default();
+        let launch = mapfocus::peek_launch(&lineage, session, self.turns.count());
+        let new = mapfocus::Arrival {
+            lineage: &lineage,
+            session,
+            launched: launch.is_some_and(|l| self.launch_counts(&l)),
+            ..Default::default()
+        };
+        let holder = (self.holder_over(w)).map(|h| mapfocus::Holder { owns: false, ..h });
+        mapfocus::takes_focus(&new, holder)
+            || (holder.and_then(|h| h.pid)).is_some_and(|f| mapfocus::serves(&lineage, f))
+    }
+
+    /// Whether launch `l` may focus a window: not a start of the first log on's behind Welcome.
+    fn launch_counts(&self, l: &mapfocus::Launch) -> bool {
+        !(l.at_login() && self.welcome_holds())
     }
 
     /// Mapped X11 window `w` told startup id `id` only now: it takes the launch `id` names, and
@@ -1110,6 +1167,7 @@ mod tests {
     const TERMINAL: i32 = i32::MAX - 701;
     const JOB: i32 = i32::MAX - 702;
     const OTHER: i32 = i32::MAX - 703;
+    const LAUNCHED: i32 = i32::MAX - 704;
 
     #[test]
     fn a_box_mapping_as_its_programs_answered_box_leaves_takes_the_keyboard_back() {
@@ -1383,6 +1441,114 @@ mod tests {
         assert_eq!(h.state.focused, Some(heir), "the keyboard falls");
         h.map_x11(&x, "setup.exe", 300, 200);
         assert_eq!(h.state.focused, Some(heir));
+    }
+
+    /// Presses in the middle of `popup`, and what has the keyboard then.
+    fn press_popup(h: &mut crate::harness::Harness, popup: WindowId) -> Option<WindowId> {
+        let v = h.state.win(popup).expect("the window");
+        let c = v.geom.client;
+        let (x, y) = (v.x + c.x + c.width / 2, v.y + c.y + c.height / 2);
+        let hit = h.state.scene_hit((f64::from(x), f64::from(y)).into());
+        assert!(matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == popup));
+        h.click(f64::from(x), f64::from(y));
+        h.state.focused
+    }
+
+    #[test]
+    fn an_override_redirect_window_leaves_the_keyboard_with_its_programs_window() {
+        let Some((mut h, x, _term, _)) = beside_x11(false) else {
+            return;
+        };
+        let own = h.map_x11(&x, "editor", 400, 300);
+        h.state.focus_window(own);
+        for kind in [None, Some("_NET_WM_WINDOW_TYPE_DIALOG")] {
+            let popup = h.map_x11_override(&x, 120, 80, kind);
+            assert_eq!(h.state.focused, Some(own), "as it maps: {kind:?}");
+            assert_eq!(press_popup(&mut h, popup), Some(own), "clicked: {kind:?}");
+            h.hide_x11(&x, popup);
+        }
+    }
+
+    #[test]
+    fn another_programs_override_redirect_window_takes_the_keyboard_only_at_a_press() {
+        for x11_heir in [false, true] {
+            let Some((mut h, x, _term, heir)) = beside_x11(x11_heir) else {
+                return;
+            };
+            let deaf = h.map_x11_override_deaf(&x, 120, 80);
+            assert_eq!(h.state.focused, Some(heir), "over an X11 one: {x11_heir}");
+            assert_eq!(press_popup(&mut h, deaf), Some(heir), "it refuses input");
+            h.hide_x11(&x, deaf);
+            let mut splash = h.map_x11_override(&x, 120, 80, None);
+            assert_eq!(h.state.focused, Some(heir), "over an X11 one: {x11_heir}");
+            if x11_heir {
+                // It names the window in front as its parent.
+                use x11rb::protocol::xproto::{AtomEnum, PropMode};
+                use x11rb::wrapper::ConnectionExt as _;
+                let xid = h.hide_x11(&x, splash);
+                let parent = [h.x11_id(heir)];
+                let (kind, window) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+                (x.conn())
+                    .change_property32(PropMode::REPLACE, xid, kind, window, &parent)
+                    .expect("WM_TRANSIENT_FOR");
+                splash = h.reshow_x11(&x, xid);
+                assert!(h.state.is_owner_of(heir, splash));
+                assert_eq!(h.state.focused, Some(heir), "a parent it names itself");
+            }
+            assert_eq!(press_popup(&mut h, splash), Some(splash));
+        }
+    }
+
+    #[test]
+    fn a_launcher_reprise_started_takes_the_keyboard_and_leaves_the_launch() {
+        let Some((mut h, x, _term, heir)) = beside_x11(false) else {
+            return;
+        };
+        let launcher = h.map_x11_override(&x, 300, 20, None);
+        assert_eq!(h.state.focused, Some(heir));
+        h.state.win_mut(launcher).expect("the launcher").x11_pid = Some(LAUNCHED);
+        assert!(!h.state.override_redirect_takes_focus(launcher));
+        // As a shortcut and a click on a tray icon record it.
+        let turns = h.state.turns.count();
+        mapfocus::grant(LAUNCHED, turns);
+        assert!(h.state.override_redirect_takes_focus(launcher));
+        assert!(mapfocus::waiting_launch(LAUNCHED, turns).is_some());
+        h.state.input_to_reprise();
+        click_middle(&mut h, heir);
+        assert_ne!(h.state.turns.count(), turns);
+        assert!(!h.state.override_redirect_takes_focus(launcher), "turned");
+    }
+
+    #[test]
+    fn a_launcher_run_from_the_terminal_in_front_takes_the_keyboard() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        // The X11 windows are this test process's.
+        let shell = i32::try_from(std::process::id()).expect("a pid");
+        let mut term = h.connect_as(shell);
+        h.map_toplevel(&mut term, "foot", 400, 300);
+        let deaf = h.map_x11_override_deaf(&x, 120, 80);
+        assert_ne!(h.state.focused, Some(deaf), "it refuses input");
+        let launcher = h.map_x11_override(&x, 300, 20, None);
+        assert_eq!(h.state.focused, Some(launcher));
+    }
+
+    #[test]
+    fn an_override_redirect_window_mapping_under_the_lock_has_no_keyboard_after_it() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        crate::lockview::lock(&mut h.state);
+        h.dispatch();
+        h.map_x11_override(&x, 120, 80, None);
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        assert_eq!(h.state.focused, None);
     }
 
     #[test]

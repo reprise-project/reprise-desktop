@@ -172,6 +172,15 @@ pub fn take_recorded_launch(
     take_launch(&mut v, lineage, session, startup, turns, Instant::now())
 }
 
+/// The launch [`take_recorded_launch`] would take for a window without a startup id, left in place.
+pub fn peek_launch(lineage: &[i32], session: Option<i32>, turns: u64) -> Option<Launch> {
+    let now = Instant::now();
+    (lock(&LAUNCHES).iter())
+        .filter(|l| l.turns == turns && now.duration_since(l.at) < LAUNCH_GRACE)
+        .find(|l| l.names(lineage, session, None))
+        .cloned()
+}
+
 /// The launch of process `pid`, left in place for its own window, while it still counts at turn
 /// count `turns`.
 pub fn waiting_launch(pid: i32, turns: u64) -> Option<Launch> {

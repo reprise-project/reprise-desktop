@@ -318,8 +318,7 @@ impl State {
                     crate::layer::press(self, &surface);
                     return;
                 };
-                // An X11 menu or tooltip takes the focus only if it asks.
-                if self.win(window).is_some_and(|w| w.wants_focus_on_click()) {
+                if self.focuses_on_press(window) {
                     self.focus_window(window);
                 }
                 if mods == keys::MOD_LOGO && button == BTN_LEFT {

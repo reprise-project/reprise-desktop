@@ -41,8 +41,8 @@ const X11_GRAB_TOLD_CAP: Duration = Duration::from_secs(30);
 pub struct Inhibit {
     pub state: KeyboardShortcutsInhibitState,
     tracked: Vec<KeyboardShortcutsInhibitor>,
-    /// Xwayland's keyboard grabs, each on the surface of the X11 window
-    /// that called XGrabKeyboard, and that window's program. Seat focus still moves freely.
+    /// Xwayland's keyboard grabs, each on the surface of the X11 window XGrabKeyboard named
+    /// ([`State::grab_holder`]), and that window's program. Seat focus still moves freely.
     grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface, Option<Taker>)>,
     /// Since when X11 grabs, of any program, have held the keyboard.
     x11_holding: Option<X11Holding>,
@@ -143,6 +143,7 @@ impl XWaylandKeyboardGrabHandler for State {
     fn grab(&mut self, surface: WlSurface, _seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
         log::debug!("xwayland keyboard grab on {surface:?}");
         let taker = self.taker_of(&surface);
+        let surface = self.grab_holder(&surface).unwrap_or(surface);
         let inhibit = &mut self.key_input.inhibit;
         (inhibit.grabs).retain(|(g, s, _)| g.is_alive() && s.is_alive());
         inhibit.grabs.push((grab.grab().clone(), surface, taker));
@@ -260,6 +261,15 @@ impl State {
         if std::mem::take(&mut self.key_input.inhibit.pressed) {
             self.recheck_suspended_inhibitors();
         }
+    }
+
+    /// The surface a grab on `surface` holds the keyboard by, where it is another: an
+    /// override-redirect window of the program in front leaves the keyboard on the focused window.
+    fn grab_holder(&self, surface: &WlSurface) -> Option<WlSurface> {
+        let w = self.window_for_surface(surface)?;
+        let win = (self.win(w)).filter(|x| x.override_redirect && x.wants_focus())?;
+        let focused = self.focused_beside(win.id)?;
+        Some(self.win(focused)?.wl_surface().clone())
     }
 
     fn taker_of(&self, surface: &WlSurface) -> Option<Taker> {
@@ -750,7 +760,7 @@ mod tests {
     }
 
     /// A program maps a 1x1 override-redirect window of `kind`, not a menu, and grabs the keyboard
-    /// on it (`grab_on_it`, as an untyped one takes the focus) or its main window.
+    /// on it (`grab_on_it`) or its main window.
     fn a_grab_beside_a_non_menu_shows_the_balloon(kind: Option<&str>, grab_on_it: bool) {
         let mut h = Harness::new();
         let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {
@@ -812,9 +822,7 @@ mod tests {
             let win = h.state.win_mut(w).expect("the window");
             (win.x11_pid, win.x11_pidfd) = (Some(pid), None);
             let xid = win.x11().map(|s| s.window_id()).expect("an X window");
-            h.until("the new program's window takes the keyboard", |s| {
-                s.focused == Some(w)
-            });
+            h.state.focus_window(w);
             grab_x11_keyboard(&mut h, &x, xid);
             if let Some(gone) = before.replace(w) {
                 h.hide_x11(&x, gone);
