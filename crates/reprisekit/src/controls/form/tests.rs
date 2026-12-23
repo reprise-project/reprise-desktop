@@ -23,11 +23,12 @@ use crate::theme::{Color, FontConfig, TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
 use accesskit::Role;
 
-use super::draw::ellipsized;
+use super::draw::{ellipsized, left_out};
 use super::layout::{icon_list_layout, note_lines};
 use super::tip::TIP_TICKS;
 use super::*;
 
+mod clip;
 mod complete;
 mod consent;
 mod controls;

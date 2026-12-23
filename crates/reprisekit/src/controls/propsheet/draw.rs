@@ -56,16 +56,16 @@ pub fn draw(
         draw_row(c, text, p, sheet, lay, px);
     }
     let nav_text = text.dialog(sheet.font);
+    let above_the_foot = Rect::new(client.x, client.y, client.width, page.bottom() - client.y);
     match (&sheet.nav, &l.list) {
+        (Nav::List(_), Some(_)) if !sheet.search_focused && !c.reaches(above_the_foot) => {}
         (Nav::List(list), Some(lay)) => {
             if inks.is_some() {
                 let right = lay.frame.scaled(s).right() + PANE_PAST * s;
-                let pane = Rect::new(
-                    client.x,
-                    client.y,
-                    right - client.x,
-                    page.bottom() - client.y,
-                );
+                let pane = Rect {
+                    width: right - client.x,
+                    ..above_the_foot
+                };
                 page::draw_pane(c, p, pane);
             }
             if let Some(field) = l.search {

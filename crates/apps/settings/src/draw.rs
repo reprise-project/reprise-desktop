@@ -50,7 +50,10 @@ impl SettingsApp {
     pub(crate) fn paint(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         let form_px = forms.fonts.size_px;
-        self.fit_columns(&forms, &ctx.text);
+        // A frame of moving parts alone leaves the lists as the last whole one fitted them.
+        if !c.clipped() {
+            self.fit_columns(&forms, &ctx.text);
+        }
         let cs = &ctx.theme.colors;
         if self.error.owns(win) {
             self.error

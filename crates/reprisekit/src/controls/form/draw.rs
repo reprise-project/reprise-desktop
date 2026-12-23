@@ -124,7 +124,53 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: b
     draw_only(c, text, p, form, cues, px, &|_| true);
 }
 
-/// [`draw`] with only the items `keep` passes, and their popups.
+/// How far above and below its rect an item draws, at 100% text: a group box's title and the rings
+/// and shadows around a control.
+const DRAWS_PAST: i32 = 12;
+
+/// Whether `c`'s clip leaves out item `i` of `form`. The focused item and the default button are
+/// never left out: they tell the host where the caret is and where the pulse rests.
+pub(super) fn left_out(
+    c: &Canvas,
+    text: &TextRenderer,
+    form: &Form,
+    i: usize,
+    s: i32,
+    px: u32,
+) -> bool {
+    if !c.clipped() || form.focus == Some(i) || form.ringed(i) {
+        return false;
+    }
+    let it = &form.items[i];
+    let (u, placed) = (form.units(), form.at(it));
+    // What may hold more than its rect.
+    let height = match &it.control {
+        // A note wraps past its rect only where no view makes room for it (`lay_out_notes`).
+        Control::Lines(lines) | Control::GreyedLines(lines) if form.view.is_none() => {
+            let rows = match it.tops {
+                Some(_) => lines.len(),
+                None => shown_note(item_text(text, it), it, lines, placed.width * s, px).len(),
+            };
+            rows.checked_sub(1)
+                .map_or(0, |k| form.note_line(it, k, u).1)
+        }
+        Control::Check { label, .. } => u.len(label.split('\n').count() as i32 * LINE_H),
+        Control::Picture {
+            canvas: Some(pic),
+            frame,
+            ..
+        } => pic.height as i32 + 2 * frame,
+        _ => 0,
+    };
+    let r = Rect {
+        height: placed.height.max(height),
+        ..placed
+    };
+    !c.reaches_rows(r.scaled(s), u.len(DRAWS_PAST) * s)
+}
+
+/// [`draw`] with only the items `keep` passes, and their popups. Items the clip leaves out are
+/// skipped.
 pub fn draw_only(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -141,12 +187,17 @@ pub fn draw_only(
     form.fit_text(text, px, s);
     form.measure_lists(c, text, px, s);
     form.lay_out_notes(text, s, px);
-    form.rendered.ellipsized.borrow_mut().clear();
-    form.rendered.choice_labels.borrow_mut().clear();
     let p = &form.draw_band(c, p);
     let cm = form.controls();
     let grow = p.text;
     let text = text.dialog(form.font);
+    let left_out: Vec<bool> = (0..form.items.len())
+        .map(|i| left_out(c, text, form, i, s, px))
+        .collect();
+    // What the last draw noted of a skipped item still holds.
+    let noted = |i: usize| left_out.get(i) == Some(&true);
+    (form.rendered.ellipsized.borrow_mut()).retain(|&(i, _)| noted(i));
+    (form.rendered.choice_labels.borrow_mut()).retain(|&(i, _)| noted(i));
     let choices = form
         .items
         .iter()
@@ -174,7 +225,7 @@ pub fn draw_only(
     let waiting = form.arm_waits();
     let default = form.default_button();
     for (i, it) in form.items.iter().enumerate() {
-        if !keep(it) {
+        if left_out[i] || !keep(it) {
             continue;
         }
         let focused = form.focus == Some(i) && it.focusable();

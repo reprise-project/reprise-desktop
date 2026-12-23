@@ -1325,6 +1325,49 @@ fn render_the_pages() {
     reprisekit::raster::write_preview(&c, "reprise-settings-appearance-glass.png");
 }
 
+#[test]
+fn a_page_drawn_band_by_band_is_the_page_drawn_whole() {
+    const BAND: usize = 61;
+    let differs = reprisekit::interfaces::overflows(|i, theme, text| {
+        if ![100, 200].contains(&theme.text.len(100)) {
+            return Vec::new();
+        }
+        let mut sheet = under(i.as_str());
+        let glass = i == reprisekit::interface::Interface::Glass;
+        sheet.set_row(glass, &theme.controls());
+        let (w, h) = (sheet.size.0, sheet.size.1 + sheet.row_height());
+        let mut differs = Vec::new();
+        for p in Page::all() {
+            sheet.tabs.open = p.index();
+            sheet.reveal_open();
+            let draw = |c: &mut Canvas| {
+                c.fill_rect(c.bounds(), theme.colors.button_face);
+                propsheet::draw(c, text, &theme.paint(), &sheet, true, theme.fonts.size_px);
+                c.take_glass_top()
+            };
+            let mut whole = Canvas::new(w as u32, h as u32);
+            let glass_top = draw(&mut whole);
+            assert_eq!(glass_top > 0, glass);
+            let mut bands = whole.clone();
+            for y in (0..h).step_by(BAND) {
+                let band = Rect::new(0, y, w, BAND as i32);
+                let top = bands.with_clip(band, |c| {
+                    c.clear_rect(band);
+                    draw(c)
+                });
+                assert_eq!(top, glass_top, "a clipped frame leaves the glass as it was");
+            }
+            let pairs = whole.pixels.iter().zip(&bands.pixels);
+            let off = pairs.filter(|(a, b)| a != b).count() as i32;
+            if off > 0 {
+                differs.push((p.slug().to_string(), "pixels", off));
+            }
+        }
+        differs
+    });
+    assert!(differs.is_empty(), "{}", differs.join("\n"));
+}
+
 fn names(keys: &[repriseconf::Key]) -> Vec<String> {
     keys.iter()
         .map(|k| format!("{}.{}", k.table, k.name))
