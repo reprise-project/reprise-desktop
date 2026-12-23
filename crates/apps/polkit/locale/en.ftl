@@ -69,6 +69,15 @@ polkit-process-unchecked =
 # $program is the name of the program asking, such as Task Manager.
 polkit-inspect = { $program } wants to show details for every user's processes.
 
+## Drives
+# Opening a disk image (.iso, .img). $own is yes when the user's own password is asked, no when it is
+# an administrator's.
+polkit-disk-image =
+    { $own ->
+        [yes] Opening a disk image needs your password.
+       *[no] Opening a disk image needs an administrator's password.
+    }
+
 ## User Accounts' requests
 # An account that is switched off for a while, or on again. $on is yes, no or new-password.
 polkit-switch =

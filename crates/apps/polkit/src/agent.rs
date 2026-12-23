@@ -43,6 +43,9 @@ pub enum Purpose {
 /// pkexec's action.
 const EXEC_ACTION: &str = "org.freedesktop.policykit.exec";
 
+/// udisks2's action for opening a disk image, whose own message speaks of a loop device.
+const IMAGE_ACTION: &str = "org.freedesktop.udisks2.loop-setup";
+
 fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
     if action_id == EXEC_ACTION {
         Purpose::RunAs
@@ -51,6 +54,16 @@ fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
     } else {
         Purpose::Admin
     }
+}
+
+/// The box's text for opening a disk image; None for any other action.
+fn image_message(action_id: &str, purpose: Purpose) -> Option<String> {
+    let own = if purpose == Purpose::OwnPassword {
+        "yes"
+    } else {
+        "no"
+    };
+    (action_id == IMAGE_ACTION).then(|| crate::tr!("polkit-disk-image", own = own))
 }
 
 pub struct Request {
@@ -340,7 +353,9 @@ impl Agent {
         let (done, wait) = async_channel::bounded(1);
         let request = Request {
             cookie: cookie.to_string(),
-            message: shown.unwrap_or_else(|| message.to_string()),
+            message: shown
+                .or_else(|| image_message(action_id, purpose))
+                .unwrap_or_else(|| message.to_string()),
             purpose,
             users,
             selected,
@@ -686,6 +701,20 @@ mod tests {
             Purpose::Admin
         );
         assert_eq!(purpose(set_time, &users(&["jan"]), None), Purpose::Admin);
+    }
+
+    #[test]
+    fn opening_a_disk_image_is_asked_for_in_plain_words() {
+        assert_eq!(
+            image_message(IMAGE_ACTION, Purpose::Admin).as_deref(),
+            Some("Opening a disk image needs an administrator's password.")
+        );
+        assert_eq!(
+            image_message(IMAGE_ACTION, Purpose::OwnPassword).as_deref(),
+            Some("Opening a disk image needs your password.")
+        );
+        let mount = "org.freedesktop.udisks2.filesystem-mount-system";
+        assert_eq!(image_message(mount, Purpose::Admin), None);
     }
 
     #[test]

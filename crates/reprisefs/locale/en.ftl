@@ -217,6 +217,13 @@ copy-unfit-name = { $char ->
     [dot] This drive cannot hold a name that ends with a dot.
    *[other] This drive cannot hold a name with the character '{ $char }'.
 }
+# The folder on a drive that items go into takes nothing from this person. $kind is root, person (the
+# full name is $name) or unknown.
+copy-folder-theirs = { $kind ->
+    [root] The destination folder on this drive belongs to root, the system's own account, so you cannot put anything in it. An administrator can make the folder yours.
+    [unknown] The destination folder on this drive belongs to an account this computer does not have (user ID { NUMBER($uid, useGrouping: "false") }), so you cannot put anything in it. An administrator can make the folder yours.
+   *[person] The destination folder on this drive belongs to { $name }, so you cannot put anything in it.
+}
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.
 landed-late-title =

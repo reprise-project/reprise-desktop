@@ -5,6 +5,7 @@ mod copy;
 mod cut;
 mod erase;
 mod fileio;
+pub(crate) mod foreign;
 mod left;
 pub(crate) mod links;
 mod mounts;
