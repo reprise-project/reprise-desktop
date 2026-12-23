@@ -706,6 +706,65 @@ fn our_right_drag_asks_with_the_plain_op_first() {
     assert!(ex.pending_drop.is_none());
 }
 
+/// Nothing takes the place of a file a drag moved out, by either button or into another window; a
+/// file deleted after a drag that copied it hands its place on.
+#[test]
+fn nothing_is_selected_once_a_drag_took_the_selection_away() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    for name in ["b.txt", "c.txt", "d.txt"] {
+        std::fs::write(dir.path().join(name), "x").expect("write");
+    }
+    ex.refresh(&mut ctx);
+
+    drag_onto(&mut ex, &mut ctx, "a.txt", "Box", DragAction::Move);
+    assert!(!dir.path().join("a.txt").exists());
+    assert_eq!(selected(&ex), [""; 0], "a left drag");
+
+    start(&mut ex, &mut ctx, "b.txt", BTN_RIGHT);
+    let onto = centre(&ex, &ctx, index_of(&ex, "Box"));
+    ex.drag_enter(onto.0, onto.1, FILES, true, &ctx);
+    let paths = vec![dir.path().join("b.txt")];
+    drop_at(&mut ex, &mut ctx, onto, paths, DragAction::Ask);
+    let enter = repriseapp::KeyInput {
+        sym: reprisekit::textedit::keysym::RETURN,
+        utf8: None,
+        mods: repriseapp::Mods::default(),
+        edit: None,
+    };
+    ex.event(crate::MAIN, repriseapp::Event::Key(enter), &mut ctx);
+    ex.drag_ended();
+    ex.finish_puts(&mut ctx);
+    assert!(!dir.path().join("b.txt").exists());
+    assert_eq!(selected(&ex), [""; 0], "a right drag's Move Here");
+
+    // The first press's place again would be a double-click.
+    let r = start(&mut ex, &mut ctx, "d.txt", BTN_LEFT);
+    assert!(r.start_drag.is_some());
+    ex.drag_ended();
+    std::fs::rename(dir.path().join("d.txt"), dir.path().join("Box/d.txt")).expect("mv");
+    ex.refresh(&mut ctx);
+    assert_eq!(selected(&ex), [""; 0], "a drag to another window");
+
+    std::fs::write(dir.path().join("e.txt"), "x").expect("write");
+    ex.refresh(&mut ctx);
+    let r = start(&mut ex, &mut ctx, "c.txt", BTN_LEFT);
+    assert!(r.start_drag.is_some());
+    ex.drag_ended();
+    let at = centre(&ex, &ctx, index_of(&ex, "c.txt"));
+    let left = repriseapp::Event::Pointer(repriseapp::PointerInput::Press {
+        x: at.0,
+        y: at.1,
+        button: BTN_LEFT,
+        time: 0,
+        mods: repriseapp::Mods::default(),
+    });
+    ex.event(crate::MAIN, left, &mut ctx);
+    std::fs::remove_file(dir.path().join("c.txt")).expect("rm");
+    ex.refresh(&mut ctx);
+    assert_eq!(selected(&ex), ["e.txt"], "a delete hands its place on");
+}
+
 /// Another program's Ask looks the same from the right button and a shortcut
 /// drag, leading with the plain op; Create Shortcuts Here answers as a copy.
 #[test]
