@@ -259,7 +259,7 @@ title-copy-to = Copy To
 title-paste-from = Paste From
 open-button = &Open
 save-button = &Save
-filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.jxl;*.avif)
+filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.jxl;*.avif;*.heic;*.heif)
 filter-all = All Files (*.*)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The picture has unsaved changes
@@ -312,6 +312,8 @@ background-failed = Paint cannot set the desktop background.
 paste-failed = The clipboard holds no picture Paint can read.
 unreadable = This is not a picture Paint reads.
 picture-too-large = This picture is too large to open.
+# An iPhone's picture with libde265, its optional decoder, missing.
+no-heic-decoder = To open HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
 read-not-found = The file was not found.
 read-denied = Access is denied.
 read-not-a-file = It is not a file.
