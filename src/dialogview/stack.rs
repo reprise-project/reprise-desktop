@@ -321,7 +321,8 @@ impl State {
         Rect::new(v.x, v.y, width, height).intersects(w.frame_rect())
     }
 
-    /// Move dialog `index` off `w`, a window's box that came up under it; whether it had to.
+    /// Move dialog `index` off `w`, a window's box that came up under it, and `w` itself where only
+    /// that shows both; whether it had to.
     pub(crate) fn clear_dialog_of(&mut self, index: usize, w: crate::window::WindowId) -> bool {
         if !self.dialog_covers(index, w) {
             return false;
@@ -331,8 +332,16 @@ impl State {
         };
         let v = &self.dialogs.views[index];
         let area = self.usable_area(Some(&v.output));
-        let (x, y) = dialog::clear_of(other, area, v.layout.size);
-        self.move_dialog(index, x, y);
+        let size = v.layout.size;
+        let (x, y) = dialog::clear_of(other, area, size);
+        let clear = !Rect::new(x, y, size.0, size.1).intersects(other);
+        match dialog::share(other, area, size).filter(|_| !clear) {
+            Some((at, to)) => {
+                self.move_dialog(index, at.0, at.1);
+                self.move_to(w, to.0, to.1);
+            }
+            None => self.move_dialog(index, x, y),
+        }
         true
     }
 

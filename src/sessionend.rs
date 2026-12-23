@@ -2856,6 +2856,9 @@ fn sync_prompt(state: &mut State) {
             } else {
                 state.open_dialog(d);
             }
+            if let Some((i, (w, _))) = prompt_index(state).zip(beside) {
+                state.clear_dialog_of(i, w);
+            }
             if waited {
                 state.wait_for_icons(crate::icon::IconWaiter::SessionEnd);
             }
@@ -5959,8 +5962,8 @@ mod tests {
     }
 
     #[test]
-    fn on_a_small_screen_the_box_leaves_a_questions_buttons_in_sight() {
-        for off_centre in [-3, 0, 3] {
+    fn on_a_small_screen_the_box_and_a_question_share_it_or_the_questions_buttons_show() {
+        for (off_centre, tall) in [(-3, 150), (0, 150), (3, 150), (-3, 300), (3, 300)] {
             let mut h = crate::harness::Harness::new();
             let out = h.output("TEST-1", 800, 600);
             let mut c = h.connect_as(OTHER);
@@ -5969,7 +5972,7 @@ mod tests {
             for _ in 0..2 {
                 hear(&mut h.state, Vec::new());
             }
-            let save = h.map_modal(&mut c, "org.gnome.TextEditor", letter, (500, 150));
+            let save = h.map_modal(&mut c, "org.gnome.TextEditor", letter, (500, tall));
             let area = h.state.usable_area(Some(&out));
             let q = h.state.win(save.id).unwrap().frame_rect();
             let y = area.y + (area.height - q.height) / 2 + off_centre;
@@ -5978,7 +5981,8 @@ mod tests {
             let q = h.state.win(save.id).unwrap().frame_rect();
             let v = &h.state.dialogs.views[prompt_index(&h.state).unwrap()];
             let frame = Rect::new(v.x, v.y, v.layout.size.0, v.layout.size.1);
-            assert!(frame.intersects(q), "no room beside it: {frame:?}, {q:?}");
+            assert_eq!(frame.intersects(q), tall == 300, "{frame:?}, {q:?}");
+            assert!([frame, q].iter().all(|r| r.intersect(&area) == *r));
             let buttons = Rect::new(q.x, q.bottom() - 40, q.width, 40);
             assert!(!frame.intersects(buttons), "{frame:?} over {q:?}");
         }
