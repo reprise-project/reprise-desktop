@@ -1653,7 +1653,10 @@ impl Explorer {
         if matches!(self.dialogs.up(), Some(Dialog::ChooseProgram(_))) {
             return self.chooser_event(ev, ctx);
         }
-        if matches!(self.dialogs.up(), Some(Dialog::Unlock(_, Unlocks::Drive))) {
+        if matches!(
+            self.dialogs.up(),
+            Some(Dialog::Unlock(_, Unlocks::Drive(_)))
+        ) {
             return self.unlock_event(ev, ctx);
         }
         if matches!(self.dialogs.up(), Some(Dialog::Unlock(..))) {
@@ -2027,6 +2030,11 @@ impl Explorer {
                 about: crate::shares::Asking::NewEnding(typed, name),
                 ..
             } => self.new_ending_answered(false, typed, name, ctx),
+            Dialog::Unlock(_, Unlocks::Drive(Some(cancelled))) => {
+                cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                std::thread::spawn(reprisebus::polkit::withdraw_alone);
+                Reply::none()
+            }
             Dialog::Message { .. }
             | Dialog::About(..)
             | Dialog::ChooseProgram(_)

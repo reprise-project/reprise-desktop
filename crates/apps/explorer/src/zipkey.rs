@@ -20,13 +20,15 @@ use reprisekit::controls::shellview;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// The theme icons the box wears: a compressed folder's.
 const ICONS: &[&str] = &["package-x-generic"];
 
 /// What an Unlock box's passphrase opens.
 pub(crate) enum Unlocks {
-    Drive,
+    /// A locked drive; while OK's job unlocks it, what tells that job its box was cancelled.
+    Drive(Option<Arc<AtomicBool>>),
     /// The encrypted zip on view, to list it.
     Open(PathBuf),
     /// The encrypted zip an extraction waits on; dropping the question ends the job.
@@ -40,10 +42,7 @@ pub(crate) enum Unlocks {
     },
     /// The zip Add a Password... or Change Password... writes, asking the new password twice;
     /// Change holds the old one, checked.
-    NewKey {
-        zip: PathBuf,
-        old: Option<Key>,
-    },
+    NewKey { zip: PathBuf, old: Option<Key> },
 }
 
 /// The check of an old password under way: its answer counts only while the box holds it, and

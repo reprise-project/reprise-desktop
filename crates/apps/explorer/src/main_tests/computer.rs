@@ -2412,3 +2412,151 @@ fn network_says_what_is_missing_over_the_servers_found_all_the_same() {
         assert!(!text.starts_with(says), "one server picked: {text}");
     }
 }
+
+/// A locked container and its cleartext volume. The call named `held` waits, as on a password
+/// prompt, until `held` is cleared, and fails as dismissed when `dismissed`.
+#[derive(Default)]
+struct VaultState {
+    calls: Vec<&'static str>,
+    held: Option<&'static str>,
+    dismissed: bool,
+}
+
+type Vault = std::sync::Arc<std::sync::Mutex<VaultState>>;
+
+const VAULT: &str = "/org/freedesktop/UDisks2/block_devices/sdz1";
+const VAULT_CLEAR: &str = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
+
+fn vault_call(vault: &Vault, call: &'static str) -> Result<(), LabelError> {
+    vault.lock().unwrap().calls.push(call);
+    while vault.lock().unwrap().held == Some(call) {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    match std::mem::take(&mut vault.lock().unwrap().dismissed) {
+        true => Err(LabelError::NotAuthorizedDismissed("Dismissed".into())),
+        false => Ok(()),
+    }
+}
+
+type VaultOptions = std::collections::HashMap<String, zbus::OwnedVariant>;
+
+struct VaultEncrypted(Vault);
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Encrypted")]
+impl VaultEncrypted {
+    fn unlock(
+        &self,
+        _passphrase: String,
+        _options: VaultOptions,
+    ) -> Result<zbus::OwnedObjectPath, LabelError> {
+        vault_call(&self.0, "Unlock")?;
+        Ok(zbus::OwnedObjectPath::try_from(VAULT_CLEAR).unwrap())
+    }
+
+    fn lock(&self, _options: VaultOptions) -> Result<(), LabelError> {
+        vault_call(&self.0, "Lock")
+    }
+}
+
+struct VaultFilesystem(Vault, String);
+
+#[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
+impl VaultFilesystem {
+    fn mount(&self, _options: VaultOptions) -> Result<String, LabelError> {
+        vault_call(&self.0, "Mount")?;
+        Ok(self.1.clone())
+    }
+
+    fn unmount(&self, _options: VaultOptions) -> Result<(), LabelError> {
+        vault_call(&self.0, "Unmount")
+    }
+}
+
+/// Cancel in Unlock Drive while its unlock waits on the administrator's password leaves the drive
+/// locked and the window where it is, whenever the password is typed after all.
+#[test]
+fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
+    use reprisefs::udisks::{Udisks, Volume};
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let inside = tempfile::tempdir().expect("a temp dir");
+    let at = inside.path().to_str().unwrap().to_string();
+    let vault = Vault::default();
+    let (_service, client) = zbus::block_on(async {
+        let service = zbus::connection::Builder::address(bus.1.as_str())
+            .name("org.freedesktop.UDisks2")
+            .serve_at(VAULT, VaultEncrypted(vault.clone()))
+            .serve_at(VAULT_CLEAR, VaultFilesystem(vault.clone(), at))
+            .build()
+            .await
+            .expect("the service");
+        let client = zbus::connection::Builder::address(bus.1.as_str())
+            .build()
+            .await
+            .expect("the client");
+        (service, client)
+    });
+    let mut ctx = test_ctx();
+    let start = Place::Folder(dir.path().to_path_buf());
+    let mut ex = Explorer::with_settings(
+        start.clone(),
+        Settings::default(),
+        Vec::new().into(),
+        Some(Udisks::on(client)),
+        &mut ctx,
+    );
+    let locked = Volume {
+        path: VAULT.into(),
+        encrypted: true,
+        ..Default::default()
+    };
+    // The call the box is cancelled in, whether its prompt is dismissed, and the calls made.
+    for (held, dismissed, calls) in [
+        ("Unlock", true, vec!["Unlock"]),
+        ("Unlock", false, vec!["Unlock", "Lock"]),
+        ("Mount", false, vec!["Unlock", "Mount", "Unmount", "Lock"]),
+    ] {
+        *vault.lock().unwrap() = VaultState {
+            held: Some(held),
+            ..VaultState::default()
+        };
+        ex.mount_and_open(locked.clone(), &mut ctx);
+        submit_passphrase(&mut ex, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |_| {
+            vault.lock().unwrap().calls.last() == Some(&held)
+        });
+        ex.dialog_event(Event::CloseRequest, &mut ctx);
+        assert!(ex.dialog().is_none());
+        vault.lock().unwrap().dismissed = dismissed;
+        vault.lock().unwrap().held = None;
+        wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+        assert_eq!(vault.lock().unwrap().calls, calls, "{held} {dismissed}");
+        assert!(ex.dialog().is_none(), "nothing to tell");
+        assert_eq!(ex.place, start);
+    }
+
+    *vault.lock().unwrap() = VaultState::default();
+    ex.mount_and_open(locked, &mut ctx);
+    submit_passphrase(&mut ex, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.jobs_pending == 0);
+    assert_eq!(vault.lock().unwrap().calls, ["Unlock", "Mount"]);
+    assert_eq!(ex.place, Place::Folder(inside.path().to_path_buf()));
+}
+
+fn submit_passphrase(ex: &mut Explorer, ctx: &mut Ctx) {
+    for ch in "secret".chars() {
+        let typed = ch.to_string();
+        let key = repriseapp::KeyInput {
+            edit: reprisekit::textedit::key_for(ch as u32, false, false, Some(&typed)),
+            utf8: Some(typed),
+            ..key_in(ch as u32)
+        };
+        ex.dialog_event(Event::Key(key), ctx);
+    }
+    ex.dialog_event(
+        Event::Key(key_in(reprisekit::textedit::keysym::RETURN)),
+        ctx,
+    );
+}

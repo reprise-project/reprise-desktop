@@ -875,6 +875,7 @@ impl DrivesApp {
                 self.open_after.remove(&u.volume);
                 if let Some(wanted) = self.unlocking.get_mut(&u.volume) {
                     *wanted = false;
+                    std::thread::spawn(reprisebus::polkit::withdraw_alone);
                 }
                 self.close_unlock();
                 self.open_unlock(ctx);

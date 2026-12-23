@@ -131,7 +131,10 @@ fn raise(i: usize) -> Option<Raised> {
         }
         9 => {
             let u = repriseapp::unlock::Unlock::open("/dev/sdz1".into(), "Stick", &mut ctx);
-            ex.raise(Dialog::Unlock(Box::new(u), crate::zipkey::Unlocks::Drive));
+            ex.raise(Dialog::Unlock(
+                Box::new(u),
+                crate::zipkey::Unlocks::Drive(None),
+            ));
         }
         10 => {
             ex.run(Command::SelectAll, &mut ctx);
