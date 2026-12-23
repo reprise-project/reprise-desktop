@@ -44,6 +44,13 @@ fn entry_on(installed: impl Fn(&str) -> bool) -> Option<AppEntry> {
     apps::parse_desktop_any(&text, &ID.parse().ok()?)
 }
 
+/// Whether a double-click runs a file of type `mime` in `wine` ([`entry`]) where no other program
+/// opens it.
+pub fn runs(wine: &AppEntry, mime: &str) -> bool {
+    let tree = crate::mimetree::MimeTree::shared();
+    crate::props::default_in_lists(&[], &tree, mime, std::slice::from_ref(wine)).is_some()
+}
+
 /// The folders of `PATH` a package puts a Wine in, each once: one of [`NAMES`] coming or going there
 /// changes [`entry`] with no change to an applications folder. One outside `/usr` and `/opt`, as a
 /// folder under home on a mount that may not answer, is left out.
@@ -117,6 +124,8 @@ mod tests {
             }
             let wine = index.last().unwrap();
             assert!(!wine.shown, "kept out of the menus");
+            assert!(EXE_TYPES.iter().all(|mime| super::runs(wine, mime)));
+            assert!(!super::runs(wine, "text/plain"));
             let argv = apps::open_argv(wine, "foot", &exe).unwrap();
             let shown = exe.to_string_lossy();
             assert_eq!(argv, [runs, "start", "/unix", &shown]);

@@ -65,11 +65,28 @@ fn unmarked(path: &Path) -> Option<Program> {
     of_head(&first(file, 4).ok()?)
 }
 
-/// Whether the file at `path` of type `mime` is a script its owner may not run, which opens as text
-/// ([`crate::props::Defaults::opener`]), and not of a type whose program runs it. Reads the file's
-/// first bytes.
+/// Whether the file at `path` of type `mime` is a script that opening does not run, so it opens as
+/// text ([`crate::props::Defaults::opener`]): one its owner may not run, or one of a script's type
+/// with no `#!`. Not one of a type whose program runs it. Reads the file's first bytes.
 pub fn is_script_to_read(path: &Path, mime: Option<&str>) -> bool {
-    unmarked(path) == Some(Program::Script) && !mime.is_some_and(runs_in_its_program)
+    if mime.is_some_and(runs_in_its_program) || is_entry(path) {
+        return false;
+    }
+    let script = || mime.is_some_and(|m| is_script_type(&MimeTree::shared(), m));
+    match head(path, 4).map(|h| of_head(&h)) {
+        Ok(Some(Program::Script)) => unmarked(path).is_some(),
+        Ok(None) => script(),
+        Ok(Some(Program::Binary)) | Err(_) => false,
+    }
+}
+
+/// Whether `mime` is a type of text a program runs, as `text/x-shellscript` and `text/x-python`.
+/// JSON is data, though it and the types below it descend from JavaScript.
+pub(crate) fn is_script_type(tree: &MimeTree, mime: &str) -> bool {
+    let kinds = tree.lineage(mime);
+    let json = |m: &String| matches!(m.as_str(), "application/json" | "application/json5");
+    let below = |of: &str| kinds.iter().skip(1).any(|m| m == of);
+    !kinds.iter().any(json) && below(EXECUTABLE) && below("text/plain")
 }
 
 /// Gives the program at `path` its owner's execute bit, for the box's Allow and Run

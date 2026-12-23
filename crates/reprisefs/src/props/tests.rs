@@ -477,6 +477,99 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
     );
 }
 
+fn in_terminal(id: &str, mimes: &[&str]) -> AppEntry {
+    AppEntry {
+        terminal: true,
+        ..app(id, mimes)
+    }
+}
+
+#[test]
+fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_its_type() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, text: &str, mode| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        p
+    };
+    let opener = |lists: &[(&str, &str)], path: &Path, mime, apps: &[AppEntry]| {
+        let lists = lists.iter().map(|(p, t)| (t.to_string(), p.into()));
+        let lists = Defaults::of(lists.collect(), Some(Path::new("/c")));
+        let app = lists.opener(path, Some(mime), apps).expect("a program");
+        app.id.stem().to_string()
+    };
+    let notepad = || app("reprise-notepad.desktop", &["text/plain"]);
+    let py = file("a.py", "print()\n", 0o644);
+    let (sh, python) = ("application/x-shellscript", "text/x-python");
+    // The program for a type declared by one with a window, one in a terminal, both, none.
+    let script = ["ide", "reprise-notepad", "ide", "reprise-notepad"];
+    let data = ["ide", "vi", "ide", "reprise-notepad"];
+    for (path, mime, want) in [
+        (&py, python, script),
+        (&file("b.py", "#!/bin/python\n", 0o644), python, script),
+        (&file("a.js", "f()\n", 0o644), "text/javascript", script),
+        (&file("a", "echo\n", 0o755), sh, script),
+        (&file("a.json", "{}\n", 0o644), "application/json", data),
+        (
+            &file("a.ipynb", "{}\n", 0o644),
+            "application/x-ipynb+json",
+            data,
+        ),
+    ] {
+        let (ide, vi) = (
+            app("ide.desktop", &[mime]),
+            in_terminal("vi.desktop", &[mime]),
+        );
+        let declared = [
+            vec![ide.clone()],
+            vec![vi.clone()],
+            vec![vi, ide],
+            Vec::new(),
+        ];
+        let got = declared.map(|mut apps| {
+            apps.push(notepad());
+            opener(&[], path, mime, &apps)
+        });
+        assert_eq!(got, want, "{path:?}");
+    }
+
+    let kate = || app("org.kde.kate.desktop", &["text/plain"]);
+    let ide = || app("ide.desktop", &[python]);
+    let vi = || in_terminal("vi.desktop", &[sh, python]);
+    let own = |text| ("/c/mimeapps.list", text);
+    let editor = own("[Default Applications]\ntext/plain=org.kde.kate.desktop\n");
+    let apps = [vi(), ide(), kate(), notepad()];
+    assert_eq!(opener(&[editor], &py, python, &apps), "ide");
+    let apps = [vi(), kate(), notepad()];
+    assert_eq!(opener(&[editor], &py, python, &apps), "org.kde.kate");
+    let runs = AppEntry {
+        exec_line: "wine start /ProgIDOpen pyfile %f".into(),
+        ..ide()
+    };
+    let apps = [runs, notepad()];
+    assert_eq!(opener(&[], &py, python, &apps), "reprise-notepad");
+
+    let apps = [vi(), ide(), notepad()];
+    let picked = own("[Default Applications]\ntext/x-python=vi.desktop\n");
+    for mime in [python, "text/x-python3"] {
+        assert_eq!(opener(&[], &py, mime, &apps), "ide", "{mime}");
+        assert_eq!(opener(&[picked], &py, mime, &apps), "vi", "{mime}");
+    }
+
+    let ours = include_str!("../../../../data/reprise-mimeapps.list");
+    let ours = ("/usr/share/applications/reprise-mimeapps.list", ours);
+    let bare = file("a.sh", "echo\n", 0o644);
+    let apps = [vi(), kate(), notepad(), app("xed.desktop", &["text/plain"])];
+    assert_eq!(opener(&[ours], &bare, sh, &apps), "reprise-notepad");
+    let theirs = (
+        "/usr/share/applications/mimeapps.list",
+        "[Default Applications]\napplication/x-shellscript=xed.desktop\n",
+    );
+    assert_eq!(opener(&[ours, theirs], &bare, sh, &apps), "xed");
+}
+
 #[test]
 fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_its_type_or_text() {
     use std::os::unix::fs::PermissionsExt;
@@ -492,7 +585,7 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
     let runs = file("run.sh", b"#!/bin/sh\n", 0o755);
     let sh = Some("application/x-shellscript");
     let apps = [
-        app("vim.desktop", &["application/x-shellscript"]),
+        in_terminal("vim.desktop", &["application/x-shellscript"]),
         app("reprise-notepad.desktop", &["text/plain"]),
         app("kate.desktop", &["text/plain"]),
     ];
@@ -520,14 +613,81 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
         assert_eq!(&got.map(|a| a.id.stem().to_string()), want, "{file}");
     }
     assert_eq!(opener("", &script, sh, &apps[..1]), vim, "no Notepad");
+    assert_eq!(opener("", &library, sh, &apps), notepad, "with no #!");
+    let bare = file("bare.sh", b"echo hi\n", 0o755);
     assert_eq!(
-        opener("", &library, sh, &apps),
-        vim,
-        "no script by its head"
+        opener("", &bare, sh, &apps),
+        notepad,
+        "nor one that may run"
     );
+    assert_eq!(opener(chosen, &bare, sh, &apps), vim);
+    let binary = file("tool.sh", b"\x7fELF", 0o644);
+    assert_eq!(opener("", &binary, sh, &apps), vim, "no text");
     assert_eq!(opener("", &runs, sh, &apps), vim, "it may run");
     let runnable = Some("application/x-msdownload");
     assert_eq!(opener("", &script, runnable, &apps), None);
+
+    let ours = include_str!("../../../../data/reprise-mimeapps.list");
+    let with_own = |own: &str| {
+        let lists = vec![
+            (own.to_string(), "/c/mimeapps.list".into()),
+            (ours.to_string(), "/usr/reprise-mimeapps.list".into()),
+        ];
+        let lists = Defaults::of(lists, Some(Path::new("/c")));
+        let app = lists.opener(&script, sh, &apps);
+        app.map(|a| a.id.stem().to_string())
+    };
+    assert_eq!(with_own(""), notepad);
+    assert_eq!(
+        with_own(text),
+        kate,
+        "the user's editor before Reprise's list"
+    );
+    let chosen = format!("{text}application/x-shellscript=reprise-notepad.desktop\n");
+    assert_eq!(with_own(&chosen), notepad, "the user's choice for the type");
+}
+
+#[test]
+fn a_script_opened_by_the_lists_alone_opens_in_an_editor_with_a_window_else_notepad() {
+    let ours = include_str!("../../../../data/reprise-mimeapps.list");
+    let tree = MimeTree::parse([""], ["text/x-python3 text/x-python\n"]);
+    let notepad = || app("reprise-notepad.desktop", &["text/plain"]);
+    for mime in [
+        "application/x-shellscript",
+        "text/x-shellscript",
+        "application/x-perl",
+        "text/x-perl",
+        "text/x-python",
+        "text/x-python3",
+    ] {
+        let apps = |more| {
+            let declares = mime.trim_end_matches('3');
+            [in_terminal("vi.desktop", &[declares]), notepad(), more]
+        };
+        let none = apps(app("other.desktop", &[]));
+        let want = Some("reprise-notepad.desktop");
+        assert_eq!(pick(&[ours], &tree, mime, &none), want, "{mime}");
+        for (editor, want) in [
+            ("org.kde.kate.desktop", "reprise-notepad.desktop"),
+            ("geany.desktop", "geany.desktop"),
+        ] {
+            let apps = apps(app(editor, &["text/plain"]));
+            assert_eq!(pick(&[ours], &tree, mime, &apps), Some(want), "{mime}");
+        }
+    }
+    let python = "text/x-python";
+    let apps = [app("org.thonny.Thonny.desktop", &[python]), notepad()];
+    let own = "[Default Applications]\ntext/x-python=reprise-notepad.desktop\n";
+    let picked = |lists: &[&str]| pick(lists, &tree, "text/x-python3", &apps).map(String::from);
+    assert_eq!(
+        picked(&[ours]).as_deref(),
+        Some("org.thonny.Thonny.desktop")
+    );
+    let notepad_id = Some("reprise-notepad.desktop");
+    assert_eq!(picked(&[own, ours]).as_deref(), notepad_id, "the pick");
+    let ide = [app("ide.desktop", &["application/x-ruby"]), notepad()];
+    let got = pick(&[ours], &tree, "application/x-ruby", &ide);
+    assert_eq!(got, Some("ide.desktop"), "a type terminal editors leave");
 }
 
 #[test]
