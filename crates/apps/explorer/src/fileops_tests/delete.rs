@@ -820,6 +820,41 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     assert_eq!(trashed, ["small.txt"]);
 }
 
+#[test]
+fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question() {
+    use reprisekit::controls::form;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let data_home = DataHome::set(home.path());
+    data_home.recycle_bin("max_percent = 1\n");
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let cap = reprisefs::bincap::drive_size(home.path()) / 100;
+    let big = dir.join("big.iso");
+    std::fs::File::create(&big)
+        .and_then(|f| f.set_len(cap + 1))
+        .expect("a sparse file");
+    std::fs::write(dir.join("small.txt"), "s").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir), &mut ctx);
+    let dim = |ex: &Explorer| -> Vec<bool> { ex.sv.entries.iter().map(|e| e.cut).collect() };
+    ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
+    assert_eq!(dim(&ex), [true, false]);
+    ex.refresh(&mut ctx);
+    assert_eq!(dim(&ex), [true, false], "in a new listing too");
+    ex.sv.selection.set_only(Some(1));
+    ex.clipboard(false, &mut ctx);
+    assert_eq!(dim(&ex), [true, false], "and after a Copy");
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_some(), "the question is up");
+    assert_eq!(dim(&ex), [false, false]);
+    ex.refresh(&mut ctx);
+    assert_eq!(dim(&ex), [false, false]);
+    ex.dialog_outcome(form::Event::Pressed("btn1"), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(big.exists() && dim(&ex) == [false, false], "No leaves it");
+}
+
 /// A drive set to remove files immediately asks the plain delete question and erases; with confirmation off nothing asks.
 #[test]
 fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {

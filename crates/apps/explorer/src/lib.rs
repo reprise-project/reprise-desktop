@@ -766,6 +766,8 @@ pub struct Explorer {
     /// The bin records of the Recycle Bin items this window cut and has not restored, as they
     /// were listed: a paste of its own cut restores only an item still holding its record.
     pub(crate) bin_cut: Vec<(PathBuf, reprisefs::trash::Trashed)>,
+    /// What a Delete still looks through, its rows dimmed meanwhile ([`Explorer::dim`]).
+    looked_through: HashSet<PathBuf>,
     /// The scale the main window last drew at ([`Explorer::follow_scale`]).
     drawn_scale: i32,
     /// The size the toolbar's icons were last fetched at
@@ -1697,6 +1699,7 @@ impl Explorer {
             put_holds: Vec::new(),
             clip_scratch: Default::default(),
             bin_cut: Vec::new(),
+            looked_through: HashSet::new(),
             drawn_scale: 0,
             toolbar_px: 0,
             drawn_theme: None,
@@ -3227,7 +3230,7 @@ impl Explorer {
                     is_dir: it.is_dir,
                     link: it.is_link || it.shortcut.is_some(),
                     broken: it.broken_link,
-                    cut: false,
+                    cut: self.looked_through.contains(&it.path),
                     hidden: it.hidden,
                     size: it.size,
                     sized: it.is_folder() && place::sized(it),
