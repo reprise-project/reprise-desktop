@@ -8,8 +8,9 @@
 //! task buttons. A window that comes to show takes the frame rect and the
 //! maximized, snapped and minimized state of the one it replaces, with the
 //! places a layout change keeps for them (`adopt_frame`); the hidden ones
-//! follow the shown one's moves and sizes (`follow_tabs`). Fullscreen passes
-//! the same way, and a hidden tab's own fullscreen request waits until it shows
+//! follow the shown one's moves and sizes (`follow_tabs`). Fullscreen stays
+//! with its own tab: the next one shows in the frame from before it, and a hidden
+//! tab's fullscreen or request for it waits until it shows
 //! (`ask_fullscreen`). A tab dragged along the caption reorders; dragged off
 //! it, it leaves the group and carries on as a move of its own window.
 //!
@@ -62,9 +63,8 @@ pub struct TabView {
     /// The tab the move in progress tore off its group, for Escape to put
     /// back.
     torn: Option<Torn>,
-    /// Fullscreen held for a hidden tab until it shows, with the frame its
-    /// unfullscreen goes back to when it came from the tab it replaced.
-    fullscreen_waits: Vec<(WindowId, Option<Rect>)>,
+    /// The hidden tabs that go fullscreen as they show.
+    fullscreen_waits: Vec<WindowId>,
 }
 
 /// A tab torn off its group by a drag: its window, a member left in the
@@ -105,53 +105,24 @@ impl TabView {
         if !self.groups.is_hidden(w) {
             return true;
         }
-        self.fullscreen_waits.retain(|&(x, _)| x != w);
+        self.fullscreen_waits.retain(|&x| x != w);
         if on {
-            self.fullscreen_waits.push((w, None));
+            self.fullscreen_waits.push(w);
         }
         false
     }
 
-    /// Fullscreen tab `m` went into hiding, `lead` being the tab shown
-    /// before the change, `restore` the frame from before fullscreen.
-    /// When `m` was that tab its fullscreen passes to the one shown in its
-    /// place, so the group stays fullscreen; otherwise `m` keeps it for
-    /// when it shows.
-    fn hid_fullscreen(&mut self, m: WindowId, lead: Option<WindowId>, restore: Option<Rect>) {
-        let heir = if lead == Some(m) {
-            self.groups.shown_of(m)
-        } else {
-            m
-        };
-        self.pass_fullscreen(heir, restore);
-    }
-
     /// `w` leaves its group as it closes; returns the tab shown in its
-    /// place. When `w` showed fullscreen, `fullscreen` holding the frame
-    /// from before, that tab takes the fullscreen.
-    fn close_tab(&mut self, w: WindowId, fullscreen: Option<Option<Rect>>) -> Option<WindowId> {
-        self.fullscreen_waits.retain(|&(x, _)| x != w);
-        let shown = self.groups.shown_of(w) == w;
-        let now = self.groups.leave(w)?;
-        if shown
-            && now != w
-            && let Some(restore) = fullscreen
-        {
-            self.pass_fullscreen(now, restore);
-        }
-        Some(now)
+    /// place.
+    fn close_tab(&mut self, w: WindowId) -> Option<WindowId> {
+        self.fullscreen_waits.retain(|&x| x != w);
+        self.groups.leave(w)
     }
 
-    fn pass_fullscreen(&mut self, heir: WindowId, restore: Option<Rect>) {
-        self.fullscreen_waits.retain(|&(x, _)| x != heir);
-        self.fullscreen_waits.push((heir, restore));
-    }
-
-    /// The fullscreen waiting for `w`, now shown: `Some(restore)` when it
-    /// goes fullscreen.
-    fn take_fullscreen(&mut self, w: WindowId) -> Option<Option<Rect>> {
-        let i = self.fullscreen_waits.iter().position(|&(x, _)| x == w)?;
-        Some(self.fullscreen_waits.remove(i).1)
+    /// Whether fullscreen waited for `w`, now shown.
+    fn take_fullscreen(&mut self, w: WindowId) -> bool {
+        let i = self.fullscreen_waits.iter().position(|&x| x == w);
+        i.map(|i| self.fullscreen_waits.remove(i)).is_some()
     }
 
     /// Put torn tab `t` back at its slot, showing. Returns the window
@@ -335,7 +306,11 @@ impl State {
     }
 
     fn retab_now(&mut self, members: &[WindowId], lead: Option<WindowId>) {
-        for &m in members {
+        // The tab that comes to show takes the lead's frame before the lead leaves fullscreen.
+        let mut members = members.to_vec();
+        members.sort_by_key(|&m| self.tabs.groups.is_hidden(m));
+        let mut adopted = None;
+        for &m in &members {
             let Some(win) = self.win(m) else {
                 continue;
             };
@@ -345,9 +320,8 @@ impl State {
                     self.hide_tab(m);
                 }
                 if self.win(m).is_some_and(|x| x.fullscreen) {
-                    let restore = self.win_mut(m).and_then(|x| x.saved_fullscreen.take());
                     self.set_fullscreen(m, false);
-                    self.tabs.hid_fullscreen(m, lead, restore);
+                    self.tabs.ask_fullscreen(m, true);
                 }
             } else {
                 let lead = lead.filter(|&l| {
@@ -356,7 +330,7 @@ impl State {
                         && (was_hidden || self.tabs.groups.shown_of(l) == m)
                 });
                 if let Some(l) = lead {
-                    self.adopt_frame(m, l);
+                    adopted = self.adopt_frame(m, l);
                 }
                 if was_hidden {
                     self.show_tab(m);
@@ -367,16 +341,12 @@ impl State {
             }
             self.redraw_frame(m);
         }
-        for &m in members {
-            if self.tabs.groups.is_hidden(m) {
-                continue;
-            }
-            if let Some(restore) = self.tabs.take_fullscreen(m) {
+        for &m in &members {
+            if !self.tabs.groups.is_hidden(m) && self.tabs.take_fullscreen(m) {
                 self.set_fullscreen(m, true);
-                if let Some(r) = restore
-                    && let Some(win) = self.win_mut(m)
-                {
-                    win.saved_fullscreen = Some(r);
+                // Its client has yet to draw at the size it adopted.
+                if let Some(win) = self.win_mut(m).filter(|w| !w.maximized) {
+                    win.saved_fullscreen = adopted.or(win.saved_fullscreen);
                 }
             }
         }
@@ -453,16 +423,14 @@ impl State {
     /// maximized and snapped state, the rect a restore goes back to, the
     /// places a layout change keeps for these (`Window::way`) when `m`
     /// shows, its desktop, and, when `lead` is hidden now, its minimized
-    /// state. Fullscreen passes on its own (`hid_fullscreen`, `close_tab`).
+    /// state. Returns the place and size.
     /// The client is asked for the size at once; the frame follows its commit.
-    fn adopt_frame(&mut self, m: WindowId, lead: WindowId) {
+    fn adopt_frame(&mut self, m: WindowId, lead: WindowId) -> Option<Rect> {
         let lead_hidden = self.tabs.groups.is_hidden(lead);
         // Lock-mode carries pass hidden tabs by, so a copy would go stale before `m` shows.
         let shown = !self.tabs.groups.is_hidden(m);
         let usable = self.usable_area_for_window(lead);
-        let Some(l) = self.win(lead) else {
-            return;
-        };
+        let l = self.win(lead)?;
         let rect = frame_outside_fullscreen(
             l.frame_rect(),
             l.fullscreen,
@@ -485,9 +453,7 @@ impl State {
             l.minimized = false;
         }
         let metrics = self.config.theme.metrics.clone();
-        let Some(win) = self.win_mut(m) else {
-            return;
-        };
+        let win = self.win_mut(m)?;
         win.x = rect.x;
         win.y = rect.y;
         win.saved = saved;
@@ -529,6 +495,7 @@ impl State {
         self.relayout(m);
         // The way handed over above describes this very frame.
         self.request_size_kept(m, cw, ch);
+        Some(rect)
     }
 
     /// Keep the tabs hidden behind `w`, when it is its group's shown window,
@@ -907,14 +874,10 @@ impl State {
             self.tabs.held = None;
         }
         let Some(g) = self.tabs.groups.group_of(w).cloned() else {
-            self.tabs.fullscreen_waits.retain(|&(x, _)| x != w);
+            self.tabs.fullscreen_waits.retain(|&x| x != w);
             return;
         };
-        let fullscreen = self
-            .win(w)
-            .filter(|x| x.fullscreen)
-            .map(|x| x.saved_fullscreen);
-        let Some(now) = self.tabs.close_tab(w, fullscreen) else {
+        let Some(now) = self.tabs.close_tab(w) else {
             return;
         };
         if let Some(win) = self.win_mut(w) {
@@ -1580,13 +1543,9 @@ mod tests {
         assert!(t.ask_fullscreen(a, true), "the shown tab goes fullscreen");
         assert!(t.ask_fullscreen(lone, true), "a window in no group too");
         assert!(!t.ask_fullscreen(b, true), "the hidden tab waits");
-        assert_eq!(t.take_fullscreen(a), None);
-        assert_eq!(
-            t.take_fullscreen(b),
-            Some(None),
-            "b goes fullscreen as it shows"
-        );
-        assert_eq!(t.take_fullscreen(b), None, "taken once");
+        assert!(!t.take_fullscreen(a));
+        assert!(t.take_fullscreen(b), "b goes fullscreen as it shows");
+        assert!(!t.take_fullscreen(b), "taken once");
     }
 
     #[test]
@@ -1597,59 +1556,37 @@ mod tests {
         t.groups.select(a);
         assert!(!t.ask_fullscreen(b, true));
         assert!(!t.ask_fullscreen(b, false), "b stays hidden");
-        assert_eq!(t.take_fullscreen(b), None);
+        assert!(!t.take_fullscreen(b));
     }
 
     #[test]
-    fn a_fullscreen_tab_switched_away_hands_the_fullscreen_to_the_tab_shown() {
-        let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
-        let mut t = TabView::default();
-        t.groups.join(b, a);
-        t.groups.join(c, a);
-        t.groups.select(a);
-        let restore = Rect::new(40, 30, 640, 480);
-        t.groups.select(b);
-        t.hid_fullscreen(a, Some(a), Some(restore));
-        assert_eq!(
-            t.take_fullscreen(a),
-            None,
-            "a hidden tab holds no fullscreen"
-        );
-        assert_eq!(t.take_fullscreen(c), None);
-        assert_eq!(
-            t.take_fullscreen(b),
-            Some(Some(restore)),
-            "b fullscreen, restoring to a's frame from before"
-        );
-    }
-
-    #[test]
-    fn a_fullscreen_window_hidden_behind_another_keeps_its_fullscreen() {
-        let (a, b) = (WindowId::next(), WindowId::next());
-        let mut t = TabView::default();
-        t.groups.join(b, a);
-        t.groups.select(a);
-        t.hid_fullscreen(b, Some(a), None);
-        assert_eq!(t.take_fullscreen(a), None);
-        assert_eq!(t.take_fullscreen(b), Some(None));
-    }
-
-    #[test]
-    fn closing_the_fullscreen_tab_hands_the_fullscreen_to_the_tab_shown_next() {
-        let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
-        let mut t = TabView::default();
-        t.groups.join(b, a);
-        t.groups.join(c, a);
-        t.groups.select(a);
-        let restore = Rect::new(40, 30, 640, 480);
-        let next = t.close_tab(a, Some(Some(restore)));
-        assert_eq!(next, Some(b));
-        assert_eq!(
-            t.take_fullscreen(b),
-            Some(Some(restore)),
-            "b fullscreen, restoring to a's frame from before"
-        );
-        assert_eq!(t.take_fullscreen(c), None);
+    fn fullscreen_stays_with_its_tab_and_the_next_one_shows_as_it_was() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1280, 720);
+        let mut c = h.connect();
+        let [a, b] = ["a", "b"].map(|t| h.map_titled(&mut c, "t", t, (400, 300)));
+        h.state.move_to(a.id, 200, 100);
+        h.state.join_tabs(b.id, a.id, 1, false);
+        h.state.select_tab(a.id);
+        let full = |h: &crate::harness::Harness, w: WindowId| h.state.win(w).unwrap().fullscreen;
+        let at = |h: &crate::harness::Harness, w: WindowId| {
+            let r = h.state.win(w).unwrap().frame_rect();
+            (r.x, r.y)
+        };
+        h.state.set_fullscreen(a.id, true);
+        h.state.select_tab(b.id);
+        assert!(!full(&h, b.id), "b shows as it was");
+        assert_eq!(at(&h, b.id), (200, 100), "in the group's place");
+        h.state.move_to(b.id, 300, 150);
+        h.state.select_tab(a.id);
+        assert!(full(&h, a.id), "a is back as it was");
+        h.state.set_fullscreen(a.id, false);
+        assert_eq!(at(&h, a.id), (300, 150), "and leaves to the group's place");
+        h.state.set_fullscreen(a.id, true);
+        c.destroy(a);
+        h.roundtrip(&mut c);
+        assert!(!full(&h, b.id), "also when a closes");
+        assert_eq!(at(&h, b.id), (300, 150));
     }
 
     #[test]
@@ -1670,19 +1607,6 @@ mod tests {
             frame_outside_fullscreen(before, false, false, None, usable),
             before
         );
-    }
-
-    #[test]
-    fn closing_a_tab_that_was_not_fullscreen_passes_no_fullscreen() {
-        let (a, b, c) = (WindowId::next(), WindowId::next(), WindowId::next());
-        let mut t = TabView::default();
-        t.groups.join(b, a);
-        t.groups.join(c, a);
-        t.groups.select(a);
-        assert_eq!(t.close_tab(a, None), Some(b));
-        assert_eq!(t.take_fullscreen(b), None);
-        assert_eq!(t.close_tab(c, Some(None)), Some(b), "c was hidden");
-        assert_eq!(t.take_fullscreen(b), None);
     }
 
     #[test]
