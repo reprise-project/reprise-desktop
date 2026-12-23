@@ -15,7 +15,7 @@
 
 use smithay::{
     backend::{
-        allocator::{Format, format::FormatSet},
+        allocator::{Format, Fourcc, format::FormatSet},
         drm::{DrmNode, DrmSurface},
         renderer::{
             ImportDma,
@@ -128,6 +128,25 @@ pub(super) fn plane_formats<'a>(
     )
 }
 
+/// The formats clients may render in, in the order they are told them.
+pub(super) fn render_formats(renderer: &GlesRenderer) -> FormatSet {
+    eight_bit_first(&renderer.dmabuf_formats())
+}
+
+/// `formats` with the 8-bit RGB ones ahead of the rest, else in their order. Mesa's Vulkan lists a
+/// surface's formats in this order and simple programs take the first: the drivers begin with
+/// 16-bit float, twice the memory.
+pub(super) fn eight_bit_first(formats: &FormatSet) -> FormatSet {
+    let eight_bit = |f: &Format| {
+        matches!(
+            f.code,
+            Fourcc::Argb8888 | Fourcc::Xrgb8888 | Fourcc::Abgr8888 | Fourcc::Xbgr8888
+        )
+    };
+    let (first, rest): (Vec<_>, Vec<_>) = formats.iter().copied().partition(eight_bit);
+    first.into_iter().chain(rest).collect()
+}
+
 /// The scanout feedbacks for the `primary` and `overlay` formats on the display device `kms`,
 /// each ahead of `render` on the render device `main`.
 pub(super) fn scanout(
@@ -169,7 +188,7 @@ pub(super) fn for_surface(
     implicit: bool,
     name: &str,
 ) -> Scanout {
-    let render = renderer.dmabuf_formats();
+    let render = render_formats(renderer);
     let overlays = surface.planes().overlay.iter().map(|p| &p.formats);
     let formats = plane_formats(
         &surface.plane_info().formats,

@@ -871,7 +871,8 @@ fn a_drag_with_overlay_planes_sends_no_dma_buf_feedback() {
 
 mod plane_feedback {
     use super::super::feedback::{
-        PlaneFeedback, Scanout, current, on_primary, plane_formats, scanout, scanout_feedback,
+        PlaneFeedback, Scanout, current, eight_bit_first, on_primary, plane_formats, scanout,
+        scanout_feedback,
     };
     use smithay::backend::allocator::{Format, Fourcc, Modifier, format::FormatSet};
     use smithay::backend::renderer::element::{Element, Id, Kind, solid::SolidColorRenderElement};
@@ -1001,6 +1002,30 @@ mod plane_feedback {
         assert!(
             ids(Some(window.id())).contains(window.id()),
             "the element the primary scans keeps the primary's formats"
+        );
+    }
+
+    #[test]
+    fn eight_bit_formats_lead_and_every_format_stays() {
+        let linear = Modifier::Linear;
+        let driver = set(&[
+            (Fourcc::Abgr16161616f, TILED),
+            (Fourcc::Xrgb2101010, TILED),
+            (Fourcc::Argb8888, linear),
+            (Fourcc::Argb8888, TILED),
+            (Fourcc::Xbgr8888, TILED),
+            (Fourcc::Nv12, linear),
+        ]);
+        assert_eq!(
+            list(eight_bit_first(&driver)),
+            list(set(&[
+                (Fourcc::Argb8888, linear),
+                (Fourcc::Argb8888, TILED),
+                (Fourcc::Xbgr8888, TILED),
+                (Fourcc::Abgr16161616f, TILED),
+                (Fourcc::Xrgb2101010, TILED),
+                (Fourcc::Nv12, linear),
+            ]))
         );
     }
 
