@@ -526,6 +526,7 @@ impl Explorer {
                         error: None,
                         zip_writes: false,
                         extract_to: None,
+                        hidden: 0,
                     },
                     icons,
                     sizes,

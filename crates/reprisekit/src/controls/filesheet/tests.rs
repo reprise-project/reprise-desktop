@@ -268,7 +268,7 @@ fn choices(inside: bool) -> RightsFacts {
         notes: vec![
             ("This item has rules for single people or groups.".into(), 0),
             (
-                "Folder user above keeps everyone else out anyway.".into(),
+                "Folder 'user' above keeps everyone else out anyway.".into(),
                 0,
             ),
         ],
@@ -323,7 +323,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
         long.lines[1] = ("Group domain-users-of-the-whole-company:".into(), 1);
         if let Some(choices) = &mut long.choices {
             choices.notes = [
-                "Folder home above keeps all but its own group out.",
+                "Folder 'home' above keeps all but its own group out.",
                 "A link among them has no permissions of its own.",
             ]
             .map(|note| (note.into(), 0))

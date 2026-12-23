@@ -436,15 +436,31 @@ pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canv
     device.at_scale(scale)
 }
 
+/// The edge of a tile's picture, so that a white page shows on a white view.
+const TILE_EDGE: Color = Color::rgb(0xb4, 0xb4, 0xb4);
+
 /// `thumb` of a `dims` picture as an [`Entry::tile`]: fitted inside [`TILE_ICON`], never past the
-/// picture's own size, centred on a clear [`TILE_ICON`] square, in device pixels at `scale`.
+/// picture's own size, centred on a clear [`TILE_ICON`] square, in device pixels at `scale`. One
+/// that fills the square and is opaque at its corners has a 1 px [`TILE_EDGE`].
 pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
     let side = TILE_ICON as u32;
     let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
     let (w, h) = (lw.max(1) * s, lh.max(1) * s);
     let (sw, sh) = thumb.device_size();
-    let pic = Canvas::resample_box_from(sw, sh, w, h, |x, y| thumb.pixels[(y * sw + x) as usize]);
+    let mut pic =
+        Canvas::resample_box_from(sw, sh, w, h, |x, y| thumb.pixels[(y * sw + x) as usize]);
+    let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
+    let opaque = |(x, y): (u32, u32)| pic.pixels[(y * w + x) as usize] >> 24 == 0xff;
+    if lw.max(lh) == side && corners.into_iter().all(opaque) {
+        for y in 0..h {
+            for x in 0..w {
+                if x < s || y < s || x >= w - s || y >= h - s {
+                    pic.pixels[(y * w + x) as usize] = TILE_EDGE.argb();
+                }
+            }
+        }
+    }
     let mut out = Canvas::new(side * s, side * s);
     out.blit_over(
         ((side * s - w) / 2) as i32,

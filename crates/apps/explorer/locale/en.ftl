@@ -692,6 +692,11 @@ search-modified-week = This week
 search-modified-month = This month
 search-modified-year = This year
 folder-empty = This folder is empty.
+folder-only-hidden =
+    { $count ->
+        [one] This folder holds only 1 hidden item.
+       *[other] This folder holds only { $count } hidden items.
+    }
 network-needs-gvfs = Finding servers needs gvfs, which is not installed.
 network-needs-smb = Finding SMB servers needs gvfs's SMB backend, which is not installed.
 folder-unreadable = This folder can't be read.

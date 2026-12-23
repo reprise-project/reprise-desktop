@@ -679,6 +679,8 @@ pub struct Listed {
     /// Where a compressed folder's Extract copies entries to: the folder holding the archive, or
     /// for one opened out of another the folder holding that one, when it takes writes.
     pub extract_to: Option<PathBuf>,
+    /// How many items a folder holds that are left out as they are hidden.
+    pub hidden: usize,
 }
 
 impl Listed {
@@ -700,6 +702,7 @@ impl Listed {
             error: self.error.clone(),
             zip_writes: self.zip_writes,
             extract_to: self.extract_to.clone(),
+            hidden: self.hidden,
         }
     }
 }
@@ -861,6 +864,7 @@ fn empty_listed() -> Listed {
         error: None,
         zip_writes: false,
         extract_to: None,
+        hidden: 0,
     }
 }
 
@@ -1057,14 +1061,13 @@ pub fn list(
                 error,
                 zip_writes: false,
                 extract_to: None,
+                hidden: 0,
             }
         }
         Place::RecycleBin => {
-            let items: Vec<Item> = bin_dirs()
-                .iter()
-                .flat_map(|dir| reprisefs::listing::read_bin(dir, globs))
-                .filter(|i| show_hidden || !i.hidden)
-                .collect();
+            let dirs = bin_dirs();
+            let items = (dirs.iter()).flat_map(|dir| reprisefs::listing::read_bin(dir, globs));
+            let (items, hidden) = less_hidden(items.collect(), show_hidden);
             Listed {
                 items,
                 groups: Vec::new(),
@@ -1072,6 +1075,7 @@ pub fn list(
                 error: None,
                 zip_writes: false,
                 extract_to: None,
+                hidden,
             }
         }
         Place::Desktop => desktop_listing(place.path().as_deref(), globs, show_hidden),
@@ -1079,8 +1083,8 @@ pub fn list(
             let Some(dir) = place.path() else {
                 return empty_listed();
             };
-            let (items, error) = match read_folder(&dir, globs, show_hidden) {
-                Ok(items) => (items, None),
+            let ((items, hidden), error) = match read_folder(&dir, globs, show_hidden) {
+                Ok(read) => (read, None),
                 Err(e) => {
                     log::info!("explorer: listing {}: {e}", dir.display());
                     let unread = match reprisefs::netshare::silent(&dir) {
@@ -1088,7 +1092,7 @@ pub fn list(
                         None if e.kind() == std::io::ErrorKind::PermissionDenied => Unread::Denied,
                         None => Unread::Failed,
                     };
-                    (Vec::new(), Some(unread))
+                    (Default::default(), Some(unread))
                 }
             };
             Listed {
@@ -1098,21 +1102,30 @@ pub fn list(
                 error,
                 zip_writes: false,
                 extract_to: None,
+                hidden,
             }
         }
     }
 }
 
+/// `items` without the hidden ones unless `show_hidden`, and how many that leaves out.
+fn less_hidden(mut items: Vec<Item>, show_hidden: bool) -> (Vec<Item>, usize) {
+    let all = items.len();
+    if !show_hidden {
+        items.retain(|i| !i.hidden);
+    }
+    let hidden = all - items.len();
+    (items, hidden)
+}
+
+/// The items of `dir`, and how many hidden ones it leaves out.
 fn read_folder(
     dir: &Path,
     globs: &reprisefs::apps::MimeDb,
     show_hidden: bool,
-) -> std::io::Result<Vec<Item>> {
-    let mut items = reprisefs::listing::try_read_dir(dir, globs)?;
-    if !show_hidden {
-        items.retain(|i| !i.hidden);
-    }
-    Ok(items)
+) -> std::io::Result<(Vec<Item>, usize)> {
+    let items = reprisefs::listing::try_read_dir(dir, globs)?;
+    Ok(less_hidden(items, show_hidden))
 }
 
 /// The Desktop: a row for each of [`desktop_places`], then the Desktop folder `dir`'s items.
@@ -1123,7 +1136,7 @@ pub(crate) fn desktop_listing(
 ) -> Listed {
     let mut items: Vec<Item> = desktop_places().iter().filter_map(row_item).collect();
     if let Some(dir) = dir {
-        items.extend(read_folder(dir, globs, show_hidden).unwrap_or_default());
+        items.extend(read_folder(dir, globs, show_hidden).unwrap_or_default().0);
     }
     Listed {
         items,
@@ -1132,6 +1145,7 @@ pub(crate) fn desktop_listing(
         error: None,
         zip_writes: false,
         extract_to: None,
+        hidden: 0,
     }
 }
 
@@ -1176,12 +1190,14 @@ pub fn archive_listing(
     globs: &reprisefs::apps::MimeDb,
     show_hidden: bool,
 ) -> Listed {
-    match archives.entries(file) {
-        Ok(entries) => Listed {
-            items: (reprisefs::archive::children(&entries, inner).iter())
-                .map(|c| archive_item(&in_archive(file, inner), c, globs))
-                .filter(|i| show_hidden || !i.hidden)
-                .collect(),
+    match archives.entries(file).map(|entries| {
+        let children = reprisefs::archive::children(&entries, inner);
+        let items = (children.iter()).map(|c| archive_item(&in_archive(file, inner), c, globs));
+        less_hidden(items.collect(), show_hidden)
+    }) {
+        Ok((items, hidden)) => Listed {
+            items,
+            hidden,
             zip_writes: std::fs::symlink_metadata(file)
                 .is_ok_and(|m| reprisefs::zipwrite::takes_writes(&m))
                 && reprisefs::zipwrite::is_zip(file)
@@ -1541,6 +1557,7 @@ fn build_computer(
         error: None,
         zip_writes: false,
         extract_to: None,
+        hidden: 0,
     }
 }
 
@@ -1997,6 +2014,7 @@ mod tests {
             error: None,
             zip_writes: false,
             extract_to: None,
+            hidden: 0,
         };
         assert_eq!(
             tree_subfolders(&listed, &mounts, |_| false),

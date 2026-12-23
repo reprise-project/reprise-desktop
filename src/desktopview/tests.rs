@@ -1394,14 +1394,14 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
     // A file's menu has no Paste.
     let (_, commands) = icon_menu(IconMenu::default());
     assert!(!commands.contains(&Some(PasteInto)));
-    // A script has Run and Run in terminal in place of Open, its default bold.
+    // A script has Run and Run in Terminal in place of Open, its default bold.
     for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
         let (items, commands) = icon_menu(IconMenu {
             script: Some(open),
             ..Default::default()
         });
         assert_eq!(label(&items, 0), ("Run".into(), true));
-        assert_eq!(label(&items, 1), ("Run in terminal".into(), true));
+        assert_eq!(label(&items, 1), ("Run in Terminal".into(), true));
         assert_eq!(
             &commands[..3],
             &[

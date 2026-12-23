@@ -376,7 +376,7 @@ impl ScriptOpen {
 }
 
 /// The rows a program file's context menu shows in place of Open, each with whether it is the
-/// default (bold) one: Run and Run in terminal for a script, with `open` the default; `None`
+/// default (bold) one: Run and Run in Terminal for a script, with `open` the default; `None`
 /// (plain Open) for a binary, which always runs bare.
 pub fn run_rows(program: Program, open: ScriptOpen) -> Option<[(ScriptOpen, bool); 2]> {
     let both = [ScriptOpen::Run, ScriptOpen::Terminal];

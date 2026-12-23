@@ -1578,3 +1578,20 @@ fn ok_on_a_trashed_items_sheet_keeps_its_mode() {
     assert_eq!(mode(&trashed.path), 0o755, "the trashed program's mode");
     assert_eq!(mode(&live), 0o755, "the linked folder's mode");
 }
+
+#[test]
+fn a_bin_with_only_hidden_items_says_how_many() {
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let env = home.path().join(".env");
+    std::fs::write(&env, "").expect("write");
+    let mut ctx = test_ctx();
+    let place = Place::Folder(home.path().to_path_buf());
+    let mut ex = crate::tests::test_explorer(place, &mut ctx);
+    ex.delete_now(&[env], &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    let note = ex.sv.note.as_ref().map(|n| n.text.as_str());
+    assert_eq!(note, Some("This folder holds only 1 hidden item."));
+}
