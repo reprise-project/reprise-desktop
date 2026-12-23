@@ -1168,7 +1168,10 @@ fn rewrite_watched(
         .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
         .any(|p| held.contains_key(p.as_path()) || left_out.contains(&p));
     if clash || hidden || through_file || taken || kinds.len() != walked.len() {
-        return Err(crate::ops::PutError::Occupied.to_string());
+        let onto_folder =
+            |(p, k, _): &Listed| *k == Kind::File && held.get(p.as_path()) == Some(&Kind::Folder);
+        let folder = walked.iter().any(onto_folder);
+        return Err(crate::ops::PutError::Occupied { folder }.to_string());
     }
     if let Writes::Adds {
         shown: Some(shown), ..
@@ -2463,7 +2466,7 @@ mod tests {
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(
             paste(&zip, &["n.txt"]).err().as_deref(),
-            Some(crate::ops::PutError::Occupied.to_string().as_str()),
+            Some("There is already a file with the same name in this location."),
             "a file onto the link is refused"
         );
         assert_eq!(std::fs::read(&zip).expect("read"), before);

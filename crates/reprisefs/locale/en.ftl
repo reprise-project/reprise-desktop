@@ -211,6 +211,11 @@ restore-failed-many =
 put-unflushed = Some of the items may not have been written completely: { $why }
 copy-cancelled = The copy was cancelled.
 # This and the reasons below follow "Cannot copy NAME: " or "Cannot copy 3 items: ".
+# $kind is what has the name there already, file or folder.
+put-occupied = { $kind ->
+    [folder] There is already a folder with the same name in this location.
+   *[file] There is already a file with the same name in this location.
+}
 # A link on its way to a FAT disk, a phone or a camera.
 copy-no-links = The destination drive or device cannot hold links.
 # A link where a sandboxed program put or can change it.

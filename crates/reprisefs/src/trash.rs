@@ -1261,7 +1261,7 @@ pub fn restore_over(
         };
         let paths = (t.files.as_path(), t.original.as_path());
         let (merged, did) = match crate::ops::merge_restoring(paths, over, bins, drive, stop) {
-            Err(crate::ops::PutError::Occupied) => return freely(t),
+            Err(crate::ops::PutError::Occupied { .. }) => return freely(t),
             refused => refused.map_err(io)?,
         };
         // The merge took entries out of `t` and left its record as it was.

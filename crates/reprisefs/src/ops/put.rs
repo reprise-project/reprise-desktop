@@ -285,8 +285,10 @@ pub enum PutError {
     Subfolder,
     /// A replacement that cannot go ahead: the folder being replaced
     /// holds the source, or a merge would put a file onto a folder (or
-    /// a folder onto a file) somewhere in the tree.
-    Occupied,
+    /// a folder onto a file) somewhere in the tree. `folder`: a folder holds the name.
+    Occupied {
+        folder: bool,
+    },
     /// A move into the folder that already holds `src`.
     SameFolder,
     /// A replacement of a file by itself: the same file under another
@@ -304,8 +306,9 @@ impl std::fmt::Display for PutError {
             PutError::Subfolder => {
                 f.write_str("The destination folder is a subfolder of the source folder.")
             }
-            PutError::Occupied => {
-                f.write_str("There is already a file with the same name in this location.")
+            PutError::Occupied { folder } => {
+                let kind = if *folder { "folder" } else { "file" };
+                f.write_str(&reprisekit::tr!("put-occupied", kind = kind))
             }
             PutError::SameFolder => {
                 f.write_str("The source and destination file names are the same.")
@@ -1509,7 +1512,7 @@ fn replace_into(
     }
     let real = || links::folder_of(src).join(src.file_name().unwrap_or_default());
     if to.is_dir() && real().starts_with(resolved(dest)) {
-        return Err(PutError::Occupied.into());
+        return Err(PutError::Occupied { folder: true }.into());
     }
     if moving {
         refuse_mount_point(src)?;
@@ -1560,7 +1563,7 @@ fn replace_into(
             let (swap, left) = replace_file(src, &there, &from, link, moving, stop, did)?;
             Ok((swap, left, Elsewhere::new()))
         }
-        _ => Err(PutError::Occupied.into()),
+        (_, folder) => Err(PutError::Occupied { folder }.into()),
     }
 }
 
@@ -1623,7 +1626,7 @@ pub(super) fn preflight_merge(
                     return Err(PutError::SameFile);
                 }
             }
-            (Some(_), _) => return Err(PutError::Occupied),
+            (Some(t), _) => return Err(PutError::Occupied { folder: t.is_dir() }),
             (None, true) => {
                 preflight_merge(&from, None, moving, crossing, depth + 1).map_err(named)?
             }
@@ -2006,7 +2009,7 @@ fn merge_held(
                     left = moved;
                 }
                 // The preflight found none; one that appeared since stops here.
-                Ok(_) => return Err(PutError::Occupied),
+                Ok(t) => return Err(PutError::Occupied { folder: t.is_dir() }),
             }
             Ok((left, kept))
         };
@@ -2109,7 +2112,9 @@ pub(crate) fn merge_restoring(
         std::fs::symlink_metadata(src)?,
     );
     if !to.is_dir() || is_itself(src, &bin, &to) {
-        return Err(PutError::Occupied);
+        return Err(PutError::Occupied {
+            folder: to.is_dir(),
+        });
     }
     refuse_mount_point(src)?;
     refuse_holding_mount(src)?;

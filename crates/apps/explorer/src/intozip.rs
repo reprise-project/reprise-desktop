@@ -27,8 +27,8 @@ pub(crate) struct ZipChecked {
     clashes: Vec<Option<Found>>,
     folders: Vec<bool>,
     /// The first item whose name the zip holds as the other kind, a file for a folder or a
-    /// folder for a file, which refuses the drop.
-    refused: Option<PathBuf>,
+    /// folder for a file, and why that refuses the drop.
+    refused: Option<(PathBuf, PutError)>,
 }
 
 impl Explorer {
@@ -123,8 +123,8 @@ impl Explorer {
                         return ex.message_box(&title, text, ctx);
                     }
                 };
-                if let Some(p) = &checked.refused {
-                    let (title, text) = DropOp::Copy.failure(&file_label(p), &PutError::Occupied);
+                if let Some((p, why)) = &checked.refused {
+                    let (title, text) = DropOp::Copy.failure(&file_label(p), why);
                     return ex.message_box(&title, text, ctx);
                 }
                 let into = IntoZip {
@@ -263,8 +263,8 @@ pub(crate) fn zip_clashes(
             let clash = match (folder, held.kind == Kind::Folder) {
                 (true, true) => Clash::Folder,
                 (false, false) => Clash::File,
-                _ => {
-                    refused.get_or_insert_with(|| p.clone());
+                (_, folder) => {
+                    refused.get_or_insert_with(|| (p.clone(), PutError::Occupied { folder }));
                     return None;
                 }
             };
