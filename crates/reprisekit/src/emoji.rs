@@ -48,18 +48,31 @@ pub(crate) fn presents_as_emoji(ch: char) -> bool {
 
 /// Whether `ch` may be part of a glyph the emoji face draws in colour.
 pub(crate) fn may_draw_in_colour(ch: char) -> bool {
-    !ch.is_ascii() && ch.is_emoji_char_or_emoji_component()
+    !ch.is_ascii() && in_table(ch)
+}
+
+/// Whether the emoji table lists `ch`: a binary search, so callers ask what a range answers first.
+fn in_table(ch: char) -> bool {
+    #[cfg(test)]
+    TABLE_LOOKUPS.set(TABLE_LOOKUPS.get() + 1);
+    ch.is_emoji_char_or_emoji_component()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`in_table`] ran on this thread.
+    static TABLE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether `next` after `ch` carries on an emoji sequence: a presentation selector, a joiner, a
 /// skin tone, a keycap, a tag or a flag's second letter.
 pub(crate) fn continues(ch: char, next: char) -> bool {
     use unicode_properties::emoji::is_regional_indicator as flag;
-    ch.is_emoji_char_or_emoji_component()
-        && (matches!(
-            next,
-            '\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}'
-        ) || flag(ch) && flag(next))
+    let joins = matches!(
+        next,
+        '\u{FE0F}' | '\u{200D}' | '\u{20E3}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}'
+    );
+    (joins || flag(ch) && flag(next)) && in_table(ch)
 }
 
 /// A glyph as text lays it, in device px: premultiplied pixels, and their offsets right of the
@@ -430,6 +443,20 @@ mod tests {
             !continues('😀', '🇺'),
             "a flag's letter follows only a letter"
         );
+    }
+
+    #[test]
+    fn plain_text_is_measured_without_the_emoji_table() {
+        let text = crate::text::TextRenderer::stub(11, |_| 6);
+        let asked = |f: &dyn Fn()| {
+            let was = TABLE_LOOKUPS.get();
+            f();
+            TABLE_LOOKUPS.get() - was
+        };
+        let label = || assert!(text.measure("Date modified: 24 items", false, 11) > 0);
+        assert_eq!(asked(&label), 0);
+        assert_eq!(asked(&|| assert!(!continues('ó', 'd'))), 0);
+        assert_eq!(asked(&|| assert!(continues('\u{2764}', '\u{FE0F}'))), 1);
     }
 
     #[test]
