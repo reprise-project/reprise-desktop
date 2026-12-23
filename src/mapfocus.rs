@@ -200,32 +200,36 @@ pub const HANDOVER: Duration = Duration::from_secs(1);
 pub const CLOSE_ANSWER: Duration = Duration::from_secs(5);
 
 /// A program whose window left while it had the keyboard, whose window was asked to close from
-/// another window ([`CLOSE_ANSWER`]), or that took a drop: its Wayland connection (`client`), the
-/// window that holds the keyboard meanwhile (`heir`), the user's turn count then, when, and for
-/// how long its next window may take the keyboard.
+/// another window ([`CLOSE_ANSWER`]), or that took a drop: its Wayland connection or X11 process
+/// (`client`), the window that holds the keyboard meanwhile (`heir`), the user's turn count then,
+/// when, and for how long its next window may take the keyboard.
 #[derive(Clone, Copy, Debug)]
 pub struct Handover {
     pub client: usize,
     pub heir: Option<crate::window::WindowId>,
     pub turns: u64,
+    /// The user's input count then, where any input since ends it: X11 programs share a
+    /// connection, so going from one to another is no turn.
+    pub inputs: Option<u64>,
     pub at: Instant,
     pub within: Duration,
 }
 
 impl Handover {
-    /// Whether a window of `client` mapping at `now`, at turn count `turns`, takes the keyboard:
-    /// within `within`, with the keyboard still on the heir (`focused`) and no turn since, so a
-    /// window the user turned to since keeps it.
+    /// Whether a window of `client` mapping at `now` takes the keyboard: within `within`, with the
+    /// keyboard still on the heir (`focused`) and `turns` where they stood, so a window the user
+    /// turned to since keeps it.
     pub fn hands_to(
         &self,
         client: Option<usize>,
         focused: Option<crate::window::WindowId>,
-        turns: u64,
+        turns: &crate::activation::Turns,
         now: Instant,
     ) -> bool {
         client == Some(self.client)
             && focused == self.heir
-            && turns == self.turns
+            && turns.count() == self.turns
+            && self.inputs.is_none_or(|n| n == turns.inputs())
             && !self.lapsed(now)
     }
 

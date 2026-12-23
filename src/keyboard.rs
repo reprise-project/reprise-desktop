@@ -451,10 +451,7 @@ impl State {
             let to = (self.client_hearing_keys())
                 .filter(|_| (forward || composing) && !to_ime)
                 .and_then(|f| f.client());
-            self.last_press
-                .input_to(to.as_ref().map(|c| c.id()).as_ref());
-            self.turns.key_to(to.as_ref());
-            self.recheck_suspended_inhibitors();
+            self.count_key(to.as_ref());
         }
         if let Some(k) = field_key.as_mut() {
             k.edit = crate::editkeys::from_keyboard(&keyboard, self, code);
@@ -1173,6 +1170,14 @@ impl State {
             let mut state = unsafe { x.state() }.clone();
             update(&mut state);
         });
+    }
+
+    /// The user's key, or text typed as a whole, went to `to` (Reprise for None): a turn when it
+    /// moves, and the end of a press or drop on any other client.
+    pub(crate) fn count_key(&mut self, to: Option<&smithay::reexports::wayland_server::Client>) {
+        self.last_press.input_to(to.map(|c| c.id()).as_ref());
+        self.turns.key_to(to);
+        self.recheck_suspended_inhibitors();
     }
 
     /// Press and release each xkb keycode of `codes` in turn for the focused client alone. An

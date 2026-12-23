@@ -986,7 +986,8 @@ impl State {
     }
 
     /// Text goes where a key typing it would: the focused client, Reprise's field with the
-    /// keyboard, the lock screen's field or the login screen's. Anywhere else it is dropped.
+    /// keyboard, the lock screen's field or the login screen's. Anywhere else it is dropped. It
+    /// counts as one key, dropped or not, as a key does.
     fn eis_type_text(&mut self, text: &str) {
         let Some(first) = text.chars().next() else {
             return;
@@ -999,8 +1000,10 @@ impl State {
             crate::keyroute::route(&self.key_modes(), &press, &self.config.keybinds, &globals);
         if self.consent_refuses_text(&route.route) {
             log::debug!("eis: text kept from a consent prompt");
+            self.count_key(None);
             return;
         }
+        let to_client = route.route == KeyRoute::Client;
         match route.route {
             KeyRoute::Client => self.type_text(text),
             KeyRoute::Lock => crate::lockview::type_text(self, text),
@@ -1010,6 +1013,11 @@ impl State {
                 None => log::debug!("eis: text dropped on {route:?}"),
             },
         }
+        // Asked once typed: typing gives a client its withheld keyboard back.
+        let to = (self.client_hearing_keys())
+            .filter(|_| to_client)
+            .and_then(|s| smithay::reexports::wayland_server::Resource::client(&s));
+        self.count_key(to.as_ref());
     }
 
     /// Tell sender `id`'s keyboard the seat's modifiers; a sender keeps its lock keys in step
@@ -1640,6 +1648,41 @@ mod tests {
             [(1, true), (1, false)],
             "the first key of a keymap made for the emoji"
         );
+    }
+
+    #[test]
+    fn text_typed_remotely_counts_as_a_key_and_ends_a_closed_boxs_handover() {
+        use crate::window::FIXED_DIALOG_TAG;
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect_as(i32::MAX - 995);
+        let editor = h.map_toplevel(&mut c, "test.app", 300, 200).id;
+        let mut job = h.connect_as(i32::MAX - 996);
+        let (peer, keyboard) = sender_keyboard(&mut h);
+        for typed in [false, true] {
+            let first = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
+            h.state.focus_window(first.id);
+            h.roundtrip(&mut job);
+            job.destroy(first);
+            h.roundtrip(&mut job);
+            assert_eq!(h.state.focused, Some(editor), "the keyboard falls");
+            if typed {
+                let turns = h.state.turns.count();
+                for ch in "бя".chars() {
+                    send_keysym(&mut h, &peer, &keyboard, u32::from(ch) | 0x0100_0000);
+                }
+                let client = h.state.win(editor).and_then(|w| w.wl_client());
+                let client = client.expect("the editor's client").id();
+                assert_eq!(h.state.turns.last_to(), Some(Some(&client)));
+                assert_eq!(h.state.turns.count(), turns + 1, "typing on is no turn");
+            }
+            let next = h.map_dialog(&mut job, "test.job", None, FIXED_DIALOG_TAG, (200, 100));
+            let keeps = if typed { editor } else { next.id };
+            assert_eq!(h.state.focused, Some(keeps), "typed: {typed}");
+            h.state.focus_window(editor);
+            job.destroy(next);
+            h.roundtrip(&mut job);
+        }
     }
 
     #[test]
