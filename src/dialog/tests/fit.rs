@@ -575,6 +575,11 @@ fn bar_dialogs() -> Vec<Dialog> {
         Dialog::file_gone("/d/a|b.AppImage".as_ref()),
         Dialog::ask_remove_pin(
             "a|b",
+            &reprisefs::apps::Gone::Folder("/d/a|b".into()),
+            crate::dialog::Pin::Entry("/d/a|b.desktop".into()),
+        ),
+        Dialog::ask_remove_pin(
+            "a|b",
             &reprisefs::apps::Gone::File("/d/a|b.AppImage".into()),
             crate::dialog::Pin::Icon("/d/a|b.desktop".into()),
         ),

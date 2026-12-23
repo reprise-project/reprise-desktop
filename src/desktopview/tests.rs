@@ -2522,6 +2522,63 @@ fn a_shortcut_to_a_file_that_is_gone_says_so() {
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
+/// Uninstalling a program under Wine leaves its entry, whose folder goes.
+#[test]
+fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
+    use crate::dialog::{Outcome, Pin};
+    use crate::startmenu::Uninstall;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let folder = crate::harness::scratch().join("drive_c/Npp");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = |name: &str| {
+        let folder = folder.display();
+        format!("[Desktop Entry]\nType=Application\nName={name}\nExec=sh C:x.lnk\nPath={folder}\n")
+    };
+    let apps = reprisexdg::data_home()
+        .expect("a data home")
+        .join("applications");
+    std::fs::create_dir_all(apps.join("wine/Programs")).unwrap();
+    let file = apps.join("wine/Programs/Npp.desktop");
+    std::fs::write(&file, text("Npp")).unwrap();
+    std::fs::write(apps.join("own-npp.desktop"), text("Own")).unwrap();
+    let shared = crate::harness::scratch().join("srv-apps");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("all.desktop"), text("Shared")).unwrap();
+    std::os::unix::fs::symlink(&shared, apps.join("wine/shared")).unwrap();
+    let (index, files) = reprisefs::apps::scan_files(std::slice::from_ref(&apps));
+    let named = |name: &str| index.iter().find(|a| a.name == name).unwrap().clone();
+    let (npp, own, shared) = (named("Npp"), named("Own"), named("Shared"));
+    let offers = crate::startmenu::uninstall_offers(&files);
+    assert_eq!(offers[&npp.id], Uninstall::Entry, "Remove from Start Menu");
+    assert_eq!(offers[&own.id], Uninstall::Absent, "written by hand");
+    assert_eq!(offers[&shared.id], Uninstall::Absent, "below a link");
+    h.state.app_files = files;
+    assert_eq!(h.state.own_entry(&npp.id), Some(file.clone()));
+    assert_eq!(
+        h.state.own_entry(&shared.id),
+        None,
+        "Remove bins no shared file"
+    );
+
+    h.state.launch_app(&npp);
+    assert!(h.state.dialogs.views.is_empty());
+    assert_eq!(crate::spawn::recorded().len(), 1, "all is there");
+    std::fs::remove_dir_all(&folder).unwrap();
+    h.state.launch_app(&npp);
+    assert_eq!(crate::spawn::recorded().len(), 1, "nothing starts");
+    let said = last_box(&h);
+    assert!(said.contains(&folder.display().to_string()), "{said}");
+    assert!(said.ends_with("remove this entry from the Start menu?"));
+    let remove = Outcome::RemovePin(Pin::Entry(file));
+    assert_eq!(asked(&h), [remove, Outcome::Close]);
+    h.state.close_all_dialogs();
+    h.state.launch_app(&shared);
+    let said = last_box(&h);
+    assert!(!said.contains("remove this entry"), "{said}");
+}
+
 /// Quick Launch buttons and desktop icons outlive the program they start.
 #[test]
 fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {

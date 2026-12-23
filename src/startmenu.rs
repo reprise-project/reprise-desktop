@@ -429,7 +429,8 @@ pub enum Uninstall {
     Offered,
     /// Shown greyed, with an infotip saying why.
     Greyed,
-    /// Remove from Start Menu instead, for an entry Add to Start Menu wrote for an AppImage.
+    /// Remove from Start Menu instead, for an entry Add to Start Menu wrote for an AppImage, or
+    /// Wine for a program installed under it.
     Entry,
     Absent,
 }
@@ -476,6 +477,9 @@ pub fn uninstall_offers(
     let (packagekit, flatpak) = (packagekit_present(), flatpak_present());
     (files.iter())
         .map(|(id, f)| {
+            if reprisefs::wine::wrote_entry(f) {
+                return (id.clone(), Uninstall::Entry);
+            }
             let remover = match f.linked {
                 true => remover_unread(&f.path, &installs),
                 false => remover_among(&f.path, &installs),
@@ -709,13 +713,22 @@ impl State {
     }
 
     /// Start `entry` the way the Start menus and the launcher do, counting
-    /// the launch for the Glass Start menu's frequently used list.
+    /// the launch for the Glass Start menu's frequently used list. An entry of the user's own whose
+    /// program is gone offers to go from the menu ([`State::start_pin`]).
     pub fn launch_app(&mut self, entry: &AppEntry) {
         self.launches.record(&entry.id);
         if let Some(read) = self.state_read() {
             crate::state::save_start(read, &self.launches);
         }
-        self.launch_entry(entry);
+        // An AppImage's entry asks in a box of its own once its file is opened.
+        let own =
+            (self.own_entry(&entry.id)).filter(|_| reprisefs::appimage::of_entry(entry).is_none());
+        let Some(file) = own else {
+            return self.launch_entry(entry);
+        };
+        let app = entry.clone();
+        let start = move |state: &mut State| state.launch_entry(&app);
+        self.start_pin(entry.clone(), crate::dialog::Pin::Entry(file), start);
     }
 }
 

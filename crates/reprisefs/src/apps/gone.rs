@@ -2,8 +2,8 @@
 //! are files of their own, which outlive the entry they came from.
 
 use super::{
-    AppEntry, DesktopId, document_file, entry_field, exec_argv, find_file, parse_desktop_any,
-    split_exec,
+    AppEntry, DesktopId, EntryFile, document_file, entry_field, exec_argv, find_file,
+    parse_desktop_any, split_exec,
 };
 use std::ffi::OsString;
 use std::io::ErrorKind::NotFound;
@@ -15,11 +15,14 @@ pub enum Gone {
     Program,
     /// The file a document shortcut opens.
     File(PathBuf),
+    /// The folder the program starts in, its `Path=`, where the program itself is there or can't
+    /// be told, as for one Wine runs.
+    Folder(PathBuf),
 }
 
 /// What `entry`'s command line needs that is gone: the file of a document shortcut
 /// ([`document_file`]), the app of a `flatpak run`, or the program itself, past an `env` and its
-/// settings. None when all is there or this can't tell, as for a program on a drive that is not
+/// settings; else the folder it starts in. None when all is there or this can't tell, as for a program on a drive that is not
 /// mounted or in a snap that is off or being updated. Stats files, so off the event loop.
 pub fn gone(entry: &AppEntry) -> Option<Gone> {
     gone_among(entry, &Installed::here())
@@ -31,7 +34,24 @@ fn gone_among(entry: &AppEntry, installed: &Installed) -> Option<Gone> {
         ('c', Some(name)) => vec![name.into()],
         _ => entry_field(entry, code),
     });
-    command_gone(&argv, entry.path.as_deref(), installed)
+    let dir = entry.path.as_deref();
+    command_gone(&argv, dir, installed).or_else(|| {
+        let dir = dir.filter(|d| d.is_absolute() && installed.lacks(d))?;
+        Some(Gone::Folder(dir.into()))
+    })
+}
+
+/// Whether the installed entry in `file` is the user's own: under their data folder, and not
+/// through a link, below which others may share it.
+pub fn is_users_entry(file: &EntryFile) -> bool {
+    is_below(file, "applications")
+}
+
+/// Whether the entry in `file` lies below the folder `dir` of the user's data folder, through no
+/// link.
+pub(crate) fn is_below(file: &EntryFile, dir: &str) -> bool {
+    !file.linked
+        && reprisexdg::data_home().is_some_and(|data| file.path.starts_with(data.join(dir)))
 }
 
 /// [`gone`] for the command line `argv` run in the folder `dir`.
@@ -223,6 +243,20 @@ mod tests {
     fn entry(exec: &str) -> AppEntry {
         let text = format!("[Desktop Entry]\nType=Application\nName=T\nPath=/\nExec={exec}\n");
         parse_desktop_any(&text, &"t.desktop".parse().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn an_entry_whose_folder_is_missing_is_gone_though_what_runs_it_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Program Files/Tool");
+        let mut app = entry("env WINEPREFIX=/x sh Tool.exe");
+        app.path = Some(folder.clone());
+        let found = |app: &AppEntry| gone_among(app, &nowhere());
+        assert_eq!(found(&app), Some(Gone::Folder(folder.clone())));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(found(&app), None);
+        app.path = Some("Tool".into());
+        assert_eq!(found(&app), None, "no folder to look for");
     }
 
     fn nowhere() -> Installed {

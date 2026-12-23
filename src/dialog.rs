@@ -389,6 +389,8 @@ pub enum Pin {
     Button(String),
     /// The desktop icon of the launcher at this path.
     Icon(std::path::PathBuf),
+    /// The user's own Start menu entry in this file.
+    Entry(std::path::PathBuf),
 }
 
 /// What the view does after a key or click.

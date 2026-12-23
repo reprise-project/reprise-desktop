@@ -360,13 +360,14 @@ dlg-new-task-title = Create New Task
 dlg-run-text = Type the name of a program, folder, document, or Internet resource, and Reprise will open it for you.
 dlg-run-open = &Open:
 dlg-run-browse = &Browse...
-# A click on a Quick Launch button, a pinned task button ($pin is button) or a desktop icon (icon)
-# whose program was uninstalled or moved; $name is the button's or icon's own.
+# A click on a Quick Launch button, a pinned task button ($pin is button), a desktop icon (icon) or
+# a Start menu entry (entry) whose program was uninstalled or moved; $name is its own.
 dlg-pin-program-gone =
     Cannot start "{ $name }": the program is not there. It was uninstalled, moved or renamed.
 
     { $pin ->
         [button] Do you want to remove this button?
+        [entry] Do you want to remove this entry from the Start menu?
        *[icon] Do you want to remove this icon?
     }
 # The same for one that opens a file, $file, such as an AppImage.
@@ -375,6 +376,16 @@ dlg-pin-file-gone =
 
     { $pin ->
         [button] Do you want to remove this button?
+        [entry] Do you want to remove this entry from the Start menu?
+       *[icon] Do you want to remove this icon?
+    }
+# The same where the folder the program starts in, $folder, is what is missing.
+dlg-pin-folder-gone =
+    Cannot start "{ $name }": the folder it starts in, { $folder }, is not there. The program was uninstalled or moved, or its drive is not connected.
+
+    { $pin ->
+        [button] Do you want to remove this button?
+        [entry] Do you want to remove this entry from the Start menu?
        *[icon] Do you want to remove this icon?
     }
 dlg-pin-remove = &Remove

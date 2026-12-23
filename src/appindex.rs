@@ -146,6 +146,14 @@ impl State {
     pub(crate) fn app_file(&self, id: &reprisefs::apps::DesktopId) -> Option<PathBuf> {
         self.app_files.get(id).map(|f| f.path.clone())
     }
+
+    /// [`State::app_file`] of an entry of the user's own ([`reprisefs::apps::is_users_entry`]),
+    /// which Remove may send to the Recycle Bin.
+    pub(crate) fn own_entry(&self, id: &reprisefs::apps::DesktopId) -> Option<PathBuf> {
+        (self.app_files.get(id))
+            .filter(|f| reprisefs::apps::is_users_entry(f))
+            .map(|f| f.path.clone())
+    }
 }
 
 /// What to watch the folders `bins` for: a Wine that brings no entry coming or going

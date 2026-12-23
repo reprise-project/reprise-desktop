@@ -549,6 +549,7 @@ impl Dialog {
         let pinned = match pin {
             Pin::Button(_) => "button",
             Pin::Icon(_) => "icon",
+            Pin::Entry(_) => "entry",
         };
         let text = match gone {
             reprisefs::apps::Gone::Program => {
@@ -561,6 +562,15 @@ impl Dialog {
                     "dlg-pin-file-gone",
                     name = name.as_str(),
                     file = file,
+                    pin = pinned
+                )
+            }
+            reprisefs::apps::Gone::Folder(dir) => {
+                let dir = reprisefs::names::shown_line(&dir.to_string_lossy(), usize::MAX);
+                tr!(
+                    "dlg-pin-folder-gone",
+                    name = name.as_str(),
+                    folder = dir,
                     pin = pinned
                 )
             }
