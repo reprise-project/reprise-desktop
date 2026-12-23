@@ -433,6 +433,11 @@ fn without_the_file_the_page_shows_the_defaults_and_no_fingerprint() {
     assert_eq!(combo_text(page, "login_autologin"), "Nobody");
     assert_eq!(page.checked("login_remote"), Some(false));
     assert_eq!(updown(page, "login_port"), 3389);
+    assert_eq!(
+        lines(page, "login_group_note"),
+        ["User Accounts > Properties sets who can log on remotely."],
+        "Reprise's own group"
+    );
     assert_eq!(updown(page, "login_sessions"), 8);
     assert_eq!(combo_text(page, "login_end_after"), "Never");
     assert_eq!(pages::print_text(page, "login_fingerprint"), "Not running");
