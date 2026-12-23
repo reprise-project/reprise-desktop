@@ -471,7 +471,7 @@ fn the_home_folders_page_says_what_becomes_of_its_hidden_items() {
         ..choices(&[(DIR | 0o700, 0)])
     };
     let stay = "Hidden items directly in your home folder get no new rights; only those in other folders do.";
-    let open = "Others can then also open hidden items inside that only this folder kept closed.";
+    let open = "Others can then open Documents, Pictures and hidden items too, if only this folder kept them closed.";
     let new = "With the box ticked, what is made later in the folders inside gets the same rights.";
     let closing = [Change::default(), both(Access::None)];
     for change in closing {
