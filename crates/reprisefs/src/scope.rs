@@ -329,7 +329,8 @@ fn unit_name(app: &AppId, suffix: &str) -> String {
 
 /// Prefix that execs a command, same pid, in the [`unit_name`] scope; None without a
 /// [`scope_unit`]. systemd logs a scope's description, by default its whole command line, which may
-/// hold a password typed into Run.
+/// hold a password typed into Run. It also expands `$` in the command's own arguments unless told
+/// not to.
 fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
     let unit = scope_unit(app, suffix)?;
     Some(vec![
@@ -338,6 +339,7 @@ fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
         "--scope".into(),
         "--quiet".into(),
         "--collect".into(),
+        "--expand-environment=no".into(),
         "--slice=app.slice".into(),
         format!("--unit={}", unit_name(app, suffix)),
         format!("--description={unit}"),
@@ -519,12 +521,22 @@ mod tests {
                 "--scope",
                 "--quiet",
                 "--collect",
+                "--expand-environment=no",
                 "--slice=app.slice",
                 "--unit=app-reprise-org.deskflow.deskflow-1a",
                 "--description=app-reprise-org.deskflow.deskflow-1a.scope",
                 "--",
             ]
         );
+    }
+
+    #[test]
+    fn a_program_in_an_app_scope_gets_its_arguments_as_written() {
+        let scope = scope_argv(&id("reprise-test"), &unit_suffix()).unwrap();
+        let name = "a ${HOME} $HOME $$ %h ${v##*/} b";
+        if let Some(got) = crate::testfs::printed_in_scope(&scope, name) {
+            assert_eq!(got, name);
+        }
     }
 
     #[test]

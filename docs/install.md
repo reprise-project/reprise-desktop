@@ -150,7 +150,7 @@ Read remote login logs with:
 
 ### To run
 
-- **systemd and libseat:** systemd (logind, `pam_systemd`, user manager, timedated, localed, sysusers, tmpfiles) and libseat (from seatd).
+- **systemd and libseat:** systemd 254 or later (logind, `pam_systemd`, user manager, timedated, localed, sysusers, tmpfiles) and libseat (from seatd).
 - **Login manager:** PAM files `reprise-login`, `reprise-login-greeter`, `reprise-login-autologin`, and `reprise-login-check`, plus user `reprise-greeter` (`/var/lib/reprise-greeter`).
 - **Remote logins:** PAM files `reprise-login-remote` and `reprise-login-remote-nla`, user `reprise-login-rdp`, group `reprise-remote`, Linux 6.14 or later, and the `tls` module (`CONFIG_TLS`). Landlock (`CONFIG_SECURITY_LANDLOCK`) is optional and blocks outbound TCP from the front.
 - **Graphics and input:** libudev, libinput 1.26 or later, libdrm, Mesa (GBM, EGL, OpenGL ES), libglvnd, libdisplay-info, libxkbcommon, and xkeyboard-config.
