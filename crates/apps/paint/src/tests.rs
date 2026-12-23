@@ -2837,6 +2837,113 @@ fn only_a_text_caret_in_view_asks_for_blinks() {
     assert_eq!(caret_of(&mut p, &ctx), None, "no text box");
 }
 
+/// Ctrl with `sym`, holding the edit key it stands for as the host sends it.
+fn ctrl(sym: u32, shift: bool) -> Event {
+    Event::Key(KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            ctrl: true,
+            shift,
+            ..Mods::default()
+        },
+        edit: reprisekit::textedit::key_for(sym, true, shift, None),
+    })
+}
+
+fn inked(img: &Bitmap) -> usize {
+    img.px.iter().filter(|&&px| px != WHITE).count()
+}
+
+#[test]
+fn ctrl_s_saves_the_picture_with_the_text_in_the_open_box() {
+    reprisekit::pins::fonts();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.png");
+    file::save(&Bitmap::new(200, 100, WHITE), &path, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(Some(path.clone()));
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (90, 40), BTN_LEFT);
+    typed(&mut p, &mut ctx, "Hi");
+    p.event(MAIN, ctrl(0x73, false), &mut ctx);
+    assert!(inked(&file::load(&path).unwrap()) > 20);
+    assert!(p.doc.text_box.is_none(), "the text is on the picture");
+    assert!(!p.unsaved_now());
+}
+
+#[test]
+fn the_programs_shortcuts_act_with_a_text_box_open() {
+    use crate::dialogs::Kind;
+    reprisekit::pins::fonts();
+    type Acted = fn(&Paint) -> bool;
+    let asks: Acted = |p| p.prompt.iter().count() == 1;
+    let cases: [(&str, u32, bool, bool, Acted); 14] = [
+        ("Ctrl+N", 0x6e, false, false, asks),
+        ("Ctrl+O", 0x6f, false, false, asks),
+        ("Ctrl+Shift+S", 0x53, true, false, |p| p.saveas.is_some()),
+        ("Ctrl+P", 0x70, false, false, |p| {
+            !p.printing.children().is_empty()
+        }),
+        ("Ctrl+R", 0x72, false, false, |p| {
+            matches!(p.dialog, Some((Kind::Flip, _)))
+        }),
+        ("Ctrl+W", 0x77, false, false, |p| {
+            matches!(p.dialog, Some((Kind::Stretch, _)))
+        }),
+        ("Ctrl+E", 0x65, false, false, |p| {
+            matches!(p.dialog, Some((Kind::Attributes, _)))
+        }),
+        ("Ctrl+I", 0x69, false, false, |p| p.fx.applying),
+        ("Ctrl+Shift+N", 0x4e, true, false, |p| {
+            p.doc.hist.can_undo() && inked(&p.doc.img) == 0
+        }),
+        ("Ctrl+G", 0x67, false, true, |p| !p.grid),
+        ("Ctrl++", 0x2b, true, true, |p| p.zoom > view::ACTUAL),
+        ("Ctrl+-", 0x2d, false, true, |p| p.zoom < view::ACTUAL),
+        ("Ctrl+0", 0x30, false, true, |p| p.zoom == view::ACTUAL),
+        ("Ctrl+1", 0x31, false, true, |p| p.zoom == view::ACTUAL),
+    ];
+    for (name, sym, shift, stays, acted) in cases {
+        let mut ctx = test_ctx();
+        let zoom = match name {
+            "Ctrl+0" | "Ctrl+1" => Zoom::times(4),
+            _ => view::ACTUAL,
+        };
+        let mut p = typing(&mut ctx, zoom);
+        p.event(MAIN, ctrl(sym, shift), &mut ctx);
+        assert!(acted(&p), "{name}");
+        assert_eq!(p.doc.text_box.is_some(), stays, "{name}: the box");
+        if !stays && name != "Ctrl+Shift+N" {
+            assert!(inked(&p.doc.img) > 20, "{name}: the text is on the picture");
+        }
+    }
+}
+
+#[test]
+fn the_edit_keys_stay_with_an_open_text_box() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = typing(&mut ctx, view::ACTUAL);
+    let mut press = |sym: u32, shift: bool| {
+        let reply = p.event(MAIN, ctrl(sym, shift), &mut ctx);
+        assert!(p.doc.text_box.is_some() && !p.doc.hist.can_undo());
+        assert_eq!((p.tool, p.doc.sel.is_some()), (Tool::Text, false));
+        (reply, p.text.edit.text())
+    };
+    press(0x61, false);
+    let (copied, _) = press(0x63, false);
+    assert_eq!(copied.copy.as_deref(), Some("Hi"), "Ctrl+A, Ctrl+C");
+    let (cut, left) = press(0x78, false);
+    assert_eq!((cut.copy.as_deref(), &*left), (Some("Hi"), ""), "Ctrl+X");
+    assert_eq!(press(0x7a, false).1, "Hi", "Ctrl+Z");
+    assert_eq!(press(0x79, false).1, "", "Ctrl+Y");
+    assert_eq!(press(0x7a, false).1, "Hi", "Ctrl+Z");
+    assert_eq!(press(0x5a, true).1, "", "Ctrl+Shift+Z");
+    let (pasted, _) = press(0x76, false);
+    assert!(pasted.paste && !pasted.paste_image, "Ctrl+V");
+}
+
 #[test]
 fn a_blink_redraws_the_layer_only_around_the_caret() {
     reprisekit::pins::fonts();
