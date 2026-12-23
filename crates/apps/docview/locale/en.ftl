@@ -33,6 +33,7 @@ menu-fit-width = Fit &Width
 menu-two-pages = Two-Page &View
 menu-rotate-left = &Rotate Left
 menu-rotate-right = Rotate Rig&ht
+menu-full-screen = F&ull Screen
 menu-status-bar = &Status Bar
 menu-about = &About Document Viewer
 

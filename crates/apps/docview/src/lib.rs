@@ -11,6 +11,7 @@ pub mod client;
 mod cmdbar;
 mod dialogs;
 mod fonts;
+mod full;
 mod input;
 mod menu;
 mod outline;
@@ -239,6 +240,7 @@ struct Viewer {
     outline_thumb: ThumbDrag,
     printing: Printing,
     status_bar: bool,
+    full: bool,
     /// Device px per logical px of the main window's last draw.
     scale: i32,
     /// The output's fractional scale the page column lays out at and shows in the window's layer.
@@ -329,6 +331,7 @@ impl Viewer {
             outline_thumb: ThumbDrag::default(),
             printing: Printing::new(&tr!("name")),
             status_bar: true,
+            full: false,
             scale: 1,
             fraction: None,
             layer_at: None,

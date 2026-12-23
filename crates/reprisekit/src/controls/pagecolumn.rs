@@ -386,11 +386,22 @@ pub fn draw_page(
     picture: Option<(&Canvas, Rect)>,
     message: Option<(&TextRenderer, &str, u32)>,
 ) {
+    c.in_device_px(|c| match soft_edge(p) {
+        Some(e) => soft_page_edge(c, p, r, e),
+        None => classic_edge(c, p, r),
+    });
+    draw_sheet(c, p, r, picture, message);
+}
+
+/// [`draw_page`] without the edge.
+pub fn draw_sheet(
+    c: &mut Canvas,
+    p: &Paint,
+    r: Rect,
+    picture: Option<(&Canvas, Rect)>,
+    message: Option<(&TextRenderer, &str, u32)>,
+) {
     c.in_device_px(|c| {
-        match soft_edge(p) {
-            Some(e) => soft_page_edge(c, p, r, e),
-            None => classic_edge(c, p, r),
-        }
         c.fill_rect(r, PAPER);
         if let Some((text, message, px)) = message {
             let lead = LABEL_LEADING * p.s.max(1);

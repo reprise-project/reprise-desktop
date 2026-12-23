@@ -15,6 +15,7 @@ pub(crate) fn accel(sym: u32, held: Mods) -> Option<(usize, usize)> {
         keysym::HOME | keysym::KP_HOME => return Some((title::VIEW, row::FIRST)),
         keysym::END | keysym::KP_END => return Some((title::VIEW, row::LAST)),
         keysym::F3 => return Some((title::EDIT, row::FIND_NEXT)),
+        keysym::F5 | keysym::F11 => return Some((title::VIEW, row::FULL_SCREEN)),
         _ => {}
     }
     if let Some(at) = reprisekit::controls::accel::find(KEYS, held.into(), sym) {
@@ -398,6 +399,8 @@ impl Viewer {
                 self.keyboard_entered();
                 Reply::redraw()
             }
+            Event::Key(k) if self.full => self.full_key(&k, ctx),
+            Event::Pointer(p) if self.full => self.full_pointer(p, ctx),
             Event::Key(k) => {
                 let tip = self.hide_tip();
                 let r = self.key(k, ctx);
