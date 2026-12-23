@@ -308,6 +308,11 @@ pub fn new_ending_text(name: &str, ending: &str) -> String {
     tr!("rename-new-ending", name = name, ending = ending)
 }
 
+/// The refusal of [`Ending::Changes`] where nothing can ask.
+pub fn other_type_text(old: &str, name: &str, ending: &str) -> String {
+    tr!("rename-other-type", old = old, name = name, ending = ending)
+}
+
 pub fn taken_text(old: &str) -> String {
     tr!("rename-taken", old = old)
 }

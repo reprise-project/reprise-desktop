@@ -37,7 +37,7 @@ pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
     executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_choice,
     set_folder_note, set_inside, set_moves, set_picture, set_read_only, set_rows, shared_state,
-    shown_name, typed_name, wanted_name,
+    shown_name, typed_name,
 };
 pub use inert::{compat_page, sharing_page};
 pub use links::{

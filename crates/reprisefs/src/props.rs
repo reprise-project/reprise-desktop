@@ -20,6 +20,8 @@ pub struct FileInfo {
     pub hidden_ext: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    /// A symlink to a folder, for which `is_dir` is false.
+    pub links_folder: bool,
     pub type_name: String,
     pub opens_with: Option<String>,
     pub opens_with_icon: Option<String>,
@@ -340,6 +342,7 @@ pub fn glance_in(
         hidden_ext,
         path: path.to_path_buf(),
         is_dir,
+        links_folder: symlink && meta.is_dir(),
         type_name,
         opens_with,
         opens_with_icon,

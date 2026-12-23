@@ -737,6 +737,10 @@ rename-invalid = Cannot rename { $old }: The file name you specified is not vali
 rename-taken = Cannot rename { $old }: A file with the name you specified already exists. Specify a different file name.
 rename-failed = Cannot rename { $old }: { $why }
 # $name is the name typed, $ending the end of the old name with its dot: .jpg
+rename-other-type = Cannot rename { $old }: '{ $name }' does not end in { $ending } as the old name does. The file may then open in the wrong program, or in none.
+
+    To use this name, close the properties, right-click the file and click Rename.
+# $name is the name typed, $ending the end of the old name with its dot: .jpg
 rename-new-ending = '{ $name }' does not end in { $ending } as the old name does. The file may then open in the wrong program, or in none.
 
     Do you want to use this name?
