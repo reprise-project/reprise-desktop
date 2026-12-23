@@ -76,8 +76,9 @@ pub enum Cmd {
 pub enum Update {
     /// The timers by name, or why the manager could not list them.
     Tasks(Result<Vec<Task>, String>),
-    /// The last run of this timer's service, which the manager forgot ([`crate::runs::recall`]).
-    LastRun(String, Run),
+    /// The last run of this timer's service, which the manager forgot, None when there is no trace
+    /// of one ([`crate::runs::recall`]).
+    LastRun(String, Option<Run>),
     /// The manager refused a command; its message.
     Refused(Cmd, String),
     /// Edit wrote this timer's files, but the manager did not load them; its message.
@@ -413,6 +414,7 @@ async fn task(
         result: text(&exec, "Result"),
         exit_code: prop(&exec, "ExecMainCode").unwrap_or(0),
         exit_status: prop(&exec, "ExecMainStatus").unwrap_or(0),
+        run_unread: false,
         command: command(&exec),
         once_per_boot: prop::<Vec<Exec>>(&exec, "ExecStartPre")
             .unwrap_or_default()

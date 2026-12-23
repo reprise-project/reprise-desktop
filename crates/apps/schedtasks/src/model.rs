@@ -55,6 +55,9 @@ pub struct Task {
     /// The service runs once per boot: its `ExecStartPre` stamps the run
     /// ([`crate::units::stamp_run`]) and its condition skips the start when the stamp exists.
     pub once_per_boot: bool,
+    /// The manager forgot the last run and the journal has not told of it yet: the row says nothing
+    /// of it.
+    pub run_unread: bool,
     /// The service's `ConditionResult`: false when its conditions skipped the last start.
     pub condition_met: bool,
 }
@@ -126,6 +129,8 @@ impl Task {
             tr!("status-disabled")
         } else if self.running() {
             tr!("status-running")
+        } else if self.run_unread {
+            String::new()
         } else if self.failed() && self.result == "signal" {
             tr!("status-stopped")
         } else if self.failed() {
@@ -164,8 +169,11 @@ impl Task {
     }
 
     pub fn last_text(&self, is_12h: bool) -> String {
-        self.last
-            .map_or_else(|| tr!("when-never"), |us| when(us, is_12h))
+        match self.last {
+            Some(us) => when(us, is_12h),
+            None if self.run_unread => String::new(),
+            None => tr!("when-never"),
+        }
     }
 
     /// The last run, None before the first.
@@ -204,6 +212,7 @@ impl Task {
     /// How the last run ended.
     pub fn result_text(&self) -> String {
         match self.result.as_str() {
+            _ if self.run_unread => String::new(),
             _ if self.last.is_none() && self.exit_code == 0 => tr!("result-not-run"),
             _ if self.once_per_boot && !self.condition_met => tr!("result-skipped"),
             "success" => tr!("result-success"),
