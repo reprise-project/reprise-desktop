@@ -29,9 +29,7 @@ pub fn write(
 }
 
 /// Writes `bytes`, for the user alone to read, over the recovery file `held` claims, else to a new
-/// one named as [`write`] does but numbered by `pid` and the millisecond: a pid comes again after a
-/// restart, and the file kept under it before may still wait to be offered. What it wrote is
-/// claimed before it has its name, so no other instance is ever offered it.
+/// one, and claims it before it has its name, so no other instance is ever offered it.
 pub fn keep(
     dir: &Path,
     pid: u32,
@@ -45,6 +43,7 @@ pub fn keep(
     let held = held.filter(|c| c.lock.is_some() || claim(&c.path).is_some());
     let path = held.map_or_else(
         || {
+            // A pid comes again after a restart, and the file kept under it may still be there.
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             let number = format!("{pid}{:013}", now.unwrap_or_default().as_millis());
             named(dir, &number, stem, ext)
@@ -200,6 +199,12 @@ impl PartialEq for Claim {
 }
 
 impl Eq for Claim {}
+
+/// Removes recovery file `file` for good: a power cut soon after does not bring it back.
+pub fn remove(file: &Path) -> std::io::Result<()> {
+    std::fs::remove_file(file)?;
+    std::fs::File::open(file.parent().unwrap_or(file))?.sync_all()
+}
 
 /// Claims recovery file `file`, never through a link; None while another claim holds it or once
 /// it is gone. A file that takes no lock (a filesystem without `flock`) is claimed unlocked, so

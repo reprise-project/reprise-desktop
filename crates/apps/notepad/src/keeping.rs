@@ -202,7 +202,7 @@ impl Notepad {
                 return;
             };
             let file = claim.path();
-            if let Err(e) = std::fs::remove_file(file) {
+            if let Err(e) = reprisefs::recovery::remove(file) {
                 log::warn!("remove {}: {e}", file.display());
             }
         });

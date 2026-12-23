@@ -5311,6 +5311,25 @@ fn format_read_again_as_marks_the_encoding_and_reads_the_file_in_the_one_picked(
 }
 
 #[test]
+fn a_file_saved_as_utf8_before_it_is_read_again_is_not_read_in_the_encoding_picked() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("a.txt");
+    let mut ctx = test_ctx();
+    let mut np = misread(&path);
+    np.event(MAIN, Event::Pasted("\u{142}".into()), &mut ctx);
+    pick_cp1250(&mut np, &mut ctx);
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Unheld(None)))));
+    np.answer_box(Some(0));
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read"),
+        "\u{142}\u{b3}"
+    );
+    assert_eq!(np.edit.text(), "\u{142}\u{b3}");
+    assert_eq!(np.format.encoding, Encoding::Utf8);
+}
+
+#[test]
 fn reading_the_file_again_asks_about_unsaved_changes_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut ctx = test_ctx();

@@ -2,7 +2,7 @@
 //! or discarded; any Cancel on the way drops it.
 
 use crate::document::Encoding;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingAction {
@@ -47,6 +47,16 @@ impl Pending {
             None
         } else {
             Some(action)
+        }
+    }
+
+    /// The save about to run writes `path` in UTF-8: a pick waiting to read it in another encoding
+    /// detects it instead.
+    pub fn becomes_utf8(&mut self, path: &Path) {
+        if let Some(PendingAction::Pick(p, read_as)) = &mut self.0
+            && p == path
+        {
+            *read_as = None;
         }
     }
 
