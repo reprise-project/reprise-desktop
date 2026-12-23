@@ -145,9 +145,8 @@ impl AppChooser {
 
 impl Input {
     /// The chooser for one `ChooseApplication` call. `modal` defaults to
-    /// true; the file line is `filename`, else the URI's name
-    /// (`uri_name`), else empty; a `uri` with a scheme other than `file`
-    /// is a link.
+    /// true; a `uri` with a scheme other than `file` is a link, shown whole; the file line of any
+    /// other is `filename`, else the URI's name (`uri_name`), else empty.
     fn from_call(
         parent: Option<String>,
         choices: Vec<String>,
@@ -158,11 +157,14 @@ impl Input {
             _ => None,
         };
         let uri = string("uri");
-        let file = string("filename")
-            .or_else(|| uri.as_deref().map(uri_name))
-            .unwrap_or_default();
         let link = (uri.as_deref().and_then(|u| u.split_once(':')))
             .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
+        let file = match uri.as_deref() {
+            Some(uri) if link => reprisekit::text::shown_exact(uri),
+            uri => (string("filename"))
+                .or_else(|| uri.map(uri_name))
+                .unwrap_or_default(),
+        };
         Input {
             parent,
             modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
@@ -374,7 +376,11 @@ mod tests {
         ] {
             let mut o: HashMap<String, Variant<'_>> = HashMap::new();
             o.insert("uri".into(), Variant::from(uri));
-            assert_eq!(Input::from_call(None, vec![], &o).link, link, "{uri}");
+            o.insert("filename".into(), Variant::from("harmless.txt"));
+            let input = Input::from_call(None, vec![], &o);
+            assert_eq!(input.link, link, "{uri}");
+            let shown = if link { uri } else { "harmless.txt" };
+            assert_eq!(input.file, shown, "a link shows itself");
         }
         let i = Input::from_call(None, vec![], &HashMap::new());
         assert!(!i.link, "no URI is no link");

@@ -17,13 +17,18 @@ use crate::look::widgets::{
 use crate::pointer::{Axis, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::style::Part;
-use crate::text::{Align, TextRenderer, split_mnemonic};
+use crate::text::{Align, TextRenderer, split_mnemonic, wrap_capped};
 
 const ICON_AT: Rect = Rect::new(11, 11, 32, 32);
 const ICON_GAP: i32 = 4;
 const PROMPT_AT: Rect = Rect::new(54, 12, 327, LINE_H);
 const FILE_AT: Rect = Rect::new(54, 38, 327, LINE_H);
 const FILE_NAME_X: i32 = 90;
+/// How much narrower a link is counted than drawn, so its lines still fit at another scale's glyph
+/// widths.
+const LINK_SLACK: i32 = 6;
+/// The most lines a link takes; a longer one ends in "...".
+const LINK_LINES: i32 = 8;
 const GROUP_R: Rect = Rect::new(9, 66, 368, 288);
 const GROUP_LABEL: (i32, i32) = (18, 61);
 const CHECK_AT: (i32, i32) = (27, 299);
@@ -572,6 +577,20 @@ impl OpenWith {
         }
     }
 
+    /// How many lines the file or link takes: a link shows whole, wrapped, as far as the list keeps
+    /// its [`MIN_ROWS`].
+    fn link_lines(&self, text: &TextRenderer, px: u32, cm: &ControlMetrics) -> i32 {
+        if self.target != Target::Link || self.file.is_empty() {
+            return 1;
+        }
+        let u = cm.text;
+        let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
+        let room = (u.rect(LIST).height - keep) / u.len(LINE_H) + 1;
+        let width = u.rect(FILE_AT).right() - u.len(FILE_NAME_X) - LINK_SLACK;
+        let max = room.clamp(1, LINK_LINES) as usize;
+        wrap_capped(text, &self.file, width, px, false, max).len() as i32
+    }
+
     pub fn layout(
         &self,
         text: &TextRenderer,
@@ -582,16 +601,18 @@ impl OpenWith {
         let u = cm.text;
         let moved = |r: Rect| Rect::new(r.x + origin.0, r.y + origin.1, r.width, r.height);
         let full = moved(u.rect(LIST));
+        let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
         // With no file named, the group moves up into the File: line's place, kept below the
-        // icon, which does not grow with the text, and the list takes the height.
+        // icon, which does not grow with the text, and the list takes the height. A link's further
+        // lines push the group down.
+        let more = self.link_lines(text, px, cm) - 1;
         let lift = match self.file.is_empty() {
             true => {
                 let below_icon = u.at(ICON_AT).bottom() + u.len(ICON_GAP);
                 u.len(GROUP_LABEL.1) - u.len(FILE_AT.y).max(below_icon)
             }
-            false => 0,
+            false => -more * u.len(LINE_H),
         };
-        let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
         let give = (self.room)
             .map_or(0, |h| u.len(CLIENT.1) - h)
             .clamp(0, (full.height + lift - keep).max(0));
@@ -635,7 +656,10 @@ impl OpenWith {
             prompt: at(PROMPT_AT),
             file: match self.file.is_empty() {
                 true => Rect { height: 0, ..file },
-                false => file,
+                false => Rect {
+                    height: file.height + more * u.len(LINE_H),
+                    ..file
+                },
             },
             group: raised(GROUP_R),
             group_label: Rect {
@@ -711,10 +735,14 @@ impl OpenWith {
             px,
         );
         if !self.file.is_empty() {
+            let line = Rect {
+                height: p.text.len(LINE_H),
+                ..lay.file
+            };
             text.draw(
                 c,
-                lay.file.scaled(s),
-                &tr!("openwith-file"),
+                line.scaled(s),
+                &tr!("openwith-file", target = self.target.key()),
                 false,
                 cs.button_text,
                 Align::Left,
@@ -725,18 +753,24 @@ impl OpenWith {
                 lay.file.x + indent,
                 lay.file.y,
                 lay.file.width - indent,
-                lay.file.height,
+                line.height,
             );
-            let name = text.ellipsize(&self.file, name_r.width * s, false, px);
-            text.pinned(name.lang).draw(
-                c,
-                name_r.scaled(s),
-                &name.text,
-                false,
-                cs.button_text,
-                Align::Left,
-                px,
-            );
+            let lines = match lay.file.height / line.height.max(1) {
+                ..2 => vec![text.ellipsize(&self.file, name_r.width * s, false, px)],
+                n => wrap_capped(text, &self.file, name_r.width * s, px, false, n as usize),
+            };
+            for (i, cut) in lines.iter().enumerate() {
+                let y = name_r.y + i as i32 * line.height;
+                text.pinned(cut.lang).draw(
+                    c,
+                    Rect { y, ..name_r }.scaled(s),
+                    &cut.text,
+                    false,
+                    cs.button_text,
+                    Align::Left,
+                    px,
+                );
+            }
         }
         let label = label_rect(lay.group_label, s);
         draw_group_box(
@@ -831,6 +865,7 @@ impl OpenWith {
             false => (
                 tr!(
                     "openwith-file-line",
+                    target = self.target.key(),
                     prompt = prompt(self.target).as_str(),
                     file = self.file.as_str()
                 ),
@@ -1142,6 +1177,37 @@ mod tests {
             got.push((i.as_str().to_string(), crate::pins::fnv(&c)));
         }
         crate::pins::check("controls/openwith_startup", &got);
+    }
+
+    #[test]
+    fn a_long_link_shows_whole_on_lines_of_its_own_and_the_list_gives_the_height() {
+        let theme = Theme::default();
+        let (text, px, cm) = (text(), theme.fonts.size_px, theme.look.controls_at_100());
+        let lay = |file: &str, target| {
+            let mut o = OpenWith::new(file, vec![], vec![]);
+            o.target = target;
+            o.layout(&text, px, (0, 0), &cm)
+        };
+        let one = lay("snap://openscad", Target::Link);
+        assert_eq!(one.file, FILE_AT);
+        let long = format!("https://example.org/{}", "a-long-path/".repeat(12));
+        let more = lay(&long, Target::Link);
+        let down = more.file.height - LINE_H;
+        assert!(down > 0 && down % LINE_H == 0, "{:?}", more.file);
+        assert_eq!(more.group.y, one.group.y + down);
+        assert_eq!(more.group.bottom(), one.group.bottom());
+        assert_eq!(
+            (more.check, more.ok, more.client),
+            (one.check, one.ok, one.client)
+        );
+        assert!(more.file.bottom() <= more.group_label.y, "{more:?}");
+        let endless = lay(&long.repeat(40), Target::Link);
+        assert!(endless.list.visible >= MIN_ROWS as usize, "{endless:?}");
+        assert_eq!(
+            lay(&long, Target::File).file,
+            FILE_AT,
+            "a file's name stays on one line"
+        );
     }
 
     #[test]
