@@ -687,9 +687,46 @@ impl State {
         crate::configwrite::save_open_here(&self.config_path, app, rule);
     }
 
-    /// Keep where `w` is (`frame_of`, for a snapped window its frame from before the snap while
-    /// that lies on an output) as its app's remembered frame; nothing in lock mode, where it is on
-    /// a Remote output.
+    /// The frame to keep for `w`'s program: where `w` is (`frame_of`), for a snapped window its
+    /// frame from before the snap while that lies on an output. One that Cascade or Tile sized
+    /// keeps its size from before that, and its place too while it stands where they put it. None
+    /// for a window without a normal frame.
+    pub(crate) fn kept_entry(&self, w: WindowId) -> Option<Remembered> {
+        let win = self.win(w)?;
+        // A window that opened maximized or fullscreen at its own request has no normal frame yet.
+        if !win.placeable() || !win.is_resizable() || win.own_size {
+            return None;
+        }
+        let now = || {
+            let at = win.snapped.and_then(|before| self.frame_at(w, before));
+            at.or_else(|| self.frame_of(w))
+        };
+        if let Some((put, before)) = &win.arranged {
+            let before = before.clone()?;
+            let stands = win.snapped.unwrap_or_else(|| win.user_normal_frame());
+            let kept = Remembered {
+                maximized: before.maximized || win.maximized,
+                ..before
+            };
+            return match now().filter(|_| (stands.x, stands.y) != *put) {
+                Some(Remembered { output, x, y, .. }) => Some(Remembered {
+                    output,
+                    x,
+                    y,
+                    ..kept
+                }),
+                None => Some(kept),
+            };
+        }
+        let frame = frame_added(&self.config.theme.metrics, win.normal_chrome());
+        let mut entry = now()?.without_frame(frame);
+        entry.picked = !win.sized;
+        entry.asked = win.asked_size;
+        Some(entry)
+    }
+
+    /// Keep [`State::kept_entry`] of `w` as its app's remembered frame; nothing in lock mode,
+    /// where it is on a Remote output.
     pub fn remember_window(&mut self, w: WindowId, last_only: bool) {
         if crate::console::remote_side(self) {
             return;
@@ -697,26 +734,15 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        // A window that opened maximized or fullscreen at its own request has no normal frame yet.
-        if !self.config.remember_windows || !win.placeable() || !win.is_resizable() || win.own_size
+        let app_id = win.kept_key();
+        if !self.config.remember_windows
+            || last_only && self.newest_kept(&app_id, Some(w)).is_some()
         {
             return;
         }
-        let app_id = win.kept_key();
-        if last_only && self.newest_kept(&app_id, Some(w)).is_some() {
-            return;
-        }
-        let frame = frame_added(&self.config.theme.metrics, win.normal_chrome());
-        let picked = !win.sized;
-        let at = win.snapped.and_then(|before| self.frame_at(w, before));
-        let Some(mut entry) = at
-            .or_else(|| self.frame_of(w))
-            .map(|f| f.without_frame(frame))
-        else {
+        let Some(entry) = self.kept_entry(w) else {
             return;
         };
-        entry.picked = picked;
-        entry.asked = win.asked_size;
         let set = self.output_set();
         if self.wm.kept.store(&set, &app_id, entry.clone()) {
             log::info!("window {app_id:?}: remembered {entry:?} for {set:?}");

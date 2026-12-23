@@ -327,6 +327,11 @@ pub struct Window {
     /// layout change's cut is no size of its own ([`way::Way::cut`]).
     pub sized_at: Option<((i32, i32), u32)>,
     pub snapped: Option<Rect>,
+    /// Where the last Cascade or Tile put it, and the frame kept for its program as if it had
+    /// closed just before ([`State::kept_entry`]), until the user sizes it.
+    ///
+    /// [`State::kept_entry`]: crate::compositor::State::kept_entry
+    pub arranged: Option<((i32, i32), Option<crate::windowrules::Remembered>)>,
     /// The zone its last snap asked for ([`SnapZone`]).
     pub zone: Option<SnapZone>,
     /// The place the user gave its frame while a layout change keeps it from there ([`way`]).
