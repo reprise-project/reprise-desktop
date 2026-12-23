@@ -564,7 +564,10 @@ fn run(
     debugview::config_changed(&mut state);
     netspeed::sync(&mut state);
     state.apply_wallpaper_config();
-    state.keep_wallpaper_files(false);
+    // A test's `--config` names other pictures than the session's.
+    let whole =
+        cli.config.is_none() && config::Config::read_whole(config_notice.as_ref(), &config_file);
+    state.keep_wallpaper_files(whole);
 
     log::info!(
         "running on WAYLAND_DISPLAY={}",

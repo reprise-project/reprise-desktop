@@ -38,11 +38,23 @@ pub fn keep(dir: &Path, pictures: &[PathBuf]) {
     }
 }
 
-/// Remove the copies in `dir` of all but `pictures`, every one `config.toml` names. Blocking.
+/// Whether file `name` is a copy ([`copy_of`]) or one half written ([`create_temp_beside`]).
+fn is_copy(name: &std::ffi::OsStr) -> bool {
+    let hex = |s: &str, n| s.len() == n && s.bytes().all(|b| b"0123456789abcdef".contains(&b));
+    let half = |s: &str| {
+        let (copy, tag) = s.strip_prefix('.')?.strip_suffix(".tmp")?.split_once('.')?;
+        Some(hex(copy, 32) && hex(tag, 16))
+    };
+    (name.to_str()).is_some_and(|s| hex(s, 32) || half(s) == Some(true))
+}
+
+/// Remove the copies in `dir` of all but `pictures`, every one `config.toml` names. Any other file
+/// there stays. Blocking.
 pub fn remove_others(dir: &Path, pictures: &[PathBuf]) {
     let copies: Vec<PathBuf> = pictures.iter().map(|p| copy_of(dir, p)).collect();
     for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if !copies.contains(&old.path())
+        if is_copy(&old.file_name())
+            && !copies.contains(&old.path())
             && let Err(e) = std::fs::remove_file(old.path())
         {
             log::info!("old background {}: {e}", old.path().display());
@@ -132,8 +144,15 @@ mod tests {
         std::fs::write(&a, b"longer").unwrap();
         keep(&dir, std::slice::from_ref(&a));
         assert_eq!(copies(&dir), 2);
+        let (_, half) = create_temp_beside(&copy_of(&dir, &b), None).unwrap();
+        let own = ["beach.jpg", ".hidden", "0123456789abcdef"].map(|n| dir.join(n));
+        for f in &own {
+            std::fs::write(f, b"mine").unwrap();
+        }
         remove_others(&dir, std::slice::from_ref(&a));
-        assert_eq!(copies(&dir), 1);
+        assert!(!half.exists(), "a copy half written");
+        assert!(own.iter().all(|f| f.exists()), "files put there by hand");
+        assert_eq!(copies(&dir), 1 + own.len());
         std::fs::remove_file(&a).unwrap();
         std::fs::remove_file(&b).unwrap();
         assert_eq!(read(&dir, &a).as_deref(), Some(&b"longer"[..]));

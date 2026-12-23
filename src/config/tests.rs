@@ -472,6 +472,23 @@ fn load_malformed_file_falls_back() {
 }
 
 #[test]
+fn only_a_file_that_is_there_and_loads_without_a_notice_is_read_whole() {
+    let path = crate::harness::scratch().join("whole-config.toml");
+    let whole = |text: Option<&str>| {
+        match text {
+            Some(t) => std::fs::write(&path, t).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        let (_, notice, table) = Config::load(Some(&path));
+        Config::read_whole(notice.as_ref(), &table)
+    };
+    assert!(whole(Some("[wallpaper]\nimage = \"/p/a.png\"\n")));
+    assert!(!whole(Some("terminal = \n")), "not TOML");
+    assert!(!whole(Some("future_key = 1\n")), "a key dropped");
+    assert!(!whole(None), "no file");
+}
+
+#[test]
 fn load_unreadable_file_gives_defaults_and_a_notice() {
     let dir = std::env::temp_dir();
     let (c, notice, _) = Config::load(Some(&dir));
