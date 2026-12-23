@@ -1,17 +1,28 @@
 //! Compressing items into a zip with `bsdtar`. The zip is written under a temp name beside it and
 //! renamed once whole, so a cancelled or failed run leaves no half zip.
 
+use crate::archive::Scratch;
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
-use crate::ops;
-use crate::progress::{Meter, Phase, Totals};
+use crate::ops::{self, LeftOut, Why};
+use crate::progress::{Cause, Decision, Meter, Phase, Totals};
+use crate::zipwrite::leaving_out;
+use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use std::cell::Cell;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
+use std::fs::Metadata;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// The box naming what a compression left out, as its title and text.
+pub fn left_out(left: &LeftOut) -> (String, Message) {
+    let text = left.listed("", |_, items| tr!("left-out-compress", items = items));
+    (tr!("left-out-compress-title"), text)
+}
 
 /// The caption of a compress error box.
 pub fn failure_title() -> String {
@@ -93,10 +104,13 @@ pub fn compress_argv(paths: &[PathBuf], to: &Path) -> Vec<OsString> {
 
 impl ArchiveJob {
     /// Counts the entries and bytes under `c`'s items, then zips them on a thread: one
-    /// [`ArchiveEvent::Landed`] with the zip, or [`ArchiveEvent::Failed`]. A cancelled job sends
-    /// neither.
+    /// [`ArchiveEvent::Landed`] with the zip, or [`ArchiveEvent::Failed`]. An item that can't be read
+    /// asks first ([`ArchiveEvent::Unread`]): Skip leaves it out ([`ArchiveEvent::Left`]) and Cancel
+    /// ends the job. A FIFO, socket or device, which a zip can't hold, is left out unasked. A
+    /// cancelled job, and one that left everything out, sends neither.
     pub fn compress(c: Compress, wake: impl Fn() + Send + 'static) -> ArchiveJob {
         let meter = Arc::new(Meter::default());
+        meter.ask_on_failure();
         ArchiveJob::on_thread("reprisefs-compress", meter, wake, move |m, send| {
             run(&c, m, None, send)
         })
@@ -105,12 +119,26 @@ impl ArchiveJob {
 
 /// The job's body; `path` replaces the `PATH` bsdtar is looked up in.
 fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent) -> bool) {
-    let ev = match zip(c, m, path) {
-        Ok(into) => Some(ArchiveEvent::Landed {
-            index: 0,
-            into,
-            undo: extract::ForUndo::Nothing,
-        }),
+    let ev = match zip(c, m, path, send) {
+        Ok((into, left)) => {
+            // The person knows about the one item there was to zip once they skipped it.
+            let known = left.named.len() == 1 && left.named[0].why == Why::Skipped;
+            if (into.is_some() || !known)
+                && !left.is_empty()
+                && !send(ArchiveEvent::Left { index: 0, left })
+            {
+                return;
+            }
+            into.map(|into| ArchiveEvent::Landed {
+                index: 0,
+                into,
+                undo: extract::ForUndo::Nothing,
+            })
+        }
+        Err(Failure::Cancelled) => {
+            m.cancel();
+            None
+        }
         Err(_) if m.cancelled() => None,
         Err(e) => {
             let name = c.zip.file_name().unwrap_or_default().to_string_lossy();
@@ -119,8 +147,7 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
                 | Failure::Climbs(why)
                 | Failure::Refused(why)
                 | Failure::Kept(why) => why,
-                l @ (Failure::Locked | Failure::WrongKey) => l.why(),
-                Failure::Cancelled => tr!("compress-cancelled"),
+                e @ (Failure::Locked | Failure::WrongKey | Failure::Cancelled) => e.why(),
             };
             Some(ArchiveEvent::Failed {
                 index: 0,
@@ -137,19 +164,85 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
     send(ArchiveEvent::Finished);
 }
 
-fn zip(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Result<PathBuf, Failure> {
+/// What [`survey`] found at and under the items.
+#[derive(Default)]
+struct Found {
+    /// The entries bsdtar writes and their files' bytes.
+    total: Totals,
+    /// The first entry whose name holds a `\`: zip readers take it as a folder separator.
+    slashed: Option<PathBuf>,
+    /// The files that don't open and the folders that don't list, not counted, each with why.
+    shut: VecDeque<(PathBuf, Shut)>,
+    /// The FIFOs, sockets and devices, not counted.
+    special: Vec<PathBuf>,
+}
+
+/// Why bsdtar can't read an item.
+struct Shut {
+    why: io::Error,
+    /// The entry of the folder that can't be statted, unless the item itself can't be read.
+    inside: Option<OsString>,
+}
+
+impl From<io::Error> for Shut {
+    fn from(why: io::Error) -> Shut {
+        Shut { why, inside: None }
+    }
+}
+
+/// The zip made, None when every item was left out, and the entries left out.
+fn zip(
+    c: &Compress,
+    m: &Meter,
+    path: Option<&OsStr>,
+    send: &dyn Fn(ArchiveEvent) -> bool,
+) -> Result<(Option<PathBuf>, LeftOut), Failure> {
     let io_err = |e: io::Error| Failure::Tool(e.to_string());
     m.set_current(c.zip.file_name().unwrap_or_default());
-    let mut total = Totals::default();
-    let mut slashed = None;
+    let dir = ops::members(&c.paths).0;
+    let in_dir = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_path_buf();
+    let no_slash = |found: &Found| match &found.slashed {
+        Some(p) => {
+            let entry = in_dir(p).display().to_string();
+            Err(Failure::Refused(tr!("zip-backslash", entry = entry)))
+        }
+        None => Ok(()),
+    };
+    let mut found = Found::default();
     for p in &c.paths {
-        total = total + count(p, m, &mut slashed).ok_or(Failure::Cancelled)?;
+        survey(p, m, &mut found).ok_or(Failure::Cancelled)?;
     }
-    if let Some(p) = slashed {
-        let dir = ops::members(&c.paths).0;
-        let entry = p.strip_prefix(dir).unwrap_or(&p).display().to_string();
-        return Err(Failure::Refused(tr!("zip-backslash", entry = entry)));
+    no_slash(&found)?;
+    let (mut skipped, mut left) = (HashSet::new(), LeftOut::default());
+    while let Some((p, e)) = found.shut.pop_front() {
+        let entry = in_dir(&p);
+        match unread(&entry, &e, m, send) {
+            Decision::Skip => {
+                left.add(entry.clone(), Why::Skipped);
+                skipped.insert(entry);
+            }
+            Decision::Retry => {
+                let later = std::mem::take(&mut found.shut);
+                survey(&p, m, &mut found).ok_or(Failure::Cancelled)?;
+                found.shut.extend(later);
+                no_slash(&found)?;
+            }
+            Decision::Pending | Decision::Abort => return Err(Failure::Cancelled),
+        }
     }
+    for entry in found.special.iter().map(|p| in_dir(p)) {
+        left.add(entry.clone(), Why::Special);
+        skipped.insert(entry);
+    }
+    // bsdtar stats what it is given before it leaves anything out.
+    let zipped: Vec<PathBuf> = (c.paths.iter())
+        .filter(|p| !skipped.contains(&in_dir(p)))
+        .cloned()
+        .collect();
+    if zipped.is_empty() {
+        return Ok((None, left));
+    }
+    let total = found.total;
     m.add_totals(total);
     m.set_phase(Phase::Copying);
     let (file, tmp) = ops::create_temp_beside(&c.zip, None).map_err(io_err)?;
@@ -160,7 +253,16 @@ fn zip(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Result<PathBuf, Failure
         }
         e
     };
-    let argv = compress_argv(&c.paths, &tmp);
+    let mut argv = compress_argv(&zipped, &tmp);
+    let work = match skipped.is_empty() {
+        true => None,
+        false => Some(Scratch::new().map_err(io_err).map_err(undo)?),
+    };
+    if let Some(work) = &work {
+        let options = leaving_out(work, skipped.iter().map(PathBuf::as_path))
+            .map_err(|why| undo(Failure::Tool(why)))?;
+        argv.splice(1..1, options);
+    }
     let mut child = extract::spawn(&argv, false, path).map_err(undo)?;
     let err = (child.stderr.take())
         .ok_or_else(extract::no_pipe)
@@ -216,34 +318,45 @@ fn zip(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Result<PathBuf, Failure
     let read = extract::lines_ticking(&mut child, err, m, each, tick);
     let ok = extract::finish(child, &read).map_err(undo)?;
     if !ok {
-        let why = reason(&first.unwrap_or_default(), &c.paths, m);
-        return Err(undo(Failure::Tool(why)));
+        let said = extract::said(&first.unwrap_or_default(), "bsdtar stopped.");
+        return Err(undo(Failure::Tool(locate(said, &zipped))));
     }
-    ops::rename_numbered(&tmp, &c.zip).map_err(|e| undo(io_err(e)))
+    let made = ops::rename_numbered(&tmp, &c.zip).map_err(|e| undo(io_err(e)))?;
+    Ok((Some(made), left))
 }
 
-/// The failure box's reason from bsdtar's first error line `said`: its entry [`locate`]d, then
-/// how many other entries under `paths` do not open. bsdtar gives up on an item at its first
-/// such entry, so the others are found by looking.
-fn reason(said: &[u8], paths: &[PathBuf], m: &Meter) -> String {
-    let mut shut = Vec::new();
-    for p in paths {
-        unreadable(p, m, &mut shut);
+/// The answer about the item at `entry` that can't be read for `shut`: Skip once Skip All covers it,
+/// else the host's.
+fn unread(entry: &Path, shut: &Shut, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) -> Decision {
+    let cause = Cause::of(&shut.why);
+    if m.skips(cause) {
+        return Decision::Skip;
     }
-    let why = locate(extract::said(said, "bsdtar stopped."), paths, &shut);
-    let dir = ops::members(paths).0;
-    let others = (shut.iter())
-        .map(|p| p.strip_prefix(dir).unwrap_or(p).display().to_string())
-        .filter(|s| !why.starts_with(&format!("{s}: ")) && !why.contains(&format!("'{s}'")))
-        .count();
-    extract::and_others(why, others, extract::Others::Read)
+    let name = ops::on_a_line(&entry.to_string_lossy());
+    let (name, why) = (name.as_str(), reprisekit::ioerr::why(&shut.why));
+    let text = match &shut.inside {
+        None => tr!("compress-failed", name = name, why = why),
+        Some(item) => {
+            let item = ops::on_a_line(&item.to_string_lossy());
+            tr!(
+                "compress-failed-inside",
+                name = name,
+                item = item,
+                why = why
+            )
+        }
+    };
+    m.ask(cause);
+    match send(ArchiveEvent::Unread { text }) {
+        true => m.decision(),
+        false => Decision::Abort,
+    }
 }
 
 /// bsdtar's reason with the entry it quotes by its file name alone (`` Can't open `b.txt' ``)
-/// quoted by its path under the zipped items' folder instead: the first entry of that name in
-/// `shut`, the entries that do not open, else the first under `paths`. Unchanged when none has
-/// the name.
-fn locate(why: String, paths: &[PathBuf], shut: &[PathBuf]) -> String {
+/// quoted by its path under the zipped items' folder instead: the first entry of that name under
+/// `paths`. Unchanged when none has the name.
+fn locate(why: String, paths: &[PathBuf]) -> String {
     let Some((head, rest)) = why.split_once('`') else {
         return why;
     };
@@ -251,9 +364,7 @@ fn locate(why: String, paths: &[PathBuf], shut: &[PathBuf]) -> String {
         return why;
     };
     let name = Path::new(name);
-    let found = (shut.iter().find(|p| p.ends_with(name)).cloned())
-        .or_else(|| paths.iter().find_map(|p| named(p, name)));
-    let Some(found) = found else {
+    let Some(found) = paths.iter().find_map(|p| named(p, name)) else {
         return why;
     };
     let dir = ops::members(paths).0;
@@ -276,56 +387,80 @@ fn named(path: &Path, name: &Path) -> Option<PathBuf> {
         .find_map(|e| named(&e.path(), name))
 }
 
-/// Adds to `shut` the entries at or under `path` that do not open: files that do not open for
-/// reading and folders that do not list, whose contents stay unseen. Links are not followed and
-/// other kinds are not opened. Stops once `m` is cancelled.
-fn unreadable(path: &Path, m: &Meter, shut: &mut Vec<PathBuf>) {
-    let Ok(meta) = path.symlink_metadata() else {
-        return;
-    };
-    if meta.is_file() && std::fs::File::open(path).is_err() {
-        shut.push(path.to_path_buf());
+/// Adds to `found` what bsdtar meets at `path` and, in a folder, under it. Links are not followed.
+/// None once `m` is cancelled.
+fn survey(path: &Path, m: &Meter, found: &mut Found) -> Option<()> {
+    match path.symlink_metadata() {
+        Ok(meta) => return survey_as(path, &meta, m, found),
+        // bsdtar says that a picked item is gone.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => found.shut.push_back((path.to_path_buf(), e.into())),
     }
-    if !meta.is_dir() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(path) else {
-        shut.push(path.to_path_buf());
-        return;
-    };
-    for e in entries.flatten() {
-        if m.cancelled() {
-            return;
-        }
-        unreadable(&e.path(), m, shut);
-    }
+    Some(())
 }
 
-/// The entries bsdtar writes for `path`, it and everything under it when a folder, and their
-/// files' bytes. Links are not followed. `None` once `m` is cancelled. The first entry whose name
-/// holds a `\` goes into `slashed`: zip readers take it as a folder separator.
-fn count(path: &Path, m: &Meter, slashed: &mut Option<PathBuf>) -> Option<Totals> {
-    let Ok(meta) = path.symlink_metadata() else {
-        return Some(Totals::default());
+/// [`survey`] of `path`, which has `meta`.
+fn survey_as(path: &Path, meta: &Metadata, m: &Meter, found: &mut Found) -> Option<()> {
+    if m.cancelled() {
+        return None;
+    }
+    if !(meta.is_file() || meta.is_dir() || meta.is_symlink()) {
+        found.special.push(path.to_path_buf());
+        return Some(());
+    }
+    let look = || -> Result<_, Shut> {
+        if meta.is_file() {
+            ops::open_regular_nofollow(path)?;
+        }
+        match meta.is_dir() {
+            true => entries(path, m),
+            false => Ok(Vec::new()),
+        }
     };
-    if slashed.is_none()
+    let kids = match look() {
+        Ok(kids) => kids,
+        Err(shut) => {
+            // One gone from its folder since leaves no trace.
+            if shut.why.kind() != io::ErrorKind::NotFound {
+                found.shut.push_back((path.to_path_buf(), shut));
+            }
+            return Some(());
+        }
+    };
+    if found.slashed.is_none()
         && (path.file_name()).is_some_and(|n| n.as_encoded_bytes().contains(&b'\\'))
     {
-        *slashed = Some(path.to_path_buf());
+        found.slashed = Some(path.to_path_buf());
     }
-    let mut n = Totals {
-        bytes: if meta.is_file() { meta.len() } else { 0 },
-        items: 1,
-    };
-    if meta.is_dir() {
-        for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-            if m.cancelled() {
-                return None;
+    found.total = found.total
+        + Totals {
+            bytes: if meta.is_file() { meta.len() } else { 0 },
+            items: 1,
+        };
+    for (kid, meta) in &kids {
+        survey_as(kid, meta, m, found)?;
+    }
+    Some(())
+}
+
+/// What the folder `dir` holds, cut short once `m` is cancelled. bsdtar enters a folder and stats
+/// all it lists before it leaves any of it out, so a folder that can't be entered, or one entry
+/// that can't be statted (a mount whose server is gone), fails the whole folder.
+fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
+    dir.join(".").symlink_metadata()?;
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(dir)?.take_while(|_| !m.cancelled()) {
+        let entry = entry?;
+        match entry.path().symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(why) => {
+                let inside = Some(entry.file_name());
+                return Err(Shut { why, inside });
             }
-            n = n + count(&entry.path(), m, slashed)?;
+            Ok(meta) => all.push((entry.path(), meta)),
         }
     }
-    Some(n)
+    Ok(all)
 }
 
 #[cfg(test)]
@@ -551,128 +686,250 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_unreadable_entry_is_named_by_its_path_in_the_folder() {
+    fn chmod(p: &Path, mode: u32) {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// `Docs` holding `a.txt`, `[b].txt`, `bb.txt`, `sub/a.txt` and `shut/in.txt`, of which `[b].txt`
+    /// and `sub/a.txt` don't open and `shut` doesn't list, and `z.txt` beside it.
+    fn part_shut() -> (tempfile::TempDir, Compress, [PathBuf; 3]) {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path();
-        std::fs::create_dir_all(d.join("Docs/sub")).unwrap();
-        std::fs::write(d.join("Docs/secret.txt"), "kept").unwrap();
-        let secret = d.join("Docs/sub/secret.txt");
-        std::fs::write(&secret, "shut").unwrap();
-        std::fs::write(d.join("a.txt"), "a").unwrap();
-        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let docs = t.path().join("Docs");
+        for dir in ["sub", "shut"] {
+            std::fs::create_dir_all(docs.join(dir)).unwrap();
+        }
+        for file in ["a.txt", "[b].txt", "bb.txt", "sub/a.txt", "shut/in.txt"] {
+            std::fs::write(docs.join(file), file).unwrap();
+        }
+        std::fs::write(t.path().join("z.txt"), "z").unwrap();
+        let shut = ["[b].txt", "sub/a.txt", "shut"].map(|n| docs.join(n));
+        shut.iter().for_each(|p| chmod(p, 0o000));
         let c = Compress {
-            paths: vec![d.join("Docs"), d.join("a.txt")],
-            zip: d.join("Docs.zip"),
+            paths: vec![docs, t.path().join("z.txt")],
+            zip: t.path().join("Docs.zip"),
         };
-        let got = events(&c, &Meter::default(), None);
-        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let want = "Cannot compress Docs.zip: Can't open 'Docs/sub/secret.txt': Permission denied";
-        assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if text == want),
-            "{got:?}"
-        );
-        assert_eq!(names_in(d), ["Docs", "a.txt"]);
+        (t, c, shut)
+    }
+
+    /// The events of the job `c`, each question answered by `answer`, and the questions' texts.
+    fn answered(
+        c: &Compress,
+        answer: impl Fn(&str, &Arc<Meter>),
+    ) -> (Vec<ArchiveEvent>, Vec<String>) {
+        let (tx, rx) = mpsc::channel();
+        let mut job = ArchiveJob::compress(c.clone(), move || {
+            let _ = tx.send(());
+        });
+        let (mut got, mut asked) = (Vec::new(), Vec::new());
+        while !job.is_finished() {
+            rx.recv_timeout(Duration::from_secs(20)).expect("an event");
+            for ev in job.poll() {
+                match ev {
+                    ArchiveEvent::Unread { text } => {
+                        answer(&text, job.meter());
+                        asked.push(text);
+                    }
+                    ev => got.push(ev),
+                }
+            }
+        }
+        asked.sort();
+        (got, asked)
+    }
+
+    fn entries_of(zip: &Path) -> Vec<String> {
+        let out = std::process::Command::new("bsdtar")
+            .arg("-tf")
+            .arg(zip)
+            .output()
+            .unwrap();
+        let mut names: Vec<_> = (String::from_utf8(out.stdout).unwrap().lines())
+            .map(String::from)
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
-    fn a_folder_that_does_not_open_fails_the_zip() {
-        let t = tempfile::tempdir().unwrap();
-        let d = t.path();
-        std::fs::create_dir_all(d.join("Docs/locked")).unwrap();
-        std::fs::write(d.join("Docs/locked/f.txt"), "shut").unwrap();
-        std::fs::write(d.join("Docs/open.txt"), "open").unwrap();
-        let locked = d.join("Docs/locked");
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let c = Compress {
-            paths: vec![d.join("Docs")],
-            zip: d.join("Docs.zip"),
-        };
-        let got = events(&c, &Meter::default(), None);
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-        if !crate::testfs::modes_bind() {
-            return;
+    fn what_cannot_be_read_is_asked_about_and_the_zip_holds_the_rest() {
+        let (t, c, shut) = part_shut();
+        let (got, asked) = answered(&c, |_, m| m.decide(Decision::Skip));
+        shut.iter().for_each(|p| chmod(p, 0o755));
+        assert_eq!(asked.len(), 3);
+        for (text, name) in asked.iter().zip(["[b].txt", "shut", "sub/a.txt"]) {
+            let start = format!("Cannot compress Docs/{name}: ");
+            assert!(
+                text.starts_with(&start) && !text.contains("bsdtar"),
+                "{text}"
+            );
         }
-        let want =
-            "Cannot compress Docs.zip: Docs/locked: Couldn't visit directory: Permission denied";
-        assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if text == want),
-            "{got:?}"
-        );
-        assert_eq!(names_in(d), ["Docs"], "no zip or temp file is left");
+        let [
+            ArchiveEvent::Left { left, .. },
+            ArchiveEvent::Landed { into, .. },
+            ArchiveEvent::Finished,
+        ] = &got[..]
+        else {
+            panic!("{got:?}");
+        };
+        let held = ["Docs/", "Docs/a.txt", "Docs/bb.txt", "Docs/sub/", "z.txt"];
+        assert_eq!(entries_of(into), held);
+        let (_, text) = left_out(left);
+        for name in ["[b].txt", "shut", "sub/a.txt"] {
+            assert!(text.contains(&format!("Docs/{name}")), "{}", &*text);
+        }
+        assert_eq!(names_in(t.path()), ["Docs", "Docs.zip", "z.txt"]);
     }
 
     #[test]
-    fn a_folder_with_two_that_do_not_open_names_one_and_counts_the_other() {
-        let t = tempfile::tempdir().unwrap();
-        let d = t.path();
-        for sub in ["a", "b"] {
-            std::fs::create_dir_all(d.join("Docs").join(sub)).unwrap();
-            std::fs::write(d.join("Docs").join(sub).join("f.txt"), "shut").unwrap();
-        }
-        let shut = [d.join("Docs/a"), d.join("Docs/b")];
-        for p in &shut {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o000)).unwrap();
-        }
-        let c = Compress {
-            paths: vec![d.join("Docs")],
-            zip: d.join("Docs.zip"),
-        };
-        let got = events(&c, &Meter::default(), None);
-        for p in &shut {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        if !crate::testfs::modes_bind() {
-            return;
-        }
-        let want = |sub| {
-            format!(
-                "Cannot compress Docs.zip: Docs/{sub}: Couldn't visit directory: Permission denied, \
-                 and 1 other item could not be read"
-            )
-        };
-        assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if *text == want("a") || *text == want("b")),
-            "{got:?}"
+    fn skip_all_asks_once_and_retry_takes_in_what_opens_since() {
+        let (_t, c, shut) = part_shut();
+        let (got, asked) = answered(&c, |_, m| {
+            crate::progress::Asked::new(m.clone()).skip_all();
+        });
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(matches!(&got[0], ArchiveEvent::Left { left, .. } if left.named.len() == 3));
+
+        let (got, asked) = answered(&c, |_, m| {
+            shut.iter().for_each(|p| chmod(p, 0o755));
+            m.decide(Decision::Retry);
+        });
+        assert_eq!(
+            asked.len(),
+            3,
+            "each was found shut before the first question"
         );
-        assert_eq!(names_in(d), ["Docs"]);
+        let [ArchiveEvent::Landed { into, .. }, ArchiveEvent::Finished] = &got[..] else {
+            panic!("{got:?}");
+        };
+        assert_eq!(entries_of(into).len(), 9);
     }
 
     #[test]
-    fn three_items_that_do_not_open_name_the_first_and_count_the_others() {
+    fn cancel_at_a_question_or_nothing_left_to_zip_makes_no_zip() {
+        let (t, mut c, shut) = part_shut();
+        let (got, asked) = answered(&c, |_, m| m.decide(Decision::Abort));
+        assert!(matches!(&got[..], [ArchiveEvent::Finished]), "{got:?}");
+        assert_eq!(asked.len(), 1);
+
+        c.paths = shut[..1].to_vec();
+        let (got, _) = answered(&c, |_, m| m.decide(Decision::Skip));
+        assert!(matches!(&got[..], [ArchiveEvent::Finished]), "{got:?}");
+        shut.iter().for_each(|p| chmod(p, 0o755));
+        assert_eq!(names_in(t.path()), ["Docs", "z.txt"]);
+    }
+
+    #[test]
+    fn a_folder_that_lists_but_cannot_be_entered_is_asked_about_and_left_out_whole() {
         let t = tempfile::tempdir().unwrap();
-        let d = t.path();
-        for sub in ["x", "y", "z"] {
-            std::fs::create_dir(d.join(sub)).unwrap();
-            std::fs::write(d.join(sub).join("f.txt"), "f").unwrap();
+        let docs = t.path().join("Docs");
+        for dir in ["shut", "empty"] {
+            std::fs::create_dir_all(docs.join(dir)).unwrap();
         }
-        std::fs::write(d.join("w.txt"), "shut").unwrap();
-        let shut = [d.join("x"), d.join("y"), d.join("w.txt")];
-        for p in &shut {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o000)).unwrap();
+        for file in ["a.txt", "shut/b.txt", "shut/c.txt"] {
+            std::fs::write(docs.join(file), file).unwrap();
         }
-        let c = Compress {
-            paths: ["x", "y", "z", "w.txt"].map(|n| d.join(n)).into(),
-            zip: d.join("x.zip"),
+        let shut = ["empty", "shut"].map(|n| docs.join(n));
+        shut.iter().for_each(|p| chmod(p, 0o644));
+        let mut c = Compress {
+            paths: vec![docs.clone()],
+            zip: t.path().join("Docs.zip"),
         };
-        let got = events(&c, &Meter::default(), None);
-        for p in &shut {
-            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        if !crate::testfs::modes_bind() {
+        let skip = |c: &Compress| answered(c, |_, m| m.decide(Decision::Skip));
+        let (got, asked) = skip(&c);
+        c.paths = vec![docs.join("a.txt"), shut[1].clone()];
+        c.zip = docs.join("picked.zip");
+        let picked = skip(&c);
+        shut.iter().for_each(|p| chmod(p, 0o755));
+
+        let named = |n: &str| format!("Cannot compress {n}: Access is denied");
+        assert_eq!(asked, [named("Docs/empty"), named("Docs/shut")]);
+        let into = |got: &[ArchiveEvent]| match got {
+            [
+                ArchiveEvent::Left { left, .. },
+                ArchiveEvent::Landed { into, .. },
+                ArchiveEvent::Finished,
+            ] => (left.named.len(), entries_of(into)),
+            _ => panic!("{got:?}"),
+        };
+        assert_eq!(into(&got), (2, vec!["Docs/".into(), "Docs/a.txt".into()]));
+        assert_eq!(picked.1, [named("shut")]);
+        assert_eq!(into(&picked.0), (1, vec!["a.txt".into()]));
+    }
+
+    #[test]
+    fn a_folder_holding_a_dead_mount_is_left_out_whole_and_the_question_names_the_mount() {
+        const INSIDE: &str = "REPRISE_ZIP_DEAD_MOUNT_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            crate::testfs::in_own_namespace(
+                "compress::tests::a_folder_holding_a_dead_mount_is_left_out_whole_and_the_question_names_the_mount",
+                INSIDE,
+            );
             return;
         }
-        let want = "Cannot compress x.zip: x: Couldn't visit directory: Permission denied, \
-                    and 2 other items could not be read";
-        assert!(
-            matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if text == want),
-            "{got:?}"
-        );
-        assert_eq!(names_in(d), ["w.txt", "x", "y", "z"]);
+        let t = tempfile::tempdir().unwrap();
+        let docs = t.path().join("Docs");
+        std::fs::create_dir_all(docs.join("sub/nas")).unwrap();
+        std::fs::write(docs.join("a.txt"), "a").unwrap();
+        std::fs::write(docs.join("sub/b.txt"), "b").unwrap();
+        let Some(mut mount) = crate::testfs::StoppedMount::over(&docs.join("sub/nas")) else {
+            return;
+        };
+        mount.die();
+        let c = Compress {
+            paths: vec![docs],
+            zip: t.path().join("Docs.zip"),
+        };
+        let (got, asked) = answered(&c, |_, m| m.decide(Decision::Skip));
+        let want = "Cannot compress Docs/sub. The whole folder has to be left out, as nas in it cannot be read: The location is not responding";
+        assert_eq!(asked, [want]);
+        let [
+            ArchiveEvent::Left { .. },
+            ArchiveEvent::Landed { into, .. },
+            ArchiveEvent::Finished,
+        ] = &got[..]
+        else {
+            panic!("{got:?}");
+        };
+        assert_eq!(entries_of(into), ["Docs/", "Docs/a.txt"]);
+    }
+
+    #[test]
+    fn a_pipe_is_left_out_unasked_and_named_at_the_end() {
+        let t = tempfile::tempdir().unwrap();
+        let docs = t.path().join("Docs");
+        std::fs::create_dir(&docs).unwrap();
+        std::fs::write(docs.join("a.txt"), "a").unwrap();
+        crate::testfs::mkfifo(&docs.join("pipe"));
+        let zip = t.path().join("Docs.zip");
+        for (paths, name, held) in [
+            (
+                vec![docs.clone()],
+                "Docs/pipe",
+                Some(["Docs/", "Docs/a.txt"]),
+            ),
+            (vec![docs.join("pipe")], "pipe", None),
+        ] {
+            let c = Compress {
+                paths,
+                zip: zip.clone(),
+            };
+            let (got, asked) = answered(&c, |_, m| m.decide(Decision::Abort));
+            assert!(asked.is_empty(), "{asked:?}");
+            let ArchiveEvent::Left { left, .. } = &got[0] else {
+                panic!("{got:?}");
+            };
+            assert_eq!(
+                &*left_out(left).1,
+                format!(
+                    "These items were not compressed:\n\n{name} (it is not a file or a folder)"
+                )
+            );
+            let into = got.iter().find_map(|ev| match ev {
+                ArchiveEvent::Landed { into, .. } => Some(entries_of(into)),
+                _ => None,
+            });
+            assert_eq!(into, held.map(|h| h.map(String::from).to_vec()));
+        }
     }
 
     #[test]
@@ -712,7 +969,7 @@ mod tests {
         let a = t.path().join("a.txt");
         std::fs::write(&a, "a").unwrap();
         let why = "Can't open `gone.txt': No such file or directory";
-        assert_eq!(locate(why.into(), &[a], &[]), why);
+        assert_eq!(locate(why.into(), &[a]), why);
     }
 
     #[test]

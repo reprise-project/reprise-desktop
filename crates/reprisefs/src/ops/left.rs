@@ -470,9 +470,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains(
-                "10,003 items (only files and folders can be copied)\nproj/pipe0\nproj/pipe1\n"
-            ),
+            text.contains("10,003 items (they are not files or folders)\nproj/pipe0\nproj/pipe1\n"),
             "{text}"
         );
         assert!(
@@ -495,7 +493,7 @@ mod tests {
         let text = left.text("proj", false);
         for whole in [&text.text, &text.whole] {
             assert!(
-                whole.contains("\n\n3 items (only files and folders can be copied)\n\n"),
+                whole.contains("\n\n3 items (they are not files or folders)\n\n"),
                 "{whole}"
             );
             assert!(
@@ -521,7 +519,7 @@ mod tests {
         assert_eq!(
             text,
             "These items of a\\u{a}b were not copied:\n\n\
-             a\\u{a}b/x\\u{a}y (only files and folders can be copied)"
+             a\\u{a}b/x\\u{a}y (it is not a file or a folder)"
         );
         assert_eq!(text.whole, text.text);
     }
@@ -592,7 +590,7 @@ mod tests {
             "Cannot copy 3 items: Access is denied.\nb\nd\nf\n\n\
              Cannot copy 2 items: It is gone.\nc\ne\n\n\
              Cannot copy a: The disk is full.\n\
-             proj/pipe (only files and folders can be copied)"
+             proj/pipe (it is not a file or a folder)"
         );
         assert_eq!(text.whole, text.text);
         assert!(Told::default().into_box().is_none());
@@ -690,13 +688,13 @@ mod tests {
         assert_eq!(
             left.text("proj", false),
             "These items of proj were not copied:\n\n2 items were skipped\nproj/a\nproj/b\n\n\
-             proj/c (only files and folders can be copied)"
+             proj/c (it is not a file or a folder)"
         );
         left.named.remove(0);
         assert_eq!(
             left.text("proj", false),
             "These items of proj were not copied:\n\nproj/b (skipped)\n\
-             proj/c (only files and folders can be copied)"
+             proj/c (it is not a file or a folder)"
         );
     }
 

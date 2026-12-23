@@ -260,11 +260,16 @@ pub enum ArchiveEvent {
         into: PathBuf,
         undo: ForUndo,
     },
-    /// Entries of archive `index` that Extract Here left out, as the folder holds their names. Comes
-    /// just before its [`ArchiveEvent::Landed`].
+    /// Entries of archive `index` that Extract Here left out, as the folder holds their names, or
+    /// those a compression did, by their paths in the folder of its items. Comes just before the
+    /// [`ArchiveEvent::Landed`], if one comes.
     Left {
         index: usize,
         left: LeftOut,
+    },
+    /// A compression can't read an item and holds for a [`Decision`]; `text` is its box's.
+    Unread {
+        text: String,
     },
     /// Archive `index` failed; `text` says why, for the error box. `why` is the reason in it, of a
     /// job that goes on with the other archives.
@@ -1081,7 +1086,6 @@ fn extract(
         let why = and_others(
             said(&first.unwrap_or_default(), &tr!("archive-unread")),
             others,
-            Others::Extracted,
         );
         return Err(undo(Failure::Tool(why)));
     }
@@ -1547,19 +1551,11 @@ pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     }
 }
 
-/// What the other entries [`and_others`] counts could not be.
-#[derive(Clone, Copy)]
-pub(crate) enum Others {
-    Extracted,
-    Read,
-}
-
-/// `why`, then how many `others` entries could not be extracted or read too.
-pub(crate) fn and_others(why: String, others: usize, done: Others) -> String {
-    match (others, done) {
-        (0, _) => why,
-        (n, Others::Extracted) => tr!("extract-and-others", why = why, others = n),
-        (n, Others::Read) => tr!("compress-and-others", why = why, others = n),
+/// `why`, then how many `others` entries could not be extracted too.
+fn and_others(why: String, others: usize) -> String {
+    match others {
+        0 => why,
+        n => tr!("extract-and-others", why = why, others = n),
     }
 }
 

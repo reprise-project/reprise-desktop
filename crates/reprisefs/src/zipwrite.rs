@@ -1900,13 +1900,34 @@ fn write_list(work: &Scratch, name: &str, bytes: &[u8]) -> Result<PathBuf, Strin
     Ok(path)
 }
 
+/// bsdtar's options that leave out the entries at `paths` and what is under them. The patterns go in
+/// a file in `work` it reads by line, but one holding a line break goes on the command line.
+pub(crate) fn leaving_out<'a>(
+    work: &Scratch,
+    paths: impl Iterator<Item = &'a Path>,
+) -> Result<Vec<OsString>, String> {
+    let (mut argv, mut lines) = (Vec::new(), Vec::new());
+    for path in paths {
+        let p = pattern(path);
+        if p.contains(&b'\n') || p.contains(&b'\r') {
+            argv.extend([OsString::from("--exclude"), OsString::from_vec(p)]);
+        } else {
+            lines.extend_from_slice(&p);
+            lines.push(b'\n');
+        }
+    }
+    if !lines.is_empty() {
+        argv.extend(["-X".into(), write_list(work, "exclude", &lines)?.into()]);
+    }
+    Ok(argv)
+}
+
 /// The chain's argument lists: the zip read as a pax stream (its own stdin) less the entries at
 /// `excluded`, its names edited by the `-s` rules `rules`, unless that is `None`, one stage per
 /// folder of `adds` adding its names, and a last stage writing the zip, with the entries of the
 /// zip `copy` when there are no `adds`. A stage adding into a folder of the zip reads its names through a
 /// link to its folder that it makes at that path in `work`, so they are stored below it.
-/// The patterns go in a file bsdtar reads by line, but one holding a line break goes on the
-/// command line. The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more.
+/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more.
 fn stages(
     work: &Scratch,
     excluded: Option<&[&Path]>,
@@ -1919,19 +1940,7 @@ fn stages(
         let mut first: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "pax"]
             .map(os)
             .into();
-        let mut lines = Vec::new();
-        for path in excluded {
-            let p = pattern(path);
-            if p.contains(&b'\n') || p.contains(&b'\r') {
-                first.extend([os("--exclude"), OsString::from_vec(p)]);
-            } else {
-                lines.extend_from_slice(&p);
-                lines.push(b'\n');
-            }
-        }
-        if !lines.is_empty() {
-            first.extend([os("-X"), write_list(work, "exclude", &lines)?.into()]);
-        }
+        first.extend(leaving_out(work, excluded.iter().copied())?);
         first.extend(rules.iter().cloned());
         // The zip's stdin opened again by path, so bsdtar reads its central directory.
         first.push(os("@/proc/self/fd/0"));

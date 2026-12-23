@@ -36,8 +36,10 @@ mount-image-text =
 
 ## Compressing and extracting
 compress-failed-title = Error Compressing File
+# $name is the compressed folder, or an item that cannot be read.
 compress-failed = Cannot compress { $name }: { $why }
-compress-cancelled = the operation was cancelled.
+# The same of the folder $name, when $item, an item in it, cannot be read.
+compress-failed-inside = Cannot compress { $name }. The whole folder has to be left out, as { $item } in it cannot be read: { $why }
 # $entry is the item's path in the zip.
 zip-backslash = { $entry } has a \ in its name, which a zip reads as a folder.
 # $why is appimage-odd-path, appimage-no-time or the system's reason.
@@ -81,11 +83,6 @@ extract-and-others =
     { $others ->
         [one] { $why }, and 1 other item could not be extracted
        *[other] { $why }, and { NUMBER($others, useGrouping: "false") } other items could not be extracted
-    }
-compress-and-others =
-    { $others ->
-        [one] { $why }, and 1 other item could not be read
-       *[other] { $why }, and { NUMBER($others, useGrouping: "false") } other items could not be read
     }
 archive-unread = bsdtar could not read it.
 archive-too-many = it holds more than { NUMBER($most, useGrouping: "false") } items.
@@ -307,10 +304,17 @@ left-out-extract =
     These items of { $name } were not extracted:
 
     { $items }
+# The items a compression left out of the compressed folder it made, or of the one it did not make as
+# nothing else was picked.
+left-out-compress-title = Some Items Were Not Compressed
+left-out-compress =
+    These items were not compressed:
+
+    { $items }
 left-out-skipped = { $path }
 # The same in a box that names other items with their reasons.
 left-out-skipped-among = { $path } (skipped)
-left-out-special = { $path } (only files and folders can be copied)
+left-out-special = { $path } (it is not a file or a folder)
 left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
@@ -328,8 +332,8 @@ left-out-skipped-many =
     }
 left-out-special-many =
     { $count ->
-        [one] 1 item (only files and folders can be copied)
-       *[other] { $count } items (only files and folders can be copied)
+        [one] 1 item (it is not a file or a folder)
+       *[other] { $count } items (they are not files or folders)
     }
 left-out-changed-many =
     { $count ->
