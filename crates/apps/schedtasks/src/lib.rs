@@ -10,6 +10,7 @@ reprisebus::test_session!();
 reprisekit::strings!("schedtasks");
 
 mod datepick;
+mod foldercopy;
 mod model;
 mod newtask;
 mod notice;
@@ -60,6 +61,25 @@ const OUTPUT: WinId = WinId::named("output");
 const NEW_TASK: WinId = WinId::named("new");
 const BROWSE: WinId = WinId::named("browse");
 const DATE: WinId = WinId::named("date");
+
+/// What the file box over New Task is open for.
+#[derive(Debug, PartialEq, Eq)]
+enum Picks {
+    Program,
+    /// The ready copy's folder, then where the copies of this one go.
+    CopyFrom,
+    CopyInto(std::path::PathBuf),
+}
+
+impl Picks {
+    fn title(&self) -> String {
+        match self {
+            Picks::Program => tr!("browse-title"),
+            Picks::CopyFrom => tr!("copy-from-title"),
+            Picks::CopyInto(_) => tr!("copy-into-title"),
+        }
+    }
+}
 
 const RUN: &str = "run";
 const STOP: &str = "stop";
@@ -174,6 +194,8 @@ struct SchedTasks {
     output: Option<output::Output>,
     new_task: Option<newtask::NewTaskBox>,
     browse: Option<FileDlg>,
+    /// What [`SchedTasks::browse`] picks.
+    picks: Picks,
     date: Option<datepick::DatePick>,
     browse_host: Host,
     asking: Asks<DeleteAsk>,
@@ -260,6 +282,7 @@ impl SchedTasks {
             new_task: None,
             browse: None,
             date: None,
+            picks: Picks::Program,
             browse_host: Host::default(),
             asking: Asks::default(),
             want_pick: None,
@@ -908,17 +931,10 @@ impl SchedTasks {
             newtask::Outcome::None => Reply::none(),
             newtask::Outcome::Redraw => Reply::redraw(),
             newtask::Outcome::Browse => {
-                let fields = filedlg::Fields {
-                    title: tr!("browse-title"),
-                    accept_label: tr!("browse-open"),
-                    mode: DlgMode::Open,
-                    multiple: false,
-                    filters: vec![tr!("browse-all")],
-                };
                 let dir = d.browse_dir();
-                self.browse = Some(self.browse_host.open_last(dir, fields, ctx.forms().text));
-                Reply::redraw_all()
+                self.browse_for(Picks::Program, dir, ctx)
             }
+            newtask::Outcome::CopyFolder => self.browse_for(Picks::CopyFrom, newtask::home, ctx),
             newtask::Outcome::Calendar(date) => {
                 let (y, mo, d, ..) = newtask::now();
                 self.date = Some(datepick::DatePick::new(
@@ -980,6 +996,32 @@ impl SchedTasks {
         Reply::redraw_all()
     }
 
+    /// Opens the file box over New Task for `picks`, in the place of one that is up.
+    fn browse_for(
+        &mut self,
+        picks: Picks,
+        dir: impl FnOnce() -> std::path::PathBuf + Send + 'static,
+        ctx: &Ctx,
+    ) -> Reply {
+        let program = picks == Picks::Program;
+        let fields = filedlg::Fields {
+            title: picks.title(),
+            accept_label: match program {
+                true => tr!("browse-open"),
+                false => tr!("copy-choose"),
+            },
+            mode: match program {
+                true => DlgMode::Open,
+                false => DlgMode::Folder,
+            },
+            multiple: false,
+            filters: program.then(|| tr!("browse-all")).into_iter().collect(),
+        };
+        self.browse = Some(self.browse_host.open_last(dir, fields, ctx.forms().text));
+        self.picks = picks;
+        Reply::redraw_all()
+    }
+
     fn browse_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let Some(d) = &mut self.browse else {
             return Reply::none();
@@ -990,10 +1032,16 @@ impl SchedTasks {
             Driven::Cancelled => None,
             Driven::Picked(path) => Some(path),
         };
-        if let (Some(path), Some(n)) = (picked, self.new_task.as_mut()) {
-            n.browsed(&path);
-        }
         self.browse = None;
+        if let (Some(path), Some(n)) = (picked, self.new_task.as_mut()) {
+            match std::mem::replace(&mut self.picks, Picks::Program) {
+                Picks::Program => n.browsed(&path),
+                Picks::CopyFrom => {
+                    return self.browse_for(Picks::CopyInto(path), newtask::home, ctx);
+                }
+                Picks::CopyInto(from) => n.copies(&foldercopy::Job::new(&from, &path)),
+            }
+        }
         Reply::redraw_all()
     }
 
@@ -1174,7 +1222,7 @@ impl App for SchedTasks {
         if let Some(d) = &self.browse {
             out.push(Child {
                 id: BROWSE,
-                title: tr!("browse-title"),
+                title: self.picks.title(),
                 size: d.client(),
                 fixed: false,
                 modal: true,
@@ -1356,11 +1404,19 @@ impl repriseapp::Extended for SchedTasks {
 }
 
 pub fn main(args: Vec<OsString>) {
-    reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    let copy = foldercopy::Job::wanted(&args);
+    // View Output shows a copy's log lines among those it prints for a person.
+    reprisebus::journal::init_logger(match copy {
+        Some(_) => "error",
+        None => reprisebus::journal::PROGRAM_FILTER,
+    });
     if let [flag, name] = args.as_slice()
         && flag == units::FAILED
     {
         return notice::tell(&name.to_string_lossy());
+    }
+    if let Some(job) = copy {
+        job.run();
     }
     if args == [notice::FOLLOW] {
         return notice::follow();

@@ -220,6 +220,11 @@ copy-moved = The copy was moved or replaced before it was finished.
 copy-entry-changed = The file or folder changed while it was being copied.
 # Such as "Makefile" beside "makefile" on a FAT disk.
 copy-twin-name = Its folder already holds a name this drive reads as the same.
+# The next three end "Cannot copy ~/Documents/plan.txt: " in a copy that brings a folder up to date.
+# A file, a folder or a link where the copy is to hold another of the three.
+copy-in-the-way = Something else has this name there
+copy-mounted-there = Another drive is mounted there
+copy-into-itself = It is the folder the copy goes into
 # A name a FAT, exFAT or NTFS drive refuses; it also follows "Cannot rename NAME: ". $char is the
 # character, or "control", "space", "dot", or "several" for more than one, which $chars lists.
 copy-unfit-name = { $char ->

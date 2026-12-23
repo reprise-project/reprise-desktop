@@ -1,4 +1,7 @@
 mod beneath;
+mod newer;
+
+pub use newer::{CopyNote, copy_newer};
 
 use super::copy::{Declined, Ident, Top, copy_read, in_tree, of_entry, open_entry, same_entry};
 use super::left::{LeftOut, Stayed, Why};
@@ -73,8 +76,12 @@ pub(super) struct Replace<'a> {
     pub expect: FileId,
     /// Its question said it is gone for good.
     pub gone: bool,
+    /// A copy goes over it only when its source is still as it was when it was read ([`settled`]).
+    pub settled: bool,
     /// Where it goes otherwise.
     pub bins: Option<&'a Bins>,
+    /// The mode whose rights of the group and others a copy over it keeps to.
+    pub most: Option<u32>,
 }
 
 /// The folder of the path, held open, and the name in it.
@@ -83,6 +90,13 @@ fn held_at(path: &Path) -> io::Result<(std::os::fd::OwnedFd, CString)> {
     let dir = c_path(path.parent().unwrap_or(Path::new(".")))?;
     let dir = open_at(cwd(), &dir, libc::O_PATH | libc::O_DIRECTORY)?;
     Ok((dir, c_name(path.file_name().unwrap_or_default())?))
+}
+
+/// Keeps the copy `part` to the rights of the group and others in `mode` ([`Replace::most`]).
+fn narrow_part(part: &Path, mode: u32) -> io::Result<()> {
+    use super::at::{c_path, cwd, open_at};
+    let held = open_at(cwd(), &c_path(part)?, libc::O_PATH | libc::O_NOFOLLOW)?;
+    newer::narrow(&held.into(), mode)
 }
 
 impl Replace<'_> {
@@ -1524,7 +1538,9 @@ fn replace_into(
                 shown: dest,
                 expect: over.seen.now(dest).unwrap_or(over.seen).id(),
                 gone: over.gone.contains(Path::new("")),
+                settled: false,
                 bins,
+                most: None,
             };
             let (swap, left) = replace_file(src, &there, &from, link, moving, stop, did)?;
             Ok((swap, left, Elsewhere::new()))
@@ -1941,7 +1957,9 @@ fn merge_held(
                         shown: &shown_to,
                         expect: seen.id(),
                         gone,
+                        settled: false,
                         bins: bins.as_ref(),
+                        most: None,
                     };
                     let put = replace_file(&from, &there, &meta, None, moving, stop, &mut run.over);
                     if let Some(now) = run.over.back.take() {
@@ -2418,6 +2436,14 @@ pub(super) fn replace_file(
         }),
         (None, true) => Ok(()),
     };
+    let landed = landed.and_then(|()| match there.most {
+        Some(mode) => narrow_part(&part, mode),
+        None => Ok(()),
+    });
+    let landed = landed.and_then(|()| match there.settled {
+        true => settled(src, read.get()),
+        false => Ok(()),
+    });
     if let Err(e) = landed.and_then(|()| go_on(stop)) {
         part.give_up();
         return Err(e.into());
@@ -2439,6 +2465,19 @@ pub(super) fn replace_file(
         Err(e) => kept_whole(src, e),
     };
     Ok((swap, left))
+}
+
+/// Fails unless the file or link `src` is still as a copy `read` it, so that no copy is part old and
+/// part new.
+fn settled(src: &Path, read: Option<Ident>) -> io::Result<()> {
+    let now = Ident::of(&std::fs::symlink_metadata(src)?);
+    match read.is_some_and(|read| read.matches(&now)) {
+        true => Ok(()),
+        false => Err(of_entry(
+            io::ErrorKind::Other,
+            reprisekit::tr!("copy-entry-changed"),
+        )),
+    }
 }
 
 /// Remove `src`, the file or link a move copied, once the copy is on the disk.

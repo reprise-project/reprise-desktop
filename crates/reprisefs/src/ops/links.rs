@@ -333,7 +333,7 @@ pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
 #[cfg(test)]
 thread_local! {
     /// Tests: links are refused as a FAT disk refuses them.
-    static NO_LINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static NO_LINKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]

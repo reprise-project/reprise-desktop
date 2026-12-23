@@ -511,7 +511,7 @@ fn open_dir(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The uuid of the btrfs file system `dir` is on; None on another file system.
-fn fs_info(dir: &std::fs::File) -> Option<[u8; 16]> {
+pub(crate) fn fs_info(dir: &std::fs::File) -> Option<[u8; 16]> {
     use std::os::unix::io::AsRawFd;
     /// `_IOR(0x94, 31, struct btrfs_ioctl_fs_info_args)`, a 1024-byte struct with `fsid` at 16.
     const BTRFS_IOC_FS_INFO: libc::c_ulong = 0x8400_941f;
