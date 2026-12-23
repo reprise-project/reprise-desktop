@@ -123,7 +123,7 @@ impl State {
             });
         let out = match (&owner, d.placement) {
             (Some((_, out)), _) => out.clone(),
-            (None, Placement::Over(r)) => {
+            (None, Placement::Over(r) | Placement::ClearOf(r)) => {
                 let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
                 (self.output_at(f64::from(x), f64::from(y))).or_else(|| self.new_dialog_output())?
             }
@@ -142,6 +142,7 @@ impl State {
                 dialog::by_start(area, self.bar_placement(&out).edge, layout.size)
             }
             Placement::Over(frame) => dialog::over_owner(frame, area, layout.size),
+            Placement::ClearOf(other) => dialog::clear_of(other, area, layout.size),
             Placement::Center => match owner {
                 Some((frame, _)) => dialog::over_owner(frame, area, layout.size),
                 None => crate::window::keep_inside(
@@ -309,6 +310,18 @@ impl State {
             v.fade = Some((nodes, std::time::Instant::now()));
             self.animate(crate::animclock::Anim::DialogFade);
             self.redraw_nodes(Vec::new(), &shown);
+        }
+    }
+
+    /// Move dialog `index` off `other`, a window's box that came up under it.
+    pub(crate) fn clear_dialog_of(&mut self, index: usize, other: Rect) {
+        let Some(v) = self.dialogs.views.get(index) else {
+            return;
+        };
+        let (w, h) = v.layout.size;
+        if Rect::new(v.x, v.y, w, h).intersects(other) {
+            let (x, y) = dialog::clear_of(other, self.usable_area(Some(&v.output)), (w, h));
+            self.move_dialog(index, x, y);
         }
     }
 

@@ -53,6 +53,8 @@ pow-command-not-started = "{ $cmd }" did not start: { $error }
 pow-command-failed = "{ $cmd }" failed ({ $status }).
 pow-app-unnamed = A program
 pow-unchecked = May have unsaved work
+# Beside a program the session end asked to close, which put up a box of its own.
+pow-asking = It is asking you a question
 pow-screen-recording = Screen recording
 pow-screen-recording-reason = Finishing the screen recording
 

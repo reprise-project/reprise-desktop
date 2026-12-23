@@ -2,10 +2,14 @@
 //! out the [`Effect`]s.
 //!
 //! - Asking closes nothing. A report that something holds the end shows the box at once, listing
-//!   only the holders. The asking settles into Closing once two reports in a row hold nothing, a
+//!   only the holders. The asking settles into Parting once two reports in a row hold nothing, a
 //!   poll apart, as a GTK program's hold can reach the portal just after its query-end answer. With
-//!   no box up, the deadline goes to Closing too, so an end whose reports never come still asks the
-//!   windows. End Now there ends only the listed holders and goes to Closing.
+//!   no box up, the deadline goes to Parting too, so an end whose reports never come still asks the
+//!   windows. End Now there overrules only the listed holders and goes to Parting.
+//! - Parting asks the windows of the programs that answer only by closing, which are all but
+//!   Reprise's own, and closes nothing of Reprise's. A hold taken meanwhile shows the box at once.
+//!   It goes to Closing once none of those programs has a window and nothing holds the end, or on
+//!   End Now, which ends the programs its box lists.
 //! - End Now ends only processes behind rows the box drew, and never overrides a logind block
 //!   inhibitor: one still held keeps the box listing it, and an End Now there goes on without the
 //!   override, so logind refuses and the refusal names the holder. Only a critical battery
@@ -13,19 +17,20 @@
 //! - A report that could not ask the portal leaves every program unchecked: nothing closes, and
 //!   the box shows at the deadline, unless a report that could ask comes first. A held report
 //!   shows it at once as before. End Now on an unchecked box ends no program and overrides no
-//!   hold: Closing asks each to close, and its box lists what still holds. A report that asks
-//!   and holds nothing leaves the unchecked box up until Closing replaces it.
-//! - Closing asked every window open when it began to close; the box lists what is left at its
-//!   deadline, and End Now there ends every program it lists. It goes on once nothing is left.
+//!   hold: Parting and Closing ask each to close, and their box lists what still holds. A report
+//!   that asks and holds nothing leaves the unchecked box up until Parting takes it down.
+//! - Closing ends the overruled holders and asked every other window open when it began to close;
+//!   the box lists what is left at its deadline, and End Now there ends every program it lists. It
+//!   goes on once nothing is left.
 //! - A critical battery goes to Closing and forces at the closing's deadline, never in the turn
 //!   it arrives, and cannot be cancelled: a box that was up stays, without its Cancel, and its
 //!   End Now forces at once.
-//! - A Cancel in Asking or Closing returns to Idle.
+//! - A Cancel in Asking, Parting or Closing returns to Idle.
 
 use std::time::{Duration, Instant};
 
-/// How long after the asking began it closes the windows anyway, and after the closing began its
-/// box shows or a critical end forces.
+/// How long after the asking began it asks the windows anyway, and after the windows were asked
+/// the box shows or a critical end forces.
 pub(super) const PROMPT_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +42,10 @@ pub(super) enum Stage {
         prompted: bool,
         clear: bool,
         unchecked: bool,
+    },
+    /// `prompted`: the box is up.
+    Parting {
+        prompted: bool,
     },
     Closing {
         since: Instant,
@@ -71,7 +80,8 @@ pub(super) enum Event {
     NoReports,
     /// The stage's deadline passed.
     Deadline,
-    /// A window or program came or went; `done`: no window, holder or recording is left.
+    /// A window or program came or went; `done`: the stage waits on none any more, in Parting on
+    /// no other program's window and no portal hold, in Closing on no window, holder or recording.
     Tick {
         done: bool,
     },
@@ -85,11 +95,14 @@ pub(super) enum Effect {
     Arm(Duration),
     /// Show the box, or bring its rows up to date.
     Prompt,
-    /// End the processes behind the holding rows the box lists; the portal holds it lists no
-    /// longer hold the end.
-    EndHolders,
-    /// Keep the session for the next login, close the compositor's own boxes and ask every window
-    /// open now to close.
+    /// The portal holds the box lists no longer hold the end, and their processes end as the
+    /// closing begins.
+    Overrule,
+    /// Keep the session for the next login, take the box down and ask the windows of every program
+    /// but Reprise's own to close.
+    Part,
+    /// Keep the session for the next login, close the compositor's own boxes, end the overruled
+    /// programs and ask every other window open now to close.
     Close,
     /// Ask the windows still unasked whose program no longer holds the end.
     AskWindows,
@@ -109,6 +122,7 @@ impl Stage {
         matches!(
             self,
             Stage::Asking { prompted: true, .. }
+                | Stage::Parting { prompted: true }
                 | Stage::Closing {
                     mode: Mode::Prompted | Mode::Critical { shown: true },
                     ..
@@ -134,6 +148,10 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         let s = Stage::Closing { since: now, mode };
         (s, vec![Close, Arm(PROMPT_AFTER)])
     };
+    let parting = || {
+        let s = Stage::Parting { prompted: false };
+        (s, vec![Part, Arm(PROMPT_AFTER)])
+    };
     let stay = |fx: Vec<Effect>| (stage, fx);
     match (stage, event) {
         (Stage::Idle, Event::Start { critical: false }) => {
@@ -147,7 +165,10 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         (Stage::Idle, Event::Start { critical: true }) => closing(Mode::Critical { shown: false }),
         (Stage::Idle, _) => stay(vec![]),
 
-        (Stage::Asking { prompted, .. }, Event::Start { critical: true }) => {
+        (
+            Stage::Asking { prompted, .. } | Stage::Parting { prompted },
+            Event::Start { critical: true },
+        ) => {
             let (s, fx) = closing(Mode::Critical { shown: prompted });
             (
                 s,
@@ -204,7 +225,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                 unchecked: false,
             },
         ) => match clear {
-            true => closing(Mode::Waiting),
+            true => parting(),
             false => (
                 Stage::Asking {
                     prompted,
@@ -214,7 +235,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                 vec![],
             ),
         },
-        (Stage::Asking { .. }, Event::NoReports) => closing(Mode::Waiting),
+        (Stage::Asking { .. }, Event::NoReports) => parting(),
         (
             Stage::Asking {
                 prompted,
@@ -232,19 +253,37 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                 };
                 (s, vec![Prompt])
             }
-            (false, false) => closing(Mode::Waiting),
+            (false, false) => parting(),
         },
         (
             Stage::Asking {
                 unchecked: true, ..
             },
             Event::EndNow,
-        ) => closing(Mode::Waiting),
+        ) => parting(),
         (Stage::Asking { .. }, Event::EndNow) => {
-            let (s, fx) = closing(Mode::Waiting);
-            (s, [vec![EndHolders], fx].concat())
+            let (s, fx) = parting();
+            (s, [vec![Overrule], fx].concat())
         }
-        (Stage::Asking { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
+        (Stage::Asking { .. } | Stage::Parting { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
+
+        (Stage::Parting { .. }, Event::Start { critical: false } | Event::Deadline) => {
+            (Stage::Parting { prompted: true }, vec![Prompt])
+        }
+        (Stage::Parting { .. }, Event::Report { held: true, .. }) => {
+            (Stage::Parting { prompted: true }, vec![AskWindows, Prompt])
+        }
+        (Stage::Parting { .. }, Event::Report { held: false, .. } | Event::NoReports) => {
+            stay(vec![AskWindows])
+        }
+        (Stage::Parting { .. }, Event::Tick { done: true }) => closing(Mode::Waiting),
+        (Stage::Parting { prompted }, Event::Tick { done: false }) => {
+            stay(prompted.then_some(Prompt).into_iter().collect())
+        }
+        (Stage::Parting { .. }, Event::EndNow) => {
+            let (s, fx) = closing(Mode::Waiting);
+            (s, [vec![Overrule, EndListed], fx].concat())
+        }
 
         (
             Stage::Closing {
@@ -375,6 +414,8 @@ mod tests {
                 let set = flags.iter().filter(|(on, _)| *on).map(|(_, f)| *f);
                 std::iter::once("A").chain(set).collect()
             }
+            Stage::Parting { prompted: false } => "Pw".into(),
+            Stage::Parting { prompted: true } => "Pp".into(),
             Stage::Closing { mode, .. } => match mode {
                 Mode::Waiting => "Cw",
                 Mode::Prompted => "Cp",
@@ -391,7 +432,8 @@ mod tests {
         out.extend(fx.iter().map(|f| match f {
             Effect::Arm(d) => format!("arm{}", d.as_secs()),
             Effect::Prompt => "prompt".into(),
-            Effect::EndHolders => "endheld".into(),
+            Effect::Overrule => "overrule".into(),
+            Effect::Part => "part".into(),
             Effect::Close => "close".into(),
             Effect::AskWindows => "ask".into(),
             Effect::EndListed => "endlisted".into(),
@@ -417,11 +459,12 @@ mod tests {
             unchecked,
         };
         let closing = |mode| Stage::Closing { since, mode };
+        let to_parting = "Pw part arm5";
+        let end_now = "Pw overrule part arm5";
         let to_closing = "Cw close arm5";
-        let end_now = "Cw endheld close arm5";
         // Columns: Start, Start critical, Report held, Report clear, Report unchecked, NoReports,
         // Deadline, Tick done, Tick left, End Now, Cancel.
-        let table: [(Stage, [&str; 11]); 12] = [
+        let table: [(Stage, [&str; 11]); 14] = [
             (
                 Stage::Idle,
                 [
@@ -446,8 +489,8 @@ mod tests {
                     "Ap prompt",
                     "Ac",
                     "Au",
-                    to_closing,
-                    to_closing,
+                    to_parting,
+                    to_parting,
                     "A",
                     "A",
                     end_now,
@@ -460,10 +503,10 @@ mod tests {
                     "Ac",
                     "Cc close arm5",
                     "Ap prompt",
-                    to_closing,
+                    to_parting,
                     "Au",
-                    to_closing,
-                    to_closing,
+                    to_parting,
+                    to_parting,
                     "Ac",
                     "Ac",
                     end_now,
@@ -478,7 +521,7 @@ mod tests {
                     "Ap prompt",
                     "Apc",
                     "Apu prompt",
-                    to_closing,
+                    to_parting,
                     "Ap",
                     "Ap prompt",
                     "Ap prompt",
@@ -492,9 +535,9 @@ mod tests {
                     "Apc prompt",
                     "Ccp close arm5 prompt",
                     "Ap prompt",
-                    to_closing,
+                    to_parting,
                     "Apu prompt",
-                    to_closing,
+                    to_parting,
                     "Apc",
                     "Apc",
                     "Apc",
@@ -510,11 +553,11 @@ mod tests {
                     "Ap prompt",
                     "Ac",
                     "Au",
-                    to_closing,
+                    to_parting,
                     "Apu prompt",
                     "Au",
                     "Au",
-                    to_closing,
+                    to_parting,
                     "I stop",
                 ],
             ),
@@ -526,11 +569,43 @@ mod tests {
                     "Ap prompt",
                     "Apc",
                     "Apu prompt",
-                    to_closing,
+                    to_parting,
                     "Apu",
                     "Apu prompt",
                     "Apu prompt",
+                    to_parting,
+                    "I stop",
+                ],
+            ),
+            (
+                Stage::Parting { prompted: false },
+                [
+                    "Pp prompt",
+                    "Cc close arm5",
+                    "Pp ask prompt",
+                    "Pw ask",
+                    "Pw ask",
+                    "Pw ask",
+                    "Pp prompt",
                     to_closing,
+                    "Pw",
+                    "Cw overrule endlisted close arm5",
+                    "I stop",
+                ],
+            ),
+            (
+                Stage::Parting { prompted: true },
+                [
+                    "Pp prompt",
+                    "Ccp close arm5 prompt",
+                    "Pp ask prompt",
+                    "Pp ask",
+                    "Pp ask",
+                    "Pp ask",
+                    "Pp prompt",
+                    to_closing,
+                    "Pp prompt",
+                    "Cw overrule endlisted close arm5",
                     "I stop",
                 ],
             ),
@@ -610,6 +685,7 @@ mod tests {
 
     fn every_stage(since: Instant) -> Vec<Stage> {
         let mut out = vec![Stage::Idle, Stage::Ending];
+        out.extend([false, true].map(|prompted| Stage::Parting { prompted }));
         for bits in 0..8 {
             out.push(Stage::Asking {
                 prompted: bits & 1 != 0,
@@ -654,6 +730,29 @@ mod tests {
                 !fx.contains(&Effect::EndAll),
                 "{stage:?} ends every program"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_critical_battery_closes_before_the_other_programs_have_parted() {
+        let now = Instant::now();
+        for stage in every_stage(now) {
+            for event in EVENTS {
+                let (_, fx) = step(stage, event, now);
+                let agreed = matches!(
+                    (stage, event),
+                    (
+                        Stage::Parting { .. },
+                        Event::Tick { done: true } | Event::EndNow
+                    )
+                );
+                assert!(
+                    !fx.contains(&Effect::Close)
+                        || agreed
+                        || event == Event::Start { critical: true },
+                    "{stage:?} on {event:?} closes every program"
+                );
+            }
         }
     }
 
@@ -717,7 +816,7 @@ mod tests {
             (clear, "Apc"),
             (held, "Ap"),
             (clear, "Apc"),
-            (clear, "Cw"),
+            (clear, "Pw"),
         ] {
             s = step(s, event, now).0;
             assert_eq!(short(s), want, "after {event:?}");
@@ -773,6 +872,8 @@ mod tests {
                 },
                 true,
             ),
+            (Stage::Parting { prompted: false }, false),
+            (Stage::Parting { prompted: true }, true),
             (Stage::Ending, false),
         ] {
             assert_eq!(s.prompted(), want, "{s:?}");

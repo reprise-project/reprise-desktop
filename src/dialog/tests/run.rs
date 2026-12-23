@@ -1093,3 +1093,32 @@ fn a_button_beside_runs_open_list_stays_cold() {
     d.release(None);
     assert_eq!(hot(&mut d), Interaction::Hot, "with the list closed");
 }
+
+#[test]
+fn a_box_kept_clear_of_another_stays_centred_when_it_can_and_goes_beside_it_else() {
+    let area = Rect::new(0, 0, 1920, 1050);
+    let size = (400, 300);
+    let clear = |other: Rect| {
+        let (x, y) = clear_of(other, area, size);
+        (Rect::new(x, y, size.0, size.1), (x, y))
+    };
+    let away = Rect::new(20, 20, 300, 200);
+    assert_eq!(clear(away).1, (760, 375), "centred");
+    let centre = Rect::new(710, 425, 500, 200);
+    assert_eq!(clear(centre).1, (760, 637), "below");
+    for other in [
+        Rect::new(710, 700, 500, 200),
+        Rect::new(500, 100, 500, 900),
+        Rect::new(900, 0, 900, 1050),
+    ] {
+        let (b, at) = clear(other);
+        assert!(!b.intersects(other), "{at:?} over {other:?}");
+        assert_eq!(b.intersect(&area), b, "{at:?} off the desktop");
+    }
+    let all = clear(area).0;
+    assert_eq!(
+        all.intersect(&area),
+        all,
+        "with no room it stays on the desktop"
+    );
+}

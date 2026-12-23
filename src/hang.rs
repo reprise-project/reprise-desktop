@@ -1188,9 +1188,21 @@ impl State {
     /// client was held by since it connected: its check reads `/proc`, which the hung process can
     /// hold up. Never the compositor or Xwayland.
     pub fn end_process(&mut self, proc: Proc) {
+        self.end_process_after(proc, Duration::ZERO, |_| {});
+    }
+
+    /// [`State::end_process`], killing the process only `grace` later when it has not exited by
+    /// itself: a program that lost its windows may still write what it holds. `gone` runs once
+    /// that is over. False when nothing is left to wait for.
+    pub(crate) fn end_process_after(
+        &mut self,
+        proc: Proc,
+        grace: Duration,
+        gone: impl FnOnce(&mut State) + Send + 'static,
+    ) -> bool {
         let pid = proc.pid;
         if !self.may_end(pid) {
-            return;
+            return false;
         }
         let claims = self.pid_claims(proc);
         let fd = (self.windows.iter())
@@ -1199,9 +1211,13 @@ impl State {
         self.drop_clients_of(proc);
         let Some(fd) = fd else {
             log::warn!("pid {pid}: no pidfd; disconnected its windows, no signal");
-            return;
+            return false;
         };
         self.spawn_job(move || {
+            let until = Instant::now() + grace;
+            while !exited(&fd) && Instant::now() < until {
+                std::thread::sleep(GRACE_POLL);
+            }
             match end_now(pid, &fd, claims) {
                 Ended::Killed => {}
                 Ended::Forwards => {
@@ -1210,8 +1226,8 @@ impl State {
                 Ended::Gone => log::info!("pid {pid} ended before End Now signalled it"),
                 Ended::Failed(e) => log::warn!("kill {pid}: {e}"),
             }
-            Box::new(|_: &mut State| {})
-        });
+            Box::new(gone)
+        })
     }
 
     /// The process window `w`'s client connected as, also once it exited while another, a
@@ -1241,7 +1257,7 @@ impl State {
 
     /// A copy of the pidfd `w`'s client process was held by since it connected (an X11 window's
     /// since it was tied to its surface), while that process runs.
-    fn client_pidfd(&self, w: WindowId) -> Option<OwnedFd> {
+    pub(crate) fn client_pidfd(&self, w: WindowId) -> Option<OwnedFd> {
         let win = self.win(w)?;
         let fd = match &win.kind {
             Kind::Xdg(t) => {
@@ -1328,6 +1344,8 @@ fn end_now(pid: i32, fd: &OwnedFd, claims: Vec<Option<i32>>) -> Ended {
         Err(e) => Ended::Failed(e),
     }
 }
+
+const GRACE_POLL: Duration = Duration::from_millis(20);
 
 /// Whether the process a pidfd holds has exited: the pidfd reads ready then, or the poll fails.
 pub(crate) fn exited(fd: impl std::os::fd::AsFd) -> bool {
@@ -2464,6 +2482,26 @@ mod tests {
             left,
             own,
             _clients: [a, b],
+        }
+    }
+
+    #[test]
+    fn a_program_given_time_ends_by_itself_and_one_that_does_not_is_killed() {
+        use std::os::unix::process::ExitStatusExt;
+        for (lasts, grace, signal) in [("0.1", 10_000, None), ("60", 100, Some(libc::SIGKILL))] {
+            let mut h = crate::harness::Harness::new();
+            h.output("o", 800, 600);
+            let mut child = std::process::Command::new("sleep")
+                .arg(lasts)
+                .spawn()
+                .unwrap();
+            let pid = child.id() as i32;
+            let mut c = h.connect_held(pid, process_pidfd(pid).unwrap());
+            h.map_toplevel(&mut c, "app", 200, 100);
+            let proc = h.state.running_proc(pid).unwrap();
+            let grace = Duration::from_millis(grace);
+            assert!(h.state.end_process_after(proc, grace, |_| {}));
+            assert_eq!(child.wait().unwrap().signal(), signal, "sleep {lasts}");
         }
     }
 
