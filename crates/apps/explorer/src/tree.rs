@@ -2,6 +2,7 @@ use crate::fileops::PasteTo;
 use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::menus;
 use crate::place::Place;
+use crate::sortphotos::Photos;
 use crate::window::Popup;
 use crate::{Explorer, Follow, LIST_WAIT, TREE_WAIT};
 use repriseapp::iconjobs::IconWaits;
@@ -551,8 +552,10 @@ impl Explorer {
             return (menu, waits);
         }
         let send_to = self.build_node_send_to(&mut waits, ctx);
+        let pictures = |place| crate::pane::is_pictures(&self.roots, place);
         let state = menus::MenuState {
             selection: 1,
+            sort_photos: place.as_ref().is_some_and(pictures),
             can_paste: repriseapp::clipboard_has_files(),
             can_paste_image: repriseapp::clipboard_has_image(),
             pinned,
@@ -609,6 +612,8 @@ impl Explorer {
             Verb::OpenInNewTab => self.open_in_new_tab(Place::Folder(dir), ctx),
             Verb::OpenInNewWindow => self.followed(Place::Folder(dir), Follow::NewWindow, ctx),
             Verb::DiskUsage => crate::commands::disk_usage(dir),
+            Verb::OpenTerminal => self.open_terminal(&dir),
+            Verb::SortPhotos => self.begin_sort_photos(Some(Photos::In(dir)), ctx),
             Verb::Compress => self.zip_paths(vec![dir], ctx),
             Verb::Paste => {
                 self.menu_paste = Some(PasteTo::Folder(dir));

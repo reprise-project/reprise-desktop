@@ -205,6 +205,8 @@ menu-background-properties = P&roperties
 menu-tree-collapse = Co&llapse
 menu-tree-expand = E&xpand
 menu-tree-open = &Open
+# Its key is not the file list's: every letter of Collapse is taken but the L.
+menu-tree-open-in-terminal = Open &in Terminal
 menu-tree-sharing-and-security = Sharing and Security...
 menu-tree-send-to = Se&nd To
 menu-tree-cut = Cu&t

@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 pub struct SortPhotos {
     pub form: Form,
     /// The folder the photos are in and move into folders of.
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     photos: Vec<Photo>,
     beside: Beside,
     /// Ends the reads once the dialog goes.
