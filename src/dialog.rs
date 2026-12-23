@@ -394,6 +394,14 @@ pub enum Pin {
     Entry(std::path::PathBuf),
 }
 
+/// Documents to open in an AppImage, which go into the recent files with `recent` once it runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InImage {
+    pub image: std::path::PathBuf,
+    pub docs: Vec<std::path::PathBuf>,
+    pub recent: bool,
+}
+
 /// What the view does after a key or click.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -443,11 +451,10 @@ pub enum Outcome {
         recent: bool,
         how: reprisefs::program::Confirm,
     },
-    /// Run on an AppImage that opens `docs`, while `how` holds, or Allow and Run while it is the
+    /// Run on an AppImage that opens documents, while `how` holds, or Allow and Run while it is the
     /// file `allow`.
     OpenIn {
-        image: std::path::PathBuf,
-        docs: Vec<std::path::PathBuf>,
+        open: InImage,
         allow: Option<reprisefs::program::Shown>,
         how: reprisefs::program::Confirm,
     },

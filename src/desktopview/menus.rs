@@ -671,7 +671,8 @@ impl State {
     /// desktop-file id and name.
     pub(crate) fn open_with_apps_for(&mut self, path: &Path) -> Vec<(apps::DesktopId, String)> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let Some(mime) = self.with_mime(|db| db.mime_of_name(&name)) else {
+        let known = self.with_mime(|db| db.mime_of_name(&name));
+        let Some(mime) = known.or_else(|| apps::ending_type(path)) else {
             return Vec::new();
         };
         let lists = self.mime_lists.get();

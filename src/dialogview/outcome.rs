@@ -104,16 +104,11 @@ impl State {
                 let with = with.and_then(|id| self.app_index.iter().find(|a| a.id == id).cloned());
                 self.open_document(&path, with, how, recent);
             }
-            Outcome::OpenIn {
-                image,
-                docs,
-                allow,
-                how,
-            } => {
+            Outcome::OpenIn { open, allow, how } => {
                 self.close_dialog();
                 match allow {
-                    Some(shown) => self.allow_and_open_in(image, docs, shown),
-                    None => self.open_in_image(image, docs, how),
+                    Some(shown) => self.allow_and_open_in(open, shown),
+                    None => self.open_in_image(open, how),
                 }
             }
             Outcome::AllowRun { path, open, shown } => {

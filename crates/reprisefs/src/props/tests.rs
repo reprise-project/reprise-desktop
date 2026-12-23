@@ -1014,7 +1014,7 @@ fn glance_in_types_the_file_from_the_given_tables() {
 }
 
 #[test]
-fn a_type_no_program_opens_keeps_its_opens_with_line_and_an_unknown_type_has_none() {
+fn a_kind_no_program_opens_keeps_its_opens_with_line_and_a_name_that_tells_none_has_none() {
     let dir = tempfile::tempdir().unwrap();
     let db = apps::MimeDb::parse(["50:application/x-reprise-test:*.rtest\n"]);
     let file = |name: &str| {
@@ -1026,10 +1026,11 @@ fn a_type_no_program_opens_keeps_its_opens_with_line_and_an_unknown_type_has_non
     assert_eq!(typed.opens_with.as_deref(), Some("No program chosen"));
     assert_eq!(typed.opens_with_icon, None);
     assert_eq!(
-        file("blob.zzq").opens_with,
-        None,
-        "no type to pick a program for"
+        file("blob.zzq").opens_with.as_deref(),
+        Some("No program chosen"),
+        "a choice is kept by the ending"
     );
+    assert_eq!(file("blob").opens_with, None, "no kind to keep one for");
 }
 
 #[test]

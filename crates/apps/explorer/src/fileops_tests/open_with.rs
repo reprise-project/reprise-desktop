@@ -1032,7 +1032,8 @@ fn a_player_that_takes_many_files_gets_the_songs_themselves_though_it_takes_play
     player.exec_line = "/bin/sh --enqueue %U".into();
     let plan = apps::launch_plan(&player, &repriseconf::current().terminal).expect("a plan");
     let songs = [PathBuf::from("/m/01 a.mp3"), PathBuf::from("/m/02 b.mp3")];
-    let argvs = crate::fileops::play_argvs(&player, &plan, &songs, || panic!("no playlist"));
+    let argvs = crate::fileops::play_argvs(&player, &plan, &songs, || panic!("no playlist"))
+        .expect("not refused");
     let [argv] = &argvs[..] else {
         panic!("one start: {argvs:?}");
     };
@@ -1056,7 +1057,8 @@ fn rhythmbox_by_its_id_or_its_program_gets_the_songs_last_first() {
     let mut by_snap = player.clone();
     by_snap.exec_line = "env BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/rhythmbox_rhythmbox.desktop /snap/bin/rhythmbox %U".into();
     for rhythmbox in [by_id, by_program, by_snap] {
-        let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs, || panic!("no list"));
+        let argvs = crate::fileops::play_argvs(&rhythmbox, &plan, &songs, || panic!("no list"))
+            .expect("not refused");
         assert_eq!(
             args(&argvs[0]),
             ["file:///m/02%20b.mp3", "file:///m/01%20a.mp3"],
@@ -1841,7 +1843,8 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
     let default = ex.defaults(&ctx).default_app("text/plain", &ex.app_index);
     assert_eq!(default, Some(0), "the hidden program is the default");
     let file = home.path().join("a.txt");
-    ex.open_chooser(file.clone(), Some("text/plain".into()), None, &mut ctx);
+    let plain = || Some("text/plain".to_string());
+    ex.open_chooser(file.clone(), plain(), plain(), None, &mut ctx);
     let Some(Dialog::ChooseProgram(c)) = ex.take_up() else {
         panic!("expected the chooser");
     };
@@ -1854,7 +1857,7 @@ fn ok_on_the_twin_of_a_hidden_default_runs_the_default_or_the_twin_once_it_is_go
     assert_eq!(ex.jobs_pending, jobs, "no default is written");
     assert_eq!(std::fs::read_to_string(&list).ok().as_deref(), Some(text));
 
-    ex.open_chooser(file, Some("text/plain".into()), None, &mut ctx);
+    ex.open_chooser(file, plain(), plain(), None, &mut ctx);
     let Some(Dialog::ChooseProgram(c)) = ex.take_up() else {
         panic!("expected the chooser");
     };

@@ -21,6 +21,9 @@ pub struct Input {
     /// The target is a URI other than `file:`: the chooser's heading calls it a link.
     #[serde(default)]
     pub link: bool,
+    /// The host a link names ([`uri_host`]), else empty.
+    #[serde(default)]
+    pub host: String,
     pub content_type: Option<String>,
     /// Desktop-file ids, without `.desktop` or with it, as the caller sent them.
     pub choices: Vec<String>,
@@ -160,13 +163,17 @@ impl Input {
         let link = (uri.as_deref().and_then(|u| u.split_once(':')))
             .is_some_and(|(scheme, _)| is_scheme(scheme) && !scheme.eq_ignore_ascii_case("file"));
         let file = match uri.as_deref() {
-            Some(uri) if link => reprisekit::text::shown_exact(uri),
+            Some(uri) if link => middle_cut(&reprisekit::text::shown_exact(uri)),
             uri => (string("filename"))
                 .or_else(|| uri.map(uri_name))
                 .unwrap_or_default(),
         };
+        let host = (uri.as_deref().filter(|_| link))
+            .and_then(uri_host)
+            .map_or_else(String::new, |h| reprisekit::text::shown_exact(&h));
         Input {
             parent,
+            host,
             modal: !matches!(options.get("modal"), Some(Variant::Bool(false))),
             file,
             link,
@@ -240,6 +247,44 @@ fn is_scheme(s: &str) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// The most characters a link shows; a longer one loses its middle.
+const LINK_CHARS: usize = 240;
+/// Of those, how many of its end.
+const LINK_END: usize = 80;
+
+fn middle_cut(link: &str) -> String {
+    let n = link.chars().count();
+    if n <= LINK_CHARS {
+        return link.into();
+    }
+    let start: String = link.chars().take(LINK_CHARS - LINK_END - 3).collect();
+    let end: String = link.chars().skip(n - LINK_END).collect();
+    format!("{start}...{end}")
+}
+
+/// The host the link `uri` leads to, as a browser reads it: past a user name and its `@`, before a
+/// port, with `\` for `/` and any number of slashes where the scheme is a web address's, tabs and
+/// line breaks dropped. None for a link that names none, as `mailto:`.
+fn uri_host(uri: &str) -> Option<String> {
+    let uri = uri.replace(['\t', '\n', '\r'], "");
+    let (scheme, rest) = uri.trim().split_once(':')?;
+    let web = ["http", "https", "ws", "wss", "ftp"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s));
+    let (rest, ends): (_, &[char]) = match web {
+        true => (rest.trim_start_matches(['/', '\\']), &['/', '\\', '?', '#']),
+        false => (rest.strip_prefix("//")?, &['/', '?', '#']),
+    };
+    let authority = rest.split(ends).next()?;
+    let host = authority.rsplit('@').next()?;
+    let port = host.rfind(':').filter(|&i| {
+        let digits = host[i + 1..].bytes().all(|b| b.is_ascii_digit());
+        digits && !host[i..].contains(']')
+    });
+    let host = &host[..port.unwrap_or(host.len())];
+    (!host.is_empty()).then(|| host.to_string())
 }
 
 /// The file line for a URI: its path's last segment, unescaped, without
@@ -364,6 +409,40 @@ mod tests {
     }
 
     #[test]
+    fn the_host_of_a_link_is_the_one_a_browser_goes_to() {
+        let host = |uri: &str| uri_host(uri).unwrap_or_default();
+        for (uri, shown) in [
+            ("https://example.org/a?b=@c.example", "example.org"),
+            (
+                "https://bank.example:pass@evil.example:8443/",
+                "evil.example",
+            ),
+            ("https://evil.example\\@bank.example/", "evil.example"),
+            ("https:evil.example/x", "evil.example"),
+            ("https:///evil.example", "evil.example"),
+            ("ht\ntps://evil\t.example", "evil.example"),
+            ("http://[::1]:80/", "[::1]"),
+            ("http://[::1]/", "[::1]"),
+            ("snap://openscad?channel=edge", "openscad"),
+            ("mailto:someone@example.org", ""),
+        ] {
+            assert_eq!(host(uri), shown, "{uri}");
+        }
+    }
+
+    #[test]
+    fn a_long_link_loses_its_middle_and_still_names_its_host() {
+        let uri = format!("https://bank.example:{}@evil.example/end", "a".repeat(4000));
+        let mut o: HashMap<String, Variant<'_>> = HashMap::new();
+        o.insert("uri".into(), Variant::from(uri.as_str()));
+        let input = Input::from_call(None, vec![], &o);
+        assert_eq!(input.host, "evil.example");
+        assert_eq!(input.file.chars().count(), LINK_CHARS);
+        assert!(input.file.starts_with("https://bank.example:"));
+        assert!(input.file.ends_with("@evil.example/end"));
+    }
+
+    #[test]
     fn a_uri_with_another_scheme_is_a_link() {
         for (uri, link) in [
             ("https://example.com/", true),
@@ -405,6 +484,7 @@ mod tests {
             modal: true,
             file: "a b.txt".into(),
             link: true,
+            host: "example.org".into(),
             content_type: Some("text/plain".into()),
             choices: vec!["x.desktop".into()],
             last_choice: None,

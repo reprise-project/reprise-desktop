@@ -242,9 +242,32 @@ fn entry_stem(file: &Path) -> String {
     format!("{ID_PREFIX}{path:x}")
 }
 
-/// The AppImage whose Start menu entry [`add`] wrote as `entry`, which opens it still. Reads no
-/// file.
+/// Whether the file at `path` is an AppImage, by its ending or its first bytes.
+pub fn is_image(path: &Path) -> bool {
+    let magic = || {
+        let mut head = [0; 11];
+        let mut file = std::fs::File::open(path)?;
+        file.read_exact(&mut head)?;
+        io::Result::Ok(head.starts_with(b"\x7fELF") && head[8..10] == *b"AI")
+    };
+    has_ending(path) || path.is_file() && magic().unwrap_or(false)
+}
+
+fn has_ending(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("appimage"))
+}
+
+/// The AppImage that `entry` opens: its Start menu entry [`add`] wrote, or the one kept for a pick in
+/// Browse ([`apps::program_entry`]). Reads no file.
 pub fn of_entry(entry: &apps::AppEntry) -> Option<PathBuf> {
+    if entry.is_browsed() {
+        return match apps::exec_argv(&entry.exec_line).as_slice() {
+            [open, file] if open == "xdg-open" => Some(file.into()),
+            [program] if has_ending(Path::new(program)) => Some(program.into()),
+            _ => None,
+        };
+    }
     if !entry.id.stem().starts_with(ID_PREFIX) {
         return None;
     }

@@ -11,7 +11,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use crate::{
     compositor::State,
     desktop::{self, IconId, Target},
-    dialog::Dialog,
+    dialog::{Dialog, InImage},
     dragview::DropTarget,
     fsjobs::Action,
 };
@@ -375,11 +375,12 @@ impl State {
                         Confirm::Answered(_) => Confirm::Ask,
                         how => how,
                     };
-                    state.open_in_image(image, vec![path.clone()], how);
-                    if recent {
-                        state.record_recent(vec![path], with);
-                    }
-                    return;
+                    let open = InImage {
+                        image,
+                        docs: vec![path],
+                        recent,
+                    };
+                    return state.open_in_image(open, how);
                 }
                 let terminal = &state.config.terminal;
                 match reprisefs::props::open_document(&doc, mime.as_deref(), app, terminal) {
@@ -490,51 +491,56 @@ impl State {
         });
     }
 
-    /// Opens `docs` in the AppImage `image` ([`reprisefs::appimage::open_in`]), its question first
-    /// as `how` says.
-    pub(crate) fn open_in_image(&mut self, image: PathBuf, docs: Vec<PathBuf>, how: Confirm) {
-        self.start_in_image(image, docs, move |image, docs| {
+    /// Opens the documents of `open` in its AppImage ([`reprisefs::appimage::open_in`]), its
+    /// question first as `how` says.
+    pub(crate) fn open_in_image(&mut self, open: InImage, how: Confirm) {
+        self.start_in_image(open, move |image, docs| {
             reprisefs::appimage::open_in(image, docs, how)
         })
     }
 
-    /// Allow and Run on `image` as it was `shown`, which then opens `docs`.
-    pub(crate) fn allow_and_open_in(&mut self, image: PathBuf, docs: Vec<PathBuf>, shown: Shown) {
-        self.start_in_image(image, docs, move |image, docs| {
+    /// [`State::open_in_image`] after Allow and Run on the AppImage as it was `shown`.
+    pub(crate) fn allow_and_open_in(&mut self, open: InImage, shown: Shown) {
+        self.start_in_image(open, move |image, docs| {
             reprisefs::appimage::allow_and_open_in(image, docs, shown)
         })
     }
 
     fn start_in_image(
         &mut self,
-        image: PathBuf,
-        docs: Vec<PathBuf>,
+        open: InImage,
         read: impl FnOnce(&Path, &[PathBuf]) -> std::io::Result<OpenIn> + Send + 'static,
     ) {
         let launch = crate::spawn::Launch {
-            tells: Some(self.start_name(None, std::slice::from_ref(&image.clone().into()))),
+            tells: Some(self.start_name(None, std::slice::from_ref(&open.image.clone().into()))),
             ..self.new_launch()
         };
         let env = self.env.clone();
         self.spawn_job(move || {
-            let started = read(&image, &docs).and_then(|how| match how {
+            let image = open.image.as_path();
+            let started = read(image, &open.docs).and_then(|how| match how {
                 OpenIn::Ask(q) => Ok(Some(q)),
                 OpenIn::Run(argv, how) => {
                     let name = image.file_name().unwrap_or_default().to_string_lossy();
                     let app = apps::AppId::new(&name);
-                    how.holds(&image)?;
+                    how.holds(image)?;
                     let dir = image.parent();
                     crate::spawn::try_spawn_held(&argv, app.as_ref(), dir, &env, Some(&launch))?;
                     Ok(None)
                 }
             });
+            let gone = started.is_err() && reprisefs::appimage::gone_from_its_entry(image);
             Box::new(move |state: &mut State| match started {
-                Ok(None) => {}
-                Ok(Some(q)) => state.open_dialog(Dialog::ask_open_in(image, docs, &q)),
-                Err(_) if reprisefs::appimage::gone_from_its_entry(&image) => {
-                    state.open_dialog(Dialog::ask_remove_from_start(image))
+                Ok(None) if open.recent => {
+                    let app = (state.app_index.iter())
+                        .find(|a| reprisefs::appimage::of_entry(a).as_ref() == Some(&open.image))
+                        .cloned();
+                    state.record_recent(open.docs, app);
                 }
-                Err(e) => state.run_failed(&image, &e),
+                Ok(None) => {}
+                Ok(Some(q)) => state.open_dialog(Dialog::ask_open_in(open, &q)),
+                Err(_) if gone => state.open_dialog(Dialog::ask_remove_from_start(open.image)),
+                Err(e) => state.run_failed(&open.image, &e),
             }) as crate::fsjobs::OnLoop
         });
     }
@@ -814,8 +820,12 @@ impl State {
         };
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let how = Confirm::on_open(self.config.confirm_scripts);
-            self.open_in_image(image, paths.clone(), how);
-            return self.record_recent(paths, Some(app));
+            let open = InImage {
+                image,
+                docs: paths,
+                recent: true,
+            };
+            return self.open_in_image(open, how);
         }
         for path in &paths {
             match apps::open_argv(&app, &self.config.terminal, path) {
@@ -836,6 +846,7 @@ impl State {
             return self.print_files(&paths);
         }
         let mut text_editor = None;
+        let mut in_image: Option<InImage> = None;
         for path in paths {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let mime = self.with_mime(|db| db.mime_of_name(&name));
@@ -854,10 +865,23 @@ impl State {
                 self.choose_program(&path);
                 continue;
             };
+            if let Some(image) = reprisefs::appimage::of_entry(editor) {
+                let open = in_image.get_or_insert_with(|| InImage {
+                    image,
+                    docs: Vec::new(),
+                    recent: false,
+                });
+                open.docs.push(path);
+                continue;
+            }
             match reprisefs::props::open_file(&path, editor, &self.config.terminal) {
                 Ok(open) => self.spawn_opening_activated(&open),
                 Err(refused) => return self.exec_refused(&refused),
             }
+        }
+        if let Some(open) = in_image {
+            let how = Confirm::on_open(self.config.confirm_scripts);
+            self.open_in_image(open, how);
         }
     }
 

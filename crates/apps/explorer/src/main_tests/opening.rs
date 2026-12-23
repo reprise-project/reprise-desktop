@@ -888,13 +888,17 @@ fn opening_a_file_no_program_takes_asks_open_with() {
 }
 
 #[test]
-fn always_use_goes_by_the_ending_and_is_greyed_for_a_name_that_tells_nothing() {
+fn always_use_goes_by_the_name_and_is_greyed_for_one_that_tells_nothing() {
     use reprisekit::controls::openwith::Target;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let bytes = [0u8, 0xff, 7, 0x80];
-    for (name, mime) in [
-        ("data.QQZ", Some("application/x-extension-qqz")),
-        ("data", None),
+    for (name, bytes, mime) in [
+        (
+            "data.QQZ",
+            &b"\0\xff\x07"[..],
+            Some("application/x-extension-qqz"),
+        ),
+        ("data", b"\0\xff\x07", None),
+        ("LICENSE", b"All rights", None),
     ] {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).expect("write");
@@ -908,54 +912,85 @@ fn always_use_goes_by_the_ending_and_is_greyed_for_a_name_that_tells_nothing() {
         assert_eq!(c.mime.as_deref(), mime, "{name}");
         assert_eq!(c.ow.always.enabled, mime.is_some(), "{name}");
         assert_eq!(c.ow.target == Target::Untyped, mime.is_none(), "{name}");
+        let picked = c.ow.chosen().map(|p| p.name.as_str());
+        let text = (name == "LICENSE").then_some("Opener");
+        assert_eq!(picked, text, "{name}: its contents still pick the program");
     }
 }
 
-/// An AppImage of the Start menu picked in Open With asks its own question, naming the AppImage,
-/// and Run hands it the file.
-#[test]
-fn open_with_an_appimage_asks_and_then_opens_the_file_in_it() {
+/// An AppImage in the folder, and what opens plain text and `.scad` files in it.
+fn appimage_in(dir: &std::path::Path) -> (PathBuf, reprisefs::apps::AppEntry) {
     use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().expect("a temp dir");
-    let (image, doc) = (
-        dir.path().join("cad.AppImage"),
-        dir.path().join("clip.scad"),
-    );
+    let image = dir.join("cad.AppImage");
     std::fs::write(&image, b"\x7fELF").expect("write");
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    std::fs::write(&doc, "cube(1);").expect("write");
     let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
     let id = entry.file_name().unwrap().to_string_lossy();
-    let id: reprisefs::apps::DesktopId = id.parse().expect("an id");
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {}\n",
+        "[Desktop Entry]\nType=Application\nName=CAD\nMimeType=text/plain;\nExec=xdg-open {}\n",
         image.display()
     );
-    let mut ctx = test_ctx();
-    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.app_index = vec![reprisefs::apps::parse_desktop(&text, &id).expect("an entry")].into();
-    ex.choose_program_for(&doc, None, &mut ctx);
-    let Some(crate::dialogs::Dialog::ChooseProgram(c)) = ex.take_up() else {
-        panic!("Open With is up");
-    };
-    let reply = ex.choose_program_ok(*c, id.to_string(), false, &mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing starts unasked: {reply:?}");
+    let app = reprisefs::apps::parse_desktop(&text, &id.parse().expect("an id"));
+    (image, app.expect("an entry"))
+}
+
+/// The AppImage's question is up over `docs`; Run hands them to it.
+fn asks_then_opens(ex: &mut Explorer, image: &std::path::Path, docs: &[&PathBuf], ctx: &mut Ctx) {
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the AppImage's question is up");
     };
     assert!(c.text.contains("cad.AppImage"), "{}", c.text);
+    assert_eq!(c.paths[0], image);
+    assert_eq!(c.paths[1..].iter().collect::<Vec<_>>(), docs);
     let question = c.script.clone().expect("a run question").1;
-    ex.dismiss_up(&mut ctx);
-    ex.open_in_image(
-        image.clone(),
-        vec![doc.clone()],
-        question.answered(),
-        &mut ctx,
-    );
-    let Some(Launch::Run(_, argv, ..)) = ex.launches.back() else {
+    let docs = c.paths[1..].to_vec();
+    ex.dismiss_up(ctx);
+    assert!(ex.launches.is_empty(), "Cancel starts nothing");
+    ex.open_in_image(image.into(), docs.clone(), question.answered(), ctx);
+    let Some(Launch::Run(_, argv, ..)) = ex.launches.pop_back() else {
         panic!("the AppImage starts");
     };
-    assert_eq!(*argv, [image.into_os_string(), doc.into_os_string()]);
+    assert_eq!(argv[0], image);
+    assert_eq!(argv[1..], docs);
+}
+
+/// An AppImage asks its own question wherever a file opens in it: as the default program, for Edit,
+/// picked in Open With, and found with Browse.
+#[test]
+fn a_file_opens_in_an_appimage_once_its_question_is_answered() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let note = dir.path().join("a-note.txt");
+    std::fs::write(&note, "cube(1);").expect("write");
+    let (image, app) = appimage_in(dir.path());
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![app.clone()].into();
+    let at = ex.index_of(&note).expect("listed");
+    ex.sv.selection.set_only(Some(at));
+    let recent = || {
+        let xbel = reprisefs::recent::xbel_path().expect("a data home");
+        std::fs::read_to_string(xbel).is_ok_and(|t| t.contains("a-note.txt"))
+    };
+
+    let reply = ex.open_selected(&mut ctx);
+    assert!(reply.spawn.is_empty(), "{reply:?}");
+    assert!(!recent(), "not before the answer");
+    asks_then_opens(&mut ex, &image, &[&note], &mut ctx);
+    assert!(recent(), "in the recent files once it runs");
+
+    let reply = ex.edit_selected(&mut ctx);
+    assert!(reply.spawn.is_empty(), "{reply:?}");
+    asks_then_opens(&mut ex, &image, &[&note], &mut ctx);
+
+    for id in [app.id.to_string(), image.display().to_string()] {
+        ex.choose_program_for(&note, None, &mut ctx);
+        let Some(crate::dialogs::Dialog::ChooseProgram(c)) = ex.take_up() else {
+            panic!("Open With is up");
+        };
+        let reply = ex.choose_program_ok(*c, id, false, &mut ctx);
+        assert!(reply.spawn.is_empty(), "{reply:?}");
+        asks_then_opens(&mut ex, &image, &[&note], &mut ctx);
+    }
 }
 
 /// Opening a program file reads it and runs it on a listing thread: on a dead mount the window

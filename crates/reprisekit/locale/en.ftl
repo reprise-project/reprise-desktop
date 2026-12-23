@@ -1436,6 +1436,8 @@ osd-caps-lock = Caps Lock
 osd-num-lock = Num Lock
 osd-lock-on = { $name } On
 osd-lock-off = { $name } Off
+# Under a link, before the host it leads to, as in "Opens: example.org".
+openwith-host = Opens:
 openwith-file-line = { $target ->
         [link] { $prompt } Link: { $file }
        *[file] { $prompt } File: { $file }

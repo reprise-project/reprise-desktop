@@ -2577,43 +2577,113 @@ fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
-#[test]
-fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
-    use crate::dialog::Outcome;
+/// An executable AppImage in the scratch folder and its Start menu entry, for plain text files.
+fn appimage_for_text(name: &str) -> (PathBuf, apps::AppEntry) {
     use std::os::unix::fs::PermissionsExt;
-    crate::spawn::record();
-    let mut h = crate::harness::Harness::new();
-    h.output("TEST-1", 1024, 768);
-    let (image, doc) = (
-        crate::harness::scratch().join("cad.AppImage"),
-        crate::harness::scratch().join("clip.scad"),
-    );
+    let image = crate::harness::scratch().join(name);
     std::fs::write(&image, b"\x7fELF").unwrap();
     std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::write(&doc, "cube(1);").unwrap();
     let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {}\n",
+        "[Desktop Entry]\nType=Application\nName=CAD\nMimeType=text/plain;\nExec=xdg-open {}\n",
         image.display()
     );
     let id = entry.file_name().unwrap().to_str().unwrap();
-    let app = reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap();
+    let app = apps::parse_desktop(&text, &id.parse().unwrap()).unwrap();
+    (image, app)
+}
+
+/// The AppImage and documents the question on top is about.
+fn asked_to_open_in(h: &crate::harness::Harness) -> (PathBuf, Vec<PathBuf>) {
+    match &asked(h)[..] {
+        [
+            crate::dialog::Outcome::OpenIn {
+                open, allow: None, ..
+            },
+            crate::dialog::Outcome::Close,
+        ] => (open.image.clone(), open.docs.clone()),
+        other => panic!("the AppImage's question: {other:?}"),
+    }
+}
+
+#[test]
+fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
+    use reprisefs::program::Confirm;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    create(&mut h.state, "/d".into(), Default::default(), None);
+    let types = apps::MimeDb::parse(["50:text/plain:*.txt\n"]);
+    h.state.desktop.as_mut().unwrap().mime = types.into();
+    let (image, app) = appimage_for_text("cad.AppImage");
+    let docs = ["note.txt", "list.txt"].map(|n| crate::harness::scratch().join(n));
+    for doc in &docs {
+        std::fs::write(doc, "text").unwrap();
+    }
+    h.state.app_index = vec![app.clone()];
     h.state.config.confirm_scripts = true;
-    h.state.open_files_in(app, vec![doc.clone()]);
-    let answers = asked(&h);
-    let Outcome::OpenIn {
-        image: asked_of,
-        docs,
-        allow: None,
-        ..
-    } = &answers[0]
-    else {
-        panic!("the AppImage's question: {answers:?}");
-    };
-    assert_eq!((asked_of, &docs[..]), (&image, &[doc][..]));
-    assert_eq!(answers[1], Outcome::Close);
+
+    h.state.open_files_in(app, docs.to_vec());
+    assert_eq!(asked_to_open_in(&h), (image.clone(), docs.to_vec()));
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert!(d.text.contains("cad.AppImage"), "{}", d.text);
+
+    h.state.close_all_dialogs();
+    h.state.open_document(&docs[0], None, Confirm::Ask, false);
+    assert_eq!(
+        asked_to_open_in(&h),
+        (image.clone(), docs[..1].to_vec()),
+        "as the default program"
+    );
+
+    h.state.close_all_dialogs();
+    h.state.print_or_edit(docs.to_vec(), false);
+    assert_eq!(
+        asked_to_open_in(&h),
+        (image, docs.to_vec()),
+        "Edit asks once for all"
+    );
+    assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+}
+
+#[test]
+fn an_appimage_of_the_menu_takes_files_dropped_on_its_icon() {
+    use crate::dragview::{DragSource, DropTarget};
+    use reprisefs::ops::DropOp;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    create(&mut h.state, "/d".into(), Default::default(), None);
+    let (image, app) = appimage_for_text("drop.AppImage");
+    h.state.config.confirm_scripts = true;
+    h.state.desktop.as_mut().unwrap().entries = vec![
+        DesktopEntry {
+            target: Target::Run(image.clone(), reprisefs::program::Program::Binary),
+            path: image.clone(),
+            ..file("drop.AppImage")
+        },
+        file("a.txt"),
+    ];
+    h.state.relayout_desktop();
+    let c = h.state.desktop.as_ref().unwrap().cells[0];
+    let at = (f64::from(c.x + c.width / 2), f64::from(c.y + c.height / 2)).into();
+    let path = PathBuf::from("/d/a.txt");
+    let files = [DragSource::Icon {
+        id: desktop::IconId::File(path.clone()),
+        path: path.clone(),
+        name: "a.txt".into(),
+    }];
+    let launches = |h: &crate::harness::Harness| match h.state.drop_target_at(&files, at) {
+        Some(DropTarget::Launch { app, .. }) => Some(app.name.clone()),
+        _ => None,
+    };
+    h.state.app_index = Vec::new();
+    assert_eq!(launches(&h), None, "one not in the Start menu");
+    h.state.app_index = vec![app];
+    assert_eq!(launches(&h).as_deref(), Some("CAD"));
+    let target = h.state.drop_target_at(&files, at).unwrap();
+    h.state.perform_all(&files, &target, DropOp::Copy);
+    assert_eq!(asked_to_open_in(&h), (image, vec![path]));
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
