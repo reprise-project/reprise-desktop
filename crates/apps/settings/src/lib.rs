@@ -541,9 +541,13 @@ struct SettingsApp {
     /// The permission list is read the first time the Privacy page shows, and again after a
     /// failed Forget; `reading_permissions` holds the read under way.
     permissions_due: bool,
+    /// Set by the threads that follow the permission store and the location answers, which the
+    /// list's first read starts.
+    permissions_touched: Arc<AtomicBool>,
+    permissions_followed: bool,
     reading_permissions: Option<Receiver<PermissionList>>,
     /// The Forget under way: the answer it drops and the job's reply.
-    forgetting: Option<(PermissionAnswer, Receiver<Result<bool, String>>)>,
+    forgetting: Option<permissions::Forgetting>,
 
     /// The Flatpak installations the Clipboard Access list reads, the first time the Privacy page
     /// shows; `clip_reading` holds the read under way.
@@ -1132,6 +1136,8 @@ impl SettingsApp {
             permission_icons_due: false,
             location_file: repriseconf::location::path(),
             permissions_due: true,
+            permissions_touched: Arc::default(),
+            permissions_followed: false,
             reading_permissions: None,
             forgetting: None,
             flatpak_installs: if cfg!(test) {

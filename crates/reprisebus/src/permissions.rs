@@ -84,6 +84,27 @@ pub async fn entries(conn: &zbus::Connection, table: &str) -> zbus::Result<Vec<E
     Ok(out)
 }
 
+/// Call `changed` once the store is followed and then at each change in it, for as long as the
+/// session bus lasts. Blocking.
+pub fn follow(mut changed: impl FnMut()) -> zbus::Result<()> {
+    use futures_util::StreamExt;
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(INTERFACE)
+        .path(PATH)
+        .member("Changed")
+        .build()?;
+    let conn = crate::session()?;
+    crate::wait(async {
+        let mut signals = crate::required_signals(&conn, NAME, vec![rule.into()]).await?;
+        changed();
+        while signals.next().await.is_some() {
+            changed();
+        }
+        Ok(())
+    })
+}
+
 /// Drop `app`'s answer under `table` and `id`, if the store still has it: the portal asks it again
 /// next time.
 pub fn forget(table: &str, id: &str, app: &str) -> zbus::Result<()> {

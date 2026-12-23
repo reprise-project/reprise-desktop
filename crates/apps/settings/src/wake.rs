@@ -60,6 +60,7 @@ impl SettingsApp {
             changed = true;
         }
         changed |= self.take_late_reads();
+        self.permissions_due |= self.permissions_touched.swap(false, Ordering::AcqRel);
         if self.slides_touched.load(Ordering::Acquire) {
             self.want_preview();
         }

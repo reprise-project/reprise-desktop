@@ -1,7 +1,7 @@
 //! Routing events: the sheet's controls, its keys and each dialog window.
 
 use crate::backuphost::Then;
-use crate::registry::Page;
+use crate::registry::{self, Page};
 use crate::{
     ADD_ITEM_WIN, ADD_WIN, CHOOSER_WIN, COLOR_WIN, FONT_WIN, LAYOUT_WIN, PROMPTS_WIN, RENAME_WIN,
     RULE_WIN, SAVER_WIN, SHORTCUT_WIN, SettingsApp, additem, appearancepage, backgroundpage,
@@ -570,6 +570,12 @@ impl SettingsApp {
                     .sheet
                     .history_step(if button == BTN_SIDE { -1 } else { 1 });
                 self.sheet_event(ev)
+            }
+            Event::Key(k)
+                if k.sym == keysym::F5 && registry::open(&self.sheet) == Page::Privacy =>
+            {
+                self.permissions_due = true;
+                Reply::none()
             }
             Event::Key(k) => {
                 let field = self.sheet.focused_edit();

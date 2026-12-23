@@ -317,9 +317,18 @@ fn read_permissions(file: &std::path::Path) -> PermissionList {
     list
 }
 
+/// A Forget under way.
+pub(crate) struct Forgetting {
+    answer: PermissionAnswer,
+    /// The row's name of the program: the row may go before the job is done.
+    name: String,
+    done: Receiver<Result<bool, String>>,
+}
+
 impl SettingsApp {
-    /// Read the permission list off the loop the first time the Privacy page shows: the
-    /// permission store can take seconds to answer. The list says it is loading until then.
+    /// Read the permission list off the loop when the Privacy page first shows, and again once
+    /// `permissions_due`: the permission store can take seconds to answer. The list says it is
+    /// loading before the first answer, and keeps its rows until a later one.
     pub(crate) fn ensure_permissions(&mut self) {
         if !self.permissions_due
             || self.reading_permissions.is_some()
@@ -328,41 +337,77 @@ impl SettingsApp {
             return;
         }
         self.permissions_due = false;
+        let first = !std::mem::replace(&mut self.permissions_followed, true);
+        if first {
+            self.follow_permissions();
+            pages::show_permissions_loading(&mut self.permissions);
+        }
         let file = self.location_file.clone();
         self.reading_permissions = Some(self.spawn(move || read_permissions(&file)));
-        pages::show_permissions_loading(&mut self.permissions);
         self.sync_forget();
     }
 
+    fn follow_permissions(&self) {
+        let Some(waker) = self.waker.clone() else {
+            return;
+        };
+        let (touched, w) = (self.permissions_touched.clone(), waker.clone());
+        let name = "reprise-settings-location";
+        crate::configwatch::spawn(name, &self.location_file, touched, move || w.wake());
+        let touched = self.permissions_touched.clone();
+        std::thread::spawn(move || {
+            let changed = || {
+                touched.store(true, std::sync::atomic::Ordering::Release);
+                waker.wake();
+            };
+            if let Err(e) = reprisebus::permissions::follow(changed) {
+                log::warn!("the permission store is not followed: {e}");
+            }
+        });
+    }
+
     pub(crate) fn show_permissions(&mut self, found: PermissionList) {
+        let picked = (self.permissions.selection.picked())
+            .and_then(|i| self.permission_answers.get(i))
+            .and_then(|p| {
+                let same = |a: &PermissionAnswer| a.app == p.app && a.kind == p.kind;
+                found.answers.iter().position(same)
+            });
         self.permission_icons = found.icons;
         self.permission_icons_due = true;
         self.permission_answers = found.answers;
-        self.permissions.selection.set_only(None);
+        self.permissions.selection.set_only(picked);
         pages::fill_permissions(&mut self.permissions, &found.rows);
         self.sync_forget();
     }
 
     pub(crate) fn sync_forget(&mut self) {
-        let on = self.reading_permissions.is_none()
-            && self.forgetting.is_none()
-            && self.permissions.selection.picked().is_some();
+        // The loading row can be picked too, and names no answer.
+        let picked = self.permissions.selection.picked();
+        let on =
+            self.forgetting.is_none() && picked.is_some_and(|i| i < self.permission_answers.len());
         self.sheet.pages[Page::Privacy.index()].set_enabled(pages::FORGET, on);
     }
 
     /// Forget drops the picked answer where it is kept ([`forget`]), so the program is asked
-    /// again; it waits for no Apply. The store and the portal can take seconds, so the job runs off the loop and the row goes when it is done.
+    /// again; it waits for no Apply. The store and the portal can take seconds, so the job runs
+    /// off the loop and the row goes when it is done.
     pub(crate) fn forget_permission(&mut self) -> Reply {
-        let Some(a) = (self.permissions.selection.picked())
-            .filter(|_| self.reading_permissions.is_none() && self.forgetting.is_none())
-            .and_then(|i| self.permission_answers.get(i))
-            .cloned()
+        let Some((answer, row)) = (self.permissions.selection.picked())
+            .filter(|_| self.forgetting.is_none())
+            .and_then(|i| {
+                Some((
+                    self.permission_answers.get(i)?,
+                    self.permissions.rows.get(i)?,
+                ))
+            })
         else {
             return Reply::none();
         };
-        let (job, file) = (a.clone(), self.location_file.clone());
-        let rx = self.start_forget(move || forget(&job, &file));
-        self.forgetting = Some((a, rx));
+        let (answer, name) = (answer.clone(), row.cells[0].clone());
+        let (job, file) = (answer.clone(), self.location_file.clone());
+        let done = self.start_forget(move || forget(&job, &file));
+        self.forgetting = Some(Forgetting { answer, name, done });
         self.sync_apply();
         Reply::redraw()
     }
@@ -390,25 +435,26 @@ impl SettingsApp {
     /// The Forget under way finished: drop its row, or say it failed and read the list again.
     /// True when the page changed.
     pub(crate) fn forget_done(&mut self) -> bool {
-        let Some((_, rx)) = &self.forgetting else {
+        let Some(f) = &self.forgetting else {
             return false;
         };
-        let forgot = match take(rx) {
+        let forgot = match take(&f.done) {
             Ok(None) => return false,
             Ok(Some(r)) => r,
             Err(()) => Err("the job ended without a result".into()),
         };
-        let Some((a, _)) = self.forgetting.take() else {
+        let Some(Forgetting {
+            answer: a, name, ..
+        }) = self.forgetting.take()
+        else {
             return false;
         };
         match forgot {
             Ok(goes_on) => {
-                let mut name = a.app.clone();
                 if let Some(i) = self.permission_answers.iter().position(|x| *x == a) {
                     self.permission_answers.remove(i);
                     self.permission_icons.remove(i);
-                    let row = self.permissions.rows.remove(i);
-                    name = row.cells.into_iter().next().unwrap_or(name);
+                    self.permissions.rows.remove(i);
                     self.permissions.selection.set_only(None);
                 }
                 if goes_on {
