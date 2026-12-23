@@ -352,6 +352,8 @@ pub enum Over {
     Set {
         document: bool,
         shortcut: bool,
+        /// A shortcut among them starts a program.
+        program: bool,
         folder: bool,
     },
 }
@@ -367,10 +369,11 @@ pub fn sheet_tabs(over: Over) -> Vec<Tab> {
         Over::Set {
             document,
             shortcut,
+            program,
             folder,
         } => {
             let mut tabs = Vec::new();
-            if shortcut {
+            if program {
                 tabs.push(Tab::Compatibility);
             }
             match (shortcut, document || folder) {

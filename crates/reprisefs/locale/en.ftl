@@ -827,7 +827,9 @@ type-target-gone = Not found
 type-web-shortcut = Internet Shortcut
 
 ## The owner and permissions in an item's Properties
-# Beside "Owner:", when the item is the reader's own.
+# An account by its full name, with its user name behind it: "Grandpa Joe (joe)".
+rights-account = { $name } ({ $login })
+# Beside "Owner:", when the item is the reader's own. $name may be a rights-account.
 rights-you = { $name } (you)
 # In place of a value, for several items.
 rights-differ = Differs between the items

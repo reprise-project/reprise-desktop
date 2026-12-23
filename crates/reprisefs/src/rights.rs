@@ -22,8 +22,9 @@ pub enum Account {
     Group(u32),
 }
 
-/// The names read so far; an account without one shows its number.
-pub type Names = HashMap<Account, String>;
+/// The names read so far, each with its kept bytes as [`Rights::owner`] has them; an account without
+/// one shows its number.
+pub type Names = HashMap<Account, (String, usize)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Who {
@@ -151,8 +152,8 @@ impl Rights {
         let name = shown(Account::User(uid), names);
         // SAFETY: geteuid has no preconditions.
         match uid == unsafe { libc::geteuid() } {
-            true => kept_after(&name, tr!("rights-you", name = name.as_str())),
-            false => (name, 0),
+            true => kept_after(&name, tr!("rights-you", name = name.0.as_str())),
+            false => name,
         }
     }
 
@@ -170,10 +171,10 @@ impl Rights {
                     let name = shown(*a, names);
                     let line = match a {
                         Account::User(_) => {
-                            tr!("rights-user", name = name.as_str(), rights = rights)
+                            tr!("rights-user", name = name.0.as_str(), rights = rights)
                         }
                         Account::Group(_) => {
-                            tr!("rights-group", name = name.as_str(), rights = rights)
+                            tr!("rights-group", name = name.0.as_str(), rights = rights)
                         }
                     };
                     (name, line)
@@ -189,22 +190,22 @@ impl Rights {
     }
 }
 
-fn shown(account: Account, names: &Names) -> String {
+fn shown(account: Account, names: &Names) -> (String, usize) {
     let (Account::User(id) | Account::Group(id)) = account;
     names
         .get(&account)
         .cloned()
-        .unwrap_or_else(|| id.to_string())
+        .unwrap_or_else(|| (id.to_string(), 0))
 }
 
-/// `line` and its bytes after `name`.
-fn kept_after(name: &str, line: String) -> (String, usize) {
-    let end = line.find(name).map_or(line.len(), |at| at + name.len());
+/// `line` and its kept bytes: those after `name` in it, and `name`'s own.
+fn kept_after((name, keep): &(String, usize), line: String) -> (String, usize) {
+    let end = (line.find(name)).map_or(line.len(), |at| at + name.len() - keep);
     let keep = line.len() - end;
     (line, keep)
 }
 
-type Name = Option<String>;
+type Name = Option<(String, usize)>;
 
 /// The lookups that have not answered, each with those who wait for it.
 struct Lookups(Mutex<Option<HashMap<Account, Vec<Sender<Name>>>>>);
@@ -239,18 +240,30 @@ impl Lookups {
     }
 }
 
-/// The name of `account`. None without one, once `closed`, and when the accounts' database, which
-/// may be on a server, does not answer `within` that time.
+/// The name of `account`: a user's full name with the login behind it, or the login alone where it
+/// has no other name. The login is kept when the name is cut, as anyone may pick a full name that
+/// reads as another account's. None without a name, once `closed`, and when the accounts' database,
+/// which may be on a server, does not answer `within` that time.
 pub fn name_within(account: Account, within: Duration, closed: &AtomicBool) -> Name {
     static LOOKUPS: Lookups = Lookups(Mutex::new(None));
     if closed.load(Ordering::Relaxed) {
         return None;
     }
     let name = LOOKUPS.ask(account, |account| match account {
-        Account::User(uid) => crate::sysinfo::login(uid),
-        Account::Group(gid) => crate::sysinfo::group_name(gid),
+        Account::User(uid) => crate::sysinfo::account(uid).map(user_name),
+        Account::Group(gid) => crate::sysinfo::group_name(gid).map(|name| (name, 0)),
     });
     wait(&name, within, closed)
+}
+
+fn user_name((login, name): (String, String)) -> (String, usize) {
+    match name == login {
+        true => (login, 0),
+        false => {
+            let line = tr!("rights-account", name = name.as_str(), login = login);
+            kept_after(&(name, 0), line)
+        }
+    }
 }
 
 fn wait(name: &Receiver<Name>, within: Duration, closed: &AtomicBool) -> Name {
@@ -362,8 +375,8 @@ mod tests {
 
     fn lines(mode: u32, acl: Option<&[u8]>) -> Vec<String> {
         let names = Names::from([
-            (Account::Group(100), "users".to_string()),
-            (Account::User(7), "anna".to_string()),
+            (Account::Group(100), ("users".to_string(), 0)),
+            (Account::User(7), ("anna".to_string(), 0)),
         ]);
         let rights = Rights::new((0, 100), mode, acl).expect("the rights");
         rights.lines(&names).into_iter().map(|(l, _)| l).collect()
@@ -513,7 +526,7 @@ mod tests {
         fn lookup(_: Account) -> Name {
             ASKED.fetch_add(1, Ordering::Relaxed);
             drop(HUNG.lock());
-            Some("anna".into())
+            Some(("anna".into(), 0))
         }
         let hung = HUNG.lock().expect("the server hangs");
         let [first, second] = [(); 2].map(|()| LOOKUPS.ask(Account::User(7), lookup));
@@ -524,8 +537,35 @@ mod tests {
         drop(hung);
         for name in [first, second] {
             let name = wait(&name, LONG, &AtomicBool::new(false));
-            assert_eq!(name.as_deref(), Some("anna"));
+            assert_eq!(name, Some(("anna".into(), 0)));
         }
         assert_eq!(ASKED.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn an_account_shows_its_full_name_with_its_user_name_behind_it() {
+        let name = |login: &str, name: &str| user_name((login.into(), name.into())).0;
+        assert_eq!(name("joe", "Grandpa Joe"), "Grandpa Joe (joe)");
+        assert_eq!(name("joe", "joe"), "joe");
+    }
+
+    #[test]
+    fn a_long_full_name_is_cut_before_the_user_name_behind_it() {
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        let full = format!("root (root) {}", "a".repeat(200));
+        let named = |id| (Account::User(id), user_name(("eve".into(), full.clone())));
+        let names = Names::from([named(me), named(me + 1)]);
+        let entries = [(0x02, 6, me + 1), (0x04, 4, u32::MAX), (0x10, 6, u32::MAX)];
+        let rights = |uid| Rights::new((uid, 100), FILE | 0o660, Some(&acl(&entries))).unwrap();
+        let kept = |(line, keep): (String, usize)| {
+            let (cut, kept) = line.split_at(line.len() - keep);
+            assert!(cut.ends_with(&full), "{line}");
+            kept.to_string()
+        };
+        assert_eq!(kept(rights(me).owner(&names)), " (eve) (you)");
+        assert_eq!(kept(rights(me + 1).owner(&names)), " (eve)");
+        let user = rights(me).lines(&names).pop().expect("the ACL's account");
+        assert_eq!(kept(user), " (eve): open and change");
     }
 }

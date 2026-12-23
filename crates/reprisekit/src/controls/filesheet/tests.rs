@@ -470,7 +470,7 @@ fn set_page(has_dir: bool) -> (Form, i32) {
 
 #[test]
 fn a_sets_page_lands_on_its_grid() {
-    for (has_dir, value_x, attr) in [(false, 94, "Attributes:"), (true, 97, "Attributes")] {
+    for (has_dir, value_x) in [(false, 94), (true, 97)] {
         let (page, height) = set_page(has_dir);
         let rect = |id: &str| page.item(id).expect(id).rect;
         assert!(page.item(NAME).is_none(), "no name field");
@@ -488,7 +488,7 @@ fn a_sets_page_lands_on_its_grid() {
         assert_eq!(rect("l_attr").y, 212);
         assert!(matches!(
             &page.item("l_attr").unwrap().control,
-            Control::Label { text, .. } if text == attr
+            Control::Label { text, .. } if text == "Attributes:"
         ));
         assert_eq!(rect(READ_ONLY), Rect::new(94, 213, 13, 13));
         assert_eq!(rect(HIDDEN), Rect::new(94, 236, 13, 13));
@@ -684,10 +684,19 @@ fn a_page_opens_on_its_name_field_with_the_name_selected() {
 
 #[test]
 fn each_kind_of_sheet_gets_its_tabs() {
-    let set = |document, shortcut, folder| {
+    let shortcuts = |document, program| {
         sheet_tabs(Over::Set {
             document,
-            shortcut,
+            shortcut: true,
+            program,
+            folder: false,
+        })
+    };
+    let set = |document, folder| {
+        sheet_tabs(Over::Set {
+            document,
+            shortcut: false,
+            program: false,
             folder,
         })
     };
@@ -701,11 +710,17 @@ fn each_kind_of_sheet_gets_its_tabs() {
         [Tab::Shortcut, Tab::Compatibility]
     );
     assert_eq!(sheet_tabs(Over::Folder), [Tab::Sharing, Tab::Customize]);
-    assert_eq!(set(true, false, false), [Tab::Summary]);
-    assert_eq!(set(true, false, true), [Tab::Summary]);
-    assert_eq!(set(false, true, false), [Tab::Compatibility]);
-    assert_eq!(set(true, true, false), [Tab::Compatibility, Tab::NoSummary]);
-    assert_eq!(set(false, false, true), [Tab::Customize]);
+    assert_eq!(set(true, false), [Tab::Summary]);
+    assert_eq!(set(true, true), [Tab::Summary]);
+    assert_eq!(set(false, true), [Tab::Customize]);
+    assert_eq!(shortcuts(false, true), [Tab::Compatibility]);
+    assert_eq!(shortcuts(true, true), [Tab::Compatibility, Tab::NoSummary]);
+    assert_eq!(shortcuts(false, false), []);
+    assert_eq!(
+        shortcuts(true, false),
+        [Tab::NoSummary],
+        "a link to a document"
+    );
 }
 
 #[test]

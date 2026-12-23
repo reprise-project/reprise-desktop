@@ -120,6 +120,8 @@ pub struct SetInfo {
     /// The robots flags every item agrees on (`None` inside where they differ), or `None` when an item's file system has no user attributes.
     pub robots: Option<[Option<bool>; 2]>,
     pub has_shortcut: bool,
+    /// A launcher or a link to a program is among them.
+    pub has_program: bool,
     pub has_document: bool,
     /// A folder of the set has not been walked: the totals hold only what [`glance_set`] was handed until [`SetInfo::add_totals`].
     pub walking: bool,
@@ -155,6 +157,9 @@ pub fn glance_set(items: &[FileInfo]) -> SetInfo {
             .collect::<Option<Vec<_>>>()
             .map(|all| [0, 1].map(|k| shared(all.iter().map(|r| r[k])))),
         has_shortcut: items.iter().any(|i| i.is_shortcut),
+        has_program: (items.iter().filter(|i| !i.is_dir))
+            .filter_map(|i| i.launcher.as_ref())
+            .any(|l| l.runs || l.kind == crate::launcher::Kind::Program),
         has_document: items.iter().any(|i| !i.is_shortcut && !i.is_dir),
         walking: false,
         partial: items.iter().any(|i| i.partial || i.denied),

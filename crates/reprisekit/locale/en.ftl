@@ -1393,8 +1393,7 @@ ribbon-quick-access = Quick Access Toolbar
 ribbon-options = { $command } options
 
 ## filesheet general: the Attributes label
-filesheet-general-attributes = Attributes
-filesheet-general-attributes-colon = Attributes:
+filesheet-general-attributes = Attributes:
 
 ## calendar: titles and dates (month and weekday names follow LC_TIME)
 calendar-title = { $month } { NUMBER($year, useGrouping: "false") }
