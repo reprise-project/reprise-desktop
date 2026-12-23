@@ -205,6 +205,8 @@ pub enum Reason {
     Rotate(String),
     /// The same for the only reason there is.
     RotateAll(String),
+    /// Items a change of everything inside a folder left with the rights they had.
+    Allow(String),
     /// Unfinished copies a put could not remove.
     Unfinished,
     /// Files skipped as the same as the ones there, which are no longer so.
@@ -238,6 +240,7 @@ impl Reason {
             Reason::Extract(why) => tr!("extract-failed-many", count = count, why = why.as_str()),
             Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
+            Reason::Allow(why) => tr!("rights-kept-many", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
             Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Beside => tr!("not-replaced-many", count = count),

@@ -107,6 +107,13 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         for (x, has_dir, read_only) in
             [(10, false, CheckState::Mixed), (400, true, CheckState::Off)]
         {
+            let choice = |selected, enabled| filesheet::Choice {
+                rows: ["No access", "Can open", "Can open and change"]
+                    .map(String::from)
+                    .into(),
+                selected,
+                enabled,
+            };
             let facts = filesheet::SetFacts {
                 has_dir,
                 count: if has_dir {
@@ -131,9 +138,16 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
                     owner: ("user (you)".into(), 6),
                     lines: vec![
                         ("Owner: open, add and delete items".into(), 0),
-                        ("Group domain-users-of-the-company: open".into(), 6),
-                        ("Everyone else: no access".into(), 0),
+                        ("Group domain-users-of-the-company:".into(), 1),
+                        ("Everyone else:".into(), 0),
                     ],
+                    choices: Some(filesheet::ChoiceFacts {
+                        group: choice(1, true),
+                        others: choice(0, false),
+                        inside: Some(true),
+                        home: None,
+                        notes: vec![("Folder home above lets no one else in anyway.".into(), 0)],
+                    }),
                 }),
             };
             let icon = Some(filesheet::set_picture(s));

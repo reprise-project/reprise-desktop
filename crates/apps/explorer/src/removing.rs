@@ -11,6 +11,7 @@ use reprisefs::netshare::Share;
 use reprisefs::ops::{DropOp, Reason};
 use reprisefs::removal::{Removal, RemoveEvent, RemoveJob, Removed};
 use reprisefs::replace::Replacing;
+use reprisefs::rights::{Picked, Room};
 use reprisefs::trash::Bins;
 use reprisefs::undo::{Running, Undo, Undoable};
 use reprisefs::zipwrite::ZipUndo;
@@ -30,6 +31,8 @@ pub(crate) enum Purpose {
     Empty,
     /// Rotate: one undo for the pictures it turned, and a box for those left as they were.
     Rotate,
+    /// Who can open everything inside folders: one undo, and a box for what it left alone.
+    Rights,
     /// Undo's steps: what they leave undone goes back on the stack.
     Undo,
 }
@@ -86,6 +89,10 @@ pub(crate) struct Removing {
     pub(crate) left_out: reprisefs::ops::Told,
     /// What a Rotate turned and left.
     turned: reprisefs::turn::Turned,
+    /// What a change of permissions left alone.
+    kept: Vec<(PathBuf, reprisefs::rights::Kept)>,
+    /// A change of permissions too large for Undo, so not made: the end asks about it.
+    no_undo: Option<Picked>,
     /// Keeps other windows' Undo off until a Rotate's own entry is in the history.
     turning: Option<reprisefs::undo::Turning>,
     undo: Option<Undoing>,
@@ -211,6 +218,33 @@ impl PendingRemoval {
         }
     }
 
+    /// `picked` for the folders `paths` and everything inside, from the folder titled `from`;
+    /// `room` as [`Removal::Allow`] has it.
+    pub(crate) fn allow(
+        paths: Vec<PathBuf>,
+        picked: Picked,
+        room: Option<Room>,
+        from: String,
+    ) -> Self {
+        let item = |path: &PathBuf| Removal::Allow {
+            path: path.clone(),
+            picked: picked.clone(),
+            room: room.clone(),
+        };
+        PendingRemoval {
+            items: paths.iter().map(item).collect(),
+            paths,
+            bins: None,
+            purpose: Purpose::Rights,
+            kind: Kind::Rights,
+            from,
+            to: String::new(),
+            undo: None,
+            after_close: false,
+            cut: None,
+        }
+    }
+
     /// Undo's steps of `undo`; `erase` removes for good what `bins` refuse.
     pub(crate) fn undo(
         (undo, running): (Undo, Running),
@@ -232,7 +266,9 @@ impl PendingRemoval {
                     | Undoable::Restored(p, _)
                     | Undoable::Folder(p, _)
                     | Undoable::New(p, _) => p.clone(),
-                    Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => p.clone(),
+                    Undoable::InZip { zip: p, .. }
+                    | Undoable::Turned { path: p, .. }
+                    | Undoable::Allowed { path: p, .. } => p.clone(),
                     Undoable::Batch(_) => PathBuf::new(),
                 };
                 let step = step.clone();
@@ -245,6 +281,7 @@ impl PendingRemoval {
                 (Kind::Move, title(to), title(from))
             }
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
+            Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
             Some(Undoable::Trash(t)) => (
                 Kind::Restore,
                 Some(Place::RecycleBin.title()),
@@ -374,6 +411,8 @@ impl Explorer {
             failed: None,
             left_out: Default::default(),
             turned: Default::default(),
+            kept: Vec::new(),
+            no_undo: None,
             turning: rotates.then(|| self.undos.hold_for_rotate()).flatten(),
             undo: p.undo,
             after_close: p.after_close,
@@ -432,6 +471,14 @@ impl Explorer {
                             r.done -= 1;
                             r.turned.left.push((path, why));
                         }
+                        Removed::Allowed(done) => {
+                            r.batch.extend(done.undo);
+                            r.kept.extend(done.kept);
+                        }
+                        Removed::TooMuchToUndo(picked) => {
+                            r.done -= 1;
+                            r.no_undo = Some(picked);
+                        }
                         Removed::Undone(mut done) => {
                             r.gone.append(&mut done.purged);
                             if let Some(u) = r.undo.as_mut() {
@@ -468,6 +515,14 @@ impl Explorer {
                                 error = reprisekit::ioerr::why(&error)
                             ),
                         ),
+                        Purpose::Rights => (
+                            tr!("removing-poll-removal-error-changing-permissions"),
+                            tr!(
+                                "removing-poll-removal-cannot-change-permissions",
+                                name = name,
+                                error = reprisekit::ioerr::why(&error)
+                            ),
+                        ),
                         _ => (
                             tr!("removing-poll-removal-error-deleting-file-or-folder"),
                             tr!(
@@ -480,6 +535,7 @@ impl Explorer {
                     let why = reprisekit::ioerr::why(&error);
                     let why = match r.purpose {
                         Purpose::Restore => Reason::Restore(why),
+                        Purpose::Rights => Reason::Allow(why),
                         _ => Reason::Delete(why),
                     };
                     if r.progress.meter.cancelled() || r.purpose == Purpose::Empty {
@@ -615,6 +671,9 @@ impl Explorer {
             })
         });
         let mut reply = moved.unwrap_or_else(|| self.refresh(ctx));
+        if r.purpose == Purpose::Rights {
+            reply = reply.and(self.rights_written(&r.paths, ctx));
+        }
         if !restored.is_empty() {
             self.select_once_listed(self.place.clone(), restored, ctx);
         }
@@ -622,10 +681,16 @@ impl Explorer {
             .left_out
             .into_box()
             .or_else(|| reprisefs::turn::left_box(&not_turned))
+            .or_else(|| reprisefs::rights::kept_box(&r.kept))
             .map(|(title, text)| self.warning_over(None, &title, text, ctx));
         let failed = (r.failed).map(|(title, text)| self.message_box(&title, text, ctx));
         if let Some(shown) = warned.or(failed) {
             reply = shown;
+        }
+        if let Some(picked) = r.no_undo {
+            let from = self.place.title_in(&self.shares.shares);
+            let job = PendingRemoval::allow(r.paths, picked, None, from);
+            reply = reply.and(self.ask_without_undo(job, ctx));
         }
         if let Some(next) = self.remove_queue.pop_front() {
             self.remove(next, ctx);

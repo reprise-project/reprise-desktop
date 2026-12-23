@@ -85,6 +85,8 @@ pub struct Confirm {
     /// The question before the launcher `paths[0]`, not allowed to launch yet, opens, as read:
     /// Allow Launching marks and launches it while it holds these bytes ([`Explorer::ask_launcher`]).
     pub launcher: Option<Box<reprisefs::program::LauncherAsk>>,
+    /// The question before a job too large for Undo: Yes runs it ([`Explorer::ask_without_undo`]).
+    pub(crate) no_undo: Option<Box<crate::removing::PendingRemoval>>,
 }
 
 /// The buttons of the box a failed item raises, in [`Explorer::ask_failed`]'s order.
@@ -131,7 +133,8 @@ impl Confirm {
     /// The button Enter presses when the box opens: No on a delete that erases, Cancel on the
     /// mount, run and launcher questions.
     pub(crate) fn default_button(&self) -> usize {
-        if self.script.is_some() || self.mount || self.launcher.is_some() {
+        let holds_back = self.mount || self.no_undo.is_some();
+        if self.script.is_some() || holds_back || self.launcher.is_some() {
             return self.buttons().len() - 1;
         }
         dlgtemplate::delete_default_index(&self.buttons(), self.erase)
@@ -811,6 +814,7 @@ impl Explorer {
             in_zip: None,
             consent: None,
             launcher: None,
+            no_undo: None,
         }
     }
 
@@ -860,6 +864,7 @@ impl Explorer {
             in_zip: None,
             consent: None,
             launcher: None,
+            no_undo: None,
         }))
     }
 
@@ -934,6 +939,37 @@ impl Explorer {
             in_zip: None,
             consent: Some(form::Arm::default()),
             launcher: Some(Box::new(ask)),
+            no_undo: None,
+        }))
+    }
+
+    /// Ask whether the change of permissions `job` runs without Undo, which has no room for it.
+    pub(crate) fn ask_without_undo(
+        &mut self,
+        job: crate::removing::PendingRemoval,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.raise(Dialog::Confirm(Confirm {
+            title: tr!("removing-no-undo-title"),
+            text: tr!("removing-no-undo"),
+            min_text_h: None,
+            template: Template::MessageBox,
+            icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
+            paths: Vec::new(),
+            erase: false,
+            erase_each: Vec::new(),
+            empty_bin: false,
+            bin: None,
+            focus: None,
+            too_big: None,
+            undo: None,
+            script: None,
+            mount: false,
+            job: None,
+            in_zip: None,
+            consent: None,
+            launcher: None,
+            no_undo: Some(Box::new(job)),
         }))
     }
 
@@ -1010,6 +1046,7 @@ impl Explorer {
             in_zip: None,
             consent,
             launcher: None,
+            no_undo: None,
         }))
     }
 
@@ -1701,7 +1738,7 @@ impl Explorer {
             },
             Dialog::Confirm(c) => match out {
                 form::Event::Pressed(id) if id == msgbox::button_id(1) => Answer::Close,
-                form::Event::Default if c.mount => Answer::Close,
+                form::Event::Default if c.mount || c.no_undo.is_some() => Answer::Close,
                 form::Event::Default => Answer::Accept,
                 form::Event::Pressed(id) if id == msgbox::button_id(0) => Answer::Accept,
                 _ => Answer::Stay,
@@ -1767,6 +1804,12 @@ impl Explorer {
                     Some(path) => self.mount_image_at(path.clone(), ctx),
                     None => Reply::redraw_all(),
                 },
+                Some(Dialog::Confirm(Confirm {
+                    no_undo: Some(job), ..
+                })) => {
+                    self.remove(*job, ctx);
+                    Reply::redraw_all()
+                }
                 Some(Dialog::Confirm(Confirm {
                     undo: Some((entry, erase)),
                     ..

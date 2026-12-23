@@ -236,7 +236,112 @@ fn rights(group: Option<&str>) -> RightsFacts {
             ("Everyone else: change and run, but not open".into(), 0),
             ("and 12 more entries".into(), 0),
         ],
+        choices: None,
     }
+}
+
+/// [`rights`] with choices, a folder's when `inside`.
+fn choices(inside: bool) -> RightsFacts {
+    let choice = |selected, enabled| Choice {
+        rows: [
+            "Differs between the items",
+            "No access",
+            "Can open",
+            "Can open and change",
+        ]
+        .map(String::from)
+        .into(),
+        selected,
+        enabled,
+    };
+    let mut facts = rights(None);
+    facts.lines[1] = ("Group 1001:".into(), 1);
+    facts.lines[2] = ("Everyone else:".into(), 0);
+    facts.choices = Some(ChoiceFacts {
+        group: choice(0, false),
+        others: choice(3, true),
+        inside: inside.then_some(true),
+        home: inside.then(|| vec!["Hidden items get no new rights.".into()]),
+        notes: vec![
+            ("This item has rules for single people or groups.".into(), 0),
+            (
+                "Folder user above keeps everyone else out anyway.".into(),
+                0,
+            ),
+        ],
+    });
+    facts
+}
+
+#[test]
+fn the_choices_stand_beside_their_labels_and_fit() {
+    for is_dir in [true, false] {
+        let page = rights_page(is_dir, choices(is_dir)).0;
+        let rect = |id: &str| page.item(id).map(|it| it.rect);
+        let need = |id: &str| rect(id).expect(id);
+        for (label, field) in [("v_right1", ALLOW_GROUP), ("v_right2", ALLOW_OTHERS)] {
+            assert!(need(label).right() <= need(field).x);
+            assert!((need(field).y..need(field).bottom()).contains(&need(label).y));
+        }
+        assert_eq!(rect(ALLOW_INSIDE).is_some(), is_dir);
+        let order = [
+            "v_right0",
+            ALLOW_GROUP,
+            ALLOW_OTHERS,
+            "v_right3",
+            "v_right6",
+        ];
+        let after = [ALLOW_INSIDE, "v_home"].into_iter().filter(|_| is_dir);
+        let rest = after.chain(["v_note0", "v_note1", "l_attr"]);
+        let all: Vec<_> = order.into_iter().chain(rest).map(need).collect();
+        assert!(all.windows(2).all(|w| w[0].bottom() <= w[1].y), "{all:?}");
+        assert_eq!(page.combo_selected(ALLOW_OTHERS), Some(3));
+        let name = page.item(ALLOW_GROUP).and_then(|it| it.name.as_deref());
+        assert_eq!(name, Some("Group 1001:"));
+        let live = [ALLOW_GROUP, ALLOW_OTHERS].map(|id| match &page.item(id).expect(id).control {
+            Control::Combo(c) => c.enabled,
+            _ => panic!("{id} is a choice"),
+        });
+        assert_eq!(live, [false, true]);
+    }
+    let over = crate::interfaces::overflows(|_, theme, text| {
+        let page = rights_page(true, choices(true)).0;
+        page.drawn_with(&theme.paint());
+        let ours = [
+            "v_right2",
+            ALLOW_GROUP,
+            ALLOW_OTHERS,
+            ALLOW_INSIDE,
+            "v_home",
+            "v_note0",
+            "v_note1",
+        ];
+        let mut long = choices(true);
+        long.lines[1] = ("Group domain-users-of-the-whole-company:".into(), 1);
+        if let Some(choices) = &mut long.choices {
+            choices.notes = [
+                "Folder home above keeps all but its own group out.",
+                "A link among them has no permissions of its own.",
+            ]
+            .map(|note| (note.into(), 0))
+            .into();
+        }
+        let mut long = rights_page(true, long).0;
+        let home = [
+            "Hidden items directly in your home folder get no new rights; only those in other folders do.",
+            "Others can then also open hidden items inside that only this folder kept closed.",
+        ];
+        set_home(&mut long, &home.map(String::from));
+        long.drawn_with(&theme.paint());
+        let mut over = Vec::new();
+        for (name, page, ours) in [("short", page, &ours[..]), ("long", long, &ours[1..])] {
+            let all = page.overflows(text, theme.fonts.size_px).into_iter();
+            let ours = all.filter(|(id, _)| ours.contains(id));
+            over.extend(ours.map(|(id, by)| (name.to_string(), id, by)));
+        }
+        over
+    });
+    assert_eq!(over, Vec::<String>::new());
 }
 
 fn rights_page(is_dir: bool, rights: RightsFacts) -> (Form, i32) {

@@ -35,8 +35,9 @@ pub use customize::{
 };
 pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{
-    executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_moves,
-    set_picture, set_rows, shared_state, shown_name, typed_name, wanted_name,
+    executable, fill_rights, general_page, hidden, hidden_state, read_only, rows, set_choice,
+    set_home, set_inside, set_moves, set_picture, set_read_only, set_rows, shared_state,
+    shown_name, typed_name, wanted_name,
 };
 pub use inert::{compat_page, sharing_page};
 pub use links::{
@@ -101,7 +102,34 @@ pub struct RightsFacts {
     /// Each line, with its kept bytes as `owner` has them. At most [`RIGHTS`] are shown; a link has
     /// none.
     pub lines: Vec<(String, usize)>,
+    /// The choices of the group and of everyone else, whose labels are the second and third of
+    /// `lines`.
+    pub choices: Option<ChoiceFacts>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceFacts {
+    pub group: Choice,
+    pub others: Choice,
+    /// The box that takes a folder's choices to everything inside; None without a folder.
+    pub inside: Option<bool>,
+    /// What the page says of the home folder's hidden items, in [`HOME_ROWS`] lines at most.
+    pub home: Option<Vec<String>>,
+    /// Why a choice is greyed, or what else keeps people out, each with its kept bytes as
+    /// [`RightsFacts::owner`] has them: at most [`CHOICE_NOTES`] are shown.
+    pub notes: Vec<(String, usize)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub rows: Vec<String>,
+    pub selected: usize,
+    pub enabled: bool,
+}
+
+pub const CHOICE_NOTES: usize = 2;
+/// The page keeps room for so many, as a choice picked later may say more.
+pub const HOME_ROWS: i32 = 4;
 
 pub const RIGHTS: usize = 7;
 
@@ -129,6 +157,9 @@ fn name_edit(rect: Rect, name: &str) -> Item {
     .named(name_field())
 }
 pub const READ_ONLY: &str = "readonly";
+pub const ALLOW_GROUP: &str = "allow_group";
+pub const ALLOW_OTHERS: &str = "allow_others";
+pub const ALLOW_INSIDE: &str = "allow_inside";
 pub const HIDDEN: &str = "hidden";
 /// The line under the attribute boxes saying where hidden items show again.
 pub const HIDDEN_NOTE: &str = "n_hidden";

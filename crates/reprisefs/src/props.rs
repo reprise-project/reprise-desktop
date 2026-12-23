@@ -2,7 +2,7 @@
 
 use crate::apps::{self, AppEntry, MimeDb};
 use crate::mimetree::MimeTree;
-use crate::rights::Rights;
+use crate::rights::{Picked, Rights};
 use crate::stillfile::StillKind;
 use reprisekit::controls::filesheet::Fixed;
 pub use reprisekit::i18n::{short_size, short_size_floor};
@@ -799,18 +799,49 @@ pub fn attr_verbs(read_only: Option<bool>, hidden: Option<bool>) -> String {
 }
 
 /// The attribute changes besides Hidden (which renames and lists, see [`write_hidden`]); `None` leaves an attribute as it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttrMoves {
     pub read_only: Option<bool>,
     /// A single file's Executable box; a folder's and a set's never move.
     pub executable: Option<bool>,
     pub backup: Option<bool>,
     pub index: Option<bool>,
+    /// The choices of who can open or change it. They have their own "everything inside", which
+    /// the `tree` of [`write_attrs`] leaves alone; with it, [`write_attrs`] writes them to files
+    /// alone.
+    pub allow: Option<Picked>,
 }
 
 impl AttrMoves {
     pub fn is_empty(&self) -> bool {
-        *self == AttrMoves::default()
+        !self.boxes() && self.allow.is_none()
+    }
+
+    /// Whether a box moved, whose reach into a folder is asked about.
+    pub fn boxes(&self) -> bool {
+        [self.read_only, self.executable, self.backup, self.index] != [None; 4]
+    }
+
+    /// The mode of the item at `path` before these go to it, where Undo is to give it back.
+    pub fn before(&self, path: &Path) -> Option<crate::rights::Before> {
+        self.alone(path)?;
+        crate::rights::Before::read(path)
+    }
+
+    /// The choices when they go to the item at `path` alone, not to everything inside it.
+    fn alone(&self, path: &Path) -> Option<&Picked> {
+        (self.allow.as_ref()).filter(|p| !(p.inside && is_real_dir(path)))
+    }
+
+    /// Whether `allow` is for the folder at `path` and everything inside.
+    pub fn whole(&self, path: &Path) -> bool {
+        self.allow.is_some() && self.alone(path).is_none()
+    }
+
+    /// An error where the item at `path` is not one the choices were picked for: none of these go
+    /// to it then.
+    pub fn check(&self, path: &Path) -> std::io::Result<()> {
+        self.allow.as_ref().map_or(Ok(()), |p| p.check(path))
     }
 
     pub fn verbs(&self, hidden: Option<bool>) -> String {
@@ -846,6 +877,9 @@ pub fn write_attrs(path: &Path, moves: &AttrMoves, tree: bool) -> std::io::Resul
     }
     if let Some(on) = moves.executable {
         note(set_executable(path, on));
+    }
+    if let Some(picked) = moves.alone(path) {
+        note(crate::rights::allow(path, picked));
     }
     let robots = [
         (crate::meta::BACKUP, moves.backup),
@@ -886,11 +920,17 @@ pub fn attr_verb(read_only: bool) -> String {
 
 /// What [`write_set`] did: where each item is now, the renames Hidden made (old path first, then the
 /// new one and the [`crate::undo::file_id`] of the item there), and the first failure.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct SetWrite {
     pub now: Vec<PathBuf>,
     pub renames: Vec<(PathBuf, PathBuf, Option<crate::undo::FileId>)>,
     pub failed: Vec<(PathBuf, String)>,
+    /// The Undo of the rights it gave or took.
+    pub allowed: Vec<crate::undo::Undoable>,
+    /// The folders that wait for their choices with everything inside ([`AttrMoves::whole`]).
+    pub whole: Vec<PathBuf>,
+    /// The items that keep what they had, by name, as [`crate::rights::Allowed`] has them.
+    pub kept: Vec<(PathBuf, crate::rights::Kept)>,
 }
 
 /// A set's Properties OK or Apply: `moves` and Hidden's lists on every item. A failed write is logged and noted in [`SetWrite::failed`] and the rest go ahead. Blocks on the file system, so run it off the event loop.
@@ -900,11 +940,30 @@ pub fn write_set(
     hidden: Option<bool>,
     tree: bool,
 ) -> SetWrite {
+    // One item is chosen by itself; among others a hidden one may be there with all the rest.
+    let several = moves.allow.as_ref().filter(|_| paths.len() > 1);
     let mut out = SetWrite::default();
+    let mut undos = Vec::new();
     for path in paths {
+        if let Err(e) = moves.check(&path) {
+            out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
+            out.now.push(path);
+            undos.push(None);
+            continue;
+        }
+        let mut moves = moves.clone();
+        if let Some(why) = several.and_then(|picked| picked.leaves(&path)) {
+            // Picking "Can open and change" moved Read-only for the whole set.
+            (moves.allow, moves.read_only) = (None, None);
+            out.kept
+                .push((path.file_name().unwrap_or_default().into(), why));
+        }
+        let whole = moves.whole(&path);
+        let before = moves.before(&path);
         if let Err(e) = write_item(&path, &moves, hidden, tree) {
             out.failed.push((path.clone(), reprisekit::ioerr::why(&e)));
         }
+        undos.push(before);
         let name = path.file_name().unwrap_or_default().to_os_string();
         let wanted = hidden.map(|h| {
             let listed = crate::hidden::is_listed(&path);
@@ -929,7 +988,10 @@ pub fn write_set(
             }
             None => out.now.push(path),
         }
+        out.whole.extend(out.now.last().filter(|_| whole).cloned());
     }
+    let undos = undos.iter().zip(&out.now);
+    out.allowed = undos.filter_map(|(b, now)| b.as_ref()?.undo(now)).collect();
     out
 }
 
@@ -958,7 +1020,7 @@ pub fn write_item(
     let lock = moves.read_only == Some(true);
     let before = AttrMoves {
         read_only: moves.read_only.filter(|_| !lock),
-        ..*moves
+        ..moves.clone()
     };
     let mut first = write_attrs(path, &before, tree).err();
     if let Some(h) = hidden

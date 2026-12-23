@@ -356,6 +356,7 @@ impl Explorer {
             in_zip: None,
             consent: None,
             launcher: None,
+            no_undo: None,
         }))
     }
 

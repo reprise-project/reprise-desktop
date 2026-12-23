@@ -64,9 +64,9 @@ pub enum Engine {
 const PSEUDO_DIRS: [&str; 4] = ["/dev", "/proc", "/run", "/sys"];
 /// Where udisks mounts removable drives: searched though /run is not.
 const RUN_MEDIA: &str = "/run/media";
-/// The folder in home where snaps keep each program's own data. It is not hidden, but a search
-/// treats it as hidden.
-const SNAP_DATA: &str = "snap";
+/// The folder in home where snaps keep each program's own data. It is not hidden, but a search and
+/// a choice of who can open home's items ([`crate::rights::Picked`]) treat it as hidden.
+pub(crate) const SNAP_DATA: &str = "snap";
 
 /// Trees a [`Filter`] with `system` off leaves out.
 pub const SYSTEM_DIRS: [&str; 14] = [

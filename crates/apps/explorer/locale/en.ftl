@@ -1,7 +1,7 @@
 # Explorer. An & marks the next letter as the access key.
 
 ## menu
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate or restore.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file) or restore.
 menu-undo-row-undo-kind = { $kind ->
     [move] &Undo Move
     [rename] &Undo Rename
@@ -10,6 +10,7 @@ menu-undo-row-undo-kind = { $kind ->
     [extract] &Undo Extract
     [new] &Undo New
     [rotate] &Undo Rotate
+    [rights] &Undo Permissions
    *[restore] &Undo Restore
 }
 menu-undo-row-undo = &Undo
@@ -22,6 +23,7 @@ menu-redo-row-redo-kind = { $kind ->
     [extract] Red&o Extract
     [new] Red&o New
     [rotate] Red&o Rotate
+    [rights] Red&o Permissions
    *[restore] Red&o Restore
 }
 menu-redo-row-redo = Red&o
@@ -418,6 +420,7 @@ copy-holds-off-extracting-files = Extracting files
 copy-holds-off-compressing-files = Compressing files
 copy-holds-off-creating-shortcuts = Creating shortcuts
 copy-holds-off-rotating-pictures = Rotating pictures
+copy-holds-off-changing-permissions = Changing permissions
 copy-holds-off-password = { $doing ->
     [remove] Removing a password
     [change] Changing a password
@@ -440,6 +443,15 @@ chrome-refresh-chrome-computer = Computer
 ## removing
 removing-poll-removal-error-restoring-file-or-folder = Error Restoring File or Folder
 removing-poll-removal-cannot-restore-name-error = Cannot restore { $name }: { $error }
+removing-poll-removal-error-changing-permissions = Error Changing Permissions
+removing-poll-removal-cannot-change-permissions = Cannot change who can open { $name }: { $error }
+# A question before the change of who can open everything inside a folder, when it is too large for
+# Undo; Yes and No answer it.
+removing-no-undo-title = Change Permissions
+removing-no-undo =
+    There are too many items inside for Undo to put this back later.
+
+    Do you want to change who can open them anyway?
 removing-poll-removal-error-deleting-file-or-folder = Error Deleting File or Folder
 removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recycle Bin: { $error }
 removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
@@ -642,6 +654,8 @@ folder-denied = You can't open this folder. Access is denied.
 # $why is a sentence with no full stop: "The server nas no longer answers".
 folder-silent = { $why }.
 props-bin-glanced-cannot-show = Cannot show the properties of { $name }: { $e }
+# A choice's own row, for several items whose permissions are not the same.
+props-choice-differs = Differs between the items
 # The size of a folder the user may not open.
 props-size-not-known = Not known
 # What such a folder holds.

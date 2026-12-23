@@ -241,7 +241,7 @@ pub(crate) fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString
 
 /// The folders [`remove_tree_at`] keeps open on its way down; one above them is closed and
 /// opened again as the `..` of the folder below it when the walk climbs back to it.
-const OPEN_LEVELS: usize = 64;
+pub(crate) const OPEN_LEVELS: usize = 64;
 
 /// One folder on [`remove_tree_at`]'s way down.
 struct Level<'m> {
@@ -406,18 +406,18 @@ fn under(levels: &[Level<'_>], name: &CStr) -> PathBuf {
 /// The mount a folder lies on: its device, and the mount's id where statx gives one, which also
 /// tells apart a bind mount of the same file system.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Mount {
+pub(crate) struct Mount {
     dev: libc::dev_t,
     id: Option<u64>,
 }
 
 impl Mount {
-    fn of(fd: BorrowedFd) -> io::Result<Mount> {
+    pub(crate) fn of(fd: BorrowedFd) -> io::Result<Mount> {
         Ok(Mount::with(fd, &stat_fd(fd)?))
     }
 
     /// The mount of `fd`, whose `stat` is `st`.
-    fn with(fd: BorrowedFd, st: &libc::stat) -> Mount {
+    pub(crate) fn with(fd: BorrowedFd, st: &libc::stat) -> Mount {
         let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
         // SAFETY: the empty path is NUL-terminated, `fd` is open and `stx` is a writable statx
         // buffer.

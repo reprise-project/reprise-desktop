@@ -7,7 +7,7 @@ use reprisefs::props::{
     AttrMoves, FileInfo, FolderTotals, SetInfo, at_least_size, format_contains, format_size,
     format_size_floor, format_time,
 };
-use reprisefs::rights::{Names, Rights};
+use reprisefs::rights::{Access, Change, Choices, Names, Picked, Rights, Shown};
 use reprisefs::trash::Trashed;
 use reprisekit::classic::widgets::CheckState;
 use reprisekit::controls::filesheet;
@@ -97,10 +97,65 @@ pub fn over(info: &FileInfo) -> filesheet::Over {
 
 pub fn rights_facts(rights: &Rights, names: &Names) -> filesheet::RightsFacts {
     filesheet::RightsFacts {
-        owner: rights.owner(names),
+        owner: match rights.kept() {
+            true => rights.owner(names),
+            false => (String::new(), 0),
+        },
         lines: rights.lines(names),
+        choices: rights.choices().map(|c| choice_facts(c, None, [None; 2])),
     }
 }
+
+/// The choices of `choices` with Read-only at `read_only` where that moved, and the rows picked.
+fn choice_facts(
+    choices: &Choices,
+    read_only: Option<bool>,
+    picked: [Option<Access>; 2],
+) -> filesheet::ChoiceFacts {
+    let (shown, live) = (choices.shown(read_only), choices.enabled());
+    let offered = choices.offered();
+    let change = Change {
+        group: picked[0],
+        others: picked[1],
+    };
+    let [group, others] = [0, 1].map(|k| {
+        // What none of the rows offered stands for is a row of its own above them, which changes
+        // nothing.
+        let (own, is) = match &shown[k] {
+            Shown::Is(access) => (None, Some(*access)),
+            Shown::Other(text) => (Some(text.clone()), None),
+            Shown::Differs => (Some(tr!("props-choice-differs")), None),
+        };
+        let at = |a: Access| offered.iter().position(|b| *b == a).unwrap_or(0);
+        filesheet::Choice {
+            selected: (picked[k].or(is)).map_or(0, |a| at(a) + usize::from(own.is_some())),
+            rows: own
+                .into_iter()
+                .chain(offered.iter().map(|a| a.text()))
+                .collect(),
+            enabled: live[k],
+        }
+    });
+    filesheet::ChoiceFacts {
+        group,
+        others,
+        inside: (choices.has_folder()).then_some(live[1] && !change.is_empty()),
+        home: choices.home(change),
+        notes: choices.notes(),
+    }
+}
+
+/// The choices a person picked on the page since it was read, and what the page showed then.
+#[derive(Default)]
+pub struct Asked {
+    picked: [Option<Access>; 2],
+    rows: [Option<usize>; 2],
+    read_only: CheckState,
+    /// Where Read-only was when a choice cleared it.
+    unlocked: Option<CheckState>,
+}
+
+const CHOICES: [&str; 2] = [filesheet::ALLOW_GROUP, filesheet::ALLOW_OTHERS];
 
 pub fn rows(info: &FileInfo, is_12h: bool) -> Vec<Row> {
     filesheet::rows(&facts(info, is_12h))
@@ -181,6 +236,7 @@ pub struct Props {
     pub(crate) walk: crate::props_host::WalkStop,
     /// The names read for the owner and permissions, kept while the sheet is up.
     pub(crate) names: Names,
+    pub(crate) asked: Asked,
     /// Which opening of the sheet window this is ([`crate::dialogs::SheetId`]).
     pub(crate) opened: u64,
 }
@@ -311,6 +367,106 @@ impl Props {
         (now != self.info.executable).then_some(now)
     }
 
+    fn choices(&self) -> Option<&Choices> {
+        let rights = match &self.set {
+            Some(set) => &set.rights,
+            None => &self.info.rights,
+        };
+        rights.as_ref()?.choices()
+    }
+
+    fn inside(&self) -> bool {
+        (self.general().checked(filesheet::ALLOW_INSIDE)).unwrap_or(false)
+    }
+
+    /// The choices to write: those picked that say something else than the items do, or all of
+    /// those picked when they are for everything inside too.
+    pub fn allow(&self) -> Option<Picked> {
+        if self.asked.picked == [None; 2] {
+            return None;
+        }
+        let choices = self.choices()?;
+        let (is, will) = (choices.shown(None), choices.shown(self.read_only()));
+        let moved = |k: usize| {
+            self.asked.picked[k].filter(|a| {
+                self.inside() || [&is[k], &will[k]].iter().any(|s| **s != Shown::Is(*a))
+            })
+        };
+        let change = Change {
+            group: moved(0),
+            others: moved(1),
+        };
+        (!change.is_empty()).then(|| choices.picked(change, self.inside()))
+    }
+
+    fn rows_now(&self) -> ([Option<usize>; 2], CheckState) {
+        let page = self.general();
+        let rows = CHOICES.map(|id| page.combo_selected(id));
+        (rows, filesheet::read_only(page))
+    }
+
+    /// Notes what the page just built shows, for [`Props::follow_rights`].
+    pub fn start_rights(&mut self) {
+        (self.asked.rows, self.asked.read_only) = self.rows_now();
+    }
+
+    /// Takes in the choices picked and the Read-only box since the last call, and keeps them one
+    /// truth: "Can open and change" clears Read-only for as long as it is picked, and setting
+    /// Read-only leaves "Can open". Whether anything was picked.
+    pub fn follow_rights(&mut self) -> bool {
+        let chosen = self.general_mut().take_chosen();
+        let (rows, read_only) = self.rows_now();
+        let picked = [0, 1].map(|k| rows[k] != self.asked.rows[k] || chosen == Some(CHOICES[k]));
+        let locked = read_only != self.asked.read_only;
+        if !locked && picked == [false; 2] {
+            return false;
+        }
+        let Some(choices) = self.choices().cloned() else {
+            return false;
+        };
+        let was = choice_facts(&choices, None, [None; 2]);
+        let offered = choices.offered();
+        let own = [was.group.rows.len(), was.others.rows.len()].map(|n| n - offered.len());
+        for k in (0..2).filter(|k| picked[*k]) {
+            let row = rows[k].and_then(|r| r.checked_sub(own[k]));
+            self.asked.picked[k] = row.and_then(|r| offered.get(r).copied());
+        }
+        let edits = |a: &Option<Access>| *a == Some(Access::Change);
+        if locked {
+            self.asked.unlocked = None;
+        }
+        if locked && read_only.is_on() {
+            for a in self.asked.picked.iter_mut().filter(|a| edits(a)) {
+                *a = Some(Access::Open);
+            }
+        } else if (0..2).any(|k| picked[k] && edits(&self.asked.picked[k]))
+            && choices.read_only(self.read_only())
+        {
+            let state = match choices.read_only(None) {
+                true => CheckState::Off,
+                false => self.opened_read_only,
+            };
+            self.asked.unlocked = Some(read_only);
+            filesheet::set_read_only(self.general_mut(), state);
+        } else if !self.asked.picked.iter().any(edits)
+            && let Some(was) = self.asked.unlocked.take()
+        {
+            filesheet::set_read_only(self.general_mut(), was);
+        }
+        let now = choice_facts(&choices, self.read_only(), self.asked.picked);
+        for (id, choice) in CHOICES.into_iter().zip([&now.group, &now.others]) {
+            filesheet::set_choice(self.general_mut(), id, choice);
+        }
+        if let Some(live) = now.inside {
+            filesheet::set_inside(self.general_mut(), live);
+        }
+        if let Some(lines) = &now.home {
+            filesheet::set_home(self.general_mut(), lines);
+        }
+        self.start_rights();
+        true
+    }
+
     fn set_moves(&self) -> (Option<bool>, Option<bool>) {
         match &self.set {
             Some(set) => filesheet::set_moves(
@@ -400,6 +556,7 @@ impl Props {
             backup,
             index,
             executable: self.executable(),
+            allow: self.allow(),
         }
     }
 

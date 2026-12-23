@@ -7,6 +7,7 @@ use crate::bincap::Measured;
 use crate::deadline::ACTION_DEADLINE;
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals};
 use crate::replace::Replacing;
+use crate::rights;
 use crate::trash::{self, Bins, Trashed};
 use crate::undo::{Since, Undoable};
 use reprisekit::tr;
@@ -50,6 +51,13 @@ pub enum Removal {
         cw: bool,
         seen: crate::turn::Seen,
     },
+    /// `picked` for the folder `path` and everything of this user's inside ([`rights::Allowed`]).
+    /// `room` is Undo's for the whole job; without one it goes without Undo.
+    Allow {
+        path: PathBuf,
+        picked: rights::Picked,
+        room: Option<rights::Room>,
+    },
     /// One step of an undo ([`crate::undo::Undo::steps`]); `erase` removes for good what its
     /// Recycle Bin refuses; `since` is how a copied item it takes away got there
     /// ([`crate::undo::Undo::since`]).
@@ -84,6 +92,9 @@ pub enum Removed {
     Turned(Option<Box<(Undoable, crate::undo::Replaced)>>),
     /// Left as it was. The job goes on with the next picture.
     NotTurned(crate::turn::NotTurned),
+    Allowed(Box<rights::Allowed>),
+    /// The changes of the job do not fit the undo history, so none was made.
+    TooMuchToUndo(rights::Picked),
     /// An undo step reversed, and what it did besides.
     Undone(crate::undo::Reversed),
 }
@@ -128,6 +139,12 @@ impl Removal {
             Removal::Trash { path, .. } | Removal::Erase(path) => path.clone(),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files.clone(),
             Removal::Empty(root) => root.join("files"),
+            Removal::Allow { path, picked, room } => {
+                if let Some(room) = room {
+                    room.count(path, picked, m);
+                }
+                path.clone()
+            }
             Removal::Turn { .. } => return Some(Totals { bytes: 0, items: 1 }),
             Removal::Undo { step, .. } => {
                 let (path, back) = match step {
@@ -141,7 +158,7 @@ impl Removal {
                     | Undoable::New(p, _) => (p, None),
                     // A rename into the bin, which refuses another drive.
                     Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
-                    Undoable::Turned { .. } | Undoable::Folder(..) => {
+                    Undoable::Turned { .. } | Undoable::Allowed { .. } | Undoable::Folder(..) => {
                         return Some(Totals { bytes: 0, items: 1 });
                     }
                     // The zip's rewrite counts itself.
@@ -160,7 +177,10 @@ impl Removal {
     /// shows it ([`Trashed::name`]).
     pub fn name(&self) -> &std::ffi::OsStr {
         let path = match self {
-            Removal::Trash { path, .. } | Removal::Erase(path) | Removal::Turn { path, .. } => path,
+            Removal::Trash { path, .. }
+            | Removal::Erase(path)
+            | Removal::Turn { path, .. }
+            | Removal::Allow { path, .. } => path,
             Removal::EraseTrashed {
                 record: Some(t), ..
             }
@@ -178,7 +198,9 @@ impl Removal {
                 | Undoable::Restored(p, _)
                 | Undoable::Folder(p, _)
                 | Undoable::New(p, _) => p,
-                Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => p,
+                Undoable::InZip { zip: p, .. }
+                | Undoable::Turned { path: p, .. }
+                | Undoable::Allowed { path: p, .. } => p,
                 Undoable::Batch(_) => return std::ffi::OsStr::new(""),
             },
         };
@@ -186,7 +208,7 @@ impl Removal {
     }
 
     /// The item itself and the folder it goes back into or out of, whose drive or permissions may
-    /// fail the job's later items too ([`Cause::at`]). None for an Empty, a Turn and an Undo, which
+    /// fail the job's later items too ([`Cause::at`]). None for an Empty, a Turn, an Allow and an Undo, which
     /// ask nothing.
     fn place(&self) -> Option<(PathBuf, PathBuf)> {
         let (path, folder) = match self {
@@ -202,7 +224,10 @@ impl Removal {
                 let original = record.clone().or_else(read)?.original;
                 (files, original.parent()?.into())
             }
-            Removal::Empty(_) | Removal::Turn { .. } | Removal::Undo { .. } => return None,
+            Removal::Empty(_)
+            | Removal::Turn { .. }
+            | Removal::Allow { .. }
+            | Removal::Undo { .. } => return None,
         };
         Some((path.clone(), folder))
     }
@@ -280,6 +305,11 @@ impl Removal {
                     log::warn!("rotate {}: {why}", path.display());
                     Ok(Removed::NotTurned(why))
                 }
+            },
+            Removal::Allow { path, picked, room } => match room {
+                Some(room) if !room.is_enough() => Ok(Removed::TooMuchToUndo(picked.clone())),
+                room => rights::allow_inside(path, picked, room.is_some(), m)
+                    .map(|done| Removed::Allowed(Box::new(done))),
             },
             Removal::Undo { step, erase, since } => {
                 let mut out = crate::undo::Reversed::default();

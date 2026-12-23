@@ -24,8 +24,8 @@ pub(crate) use cut::LOST;
 pub(crate) use erase::LISTED;
 pub use erase::erase;
 pub(crate) use erase::{
-    Failures, entries_at, erase_all_at, erase_at, erase_counted, erase_made, remove_built,
-    unlink_at,
+    Failures, Mount, OPEN_LEVELS, entries_at, erase_all_at, erase_at, erase_counted, erase_made,
+    remove_built, unlink_at,
 };
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;
