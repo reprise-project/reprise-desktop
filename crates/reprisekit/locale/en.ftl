@@ -749,7 +749,7 @@ launcher-search = Search
 launcher-results = Results
 
 ## replacebox
-# $files is what becomes of the files that both folders have: a question follows for each ("asked"), for each but those found to be the same ("asked-unless-same"), or for none, as an answer was given for all files ("answered"), or only for those that would not go to the Recycle Bin ("answered-unless-gone"). In the two "answered-unless-same" ones the user chose to skip the files that are the same. "replaced" is a folder in a zip, where no question follows and no Recycle Bin keeps the old file. A restore has none of those three.
+# $files is what becomes of the files that both folders have: a question follows for each ("asked"), for each but those found to be the same ("asked-unless-same"), or for none, as an answer was given for all files ("answered"), or only for those that would not go to the Recycle Bin ("answered-unless-gone"). In the two "answered-unless-same" ones the user chose to skip the files that are the same. "replaced" is a folder in a zip, where no question follows and no Recycle Bin keeps the old file, so Undo ends there. A restore has none of those three.
 replacebox-merge-text = { $op ->
     [restore] { $files ->
         [asked-unless-same] The files in the existing folder stay, and you are asked about each one that has the same name as a file you are restoring, but not about those that are the same. Do you still want to restore the folder?
@@ -763,7 +763,7 @@ replacebox-merge-text = { $op ->
         [answered-unless-gone] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but you are asked about each one that would be deleted permanently. Do you want to put the two folders together?
         [answered-unless-same] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but files that are the same are skipped. Do you want to put the two folders together?
         [answered-unless-same-or-gone] The files in the existing folder stay. Those with the same name as a file coming in get the answer you gave for all, but files that are the same are skipped, and you are asked about each one that would be deleted permanently. Do you want to put the two folders together?
-        [replaced] The files in the existing folder that have the same name as a file coming in are replaced and deleted permanently. You are not asked about each one. The other files stay. Do you want to put the two folders together?
+        [replaced] The files in the existing folder that have the same name as a file coming in are replaced and deleted permanently. You are not asked about each one. If a file is replaced, this and earlier actions cannot be undone. The other files stay. Do you want to put the two folders together?
        *[asked] The files in the existing folder stay, and you are asked about each one that has the same name as a file coming in. Do you want to put the two folders together?
     }
 }

@@ -734,8 +734,9 @@ pub fn fitted(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, size: (i32
 
 /// The prompt laid out at 100% in a client `room` big.
 fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i32)) -> Form {
-    const LINE_IDS: [&str; 8] = [
-        "line0", "line1", "line2", "line3", "line4", "line5", "line6", "line7",
+    const LINE_IDS: [&str; 12] = [
+        "line0", "line1", "line2", "line3", "line4", "line5", "line6", "line7", "line8", "line9",
+        "line10", "line11",
     ];
     const SIDE_IDS: [(&str, &str, &str); 2] = [
         ("existing_icon", "existing_size", "existing_modified"),
@@ -1535,6 +1536,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_prompt_about_a_folder_in_a_zip_shows_all_its_words_at_150_percent_in_every_look() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let fields = Fields {
+            subject: Subject::Folder(Inside::Replaced),
+            cancels: Some(Work::Zip),
+            ..folder()
+        };
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(look).with_text_size(150);
+            let text = TextRenderer::load(&theme.fonts);
+            let (px, u) = (theme.fonts.size_px, theme.text);
+            let (w, h) = u.size(client(&fields, &text, px, u));
+            assert!(w <= 1000 && h <= 640, "{look:?}: {w}x{h}");
+            let f = form(&fields, &text, px, u);
+            let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
+            let mut said = Vec::new();
+            let mut bottom = at("line0").bottom();
+            for i in f.items.iter().filter(|i| i.id.starts_with("line")).skip(1) {
+                let form::Control::Label { text: line, .. } = &i.control else {
+                    panic!("{} is a label", i.id);
+                };
+                let r = u.rect(i.rect);
+                assert!(r.y >= bottom, "{look:?}: {line}");
+                assert!(text.measure(line, false, px) <= r.width, "{look:?}: {line}");
+                bottom = r.bottom();
+                said.push(line.as_str());
+            }
+            let merge = tr!("replacebox-merge-text", op = "put", files = "replaced");
+            assert_eq!(said.join(" "), merge, "{look:?}");
+            assert!(merge.contains("this and earlier actions cannot be undone"));
+            assert!(bottom <= at("cancels").y, "{look:?}");
+            assert!(at(ALL).bottom() <= at(YES).y, "{look:?}");
+            assert!(at(YES).bottom() <= h, "{look:?}");
+        }
+    }
+
     /// The line about a photo's other files goes last of all: with every row at twice the text size
     /// it fits a small screen, and shorter clients leave out the one about Cancel first.
     #[test]
@@ -1821,8 +1860,9 @@ mod tests {
             (
                 Inside::Replaced,
                 "The files in the existing folder that have the same name as a file coming in are \
-                 replaced and deleted permanently. You are not asked about each one. The other \
-                 files stay. Do you want to put the two folders together?",
+                 replaced and deleted permanently. You are not asked about each one. If a file is \
+                 replaced, this and earlier actions cannot be undone. The other files stay. Do \
+                 you want to put the two folders together?",
             ),
         ] {
             assert_eq!(words(&merges(inside)), put);
