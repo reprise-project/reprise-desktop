@@ -354,7 +354,7 @@ fn wake_until(d: &mut DiskUsage, what: &str, done: impl Fn(&DiskUsage) -> bool) 
 }
 
 fn counted_cleanup(d: &mut DiskUsage, places: Places) {
-    d.open_cleanup(places);
+    d.open_cleanup(places, First::Usual);
     wake_until(d, "every part is counted", |d| {
         (d.cleanup.as_ref()).is_some_and(|c| c.parts.iter().all(|(_, f)| f.is_some()))
     });
@@ -605,7 +605,12 @@ fn root_places(root: &Path, pkexec: PathBuf) -> Places {
 #[test]
 fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), 1, false);
+    let mut c = Cleanup::new(
+        root_places(t.path(), "/bin/false".into()),
+        First::Usual,
+        1,
+        false,
+    );
     c.admin = false;
     for part in c.places.parts() {
         let found = Found {
@@ -641,7 +646,12 @@ fn parts_that_need_an_administrator_shield_ok_and_say_what_goes() {
 #[test]
 fn packages_an_update_needs_grey_and_say_why() {
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(root_places(t.path(), "/bin/false".into()), 1, false);
+    let mut c = Cleanup::new(
+        root_places(t.path(), "/bin/false".into()),
+        First::Usual,
+        1,
+        false,
+    );
     let found = Found {
         size: 2048,
         held: true,
@@ -702,7 +712,7 @@ fn two_caches(root: &Path) -> (PathBuf, DiskUsage) {
 fn a_cache_named_as_the_others_is_quoted_and_a_long_name_ends_in_an_ellipsis() {
     use reprisefs::cleanup::Cache;
     let t = tempfile::tempdir().unwrap();
-    let mut c = Cleanup::new(cleanup_places(t.path()), 1, false);
+    let mut c = Cleanup::new(cleanup_places(t.path()), First::Usual, 1, false);
     let cache = |names: &[&str]| Cache {
         names: names.iter().map(|n| n.into()).collect(),
         size: 2048,
@@ -793,6 +803,22 @@ fn program_caches_check_sets_every_caches_and_tells_whether_all_are() {
 }
 
 #[test]
+fn opened_from_an_uninstall_only_the_runtimes_are_checked() {
+    let t = tempfile::tempdir().unwrap();
+    let places = Places {
+        flatpak: Some("/bin/false".into()),
+        ..cleanup_places(t.path())
+    };
+    let checked = |first| {
+        let c = Cleanup::new(places.clone(), first, 1, false);
+        let on = |p: &Part| c.checked(*p);
+        places.parts().into_iter().filter(on).collect::<Vec<_>>()
+    };
+    assert_eq!(checked(First::Runtimes), [Part::Flatpak]);
+    assert_eq!(checked(First::Usual), [Part::RecycleBin, Part::Thumbnails]);
+}
+
+#[test]
 fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
     use reprisefs::cleanup::Found;
     let t = tempfile::tempdir().unwrap();
@@ -800,7 +826,7 @@ fn the_confirm_box_names_each_runtime_flatpak_would_remove() {
         flatpak: Some("/bin/false".into()),
         ..cleanup_places(t.path())
     };
-    let mut c = Cleanup::new(places, 1, false);
+    let mut c = Cleanup::new(places, First::Usual, 1, false);
     for p in [Part::RecycleBin, Part::Thumbnails, Part::Caches] {
         c.found(
             p,
@@ -862,7 +888,7 @@ fn drawn() -> Vec<(reprisekit::interface::Interface, Canvas, Canvas)> {
         .map(|i| {
             let ctx = test_ctx(reprisekit::interfaces::theme_for(i));
             let banded = reprisekit::look::widgets::dialog_banded(&ctx.forms().paint());
-            let mut box_ = Cleanup::new(places.clone(), 1, banded);
+            let mut box_ = Cleanup::new(places.clone(), First::Usual, 1, banded);
             box_.found(Part::RecycleBin, found(48 << 20, true));
             box_.found(Part::Thumbnails, found(12 << 20, true));
             let cache = |name: &str, size| reprisefs::cleanup::Cache {
@@ -1260,12 +1286,14 @@ fn browse_shows_the_folder_its_dialog_picks() {
 #[test]
 fn cleanup_before_the_folder_opens_clean_up() {
     let args = |a: &[&str]| parse_args(a.iter().map(OsString::from).collect());
-    assert_eq!(args(&["--cleanup", "/home"]), (true, Some("/home".into())));
-    assert_eq!(args(&["/home"]), (false, Some("/home".into())));
-    assert_eq!(args(&["--cleanup"]), (true, None));
+    let usual = Some(First::Usual);
+    assert_eq!(args(&["--cleanup", "/home"]), (usual, Some("/home".into())));
+    assert_eq!(args(&["/home"]), (None, Some("/home".into())));
+    assert_eq!(args(&["--cleanup"]), (usual, None));
+    assert_eq!(args(&["--cleanup=runtimes"]), (Some(First::Runtimes), None));
     assert_eq!(
         args(&["home"]),
-        (false, None),
+        (None, None),
         "a relative folder is not taken"
     );
 }

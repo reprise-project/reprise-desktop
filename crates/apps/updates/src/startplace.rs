@@ -17,7 +17,7 @@ use crate::pkgfile::output;
 pub type Entries = HashMap<DesktopId, PathBuf>;
 
 /// The longest program name the sheet says, in characters.
-const NAME_MAX: usize = 60;
+pub const NAME_MAX: usize = 60;
 
 /// The programs Start lists of an install.
 #[derive(Debug, Default, PartialEq)]
@@ -119,10 +119,29 @@ pub fn exported(at: Installation) -> Entries {
     files.into_iter().map(|(id, f)| (id, f.path)).collect()
 }
 
+/// The desktop entries `app` exports in the Flatpak installation `at`.
+pub fn of_app(at: Installation, app: &str) -> Entries {
+    (exported(at).into_iter())
+        .filter(|(_, file)| is_of_app(file, app))
+        .collect()
+}
+
 /// Whether Flatpak exports the entry `file` for the app `app`.
-pub fn is_of_app(file: &Path, app: &str) -> bool {
+fn is_of_app(file: &Path, app: &str) -> bool {
     let text = apps::read_desktop_file(file);
     text.is_ok_and(|t| reprisefs::software::flatpak_app(&t, file).as_deref() == Some(app))
+}
+
+/// The desktop entries of the snap `name`, in the folder snapd wrote the entry `file` of it to.
+pub fn of_snap(file: &Path, name: &str) -> Entries {
+    let dir = file.parent().map(Path::to_path_buf);
+    let files = dir.map(|d| apps::scan_files(&[d]).1).unwrap_or_default();
+    (files.into_iter().map(|(id, f)| (id, f.path)))
+        .filter(|(_, file)| {
+            let text = apps::read_desktop_file(file);
+            text.is_ok_and(|t| reprisefs::software::snap_name(&t, file).as_deref() == Some(name))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -199,6 +218,27 @@ mod tests {
         .map(|(id, f)| (id.parse().unwrap(), root.join("applications").join(f)));
         assert_eq!(entries_in(&files, &[apps]), brought.into());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_snaps_entries_are_those_snapd_wrote_for_that_instance() {
+        let dir = std::env::temp_dir().join(format!("reprise-snaps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |file: &str, instance: &str| {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=x\nExec=x\nX-SnapInstanceName={instance}\n"
+            );
+            std::fs::write(dir.join(file), text).unwrap();
+        };
+        write("office_writer.desktop", "office");
+        write("office_calc.desktop", "office");
+        write("office+two_calc.desktop", "office_two");
+        write("maps_maps.desktop", "maps");
+        let entries = of_snap(&dir.join("office_writer.desktop"), "office");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut ids: Vec<_> = entries.keys().map(|id| id.stem().to_string()).collect();
+        ids.sort();
+        assert_eq!(ids, ["office_calc", "office_writer"]);
     }
 
     #[test]

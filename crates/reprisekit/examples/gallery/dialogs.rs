@@ -147,6 +147,8 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         shield: false,
         only_me: None,
         run: false,
+        clean_up: false,
+        open: None,
     };
     let reinstall = Sheet {
         verb: Verb::Install,
@@ -179,6 +181,15 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             verb: Verb::Install,
             note: "It is in Start under System Tools.".into(),
             run: true,
+            ..sheet(Stage::Done)
+        },
+        Sheet {
+            open: Some("Foot Server".into()),
+            ..sheet(Stage::Asking { ready: true })
+        },
+        Sheet {
+            note: "1.92 GB of Flatpak runtimes that no program uses now stay.".into(),
+            clean_up: true,
             ..sheet(Stage::Done)
         },
     ];

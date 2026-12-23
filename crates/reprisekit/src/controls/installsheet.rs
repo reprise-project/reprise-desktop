@@ -14,9 +14,12 @@ pub const CANCEL: &str = "cancel";
 pub const CLOSE: &str = "close";
 /// The button of [`Sheet::run`].
 pub const RUN: &str = "run";
+/// The button of [`Sheet::clean_up`].
+pub const CLEAN_UP: &str = "clean_up";
 /// The check box of [`Sheet::only_me`].
 pub const ONLY_ME: &str = "only_me";
 const HEAD: &str = "head";
+const OPEN: &str = "open";
 const NOTE: &str = "note";
 const DOING: &str = "doing";
 const BAR: &str = "bar";
@@ -81,6 +84,8 @@ pub enum Choice {
     Close,
     /// Start the program that was installed.
     Run,
+    /// Open what removes the shared parts an uninstall left.
+    CleanUp,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +108,11 @@ pub struct Sheet {
     pub only_me: Option<bool>,
     /// Run beside Close once it is installed, for a package that brought one program.
     pub run: bool,
+    /// Clean Up beside Close once it is uninstalled, for shared parts that stay on the disk.
+    pub clean_up: bool,
+    /// For [`Verb::Uninstall`]: the name of a program it takes away that is running, which stands
+    /// under the question.
+    pub open: Option<String>,
 }
 
 impl Sheet {
@@ -164,6 +174,19 @@ impl Sheet {
         }
     }
 
+    /// The line under the question to uninstall a program that is open.
+    fn still_open(&self) -> Option<String> {
+        let open = self.open.as_deref()?;
+        let asks = self.stage == Stage::Asking { ready: true } && self.verb == Verb::Uninstall;
+        asks.then(|| tr!("installsheet-still-open", program = open))
+    }
+
+    /// All that it asks, for a host to see that it asks something else; None while it can't go
+    /// ahead.
+    pub fn question(&self) -> Option<(String, Option<String>)> {
+        (self.stage == Stage::Asking { ready: true }).then(|| (self.headline(), self.still_open()))
+    }
+
     /// Whether Close is the only way left.
     fn ended(&self) -> bool {
         matches!(self.stage, Stage::Done | Stage::Failed(_) | Stage::Refused)
@@ -176,6 +199,7 @@ impl Sheet {
             Event::Pressed(ACT) => Some(Choice::Go),
             Event::Pressed(CLOSE) => Some(Choice::Close),
             Event::Pressed(RUN) => Some(Choice::Run),
+            Event::Pressed(CLEAN_UP) => Some(Choice::CleanUp),
             Event::Pressed(CANCEL) | Event::Default | Event::Cancel if self.ended() => {
                 Some(Choice::Close)
             }
@@ -242,15 +266,13 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     if let Some(icon) = &s.icon {
         items.push(Item::picture("icon", ICON, Some(icon.clone())));
     }
-    items.push(wrapped(
-        HEAD,
-        HEAD_Y,
-        &s.headline(),
-        HEAD_LINES,
-        text,
-        px,
-        u,
-    ));
+    let open = s.still_open();
+    let lines = HEAD_LINES - usize::from(open.is_some());
+    items.push(wrapped(HEAD, HEAD_Y, &s.headline(), lines, text, px, u));
+    if let Some(open) = open {
+        let y = HEAD_Y + lines as i32 * LINE_H;
+        items.push(wrapped(OPEN, y, &open, 1, text, px, u));
+    }
     let value_w = COL_W - LABEL_W;
     for (i, ((label, value), (lid, vid))) in s.facts.iter().zip(FACT_IDS).enumerate() {
         let y = FACTS_Y + i as i32 * FACT_H;
@@ -297,10 +319,19 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let by = button_y(s);
     let right = Rect::new(W - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H);
     let left = |w: i32| Rect::new(right.x - BUTTON_GAP - w, by, w, BUTTON_H);
+    let fitting = |label: &str, lead: i32| {
+        let ink = u.design(text.measure(&label.replace('&', ""), false, px));
+        BUTTON_W.max(ink + 2 * BUTTON_PAD + lead)
+    };
     let focus = if s.ended() {
         if s.run && s.stage == Stage::Done {
             let run = tr!("installsheet-run");
             items.push(Item::button(RUN, left(BUTTON_W), &run, true, false));
+        }
+        if s.clean_up && s.stage == Stage::Done {
+            let label = tr!("installsheet-clean-up");
+            let w = left(fitting(&label, 0));
+            items.push(Item::button(CLEAN_UP, w, &label, true, false));
         }
         items.push(Item::button(CLOSE, right, &tr!("close"), true, true));
         CLOSE
@@ -311,10 +342,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
             (Verb::Uninstall, _) => tr!("installsheet-uninstall"),
         };
         let act_w = match s.shield {
-            true => {
-                let ink = u.design(text.measure(&act.replace('&', ""), false, px));
-                BUTTON_W.max(ink + 2 * BUTTON_PAD + SHIELD_LEAD)
-            }
+            true => fitting(&act, SHIELD_LEAD),
             false => BUTTON_W,
         };
         let ready = s.stage == Stage::Asking { ready: true };
