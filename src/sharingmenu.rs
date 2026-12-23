@@ -1,10 +1,11 @@
-//! The sharing indicator's menu: a row per app the screen is shared with, which stops its capture
-//! sessions (ending its portal session and stream) and its wlr-screencopy recordings, and one that
-//! disconnects the remote desktop server's clients. One whose capture just ended keeps its row
-//! while the dot lingers, and Stop then keeps the portal from letting an app go on. The menu closes
-//! when a sharer it lists is gone for good, but not as one joins, or starts and ends captures,
-//! which could keep it from being clicked. While only repeated screenshots light the dot, it holds the
-//! tooltip's line and nothing to pick, and closes with the dot.
+//! The sharing indicator's menu: a row per app the screen is shared with or that controls this
+//! computer, which stops its capture sessions (ending its portal session and stream), its
+//! wlr-screencopy recordings and its input, and one that disconnects the remote desktop server's
+//! clients. One whose capture or control just ended keeps its row while the dot lingers, and Stop
+//! then keeps the portal from letting an app go on. The menu closes when a sharer it lists is gone
+//! for good, but not as one joins, or starts and ends captures, which could keep it from being
+//! clicked. While only repeated screenshots light the dot, it holds the tooltip's line and nothing
+//! to pick, and closes with the dot.
 
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -32,6 +33,10 @@ fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<M
     let items = (named.iter())
         .map(|(n, s)| {
             let label = match n {
+                Some(n) if !s.screen && !s.window => match &s.sharer {
+                    Sharer::App(id) if id.is_empty() => tr!("sharing-menu-stop-control-unnamed"),
+                    _ => tr!("sharing-menu-stop-control", app = escape_mnemonic(n)),
+                },
                 Some(n) => tr!(
                     "sharing-menu-stop",
                     what = escape_mnemonic(&crate::privacy::what_label(s.screen, s.window)),
@@ -82,17 +87,22 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
     state.redraw_menu(0);
 }
 
-/// Stops sharing with `sharer`; nothing once its sessions ended and its row's linger ran out.
+/// Stops sharing with `sharer` and its control of this computer; nothing once its sessions ended
+/// and its row's linger ran out.
 pub fn pick(state: &mut State, sharer: Sharer) {
     match sharer {
         Sharer::App(ref id) => {
             let live = crate::capture::stop_sharer(state, &sharer);
+            let controls = state.privacy.controls(id);
             let ended = crate::privacy::forget_ended(state, &sharer);
-            if !live && !ended {
+            if !live && !controls && !ended {
                 return;
             }
             state.app_share_stopped(id);
             log::info!("sharing with {sharer:?} stopped from the tray");
+            if controls {
+                cut_control(state, id.clone());
+            }
             crate::privacy::share_stopped(state);
             crate::captureborder::refresh(state);
             state.sync_grey_text();
@@ -115,8 +125,20 @@ pub fn pick(state: &mut State, sharer: Sharer) {
     }
 }
 
-/// What the capture sessions share changed: an open menu closes when a sharer it lists has gone,
-/// or when it lists none, over screenshots, and one came.
+/// Cuts app `id`'s input, on the next idle turn: the pick may be a key press of its own, which the
+/// cut lets go of.
+fn cut_control(state: &State, id: String) {
+    state.handle.insert_idle(move |state| {
+        state.eis_disconnect_app(&id);
+        state.keys_destroy_app(&id);
+        crate::privacy::forget_ended(state, &Sharer::App(id));
+        crate::privacy::share_stopped(state);
+        state.redraw_taskbars();
+    });
+}
+
+/// What is shared or who controls this computer changed: an open menu closes when a sharer it lists
+/// has gone, or when it lists none, over screenshots, and one came.
 pub fn captures_changed(state: &mut State) {
     let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind) else {
         return;
@@ -155,6 +177,14 @@ mod tests {
             sharer,
             screen,
             window,
+            control: false,
+        }
+    }
+
+    fn control(id: &str) -> Share {
+        Share {
+            control: true,
+            ..share(app(id), false, false)
         }
     }
 
@@ -191,10 +221,19 @@ mod tests {
             share(app("a.zed"), true, true),
             share(app("r&d"), false, true),
             share(app("firefox"), true, false),
+            control("q&a"),
+            control(""),
+            Share {
+                control: true,
+                ..share(app("obs"), true, false)
+            },
         ];
         let (order, items) = menu(shares, |id| match id {
             "firefox" => "Firefox".into(),
+            "q&a" => "Q&A".into(),
+            "obs" => "OBS".into(),
             "a.zed" => "Zed".into(),
+            "" => "An application".into(),
             _ => "R&D".into(),
         });
         let rows: Vec<(String, Option<char>)> = (items.iter())
@@ -206,7 +245,13 @@ mod tests {
         assert_eq!(
             rows,
             [
+                (
+                    "Stop an application controlling this computer".into(),
+                    Some('s')
+                ),
                 ("Stop sharing your screen with Firefox".into(), Some('s')),
+                ("Stop sharing your screen with OBS".into(), Some('s')),
+                ("Stop Q&A controlling this computer".into(), Some('s')),
                 ("Stop sharing a window with R&D".into(), Some('s')),
                 (
                     "Stop sharing your screen and a window with Zed".into(),
@@ -219,7 +264,10 @@ mod tests {
         assert_eq!(
             sharers,
             [
+                app(""),
                 app("firefox"),
+                app("obs"),
+                app("q&a"),
                 app("r&d"),
                 app("a.zed"),
                 Sharer::RemoteDesktop
@@ -570,6 +618,80 @@ mod tests {
         assert!(!h.state.privacy.sharing_shown(), "the dot goes at once");
         portal.roundtrip(&mut h);
         assert_eq!(portal.app_stops(), ["firefox", "", "obs"]);
+    }
+
+    #[test]
+    fn an_app_that_controls_without_a_share_has_a_row_whose_stop_cuts_its_input_alone() {
+        use crate::eis::Kind;
+        use crate::inputproto::DEVICE_KEYBOARD;
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut portal = h.connect_portal_capture(SIZE);
+        portal.hear_app_stops(&mut h);
+        let ours = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "org.example.A");
+        let keys = h.state.keys_create(Some("org.example.A".into()));
+        let theirs = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "org.example.B");
+        let server = h.ei_keyboard_as(Kind::Sender, true, DEVICE_KEYBOARD, "org.example.A");
+        click(&mut h, BTN_LEFT);
+        assert_eq!(
+            open_shares(&h),
+            Some(vec![control("org.example.A"), control("org.example.B")])
+        );
+        h.state.menu_activate(0, 0);
+        portal.roundtrip(&mut h);
+        assert_eq!(portal.app_stops(), ["org.example.A"]);
+        let eis = &h.state.inputproto.eis;
+        assert!(eis.get(ours.id).is_none() && !h.state.inputproto.keys.exists(keys));
+        assert!(eis.get(theirs.id).is_some() && eis.get(server.id).is_some());
+        assert_eq!(crate::privacy::shares(&h.state), [control("org.example.B")]);
+        pick(&mut h.state, app("org.example.B"));
+        portal.roundtrip(&mut h);
+        assert!(!h.state.privacy.dot_shown(), "the dot goes at once");
+        pick(&mut h.state, app("org.example.B"));
+        portal.roundtrip(&mut h);
+        assert_eq!(portal.app_stops(), ["org.example.A", "org.example.B"]);
+    }
+
+    #[test]
+    fn the_menu_stays_as_an_app_lets_go_of_its_input_and_takes_it_again() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut portal = h.connect_portal_capture(SIZE);
+        portal.hear_app_stops(&mut h);
+        let mut keys = h.state.keys_create(Some("a".into()));
+        click(&mut h, BTN_LEFT);
+        for _ in 0..3 {
+            h.state.keys_destroy(keys);
+            assert_eq!(open_shares(&h), Some(vec![control("a")]));
+            assert!(h.state.privacy.dot_shown());
+            keys = h.state.keys_create(Some("a".into()));
+        }
+        h.state.keys_destroy(keys);
+        h.state.menu_activate(0, 0);
+        assert!(!h.state.privacy.dot_shown());
+        portal.roundtrip(&mut h);
+        assert_eq!(portal.app_stops(), ["a"], "it may go on a moment later");
+    }
+
+    #[test]
+    fn an_app_that_picks_its_own_stop_with_a_key_leaves_no_key_down() {
+        use crate::eis::Kind;
+        use crate::inputproto::DEVICE_KEYBOARD;
+        const ENTER: u32 = 28;
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let _peer = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "a");
+        let keys = h.state.keys_create(Some("a".into()));
+        click(&mut h, BTN_LEFT);
+        h.state.keys_key(keys, 108, true);
+        h.state.keys_key(keys, 108, false);
+        h.state.keys_key(keys, ENTER, true);
+        h.run_for(20);
+        assert_eq!(open_shares(&h), None, "the row was picked");
+        assert!(!h.state.inputproto.keys.exists(keys));
+        let keyboard = h.state.seat.get_keyboard().unwrap();
+        assert!(keyboard.pressed_keys().is_empty());
+        assert!(!h.state.privacy.dot_shown());
     }
 
     #[test]

@@ -1731,12 +1731,14 @@ pub enum Sharer {
     RemoteDesktop,
 }
 
-/// A sharer and whether its sessions show a screen (or an area of one) and a window.
+/// A sharer, whether its sessions show a screen (or an area of one) and a window, and whether it
+/// controls this computer, which [`sharers`] leaves to `privacy::shares`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
     pub sharer: Sharer,
     pub screen: bool,
     pub window: bool,
+    pub control: bool,
 }
 
 fn sharer_of(session: &SessionRef) -> Option<Sharer> {
@@ -1779,6 +1781,7 @@ pub fn sharers(state: &State) -> Vec<Share> {
                     sharer,
                     screen: false,
                     window: false,
+                    control: false,
                 });
                 out.len() - 1
             }

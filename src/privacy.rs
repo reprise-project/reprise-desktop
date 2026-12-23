@@ -42,9 +42,10 @@ pub struct Privacy {
     live_at: Option<Instant>,
     sharing: bool,
     hold: Option<RegistrationToken>,
-    /// The shares the last `note_ended` found live.
+    /// The shares and the control the last `note_ended` found live.
     live: Vec<Share>,
-    /// What stopped being shared within `HOLD`, and when: the dot's menu still offers its Stop.
+    /// What stopped being shared, and who stopped controlling this computer, within `HOLD`, and
+    /// when: the dot's menu still offers its Stop.
     ended: Vec<(Share, Instant)>,
     /// A timer runs for the oldest of `ended`.
     ended_timer: bool,
@@ -102,9 +103,23 @@ impl Privacy {
     }
 
     /// Whether the tray's dot shows: a capture is shared, a process repeats stills, or an app
-    /// controls this computer.
+    /// controls this computer or did within `HOLD`.
     pub fn dot_shown(&self) -> bool {
-        self.sharing || self.still.is_some() || !self.controlling.is_empty()
+        self.sharing || self.still.is_some() || self.controllers().next().is_some()
+    }
+
+    /// Whether app `id` controls this computer now.
+    pub fn controls(&self, id: &str) -> bool {
+        self.controlling.iter().any(|c| c == id)
+    }
+
+    /// The app ids of the apps that control this computer or did within `HOLD`, some twice.
+    fn controllers(&self) -> impl Iterator<Item = &str> {
+        let ended = (self.ended.iter()).filter_map(|(s, _)| match &s.sharer {
+            Sharer::App(id) if s.control => Some(id.as_str()),
+            _ => None,
+        });
+        self.controlling.iter().map(String::as_str).chain(ended)
     }
 
     pub fn mic_shown(&self) -> bool {
@@ -159,12 +174,10 @@ pub fn sharing_tip(state: &State) -> String {
     } else if let Some((screen, window)) = p.still {
         lines.push(still_label(screen, window));
     }
-    if !p.controlling.is_empty() {
-        let mut names: Vec<String> = (p.controlling.iter())
-            .map(|id| app_name(state, id))
-            .collect();
-        names.sort();
-        names.dedup();
+    let mut names: Vec<String> = p.controllers().map(|id| app_name(state, id)).collect();
+    names.sort();
+    names.dedup();
+    if !names.is_empty() {
         lines.push(control_label(&names));
     }
     lines.join("\n")
@@ -308,7 +321,7 @@ impl Who {
 }
 
 /// An app's RemoteDesktop sender bound or lost a device, or its keys object came or went:
-/// the dot shows while any app holds input.
+/// the dot shows while any app holds input, and for `HOLD` after.
 pub fn control_changed(state: &mut State) {
     let mut apps: Vec<String> = (state.inputproto.eis.app_senders())
         .chain(state.inputproto.keys.apps())
@@ -321,6 +334,8 @@ pub fn control_changed(state: &mut State) {
     }
     log::info!("apps controlling input: {apps:?}");
     state.privacy.controlling = apps;
+    note_ended(state, Instant::now());
+    crate::sharingmenu::captures_changed(state);
     state.redraw_taskbars();
 }
 
@@ -426,18 +441,46 @@ pub fn share_stopped(state: &mut State) {
     }
 }
 
-/// Keeps what sharers stopped showing since the last call in the dot's menu for `HOLD`: a program
-/// that ends and starts captures over and over must not take its Stop away from under the pointer,
-/// and the portal may let an app go on with an ended cast for a moment.
+/// Whom the screen is shared with and who controls this computer now, each once.
+fn live(state: &State) -> Vec<Share> {
+    let mut live = crate::capture::sharers(state);
+    for id in &state.privacy.controlling {
+        let control = Share {
+            sharer: Sharer::App(id.clone()),
+            screen: false,
+            window: false,
+            control: true,
+        };
+        add(&mut live, control);
+    }
+    live
+}
+
+/// Adds what `share` shows to its sharer's row in `shares`.
+fn add(shares: &mut Vec<Share>, share: Share) {
+    match shares.iter_mut().find(|x| x.sharer == share.sharer) {
+        Some(x) => {
+            x.screen |= share.screen;
+            x.window |= share.window;
+            x.control |= share.control;
+        }
+        None => shares.push(share),
+    }
+}
+
+/// Keeps what sharers stopped showing and who stopped controlling since the last call in the dot's
+/// menu for `HOLD`: a program that ends and starts either over and over must not take its Stop away
+/// from under the pointer, and the portal may let an app go on with an ended cast for a moment.
 fn note_ended(state: &mut State, at: Instant) {
-    let live = crate::capture::sharers(state);
+    let live = live(state);
     let was = std::mem::replace(&mut state.privacy.live, live);
     for mut share in was {
         if let Some(now) = (state.privacy.live.iter()).find(|s| s.sharer == share.sharer) {
             share.screen &= !now.screen;
             share.window &= !now.window;
+            share.control &= !now.control;
         }
-        if share.screen || share.window {
+        if share.screen || share.window || share.control {
             let ended = &mut state.privacy.ended;
             ended.retain(|(s, _)| *s != share);
             ended.push((share, at));
@@ -449,11 +492,15 @@ fn note_ended(state: &mut State, at: Instant) {
     let timer = Timer::from_duration(HOLD);
     let armed = state.handle.insert_source(timer, |_, _, state| {
         let now = Instant::now();
+        let controllers = state.privacy.controllers().count();
         let ended = &mut state.privacy.ended;
         ended.retain(|(_, at)| now.duration_since(*at) < HOLD);
         let next = ended.iter().map(|(_, at)| *at + HOLD).min();
         state.privacy.ended_timer = next.is_some();
         crate::sharingmenu::captures_changed(state);
+        if state.privacy.controllers().count() != controllers {
+            state.redraw_taskbars();
+        }
         next.map_or(TimeoutAction::Drop, TimeoutAction::ToInstant)
     });
     match armed {
@@ -465,25 +512,19 @@ fn note_ended(state: &mut State, at: Instant) {
     }
 }
 
-/// Whom the screen is shared with, or was until less than `HOLD` ago, each once with all it shows
-/// or showed, sorted.
+/// Whom the screen is shared with and who controls this computer, or did until less than `HOLD`
+/// ago, each once with all it shows or showed, sorted.
 pub fn shares(state: &State) -> Vec<Share> {
-    let mut shares = crate::capture::sharers(state);
+    let mut shares = live(state);
     for (s, _) in &state.privacy.ended {
-        match shares.iter_mut().find(|x| x.sharer == s.sharer) {
-            Some(x) => {
-                x.screen |= s.screen;
-                x.window |= s.window;
-            }
-            None => shares.push(s.clone()),
-        }
+        add(&mut shares, s.clone());
     }
     shares.sort_by(|a, b| a.sharer.cmp(&b.sharer));
     shares
 }
 
-/// Whether a share of `sharer`'s had just ended; its Stop goes, and what of it a stop just ended
-/// brings none.
+/// Whether a share or the control of `sharer`'s had just ended; its Stop goes, and what of it a
+/// stop just ended brings none.
 pub fn forget_ended(state: &mut State, sharer: &Sharer) -> bool {
     (state.privacy.live).retain(|s| s.sharer != *sharer);
     let ended = &mut state.privacy.ended;
@@ -1852,7 +1893,9 @@ mod tests {
             "balloons don't wait for it"
         );
         h.ei_close(peer);
-        assert_eq!(dot(&h), None, "the dot goes with the sender");
+        assert!(dot(&h).is_some(), "it lingers as a share's does");
+        h.run_for(HOLD.mul_f32(1.5).as_millis() as u64);
+        assert_eq!(dot(&h), None);
     }
 
     #[test]
@@ -1864,6 +1907,7 @@ mod tests {
             Some("An application is controlling this computer")
         );
         h.state.keys_destroy(keys);
+        h.run_for(HOLD.mul_f32(1.5).as_millis() as u64);
         assert_eq!(dot(&h), None);
     }
 
@@ -1898,6 +1942,7 @@ mod tests {
             k.destroy();
         }
         h.roundtrip(&mut portal);
+        h.run_for(HOLD.mul_f32(1.5).as_millis() as u64);
         assert_eq!(dot(&h), None);
     }
 

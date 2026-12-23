@@ -1481,7 +1481,7 @@ async fn close_ended(conn: &zbus::Connection, sessions: &Sessions, ended: &[Stri
     }
 }
 
-/// End an app's shares, and the sessions under them, as the user stops sharing with it.
+/// End an app's shares, the sessions under them and its remote control, as the user stops it.
 async fn follow_stops(
     conn: zbus::Connection,
     sessions: Sessions,
@@ -1491,10 +1491,24 @@ async fn follow_stops(
     let stops = link.app_stops();
     while let Ok(app) = stops.recv().await {
         let ended = lock.shares.end_app(&app);
-        log::info!("sharing with {app:?} stopped; {} shares end", ended.len());
+        let control: Vec<_> = (sessions.lock().unwrap())
+            .extract_if(|_, s| s.remote_mut().is_some_and(|r| r.controls_for(&app)))
+            .collect();
+        log::info!(
+            "sharing with {app:?} stopped; {} shares and {} remote control sessions end",
+            ended.len(),
+            control.len()
+        );
         // Closing waits for casts that start or stop, and the next Stop must not.
         let (conn, sessions) = (conn.clone(), sessions.clone());
-        zruntime::spawn(async move { close_ended(&conn, &sessions, &ended).await }).detach();
+        zruntime::spawn(async move {
+            for (key, data) in control {
+                log::info!("Session {key}: its remote control was stopped");
+                end_session(&conn, &key, Some(data)).await;
+            }
+            close_ended(&conn, &sessions, &ended).await;
+        })
+        .detach();
     }
 }
 
