@@ -6079,6 +6079,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "async-io",
+ "brotli-decompressor",
  "futures-util",
  "hmac 0.13.0",
  "image",

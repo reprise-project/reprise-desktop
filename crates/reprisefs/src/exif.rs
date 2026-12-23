@@ -9,6 +9,7 @@ use crate::phototext::Loss;
 use crate::pngturn::{chunk, is_png, png_exif, with_chunks};
 use crate::stillfile::Still;
 use crate::tifftext;
+use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState, StandardAlloc};
 use std::borrow::Cow;
 
 /// The most bytes of Exif read or carried; a PNG or JPEG XL may state any size.
@@ -22,8 +23,8 @@ pub enum Fate {
     None,
     /// A JPEG, PNG or JPEG XL copy keeps it.
     Kept,
-    /// It cannot be read (a compressed JPEG XL box, a wrong CRC, an IFD0 that does not parse, more
-    /// than [`MOST`]), so every copy loses it.
+    /// It cannot be read (a wrong CRC, an IFD0 that does not parse, more than [`MOST`]), so every
+    /// copy loses it.
     Lost,
 }
 
@@ -107,8 +108,8 @@ fn apart(file: &(impl Source + ?Sized), most: usize) -> Option<Result<Vec<u8>, (
     Some(tiff)
 }
 
-/// What the first box `kind` of a JPEG XL container `file` holds; Err for a compressed one and one
-/// of more than `most` bytes.
+/// What the first box `kind` of a JPEG XL container `file` holds, plain or in a compressed `brob`
+/// box; Err for one of more than `most` bytes, packed or not, and one that does not unpack.
 pub(crate) fn jxl_box(
     file: &(impl Source + ?Sized),
     kind: [u8; 4],
@@ -116,14 +117,44 @@ pub(crate) fn jxl_box(
 ) -> Option<Result<Vec<u8>, ()>> {
     bytes_at(file, 0, JXL_CONTAINER.len()).filter(|b| b == JXL_CONTAINER)?;
     heif::top_boxes(file).find_map(|(k, at)| {
-        let packed = k == *b"brob" && bytes_at(file, at.start, 4)? == kind;
+        let packed =
+            k == *b"brob" && at.end - at.start >= 4 && bytes_at(file, at.start, 4)? == kind;
         if k != kind && !packed {
             return None;
         }
-        let len = usize::try_from(at.end - at.start).ok();
-        let len = len.filter(|&n| n <= most && !packed);
-        Some(len.and_then(|n| bytes_at(file, at.start, n)).ok_or(()))
+        let start = at.start + if packed { 4 } else { 0 };
+        let len = usize::try_from(at.end - start).ok().filter(|&n| n <= most);
+        let body = len.and_then(|n| bytes_at(file, start, n)).ok_or(());
+        Some(match packed {
+            true => body.and_then(|body| unbrotli(&body, most)),
+            false => body,
+        })
     })
+}
+
+/// What Brotli stream `packed` holds; Err for a broken one and one of more than `most` bytes.
+fn unbrotli(packed: &[u8], most: usize) -> Result<Vec<u8>, ()> {
+    let alloc = StandardAlloc::default();
+    // `new` takes a stream that asks for a window of 1 GB, this one up to 16 MB.
+    let mut state = BrotliState::new_strict(alloc, alloc, alloc);
+    let (mut left, mut at, mut total) = (packed.len(), 0, 0);
+    let mut out = Vec::new();
+    let mut part = [0; 4096];
+    loop {
+        let (mut room, mut end) = (part.len(), 0);
+        let went = BrotliDecompressStream(
+            &mut left, &mut at, packed, &mut room, &mut end, &mut part, &mut total, &mut state,
+        );
+        if end > most - out.len() {
+            return Err(());
+        }
+        out.extend(&part[..end]);
+        match went {
+            BrotliResult::ResultSuccess => return Ok(out),
+            BrotliResult::NeedsMoreOutput => {}
+            BrotliResult::NeedsMoreInput | BrotliResult::ResultFailure => return Err(()),
+        }
+    }
 }
 
 /// The boxes a JPEG XL container put around a codestream here starts with.
@@ -217,6 +248,51 @@ mod tests {
         let broken = heif::tests::heic(b"\0\0\0\x09MM", xmp, 0);
         assert_eq!(Fate::of(&broken), Fate::Lost);
         assert_eq!(Fate::of(&heif::tests::heic(b"", xmp, 0)), Fate::Lost);
+    }
+
+    /// A JPEG XL container with a `brob` box of `kind` ahead of its codestream.
+    fn packed_box(kind: &[u8; 4], stream: &[u8]) -> Vec<u8> {
+        let codestream = [0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
+        with_jxl_box(&codestream, *b"brob", &[kind, stream].concat()).unwrap()
+    }
+
+    #[test]
+    fn a_compressed_box_of_a_jpeg_xl_gives_its_exif_and_xmp_and_unpacks_no_further_than_the_most() {
+        use crate::phototext::{Loss, PhotoText};
+        // `brotli -q 11 -w 22` of 4 zeros and TIFF.
+        const PACKED: &[u8] = b"\x1b\x1d\x00\xf8\x8f\xd4\x56\x73\x14\xe9\xaf\x06\x08\x40\x68\xda\
+            \x00\x03\x12\x2a\x62\xa2\x40\xe0\xf0\x1b\xa6\x22\x12";
+        const TIFF: &[u8] = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
+        let file = packed_box(b"Exif", PACKED);
+        assert_eq!(tiff_of(&file).as_deref(), Some(TIFF));
+        assert_eq!(tiff_in_head(&file).as_deref(), Some(TIFF));
+        assert_eq!(Fate::of(&file), Fate::Kept);
+
+        let xmp = b"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
+            <rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:creator='Eva'/>\
+            </rdf:RDF>";
+        // One stored part of `xmp`, then an empty last one.
+        let head = ((xmp.len() as u32 - 1) << 4 | 1 << 20).to_le_bytes();
+        let stored = [&head[..3], xmp, b"\x03"].concat();
+        let words = PhotoText::of(&packed_box(b"xml ", &stored));
+        assert_eq!(words.lost_in(&Still::Jpg(90)), Loss::None);
+        assert_ne!(words, PhotoText::default());
+
+        // 16 MiB + 1 of zeros.
+        const ZEROS: &[u8] = b"\xcb\xff\xff\x3f\xf8\x27\x00\xe2\xb1\x40\x20\xf7\xfe\x8f\xff\xff\
+            \x7f\xf0\x4f\x00\xc4\x61\x11\x80\xee\xfd\x1f\x00\x00\x02\x00\x03";
+        assert_eq!(unbrotli(ZEROS, MOST), Err(()));
+        assert_eq!(unbrotli(ZEROS, MOST + 1), Ok(vec![0; MOST + 1]));
+        // TIFF with a window of 1 GB.
+        const WIDE: &[u8] = b"\x11\x5e\x74\x00\xe0\x3f\x52\x5b\xcd\x51\xa4\xbf\x1a\x20\x00\xa1\
+            \x69\x03\x0c\x48\xa8\x88\x89\x02\x01\x87\xdf\x30\x15\x91\x00";
+        let empty = [JXL_CONTAINER, b"\0\0\0\x08brob", b"Exif"].concat();
+        assert_eq!(Fate::of(&empty), Fate::None, "a box of no kind");
+        for bad in [ZEROS, WIDE, &PACKED[..PACKED.len() - 1], b""] {
+            assert_eq!(Fate::of(&packed_box(b"Exif", bad)), Fate::Lost);
+        }
+        let words = PhotoText::of(&packed_box(b"xml ", ZEROS));
+        assert_eq!(words.lost_in(&Still::Jpg(90)), Loss::All);
     }
 
     #[test]
