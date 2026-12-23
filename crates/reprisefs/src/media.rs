@@ -100,15 +100,14 @@ impl Media {
     }
 }
 
-/// The [`Media`] of the picture `head` starts, the first
-/// [`HEAD_BYTES`](crate::imagesize::HEAD_BYTES) of its file; None when it states no size, date
+/// The [`Media`] of the picture file `path`, without decoding it; None when it states no size, date
 /// taken or camera.
-pub fn picture(head: &[u8]) -> Option<Media> {
-    let exif = crate::exif::tiff_in_head(head);
+pub fn picture(path: &Path) -> Option<Media> {
+    let (head, exif) = crate::exif::opening(path)?;
     let exif = exif.as_deref();
     let taken = exif.and_then(crate::orient::exif_taken);
     let camera = exif.and_then(crate::orient::exif_camera);
-    let dimensions = crate::imagesize::dimensions(head);
+    let dimensions = crate::imagesize::dimensions(&head);
     (taken.is_some() || camera.is_some() || dimensions.is_some()).then(|| Media {
         taken,
         camera,

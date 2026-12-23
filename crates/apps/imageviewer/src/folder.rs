@@ -2,7 +2,6 @@
 //! that opened it, and which one shows.
 
 use repriseapp::thumbs::named_read;
-use reprisefs::imagesize::read_head;
 use reprisefs::listing::Item;
 use reprisefs::media::Media;
 use reprisekit::controls::shellview::{Field, SortBy};
@@ -145,12 +144,11 @@ pub fn reads_pictures(field: Field) -> bool {
     matches!(field, Field::Taken | Field::Dimensions)
 }
 
-/// The date taken and size the first bytes of `path` state, given up on as Explorer's columns do
+/// The date taken and size the picture `path` states, given up on as Explorer's columns do
 /// ([`named_read`]).
 fn facts(path: &Path) -> Option<Media> {
     let p = path.to_path_buf();
-    let head = named_read(path, move || Ok(read_head(&p))).ok()??;
-    reprisefs::media::picture(&head)
+    named_read(path, move || Ok(reprisefs::media::picture(&p))).ok()?
 }
 
 /// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when

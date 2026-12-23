@@ -126,18 +126,18 @@ pub fn in_way(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok() && !path.is_dir()
 }
 
-/// When the photo whose file starts with `head` was taken, by the Exif of a JPEG, PNG or JPEG XL.
-pub fn taken(head: &[u8]) -> Option<Taken> {
-    crate::exif::tiff_in_head(head).and_then(|tiff| orient::exif_taken_at(&tiff))
+/// When the photo `path` was taken, by the Exif of a JPEG, PNG, JPEG XL, HEIC or TIFF.
+pub fn taken(path: &Path) -> Option<Taken> {
+    let (_, exif) = crate::exif::opening(path)?;
+    orient::exif_taken_at(&exif?)
 }
 
-/// The date of each of `paths` off its first bytes, each read by `read`, which holds it to a
-/// deadline. The first that misses it fails them all, as the drive no longer answers. None once
+/// The date of each of `paths`, each read by `read` ([`taken`]), which holds it to a deadline. The first that misses it fails them all, as the drive no longer answers. None once
 /// `stop` is set.
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,
-    read: impl Fn(&Path) -> std::io::Result<Option<Vec<u8>>>,
+    read: impl Fn(&Path) -> std::io::Result<Option<Taken>>,
 ) -> Option<std::io::Result<Vec<Photo>>> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
@@ -145,10 +145,7 @@ pub fn read_all(
             return None;
         }
         match read(&path) {
-            Ok(head) => out.push(Photo {
-                taken: head.as_deref().and_then(taken),
-                path,
-            }),
+            Ok(taken) => out.push(Photo { taken, path }),
             Err(e) => return Some(Err(e)),
         }
     }
@@ -237,7 +234,13 @@ mod tests {
     }
 
     #[test]
-    fn a_png_and_a_jpeg_xl_say_their_date_too() {
+    fn a_png_a_jpeg_xl_a_heic_and_a_tiff_say_their_date_too_and_a_raw_file_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            super::taken(&path)
+        };
         let tiff = [
             &b"MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0"[..],
             b"\0\x01\x90\x03\0\x02\0\0\0\x14\0\0\0\x2c\0\0\0\0",
@@ -249,9 +252,10 @@ mod tests {
         use crate::stillfile::{Jxl, Pixels, PngLevel, Still, encode};
         for how in [Still::Jpg(90), Still::Png(PngLevel::Fast)] {
             let file = encode(Pixels::Rgb(&px), 2, 2, &how).unwrap();
-            assert_eq!(taken(&file), None);
+            assert_eq!(taken("a", &file), None);
             let file = crate::exif::with_exif(&file, &how, &tiff).unwrap();
-            assert_eq!(taken(&file), want, "{how:?}");
+            assert_eq!(taken("a", &file), want, "{how:?}");
+            assert_eq!(taken("a.heic", &file), want, "{how:?} by a wrong name");
         }
         let jxl = Still::Jxl(Jxl {
             lossless: false,
@@ -259,7 +263,18 @@ mod tests {
             effort: 7,
         });
         let file = crate::exif::with_exif(&[0xff, 0x0a, 0, 0], &jxl, &tiff).unwrap();
-        assert_eq!(taken(&file), want);
+        assert_eq!(taken("a.jxl", &file), want);
+        // Both past the first bytes read of a file.
+        let far = crate::imagesize::HEAD_BYTES + 1;
+        let item = [&[0; 4][..], &tiff].concat();
+        let heic = crate::heif::tests::heic(&item, b"", far);
+        assert_eq!(taken("a.HEIC", &heic), want);
+        assert_eq!(taken("a.hif", &heic), want);
+        let photo = crate::tifftext::tests::photo(false, far, vec![]);
+        assert_eq!(taken("a.tif", &photo).map(|t| t.year), Some(2018));
+        assert_eq!(taken("a.nef", &photo), None);
+        assert_eq!(taken("a.dng", &photo), None);
+        assert_eq!(taken("a.tif", &photo[..far]), None, "cut short");
     }
 
     #[test]

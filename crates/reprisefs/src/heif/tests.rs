@@ -155,6 +155,15 @@ fn the_words_of_a_gain_map_listed_first_are_not_the_main_picture_s() {
     let free = Some(Ok(b"<main/>".to_vec()));
     assert_eq!(read(&[(4, 2)], Item::Xmp), free, "about no picture");
     assert_eq!(read(&[(4, 2), (6, 3)], Item::Xmp), None);
+
+    let mut cut = described_heic(&items, &[(5, 3), (7, 1)]);
+    let last = cut.len() - 3;
+    cut[last] = 9;
+    assert_eq!(item(&cut[..], Item::Exif, 99), Some(Err(())), "a bad list");
+    let none = described_heic(&items[..1], &[(4, 1)]);
+    let mut cut = none.clone();
+    cut[none.len() - 3] = 9;
+    assert_eq!(item(&cut[..], Item::Exif, 99), None, "with no Exif at all");
 }
 
 #[test]

@@ -467,7 +467,7 @@ fn picture_of(it: &Item) -> Option<Want> {
     })
 }
 
-/// Each picture's facts off its first bytes, up to the first asked for once `halt` is set. One
+/// Each picture's facts, read without decoding it, up to the first asked for once `halt` is set. One
 /// that misses [`named_read`]'s deadline is asked again later.
 fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
     (wants.iter())
@@ -478,10 +478,8 @@ fn read_pictures(wants: &[Want], halt: &AtomicBool) -> Vec<Probe> {
 
 pub(crate) fn read_picture(path: &Path) -> Probe {
     let at = path.to_path_buf();
-    match named_read(path, move || Ok(reprisefs::imagesize::read_head(&at))) {
-        Ok(head) => {
-            (head.and_then(|h| reprisefs::media::picture(&h))).map_or(Probe::Nothing, Probe::Read)
-        }
+    match named_read(path, move || Ok(reprisefs::media::picture(&at))) {
+        Ok(media) => media.map_or(Probe::Nothing, Probe::Read),
         Err(_) => Probe::Later,
     }
 }

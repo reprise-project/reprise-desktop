@@ -2,8 +2,8 @@
 //! coded again. The TIFF it holds is read and changed by [`crate::orient`].
 
 use crate::heif;
-use crate::icc::{Source, bytes_at};
-use crate::imagesize::{JXL_CONTAINER, is_jxl};
+use crate::icc::{FileAt, Source, bytes_at};
+use crate::imagesize::{HEAD_BYTES, JXL_CONTAINER, head_of, is_jxl};
 use crate::orient;
 use crate::phototext::Loss;
 use crate::pngturn::{chunk, is_png, png_exif, with_chunks};
@@ -11,6 +11,7 @@ use crate::stillfile::Still;
 use crate::tifftext;
 use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState, StandardAlloc};
 use std::borrow::Cow;
+use std::path::Path;
 
 /// The most bytes of Exif read or carried; a PNG or JPEG XL may state any size.
 pub const MOST: usize = 16 << 20;
@@ -172,9 +173,30 @@ pub(crate) fn with_jxl_box(bytes: &[u8], kind: [u8; 4], body: &[u8]) -> Option<V
     bare.then(|| [JXL_START, &len, &kind, body, &code, b"jxlc", bytes].concat())
 }
 
+/// The extensions of image/tiff and image/heif, whose Exif may lie past a file's first bytes. A
+/// camera's raw file is a TIFF inside, but its name says another type and its date is not read.
+const APART: [&str; 5] = ["tif", "tiff", "heic", "heif", "hif"];
+
+/// The first bytes of the picture file `path`, for [`crate::imagesize::dimensions`], and its Exif
+/// TIFF: of a JPEG, PNG or JPEG XL what is in those bytes, of a file named as [`APART`] up to
+/// [`HEAD_BYTES`] from where it lies.
+pub(crate) fn opening(path: &Path) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    let mut file = crate::ops::open_regular(path).ok()?;
+    let head = head_of(&mut file).ok()?;
+    if let Some(tiff) = tiff_in_head(&head) {
+        let tiff = tiff.into_owned();
+        return Some((head, Some(tiff)));
+    }
+    let ext = path.extension().and_then(|e| e.to_str());
+    let named = ext.is_some_and(|e| APART.iter().any(|a| a.eq_ignore_ascii_case(e)));
+    let size = file.metadata().ok().filter(|_| named).map(|m| m.len());
+    let tiff = size.and_then(|size| apart(&FileAt(&file, size), HEAD_BYTES)?.ok());
+    Some((head, tiff))
+}
+
 /// [`tiff_of`] for the first bytes of a file, in a JPEG, PNG or JPEG XL: a TIFF's values and a
 /// HEIC's Exif may lie past them.
-pub fn tiff_in_head(head: &[u8]) -> Option<Cow<'_, [u8]>> {
+fn tiff_in_head(head: &[u8]) -> Option<Cow<'_, [u8]>> {
     let ahead = orient::is_jpeg(head) || is_png(head) || is_jxl(head);
     ahead.then(|| tiff_of(head)).flatten()
 }
