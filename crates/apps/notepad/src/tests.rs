@@ -291,6 +291,7 @@ fn the_status_bars_grip_resizes_the_window() {
 fn the_scrollbars_corner_grip_resizes_the_window_without_a_status_bar() {
     let mut ctx = test_ctx();
     let mut np = Notepad::new(None);
+    np.metrics.wrap = false;
     let g = np.edit_layout(&ctx).corner().expect("both scrollbars show");
     let (x, y) = (g.x + g.width / 2, g.y + g.height / 2);
     let press = PointerInput::Press {
@@ -3032,22 +3033,27 @@ fn a_size_that_names_no_font_keeps_font_open_and_says_why() {
 }
 
 #[test]
-fn word_wrap_and_the_status_bar_are_kept_for_the_next_start() {
+fn word_wrap_starts_on_and_it_and_the_status_bar_are_kept_for_the_next_start() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notepad.toml");
     let ctx = test_ctx();
+    let wraps = |np: &Notepad| {
+        let row = &np.bar.menus[title::FORMAT][row::WORD_WRAP];
+        let checked = matches!(row, MenuItem::Entry { checked: true, .. });
+        assert_eq!(checked, np.metrics.wrap);
+        checked
+    };
     let mut np = Notepad::new(None);
+    assert!(wraps(&np), "before the settings are read");
+    np.take_settings(settings::load(&path));
+    assert!(wraps(&np), "no file yet");
     np.settings_path = Some(path.clone());
     np.command(title::FORMAT, row::WORD_WRAP, &ctx);
     np.command(title::VIEW, row::STATUS_BAR, &ctx);
     written(&np);
     let mut next = Notepad::new(None);
     next.take_settings(settings::load(&path));
-    assert!(next.metrics.wrap && next.status_bar);
-    assert!(matches!(
-        next.bar.menus[title::FORMAT][row::WORD_WRAP],
-        MenuItem::Entry { checked: true, .. }
-    ));
+    assert!(!wraps(&next) && next.status_bar);
 }
 
 #[test]
@@ -4221,6 +4227,7 @@ fn the_german_strings_translate_the_menus_and_fall_back_to_english() {
 fn word_wrap_folds_long_lines_into_the_box_and_off_draws_as_before() {
     let ctx = test_ctx();
     let mut np = Notepad::new(None);
+    np.command(title::FORMAT, row::WORD_WRAP, &ctx);
     np.edit = MultiEdit::new(&"word ".repeat(200));
     let mut before = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
     np.draw_main(&mut before, &ctx);
