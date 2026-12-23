@@ -987,7 +987,8 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     );
 }
 
-/// A Yes on a prompt whose file changed since it was asked numbers instead of replacing, and records its undo.
+/// A Yes on a prompt whose file changed since it was asked numbers instead of replacing, says so in
+/// a box, and records its undo.
 #[test]
 fn a_stale_yes_lands_numbered_with_its_undo() {
     let mut ctx = test_ctx();
@@ -1011,6 +1012,40 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
         Some(reprisefs::undo::Label::Copy),
         "the numbered copy can be undone"
     );
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => {
+            assert_eq!(title, "Some Items Were Not Replaced");
+            assert!(text.contains("dest/a.txt has changed since"), "{text}");
+            assert!(text.contains("beside it as a (2).txt."), "{text}");
+        }
+        _ => panic!("a box names it"),
+    }
+}
+
+/// A file inside a merge that changed after the prompt first asked is not replaced by its
+/// Yes, and the box at the end names it.
+#[test]
+fn a_file_changed_after_the_prompt_asked_is_named_when_its_yes_is_too_late() {
+    let mut ctx = test_ctx();
+    let names = ["a.txt", "b.txt", "c.txt"];
+    let (_t, [src, dest], mut ex) = merging_albums(&names, false, &mut ctx);
+    std::fs::write(src.join("b.txt"), "two").expect("write");
+    for key in ['a', 'l'] {
+        ex.dialog_event(key_event_alt(key), &mut ctx);
+    }
+    std::fs::write(dest.join("b.txt"), "synced").expect("write");
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_none());
+    ex.finish_puts(&mut ctx);
+    assert_eq!(there(&dest), ["a.txt: new", "b.txt: synced", "c.txt: one"]);
+    match ex.dialog() {
+        Some(Dialog::Message { title, text, .. }) => {
+            assert_eq!(title, "Some Items Were Not Copied");
+            assert!(text.contains("Album/b.txt (the one there has"), "{text}");
+            assert!(!text.contains("c.txt"), "{text}");
+        }
+        _ => panic!("a box names it"),
+    }
 }
 
 /// A folder `src` pasted into `dest`, both holding `Album` with `names`, the first of them with

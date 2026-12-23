@@ -1172,13 +1172,13 @@ pub fn restore_over(
         ..RestoredOver::default()
     };
     let freely = |t: &Trashed| restore_free(t).map(landed);
-    if !over.seen.still(&t.original) {
+    let Some(seen) = over.seen.now(&t.original) else {
         log::info!(
             "trash: {} changed after the prompt; restoring beside it",
             t.original.display()
         );
         return freely(t);
-    }
+    };
     use std::os::fd::AsFd;
     let root = bin_root(&t.files)?;
     let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
@@ -1189,8 +1189,7 @@ pub fn restore_over(
             other => io::Error::other(other),
         };
         let paths = (t.files.as_path(), t.original.as_path());
-        let (merged, did) = match crate::ops::merge_restoring(paths, &over.files, bins, drive, stop)
-        {
+        let (merged, did) = match crate::ops::merge_restoring(paths, over, bins, drive, stop) {
             Err(crate::ops::PutError::Occupied) => return freely(t),
             refused => refused.map_err(io)?,
         };
@@ -1223,7 +1222,7 @@ pub fn restore_over(
         return Err(bindir::outside());
     };
     let entry = crate::ops::at::c_name(name)?;
-    let id = over.seen.id();
+    let id = seen.id();
     let drive = topdir_of(root);
     let at = match drive {
         Some(top) => bindir::open_beneath(top, dir)?,
@@ -3152,7 +3151,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(path).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         (put, over)
     }
@@ -3163,7 +3162,8 @@ mod tests {
         let bins = Bins::new(root.clone(), Vec::new());
         let src = t.path().join("x.txt");
         fs::write(&src, "old").unwrap();
-        let (put, over) = trashed_under_a_new_file(&root, &src, "new");
+        let (put, mut over) = trashed_under_a_new_file(&root, &src, "new");
+        over.seen = over.seen.renumbered();
 
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
 
@@ -3192,7 +3192,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&src).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         crate::ops::AFTER_BINNING.set(Some(|to, _| {
@@ -3222,7 +3222,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&src).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         // The folder holding the name swapped for a link off the drive since the prompt.
@@ -3363,7 +3363,7 @@ mod tests {
                 .into_iter()
                 .filter(|(p, _)| p == Path::new("a.txt"))
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
@@ -3404,7 +3404,7 @@ mod tests {
             files: crate::ops::merge_clashes(&put.files, &dir, true)
                 .into_iter()
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
         (dir, put, over)
     }
@@ -3452,7 +3452,7 @@ mod tests {
             files: crate::ops::merge_clashes(&put.files, &dir, true)
                 .into_iter()
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         crate::ops::AFTER_BINNING.set(Some(|to, stop| {
@@ -3497,7 +3497,7 @@ mod tests {
             files: crate::ops::merge_clashes(&put.files, &dir, true)
                 .into_iter()
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         let (sub, at) = (dir.join("sub"), home.clone());
@@ -3545,7 +3545,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&src).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         let (dir, at) = (work.clone(), home.clone());
@@ -3671,7 +3671,7 @@ mod tests {
             files: crate::ops::merge_clashes(&put.files, &dir, true)
                 .into_iter()
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
@@ -3712,7 +3712,7 @@ mod tests {
                 .into_iter()
                 .filter(|(p, _)| yes.iter().any(|y| p == Path::new(y)))
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let back = restore_over(&put, &over, bins, &AtomicBool::new(false)).unwrap();
         (dir, put, back)
@@ -3799,7 +3799,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
         assert!(!put.files.exists(), "the merge emptied the bin folder");
@@ -4187,7 +4187,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
         fs::write(&put.info, record).unwrap();
@@ -4566,7 +4566,7 @@ mod tests {
                 files: crate::ops::merge_clashes(&put.files, &dir, true)
                     .into_iter()
                     .collect(),
-                beside: Default::default(),
+                ..Default::default()
             };
             let sub = put.files.join("sub");
             fs::set_permissions(&sub, fs::Permissions::from_mode(0o555)).unwrap();
@@ -4662,7 +4662,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
         assert_eq!(names(&dir.join("sub")), ["x.txt"]);
@@ -4707,7 +4707,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
         assert_eq!(names(&put.files), ["s.txt"]);
@@ -4749,7 +4749,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
 
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
@@ -4775,7 +4775,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&x).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         fs::remove_file(&put.files).unwrap();
 

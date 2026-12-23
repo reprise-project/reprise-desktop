@@ -298,6 +298,16 @@ same-changed-many =
     }
 # A drive or server stopped answering while the job looked at those files again at its end.
 same-unchecked = Files were skipped because the folder holds files with the same contents. A drive or server stopped responding before all of them could be looked at again, so some may have changed since they were compared.
+# $path changed between the Yes at the replace prompt and its turn, so it stays. $name is the name
+# the item coming in got beside it.
+not-replaced-title = Some Items Were Not Replaced
+not-replaced = { $path } has changed since you were asked, so it was not replaced. The new item is beside it as { $name }.
+# Over the paths of the items.
+not-replaced-many =
+    { $count ->
+        [one] 1 item has changed since you were asked, so it was not replaced. The new item is beside it under another name
+       *[other] { $count } items have changed since you were asked, so they were not replaced. The new items are beside them under other names
+    }
 left-out-move-title = Some Items Stay Where They Were
 left-out-copy-title = Some Items Were Not Copied
 # $items is one line per item, from the left-out-* messages below, or a left-out-*-many line over
@@ -330,8 +340,11 @@ left-out-special = { $path } (it is not a file or a folder)
 left-out-changed = { $path } (it changed while it was moved; the copy holds it as it was before)
 left-out-stuck = { $path } (it was copied but cannot be removed: { $why })
 left-out-stopped = { $path } (the operation stopped before it)
-# A file of an archive, which Extract Here does not put over one there.
+# A file of an archive, which Extract Here does not put over one there, or of a folder merged into
+# one that got a file of that name after the replace prompt.
 left-out-taken = { $path } (an item of that name is there already)
+# A file answered Yes at the replace prompt.
+left-out-kept = { $path } (the one there has changed since you were asked, so it was not replaced)
 left-out-failed = { $path }: { $why }
 left-out-linked = { $path } (it was moved, but it also stays where it was)
 # $why is why the drive did not let it go.
@@ -366,6 +379,11 @@ left-out-taken-many =
     { $count ->
         [one] 1 item (an item of that name is there already)
        *[other] { $count } items (items of those names are there already)
+    }
+left-out-kept-many =
+    { $count ->
+        [one] 1 item (the one there has changed since you were asked, so it was not replaced)
+       *[other] { $count } items (the ones there have changed since you were asked, so they were not replaced)
     }
 left-out-failed-many =
     { $count ->

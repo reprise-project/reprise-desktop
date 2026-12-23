@@ -958,7 +958,7 @@ mod tests {
         let over = Replacing {
             seen: crate::replace::Seen::of(&x).unwrap(),
             files: Default::default(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let bins = Bins::new(root.clone(), Vec::new());
         let (wtx, woke) = channel();
@@ -1073,7 +1073,7 @@ mod tests {
         let over = || Replacing {
             seen: crate::replace::Seen::of(&d).unwrap(),
             files: inside.iter().cloned().collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
         mode(&d.join("sub"), 0o500);
         let e = restore_error(&put, Some(over()), None);
@@ -1286,7 +1286,7 @@ mod tests {
                 .into_iter()
                 .filter(|(p, _)| p == Path::new("a.txt"))
                 .collect(),
-            beside: Default::default(),
+            ..Default::default()
         };
         let bins = Bins::new(root.clone(), Vec::new());
         let (wtx, woke) = channel();
@@ -1365,7 +1365,7 @@ mod tests {
             let over = Replacing {
                 seen: crate::replace::Seen::of(&sized(name, 6)).unwrap(),
                 files: Default::default(),
-                beside: Default::default(),
+                ..Default::default()
             };
             items.push(Removal::Restore {
                 files: put.files.clone(),

@@ -5,7 +5,8 @@
 //! through the questions, and the answers become one [`Verdict`] per item for the
 //! batch ([`crate::ops::put_in_with`]). A Yes replaces only what the prompt
 //! showed: each clash keeps a [`Seen`], and a file that changed since is not
-//! replaced but numbered past. Keep both puts the item last in the batch, numbered past every
+//! replaced but numbered past, or inside a merge kept with the one coming in left out, and the job
+//! names it at its end. Keep both puts the item last in the batch, numbered past every
 //! name taken by then ("a (2).txt"); on a file inside a merge, it puts that file beside the one
 //! there, numbered past it.
 //!
@@ -65,15 +66,35 @@ impl Seen {
     }
 
     pub fn still(&self, path: &Path) -> bool {
-        self.still_as(Seen::of(path))
+        self.now(path).is_some()
     }
 
-    /// [`Seen::still`] given what the name holds `now`.
+    /// What `path` holds, while that is still this, by the id it has now.
+    pub(crate) fn now(&self, path: &Path) -> Option<Seen> {
+        Seen::of(path).filter(|&now| self.still_as(Some(now)))
+    }
+
+    /// [`Seen::still`] given what the name holds `now`. A file's inode number does not count: FAT
+    /// makes up another one once the file left the kernel's cache.
     pub(crate) fn still_as(&self, now: Option<Seen>) -> bool {
         match now {
             Some(now) if self.dir => now.dir && now.id() == self.id(),
-            Some(now) => now == *self,
+            Some(now) => {
+                Seen {
+                    ino: self.ino,
+                    ..now
+                } == *self
+            }
             None => false,
+        }
+    }
+
+    /// This as FAT shows the same file after its inode left the cache.
+    #[cfg(test)]
+    pub(crate) fn renumbered(self) -> Seen {
+        Seen {
+            ino: self.ino ^ (1 << 40),
+            ..self
         }
     }
 
@@ -102,7 +123,8 @@ pub struct Found {
 
 /// What a Yes puts an item over: what held its name as the prompt saw it and, for a folder
 /// merge, the files inside answered Yes, by path under the folder. A clashing file inside that is
-/// not listed stays, and the incoming one is left where it was, unless `beside` lists it.
+/// not listed stays, and the incoming one is left where it was, unless `beside` lists it. One in
+/// none of the three came after the prompt asked, and is named at the job's end.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Replacing {
     pub seen: Seen,
@@ -110,6 +132,8 @@ pub struct Replacing {
     /// The files inside a merge answered Keep both, by path under the folder: each lands beside
     /// the file there, numbered past its name.
     pub beside: BTreeSet<PathBuf>,
+    /// The files inside a merge answered No, by path under the folder.
+    pub skipped: BTreeSet<PathBuf>,
 }
 
 /// Whether a put asks before it lands. `same_dir`: a put into the source's own
@@ -459,7 +483,8 @@ impl Asker {
                 match a {
                     Answer::Yes => drop(merge.files.insert(path.clone(), *seen)),
                     Answer::KeepBoth => drop(merge.beside.insert(path.clone())),
-                    Answer::No | Answer::Cancel => {}
+                    Answer::No => drop(merge.skipped.insert(path.clone())),
+                    Answer::Cancel => {}
                 }
                 *k += 1;
                 if *k < found.inside.len() {
@@ -689,6 +714,7 @@ mod tests {
         },
         files: BTreeMap::new(),
         beside: BTreeSet::new(),
+        skipped: BTreeSet::new(),
     });
 
     /// A folder clash whose merge would put files `names` over files.
@@ -710,15 +736,16 @@ mod tests {
         }
     }
 
-    /// A merge's Replace with `names` answered Yes inside it.
-    fn merged(names: &[&str]) -> Verdict {
+    /// A merge's Replace with `yes` answered Yes and `no` answered No inside it.
+    fn merged(yes: &[&str], no: &[&str]) -> Verdict {
         Verdict::Replace(Replacing {
             seen: Seen::default(),
-            files: names
+            files: yes
                 .iter()
                 .map(|n| (PathBuf::from(n), Seen::default()))
                 .collect(),
             beside: BTreeSet::new(),
+            skipped: no.iter().map(PathBuf::from).collect(),
         })
     }
 
@@ -947,7 +974,10 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![merged(&["a.txt", "c.txt"]), Verdict::Skip])
+            Step::Done(vec![
+                merged(&["a.txt", "c.txt"], &["q1/b.txt"]),
+                Verdict::Skip
+            ])
         );
 
         let mut a = Asker::new(vec![merging(&["a.txt"]), c(Clash::File)]);
@@ -970,8 +1000,8 @@ mod tests {
                 merging(&["d.txt"]),
             ]
         };
-        let beside = |names: &[&str]| {
-            let Verdict::Replace(mut r) = merged(&[]) else {
+        let beside = |names: &[&str], no: &[&str]| {
+            let Verdict::Replace(mut r) = merged(&[], no) else {
                 panic!("a merge replaces");
             };
             r.beside.extend(names.iter().map(PathBuf::from));
@@ -980,16 +1010,21 @@ mod tests {
         for (all, first, file, last) in [
             (
                 Answer::Yes,
-                merged(&["b.txt", "c.txt"]),
+                merged(&["b.txt", "c.txt"], &["a.txt"]),
                 R,
-                merged(&["d.txt"]),
+                merged(&["d.txt"], &[]),
             ),
-            (Answer::No, merged(&[]), Verdict::Skip, merged(&[])),
+            (
+                Answer::No,
+                merged(&[], &["a.txt", "b.txt", "c.txt"]),
+                Verdict::Skip,
+                merged(&[], &["d.txt"]),
+            ),
             (
                 Answer::KeepBoth,
-                beside(&["b.txt", "c.txt"]),
+                beside(&["b.txt", "c.txt"], &["a.txt"]),
                 Verdict::Beside,
-                beside(&["d.txt"]),
+                beside(&["d.txt"], &[]),
             ),
         ] {
             let mut a = Asker::new(batch());
@@ -1026,7 +1061,11 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), ask(2, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![merged(&[]), merged(&["b.txt"]), Verdict::Skip])
+            Step::Done(vec![
+                merged(&[], &["a.txt"]),
+                merged(&["b.txt"], &[]),
+                Verdict::Skip
+            ])
         );
 
         let mut a = Asker::new(vec![merging(&["a.txt"]), c(Clash::File), c(Clash::Folder)]);
@@ -1055,7 +1094,11 @@ mod tests {
         }
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![Verdict::Beside, merged(&[]), Verdict::Beside]),
+            Step::Done(vec![
+                Verdict::Beside,
+                merged(&[], &["a.txt"]),
+                Verdict::Beside
+            ]),
             "the last file takes the answer that stands"
         );
         assert!(!Asker::new(batch).keeping(KeepBoth::Never).takes_both());
@@ -1158,8 +1201,15 @@ mod tests {
             sd.still(&d),
             "a folder whose contents changed is the same folder"
         );
+        assert_eq!(
+            sf.renumbered().now(&f),
+            Some(sf),
+            "another inode number alone is no change, and the one it has now counts"
+        );
+        assert!(!sd.renumbered().still(&d), "another folder");
         std::fs::write(&f, "two!").unwrap();
         assert!(!sf.still(&f), "a rewritten file is not what was seen");
+        assert!(!sf.renumbered().still(&f));
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::write(&d, "a file now").unwrap();
         assert!(
@@ -1281,7 +1331,7 @@ mod tests {
             Step::Done(vec![
                 Verdict::Skip,
                 Verdict::Skip,
-                merged(&["y"]),
+                merged(&["y"], &["x"]),
                 Verdict::Skip
             ])
         );
@@ -1293,7 +1343,7 @@ mod tests {
         assert_eq!(a.answer_all(Answer::Yes), ask(2, Clash::Folder, None));
         assert_eq!(
             a.answer(Answer::Yes),
-            Step::Done(vec![R, Verdict::Skip, merged(&["y"]), R])
+            Step::Done(vec![R, Verdict::Skip, merged(&["y"], &["x"]), R])
         );
 
         let mut a = batch();

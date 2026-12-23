@@ -1585,10 +1585,14 @@ impl Explorer {
                     replaced_any = true;
                     continue;
                 }
-                if let PutEvent::Unfinished { paths } = &ev {
-                    let mut left = reprisefs::ops::Told::default();
-                    left.unfinished(paths);
-                    told.extend(left.into_box());
+                let mut alone = reprisefs::ops::Told::default();
+                match &ev {
+                    PutEvent::Unfinished { paths } => alone.unfinished(paths),
+                    PutEvent::Beside { path, name } => alone.beside(path, name),
+                    _ => {}
+                }
+                if let Some(alone) = alone.into_box() {
+                    told.push(alone);
                     continue;
                 }
                 if let PutEvent::Made { sub, id } = ev {
@@ -1737,6 +1741,7 @@ impl Explorer {
                     let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
                     put.failed.get_or_insert(op.unflushed(&error));
                 }
+                PutEvent::Beside { path, name } => put.left_out.beside(&path, &name),
                 PutEvent::Differs { src } => put.left_out.differs(&src),
                 PutEvent::Unchecked => {
                     put.failed.get_or_insert(DropOp::unchecked());
