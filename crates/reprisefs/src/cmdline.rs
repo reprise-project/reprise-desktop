@@ -40,10 +40,37 @@ pub fn hint(argv: &[&str]) -> Option<String> {
 }
 
 /// Whether `word` of a command may hold a password or a token, or say that the next one does: a
-/// flag, an assignment or a web address.
+/// flag, an assignment or a web address, also one without its scheme.
 fn may_be_secret(word: &str) -> bool {
     let word = word.trim_start_matches(['\'', '"']);
-    word.starts_with('-') || word.contains('=') || word.contains("://")
+    let path_on_host = |word: &str| {
+        let (first, path) = word.split_once('/')?;
+        let user = first.split_once('@').is_some_and(|(u, _)| !u.is_empty());
+        Some(!path.is_empty() && (user || is_host(first)))
+    };
+    // A password before the host may hold a slash itself.
+    let after_users = word.match_indices('@').map(|(i, _)| &word[i + 1..]);
+    word.starts_with('-')
+        || word.contains('=')
+        || word.contains("://")
+        || std::iter::once(word)
+            .chain(after_users)
+            .any(|w| path_on_host(w) == Some(true))
+}
+
+/// Whether `s`, before the first slash of a word, reads as a host and not as a folder: an
+/// address, a name with a port, or one that ends as a domain does.
+fn is_host(s: &str) -> bool {
+    let (name, port) = s.rsplit_once(':').unwrap_or((s, ""));
+    let domain = || {
+        let labels: Vec<&str> = name.split('.').collect();
+        let ends = labels
+            .last()
+            .is_some_and(|l| l.len() > 1 && l.chars().all(char::is_alphabetic));
+        labels.len() > 1 && ends && labels.iter().all(|l| !l.is_empty())
+    };
+    let digits = !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+    digits || name == "localhost" || name.parse::<std::net::Ipv4Addr>().is_ok() || domain()
 }
 
 #[cfg(test)]
@@ -121,6 +148,24 @@ mod tests {
             (&["make", "deploy", "DEPLOY_TOKEN=abc"], Some("deploy")),
             (&["sleep", "300"], Some("300")),
             (&["less", "/srv/my notes/to do.txt"], Some("to do.txt")),
+            (&["curl", "hooks.example/services/T0/SECRET"], None),
+            (&["curl", "10.255.255.1/hooks/SECRET"], None),
+            (&["curl", "nas:8080/hooks/SECRET"], None),
+            (&["curl", "[::1]:80/SECRET"], None),
+            (&["curl", "localhost/hooks/SECRET"], None),
+            (&["curl", "user:pw@hooks.example/T0/SECRET"], None),
+            (&["curl", "user:p/w@hooks.example/T0/SECRET"], None),
+            (&["curl", "user@nas/hooks/SECRET"], None),
+            (&["curl", "hooks.example/@user/SECRET"], None),
+            (&["less", "@types/node/index.d.ts"], Some("index.d.ts")),
+            (
+                &["sh", "-c", "curl hooks.example/services/SECRET"],
+                Some("curl"),
+            ),
+            (&["less", "../notes/to-do.txt"], Some("to-do.txt")),
+            (&["less", ".config/reprise.conf"], Some("reprise.conf")),
+            (&["less", "linux-6.1/README"], Some("README")),
+            (&["ssh", "hooks.example"], Some("hooks.example")),
         ] {
             assert_eq!(hint(argv).as_deref(), shown, "{argv:?}");
         }
