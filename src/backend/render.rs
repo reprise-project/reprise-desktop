@@ -32,6 +32,7 @@ use crate::{
 
 use reprisescene::SurfacePass;
 
+use super::drivercache;
 use super::feedback;
 use super::gamma::{Gamma, flush_gamma};
 use super::inherit::First;
@@ -413,6 +414,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     if failed {
         first_frame(state, head, First::Lost);
     }
+    drivercache::drew(state);
     watch(state);
 }
 
@@ -519,6 +521,7 @@ fn render_copy(
     if failed {
         first_frame(state, head, First::Lost);
     }
+    drivercache::drew(state);
     watch(state);
 }
 
