@@ -11,9 +11,9 @@ use repriselogin::account::{
 use repriselogin::frame::{read_msg, write_msg};
 use zeroize::Zeroizing;
 
-use super::Sources;
+use super::{LogOn, REMOTE_GROUP, Sources, read};
 use crate::AccountsApp;
-use crate::props::TAB_PASSWORD;
+use crate::props::{TAB_GENERAL, TAB_PASSWORD};
 use crate::rdpassword::{self, CONFIRM, LOGIN, NEW};
 use crate::users::tests::user;
 
@@ -52,6 +52,8 @@ fn running(socket: PathBuf) -> Sources {
     Sources {
         socket,
         manager: || login::Manager::Running,
+        has_group: || true,
+        config: "/nonexistent/login.toml".into(),
         retry: Duration::ZERO,
     }
 }
@@ -485,4 +487,64 @@ fn typing_on_the_page_survives_the_section_changing() {
 
 fn page_text<'a>(a: &'a AccountsApp, id: &str) -> &'a str {
     page(a).edit_text(id)
+}
+
+/// What General's check box follows where the login manager is `manager`, the group is there or
+/// not and `login.toml` holds `config`.
+fn log_on(manager: fn() -> login::Manager, has_group: fn() -> bool, config: &str) -> LogOn {
+    let dir = tmp("rd-log-on");
+    let path = dir.join("login.toml");
+    std::fs::write(&path, config).expect("write");
+    let src = Sources {
+        manager,
+        has_group,
+        config: path,
+        ..running(dir.join("none.sock"))
+    };
+    read(&src, log::Level::Debug).log_on
+}
+
+#[test]
+fn who_may_log_on_remotely_can_be_set_only_for_the_group_the_login_manager_asks() {
+    let running = || login::Manager::Running;
+    let on = "[remote_desktop]\nenabled = true\n";
+    assert_eq!(log_on(running, || true, on), LogOn::Ready);
+    assert_eq!(log_on(running, || true, ""), LogOn::Off);
+    assert_eq!(
+        log_on(|| login::Manager::Stopped, || true, on),
+        LogOn::Stopped
+    );
+    assert_eq!(
+        log_on(|| login::Manager::Missing, || true, on),
+        LogOn::Missing
+    );
+    assert_eq!(log_on(running, || false, on), LogOn::Missing);
+    let other = "[remote_desktop]\nenabled = true\ngroup = \"wheel\"\n";
+    assert_eq!(
+        log_on(running, || true, other),
+        LogOn::OtherGroup("wheel".into())
+    );
+}
+
+#[test]
+fn generals_check_box_lights_once_the_login_manager_was_found() {
+    let managers: [(fn() -> login::Manager, bool); 2] = [
+        (|| login::Manager::Stopped, true),
+        (|| login::Manager::Missing, false),
+    ];
+    for (manager, lit) in managers {
+        let dir = tmp("rd-general");
+        let src = Sources {
+            manager,
+            ..running(dir.join("none.sock"))
+        };
+        let a = app_with(src, false);
+        let p = a.props.as_ref().expect("the sheet");
+        assert_eq!(p.sheet.pages[TAB_GENERAL].can_focus("remote"), lit);
+    }
+}
+
+#[test]
+fn the_helpers_group_is_the_login_managers_default() {
+    assert_eq!(REMOTE_GROUP, repriselogin::machine::REMOTE_GROUP);
 }

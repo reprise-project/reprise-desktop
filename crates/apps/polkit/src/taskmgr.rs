@@ -34,7 +34,7 @@ const NAME_MAX: usize = 40;
 /// holds a command line the caller wrote. pkexec still runs the helper for forms the agent
 /// cannot parse (its own options before the helper), so the cap holds the longest message for a
 /// command line the helper takes ([`longest_end_message`]).
-const MESSAGE_MAX: usize = 768;
+pub(crate) const MESSAGE_MAX: usize = 768;
 /// Where the inspect box reads a Reprise program's desktop entry; root-owned, unlike the user's
 /// and `XDG_DATA_DIRS`.
 const SYSTEM_APPS: [&str; 2] = ["/usr/share/applications", "/usr/local/share/applications"];
@@ -201,7 +201,7 @@ fn hides_nothing(mountinfo: &str, at: &str) -> bool {
 }
 
 /// The command line of process `pid` under `proc` while it runs with euid 0.
-fn root_cmdline(proc: &Path, pid: u32) -> Option<Vec<u8>> {
+pub(crate) fn root_cmdline(proc: &Path, pid: u32) -> Option<Vec<u8>> {
     let dir = File::open(proc.join(pid.to_string())).ok()?;
     if effective_uid(&text(read_at(&dir, c"status")?))? != 0 {
         return None;
@@ -258,7 +258,7 @@ const MARKS_MAX: usize = 2;
 
 /// `s` with each control, format, separator or blank character as `?` and runs of combining
 /// marks cut to [`MARKS_MAX`], at most `max` characters with "..." after.
-fn shown(s: &str, max: usize) -> String {
+pub(crate) fn shown(s: &str, max: usize) -> String {
     let mut out = String::new();
     let (mut count, mut marks) = (0, 0);
     for c in s.chars() {

@@ -5612,6 +5612,7 @@ dependencies = [
  "futures-util",
  "libc",
  "log",
+ "reprise-accounts-helper",
  "repriseapp",
  "reprisebus",
  "repriseconf",

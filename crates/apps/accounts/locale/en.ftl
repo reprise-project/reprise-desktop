@@ -37,6 +37,15 @@ props-standard = &Standard user
 props-standard-desc = Can use programs and change their own settings.
 props-admin = &Administrator
 props-admin-desc = Can change any setting and manage other accounts.
+props-remote = Can &log on to this computer from another one
+props-remote-session = Clearing this does not end a session that is open.
+props-remote-stopped = This works while Reprise's login manager runs, and it isn't running.
+props-remote-missing = This needs Reprise's login manager, which is not installed.
+# Under the check box for an account whose membership User Accounts cannot change, such as one
+# from a directory server. The box still shows whether the account can log on.
+props-remote-fixed = User Accounts can't change this for this account.
+props-remote-unread = Reprise could not read who can log on from another computer.
+props-remote-other-group = The login manager asks for the group { $group } instead, which User Accounts does not change.
 props-picture-intro =
     Pick a picture for the account, or browse for one of your
     own. A picture that is not square is cut to its middle.
@@ -188,6 +197,7 @@ account-left-files-open =
        *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
     }
 account-hand-refused = The program that makes root their owner refused to run.
+account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
 account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }

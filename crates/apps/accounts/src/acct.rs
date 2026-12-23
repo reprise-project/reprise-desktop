@@ -2,6 +2,7 @@
 
 use reprisekit::tr;
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::Sender;
@@ -15,6 +16,7 @@ use zeroize::Zeroizing;
 use reprisebus::logind;
 
 use crate::passwd;
+use reprise_accounts_helper::remote::{Account, Group, REMOTE_GROUP};
 use reprise_accounts_helper::{self as helper, SHARED};
 
 const DEST: &str = "org.freedesktop.Accounts";
@@ -54,6 +56,9 @@ pub struct User {
     /// user manager of a lingering account, a cron or at job. Delete waits until none is left.
     pub online: bool,
     pub password_mode: PasswordMode,
+    /// The account is in the group that may log on from another computer; `None` when that could
+    /// not be read.
+    pub remote: Option<bool>,
 }
 
 /// AccountsService's `PasswordMode`, read from the shadow entry; on your own account
@@ -123,6 +128,11 @@ pub enum Op {
     OwnPassword {
         current: Zeroizing<String>,
         new: Zeroizing<String>,
+    },
+    /// Whether the account may log on from another computer. A session it has open stays.
+    RemoteLogOn {
+        login: String,
+        on: bool,
     },
     Create {
         login: String,
@@ -197,6 +207,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         logged_on: false,
         online: false,
         password_mode,
+        remote: None,
     })
 }
 
@@ -322,7 +333,10 @@ pub fn read() -> zbus::Result<Vec<User>> {
                 Err(e) => log::warn!("GetAll {}: {e}", p.as_str()),
             }
         }
+        let remote = helper::remote::group(REMOTE_GROUP)
+            .inspect_err(|e| log::warn!("group {REMOTE_GROUP}: {e}"));
         for u in &mut users {
+            u.remote = in_group(remote.as_ref(), &u.login, helper::remote::account);
             (u.logged_on, u.online) =
                 sessions_open(&logind::user_record(u.uid), logind::session_record);
             if u.you {
@@ -332,6 +346,22 @@ pub fn read() -> zbus::Result<Vec<User>> {
         sort(&mut users);
         Ok(users)
     })
+}
+
+/// Whether the read `group` holds the account `login`, false where this computer has no such
+/// group; `None` when the group or the account could not be read.
+fn in_group<E>(
+    group: Result<&Option<Group>, E>,
+    login: &str,
+    account: impl FnOnce(&str) -> std::io::Result<Option<Account>>,
+) -> Option<bool> {
+    let Some(group) = group.ok()? else {
+        return Some(false);
+    };
+    let account = account(login)
+        .inspect_err(|e| log::warn!("account {login}: {e}"))
+        .ok()??;
+    Some(group.holds(&account))
 }
 
 /// The password mode of the account at `path` as AccountsService has it now, told apart
@@ -633,6 +663,7 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
                 .map_err(|_| tr!("account-passwd-stopped"))?;
             Ok(changed?)
         }
+        Op::RemoteLogOn { login, on } => remote_log_on(login, *on),
         Op::Create {
             login,
             real_name,
@@ -816,6 +847,37 @@ fn expire(login: &str) -> Result<(), Failure> {
     })
 }
 
+/// One pkexec prompt runs the accounts helper, which lets `login` log on from another computer or
+/// not.
+fn remote_command(login: &str, on: bool) -> Command {
+    let change = helper::remote::LogOn {
+        login: login.into(),
+        on,
+    };
+    helper_command(&change.args())
+}
+
+fn remote_log_on(login: &str, on: bool) -> Result<(), Failure> {
+    pkexec(remote_command(login, on))?.map_err(|why| {
+        Failure::Text(tr!(
+            "account-remote-failed",
+            login = login,
+            why = and_why(Failure::Text(why))
+        ))
+    })
+}
+
+/// pkexec running the accounts helper with `args`.
+fn helper_command(args: &[OsString]) -> Command {
+    let mut c = Command::new(PKEXEC);
+    c.arg(helper::PATH)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    c
+}
+
 /// One pkexec prompt runs the accounts helper, which hands the deleted account `uid`'s files in
 /// [`SHARED`] to root (removing its crontabs, at jobs, links, FIFOs and sockets), those of its
 /// primary group `gid` to group root, and its kept `home`, if any, to root:root with mode 0700.
@@ -827,13 +889,7 @@ fn hand_command(uid: u32, gid: Option<u32>, home: Option<&Path>, login: &str) ->
         home: home.map(Path::to_path_buf),
         login: helper::plain_login(login).then(|| login.to_string()),
     };
-    let mut c = Command::new(PKEXEC);
-    c.arg(helper::PATH)
-        .args(order.args())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    c
+    helper_command(&order.args())
 }
 
 /// Whether `home` is a folder, not a link, that the deleted account `uid` owned: the one
@@ -1004,7 +1060,7 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
         .map(|a| a.to_string_lossy())
         .collect::<Vec<_>>()
         .join(" ");
-    let runs_helper = c.get_args().any(|a| a == helper::PATH);
+    let hands_over = c.get_args().any(|a| a == helper::HAND_OVER);
     let ran = c
         .spawn()
         .and_then(|child| finished(child, limit))
@@ -1022,7 +1078,7 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
             Err(Failure::Text(reprisekit::kit_tr!("polkit-not-allowed")))
         }
         // The helper's 2: it refused its command line, in words meant for the log.
-        Some(2) if runs_helper => {
+        Some(2) if hands_over => {
             log::error!("{what}: {}: {why}", out.status);
             Ok(Err(tr!("account-hand-refused")))
         }
@@ -1358,11 +1414,62 @@ mod tests {
     }
 
     #[test]
+    fn remote_log_on_changes_through_pkexec_of_the_helper_which_names_the_group() {
+        for (on, word) in [(true, "on"), (false, "off")] {
+            let c = remote_command("mia", on);
+            assert_eq!(c.get_program(), PKEXEC);
+            let args: Vec<_> = c.get_args().collect();
+            assert_eq!(args, [helper::PATH, "--remote-log-on", "mia", word]);
+        }
+    }
+
+    #[test]
+    fn whether_an_account_may_log_on_remotely_is_unknown_when_a_read_fails() {
+        let failed = || std::io::Error::from_raw_os_error(libc::EIO);
+        let mia = |gid| {
+            move |name: &str| {
+                Ok(Some(Account {
+                    name: name.into(),
+                    uid: 1001,
+                    gid,
+                }))
+            }
+        };
+        let group = |members: &[&str]| {
+            Some(Group {
+                gid: 970,
+                members: members.iter().map(|m| m.to_string()).collect(),
+            })
+        };
+        type Read<'a> = Result<&'a Option<Group>, std::io::Error>;
+        let (with, without) = (group(&["leo", "mia"]), group(&["leo"]));
+        assert_eq!(in_group(Read::Ok(&with), "mia", mia(1001)), Some(true));
+        assert_eq!(in_group(Read::Ok(&without), "mia", mia(1001)), Some(false));
+        assert_eq!(in_group(Read::Ok(&without), "mia", mia(970)), Some(true));
+        assert_eq!(
+            in_group(Read::Ok(&None), "mia", mia(1001)),
+            Some(false),
+            "no group"
+        );
+        assert_eq!(in_group(Read::Err(failed()), "mia", mia(1001)), None);
+        assert_eq!(in_group(Read::Ok(&with), "mia", |_| Err(failed())), None);
+        assert_eq!(
+            in_group(Read::Ok(&with), "mia", |_| Ok(None)),
+            None,
+            "no entry"
+        );
+    }
+
+    #[test]
     fn a_command_line_the_helper_refuses_is_told_in_words_not_its_stderr() {
         let mut c = Command::new("/bin/sh");
-        c.args(["-c", "echo 'uid 5 is outside' >&2; exit 2", helper::PATH])
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+        c.args([
+            "-c",
+            "echo 'uid 5 is outside' >&2; exit 2",
+            helper::HAND_OVER,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
         assert_eq!(
             pkexec_within(c, Duration::from_secs(10)),
             Ok(Err(tr!("account-hand-refused")))
@@ -1374,12 +1481,22 @@ mod tests {
         let c = hand_command(1001, Some(1002), Some(Path::new("/srv/-sam")), "sam");
         assert_eq!(c.get_program(), PKEXEC);
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(args, [helper::PATH, "1001", "1002", "/srv/-sam", "sam"]);
+        assert_eq!(
+            args,
+            [
+                helper::PATH,
+                "--hand-over",
+                "1001",
+                "1002",
+                "/srv/-sam",
+                "sam"
+            ]
+        );
         let c = hand_command(1001, None, None, "s/m");
         let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
             args[1..],
-            ["1001", "-", "-", "-"],
+            ["--hand-over", "1001", "-", "-", "-"],
             "no own group, no home to lock, no login a crontab can be named after"
         );
     }
@@ -1450,7 +1567,7 @@ mod tests {
             "a dismissed prompt is told once the account is gone"
         );
         let on_home = |c: Command| {
-            let home_arg = c.get_args().nth(3).map(|a| a.to_owned());
+            let home_arg = c.get_args().nth(4).map(|a| a.to_owned());
             assert_eq!(home_arg.as_deref(), Some(home.as_os_str()));
             Ok(Err("/home/sam: denied".into()))
         };
@@ -1469,7 +1586,7 @@ mod tests {
         );
         let unsafe_home = |_: Option<&Path>, _| Handable::HomeUnsafe;
         let walk_only = |c: Command| {
-            let home_arg = c.get_args().nth(3).map(|a| a.to_owned());
+            let home_arg = c.get_args().nth(4).map(|a| a.to_owned());
             assert_eq!(home_arg.as_deref(), Some(std::ffi::OsStr::new("-")));
             Ok(Ok(()))
         };
@@ -1536,7 +1653,7 @@ mod tests {
         let gid_arg = |gid: Option<u32>| {
             let seen = std::cell::RefCell::new(String::new());
             let _ = hand_to_root(None, uid, gid, "sam", none, |c| {
-                *seen.borrow_mut() = c.get_args().nth(2).unwrap().to_string_lossy().into();
+                *seen.borrow_mut() = c.get_args().nth(3).unwrap().to_string_lossy().into();
                 Ok(Ok(()))
             });
             seen.into_inner()

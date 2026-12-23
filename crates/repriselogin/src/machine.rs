@@ -180,6 +180,10 @@ impl Default for LoginConfig {
     }
 }
 
+/// The group whose members may log in remotely where `login.toml` names no other; the packages
+/// make it.
+pub const REMOTE_GROUP: &str = "reprise-remote";
+
 /// Remote logins to this machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineRemote {
@@ -199,7 +203,7 @@ impl Default for MachineRemote {
         MachineRemote {
             enabled: false,
             port: 3389,
-            group: "reprise-remote".into(),
+            group: REMOTE_GROUP.into(),
             max_sessions: 8,
             end_disconnected_after_min: None,
             allow_256_bit_key_exchange: false,

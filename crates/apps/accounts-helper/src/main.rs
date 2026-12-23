@@ -1,5 +1,5 @@
-//! `pkexec reprise-accounts-helper UID GID|- HOME|- LOGIN|-`, started by User Accounts after it deleted
-//! an account.
+//! `pkexec reprise-accounts-helper --hand-over UID GID|- HOME|- LOGIN|-`, started by User
+//! Accounts after it deleted an account.
 //!
 //! Takes: a uid and an optional gid from 1000 to 59999, an optional kept home as a plain
 //! absolute path, and an optional login as a POSIX user name. Refuses, before it changes
@@ -14,6 +14,14 @@
 //! asks passwd and group again and stops once either gives the id out. Exit codes: 0 all done,
 //! 1 something left as it was (told on stderr, three lines at most), 2 refused arguments, 3 an id
 //! given out.
+//!
+//! `pkexec reprise-accounts-helper --remote-log-on LOGIN on|off` puts an account in the group
+//! `reprise-remote`, whose members may log on from another computer, or takes it out, through
+//! `gpasswd`. Refuses a login that is not a plain user name of an account with a uid from 1000 to
+//! 59999, spelled as passwd spells it. Takes no group: the name is its own. Exit codes: 0 the
+//! account stands as asked, 1 it does not (told on stderr), 2 refused arguments.
+//!
+//! Each task has a polkit action of its own, which its switch picks.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -22,14 +30,15 @@ use std::process::ExitCode;
 /// The most bytes of one line the helper writes to stderr.
 const MAX_LINE: usize = 512;
 
+use reprise_accounts_helper::remote::{LogOn, System};
 use reprise_accounts_helper::{
-    FOLDER_LIMIT, Order, SHARED, Walk, lock_home, name_free, remove_crontabs, still_free,
+    FOLDER_LIMIT, Order, SHARED, Task, Walk, lock_home, name_free, remove_crontabs, still_free,
 };
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let order = match Order::parse(&args) {
-        Ok(o) => o,
+    let task = match Task::parse(&args) {
+        Ok(task) => task,
         Err(e) => {
             eprintln!("{}", capped(&format!("reprise-accounts-helper: {e}")));
             return ExitCode::from(2);
@@ -40,6 +49,23 @@ fn main() -> ExitCode {
         eprintln!("reprise-accounts-helper runs as root, through pkexec");
         return ExitCode::from(2);
     }
+    match task {
+        Task::HandOver(order) => hand_over(&order),
+        Task::RemoteLogOn(change) => log_on(&change),
+    }
+}
+
+fn log_on(change: &LogOn) -> ExitCode {
+    match change.run(&System::real()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{}", capped(&e));
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn hand_over(order: &Order) -> ExitCode {
     let (uid, gid) = (order.uid, order.gid);
     if let Err(t) = still_free(uid, gid) {
         eprintln!("{}", capped(&t.0));

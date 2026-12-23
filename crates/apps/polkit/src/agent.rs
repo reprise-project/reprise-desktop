@@ -320,7 +320,8 @@ impl Agent {
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
         let (users, me, shown) = blocking::unblock(move || {
-            let shown = crate::taskmgr::message(&action, &policy_message, caller, pid);
+            let shown = crate::taskmgr::message(&action, &policy_message, caller, pid)
+                .or_else(|| crate::accounts::message(&action, &policy_message, caller));
             (users_of(&identities), current_user(), shown)
         })
         .await;
