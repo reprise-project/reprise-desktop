@@ -717,7 +717,7 @@ mod tests {
             symlink("a", a.join("way")).unwrap();
             for src in [a.join("a"), a.join("way/../a")] {
                 let e = put_over(&src, a.parent().unwrap(), op).unwrap_err();
-                assert!(matches!(e, PutError::Occupied), "{e}");
+                assert!(matches!(e, PutError::Occupied { folder: true }), "{e}");
             }
             assert_eq!(fs::read_to_string(a.join("a/deep.txt")).unwrap(), "deep");
             assert_eq!(fs::read_to_string(a.join("file.txt")).unwrap(), "file");

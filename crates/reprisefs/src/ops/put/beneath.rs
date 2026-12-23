@@ -185,7 +185,9 @@ impl Walk<'_> {
             return Ok((left, stat_at(src.fd, name).is_ok()));
         }
         if is_dir(&meta) || is_dir(&there) {
-            return Err(PutError::Occupied);
+            return Err(PutError::Occupied {
+                folder: is_dir(&there),
+            });
         }
         let seen = Seen::of_stat(&there);
         let answered = run.put_back.get(under).or(self.files.get(under));

@@ -778,7 +778,7 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
             yes(Seen::of(&dest.join("Reports"))).as_ref(),
         )
         .unwrap_err();
-        assert!(matches!(err, PutError::Occupied), "{op:?}");
+        assert!(matches!(err, PutError::Occupied { folder: true }), "{op:?}");
         assert_eq!(
             fs::read_to_string(dest.join("Reports/same.txt")).unwrap(),
             "old"
@@ -798,7 +798,10 @@ fn a_merge_with_a_kind_mismatch_inside_changes_nothing() {
         yes(Seen::of(&dest.join("Reports"))).as_ref(),
     )
     .unwrap_err();
-    assert!(matches!(err, PutError::Occupied), "a link onto a folder");
+    assert!(
+        matches!(err, PutError::Occupied { folder: true }),
+        "a link onto a folder"
+    );
 }
 
 /// A merge deeper than the copy's depth limit is refused before it

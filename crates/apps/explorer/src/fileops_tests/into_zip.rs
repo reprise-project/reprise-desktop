@@ -329,30 +329,28 @@ fn a_read_only_zip_takes_no_drop_and_its_menu_has_no_paste() {
 }
 
 #[test]
-fn a_file_onto_a_folder_of_its_name_in_the_zip_is_refused_as_a_copy_refuses_it() {
-    let mut ctx = test_ctx();
-    let (_t, zip, mut ex) = zip_beside(
-        &[("photos/a.jpg", "a"), ("photos/b.jpg", "b")],
-        &[("photos", "a file")],
-        &mut ctx,
-    );
-    let before = std::fs::read(&zip).expect("read");
-    ex.drop_into(
-        &[zip.with_file_name("photos")],
-        &zip,
-        DropOp::Copy,
-        &mut ctx,
-    );
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
-        panic!("a box says why");
-    };
-    assert_eq!(
-        text,
-        "Cannot copy 'photos': There is already a file with the same name in this location."
-    );
-    assert!(ex.extracting.is_none(), "no job starts");
-    assert_eq!(std::fs::read(&zip).expect("read"), before);
+fn a_file_onto_a_folder_of_its_name_in_the_zip_or_the_reverse_is_refused_naming_what_is_there() {
+    for (held, put, there) in [
+        ("photos/a.jpg", "photos", "folder"),
+        ("photos", "photos/a.jpg", "file"),
+    ] {
+        let mut ctx = test_ctx();
+        let (_t, zip, mut ex) = zip_beside(&[(held, "a")], &[], &mut ctx);
+        let before = std::fs::read(&zip).expect("read");
+        let put = zip.with_file_name(put);
+        std::fs::create_dir_all(put.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(&put, "b").expect("write");
+        let photos = zip.with_file_name("photos");
+        ex.drop_into(&[photos], &zip, DropOp::Copy, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+        let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+            panic!("a box says why");
+        };
+        let why = format!("There is already a {there} with the same name in this location.");
+        assert_eq!(*text, format!("Cannot copy 'photos': {why}"));
+        assert!(ex.extracting.is_none(), "no job starts");
+        assert_eq!(std::fs::read(&zip).expect("read"), before);
+    }
 }
 
 /// Explorer showing the folder `inner` of the zip `zip`.

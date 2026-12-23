@@ -412,13 +412,17 @@ fn a_file_over_a_folder_or_a_folder_over_a_file_is_refused_and_the_zip_left_alon
     let before = std::fs::read(&zip).expect("read");
     let files = fresh(&[("docs", b"a file now"), ("implied", b"a file too")]);
     let folders = fresh(&[("notes/inside.txt", b"a folder now")]);
-    let occupied = "There is already a file with the same name in this location.";
-    for (src, name) in [(&files, "docs"), (&files, "implied"), (&folders, "notes")] {
+    let occupied = |kind| format!("There is already a {kind} with the same name in this location.");
+    for (src, name, there) in [
+        (&files, "docs", "folder"),
+        (&files, "implied", "folder"),
+        (&folders, "notes", "file"),
+    ] {
         let why = rewrite(&zip, &add(&src.join("src"), &[name])).expect_err(name);
-        assert_eq!(why, occupied, "{name}");
+        assert_eq!(why, occupied(there), "{name}");
     }
     let why = update(&zip, "docs", b"saved over a folder").expect_err("a save over a folder");
-    assert_eq!(why, format!("Cannot update a.zip: {occupied}"));
+    assert_eq!(why, format!("Cannot update a.zip: {}", occupied("folder")));
     assert_eq!(std::fs::read(&zip).expect("read"), before);
     assert!(temps(&zip).is_empty());
 }
