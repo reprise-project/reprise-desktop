@@ -386,7 +386,9 @@ impl State {
             crate::layer::press(self, surface);
             return true;
         };
-        self.focus_window(w);
+        if self.focuses_on_press(w) {
+            self.focus_window(w);
+        }
         self.modal_target(w) == w
     }
 

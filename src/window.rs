@@ -918,10 +918,10 @@ impl Window {
         !self.csd && !self.override_redirect && !self.frameless
     }
 
-    pub fn wants_focus_on_click(&self) -> bool {
+    pub fn wants_focus(&self) -> bool {
         match &self.kind {
             Kind::X11(x) if self.override_redirect => {
-                crate::xwayland::override_redirect_wants_focus(x.window_type())
+                crate::xwayland::override_redirect_wants_focus(x.window_type(), x.input_model())
             }
             _ => true,
         }

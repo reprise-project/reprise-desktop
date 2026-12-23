@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 
 use x11rb::{
     connection::Connection,
-    properties::WmSizeHints,
+    properties::{WmHints, WmSizeHints},
     protocol::xproto::{
         AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode,
     },
@@ -323,6 +323,22 @@ impl Harness {
         h: u16,
         kind: Option<&str>,
     ) -> WindowId {
+        let id = Self::create_x11_override(x, w, h, kind);
+        self.show_x11(x, id)
+    }
+
+    /// [`Harness::map_x11_override`] for an untyped window whose WM_HINTS refuse input.
+    pub fn map_x11_override_deaf(&mut self, x: &X11Client, w: u16, h: u16) -> WindowId {
+        let id = Self::create_x11_override(x, w, h, None);
+        let hints = WmHints {
+            input: Some(false),
+            ..WmHints::new()
+        };
+        hints.set(&x.conn, id).expect("WM_HINTS");
+        self.show_x11(x, id)
+    }
+
+    fn create_x11_override(x: &X11Client, w: u16, h: u16, kind: Option<&str>) -> u32 {
         let id = x.conn.generate_id().expect("an X id");
         let screen = &x.conn.setup().roots[0];
         let aux = (CreateWindowAux::new())
@@ -361,7 +377,7 @@ impl Harness {
                 )
                 .expect("_NET_WM_WINDOW_TYPE");
         }
-        self.show_x11(x, id)
+        id
     }
 
     /// `x` maps its X window `xid`, and the window that shows for it.
@@ -389,6 +405,14 @@ impl Harness {
         x.conn.flush().expect("X flush");
         self.until("the X11 window goes", |s| s.win(window).is_none());
         xid
+    }
+
+    /// The X window of X11 `window`.
+    pub fn x11_id(&self, window: WindowId) -> u32 {
+        (self.state.win(window))
+            .and_then(Window::x11)
+            .map(|s| s.window_id())
+            .expect("an X11 window")
     }
 
     /// `x` maps its X window `xid` again: a new window.

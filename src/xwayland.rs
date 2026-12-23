@@ -570,24 +570,25 @@ fn frameless_at_own_place(motif: &MwmHints, size: Option<&WmSizeHints>) -> bool 
     !decorated(motif) && size.is_some_and(user)
 }
 
-/// Whether an override-redirect window takes the focus when it maps or
-/// is clicked: not a menu, tooltip, notification or the like.
-pub fn override_redirect_wants_focus(kind: Option<WmWindowType>) -> bool {
-    !matches!(
-        kind,
-        Some(
-            WmWindowType::Combo
-                | WmWindowType::Desktop
-                | WmWindowType::Dnd
-                | WmWindowType::DropdownMenu
-                | WmWindowType::Menu
-                | WmWindowType::Notification
-                | WmWindowType::PopupMenu
-                | WmWindowType::Splash
-                | WmWindowType::Tooltip
-                | WmWindowType::Utility
+/// Whether an override-redirect window has a use for the keyboard: its `WM_HINTS` don't refuse
+/// input, and it is not a menu, tooltip, notification or the like.
+pub fn override_redirect_wants_focus(kind: Option<WmWindowType>, input: WmInputModel) -> bool {
+    input != WmInputModel::None
+        && !matches!(
+            kind,
+            Some(
+                WmWindowType::Combo
+                    | WmWindowType::Desktop
+                    | WmWindowType::Dnd
+                    | WmWindowType::DropdownMenu
+                    | WmWindowType::Menu
+                    | WmWindowType::Notification
+                    | WmWindowType::PopupMenu
+                    | WmWindowType::Splash
+                    | WmWindowType::Tooltip
+                    | WmWindowType::Utility
+            )
         )
-    )
 }
 
 /// The frame edges a `_NET_WM_MOVERESIZE` edge pulls.
@@ -2207,11 +2208,15 @@ mod tests {
             WmWindowType::Combo,
             WmWindowType::Notification,
         ] {
-            assert!(!override_redirect_wants_focus(Some(t)), "{t:?}");
+            let wants = override_redirect_wants_focus(Some(t), WmInputModel::Passive);
+            assert!(!wants, "{t:?}");
         }
-        assert!(override_redirect_wants_focus(None));
-        assert!(override_redirect_wants_focus(Some(WmWindowType::Normal)));
-        assert!(override_redirect_wants_focus(Some(WmWindowType::Dialog)));
+        for t in [None, Some(WmWindowType::Normal), Some(WmWindowType::Dialog)] {
+            let wants = |input| override_redirect_wants_focus(t, input);
+            assert!(wants(WmInputModel::Passive), "{t:?}");
+            assert!(wants(WmInputModel::GloballyActive), "{t:?}");
+            assert!(!wants(WmInputModel::None), "{t:?} refusing input");
+        }
     }
 
     #[test]

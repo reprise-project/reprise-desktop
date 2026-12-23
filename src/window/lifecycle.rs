@@ -856,7 +856,6 @@ impl State {
             let at = x.last_configure().loc;
             (win.x, win.y) = (at.x, at.y);
         }
-        let wants = win.wants_focus_on_click();
         let icon = win.x11().and_then(|x| x.window_type()) == Some(WmWindowType::Dnd);
         let surface = win.surface;
         if icon {
@@ -870,7 +869,7 @@ impl State {
         crate::idle::inhibition_changed(self);
         self.restack();
         self.scene.raise_to_top(tree);
-        if wants {
+        if self.override_redirect_takes_focus(w) {
             self.focus_window(w);
         }
     }
