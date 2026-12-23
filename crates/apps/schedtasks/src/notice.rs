@@ -1,7 +1,8 @@
-//! The notice of a failed run. A task New Task writes runs `reprise-schedtasks --failed NAME`
-//! after each run (its `ExecStopPost=`), and systemd hands it how the run ended in
-//! `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`; a run that did not succeed raises a
-//! notification, unless someone stopped it ([`ended`]).
+//! The end of a run and the notice of a failed one. A task New Task writes runs
+//! `reprise-schedtasks --failed NAME` after each run (its `ExecStopPost=`), and systemd hands it how
+//! the run ended in `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`. That stays in a file for the
+//! window ([`runs::keep`]); a run that did not succeed raises a notification, unless someone
+//! stopped it ([`ended`]).
 //!
 //! The manager waits for that process and kills what it leaves in the unit, so the balloon
 //! belongs to the follower: one process for every failure, in an app scope of its own, which
@@ -10,7 +11,9 @@
 //! With no such answer the first process shows the notice itself, with nothing to open
 //! ([`hand`], [`tell`]).
 
+use crate::model::Run;
 use crate::output::Source;
+use crate::runs;
 use crate::systemd::{self, UNIT};
 use futures_util::StreamExt;
 use futures_util::stream::select;
@@ -23,6 +26,7 @@ use reprisekit::tr;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
 use zbus::message::Header;
@@ -66,6 +70,10 @@ pub fn text(name: &str, result: &str, code: &str, status: &str) -> Option<String
 #[derive(Debug, PartialEq, Eq)]
 struct Ended {
     service: String,
+    /// The service's file: gone, and the path with it as a rule, once the task was deleted.
+    file: PathBuf,
+    /// When it started, in wall-clock µs.
+    at: u64,
     /// A stop or restart of the unit was asked for and is still under way: the Stop button,
     /// `systemctl`, or the session's end. A signal from anywhere else leaves no such job.
     asked: bool,
@@ -89,6 +97,10 @@ async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     };
     Ok(Ended {
         service: prop(&unit, "Id").unwrap_or_default(),
+        file: prop::<String>(&unit, "FragmentPath")
+            .unwrap_or_default()
+            .into(),
+        at: prop(&unit, "InactiveExitTimestamp").unwrap_or(0),
         asked: matches!(kind.as_str(), "stop" | "restart"),
     })
 }
@@ -117,25 +129,47 @@ impl Failure {
     }
 }
 
-/// Raises the notice for task `name` when the environment says its run failed and nobody
-/// stopped it.
+/// Keeps the run of task `name` that the environment says has ended, and raises the notice of it
+/// when it failed and nobody stopped it.
 pub fn tell(name: &str) {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let (result, code, status) = (var("SERVICE_RESULT"), var("EXIT_CODE"), var("EXIT_STATUS"));
+    let conn = match reprisebus::session() {
+        Ok(conn) => conn,
+        Err(e) => return log::warn!("the end of {name}'s run is told nowhere: {e}"),
+    };
+    let ended = reprisebus::wait(ended(&conn));
+    if let (Ok(e), Some(dir)) = (&ended, runs::folder()) {
+        let run = runs::ended(e.at, &result, &code, &status);
+        if let Err(e) = keep(&dir, e, &run) {
+            log::warn!("{name}'s last run was not kept: {e}");
+        }
+    }
     let Some(body) = text(name, &result, &code, &status) else {
         return;
     };
-    let told = reprisebus::session()
-        .and_then(|c| tell_on(&c, &var("INVOCATION_ID"), body, || start(&[FOLLOW.into()])));
-    if let Err(e) = told {
+    let id = var("INVOCATION_ID");
+    if let Err(e) = tell_on(&conn, ended, &id, body, || start(&[FOLLOW.into()])) {
         log::warn!("the notice of {name}'s failed run was not shown: {e}");
     }
 }
 
-/// Raises the notice `body` of run `id` of the unit this process is in, through the follower
-/// (`start` starts one) or, whatever goes wrong there, from this process.
+/// [`runs::keep`]s `run`, but not for a task deleted while it ran. Delete drops the task's files
+/// first and its last run after, so looking for the file once the run is written leaves neither
+/// order a last run without a task.
+fn keep(dir: &Path, ended: &Ended, run: &Run) -> io::Result<()> {
+    runs::keep(dir, &ended.service, run)?;
+    if !ended.file.exists() {
+        runs::forget(dir, &ended.service);
+    }
+    Ok(())
+}
+
+/// Raises the notice `body` of run `id`, the one `ended`, through the follower (`start` starts one)
+/// or, whatever goes wrong there, from this process.
 fn tell_on(
     conn: &Connection,
+    ended: zbus::Result<Ended>,
     id: &str,
     body: String,
     start: impl FnOnce() -> io::Result<()>,
@@ -144,7 +178,7 @@ fn tell_on(
         run: Source::new("", id),
         body,
     };
-    let handed = match reprisebus::wait(ended(conn)) {
+    let handed = match ended {
         Ok(run) if run.asked => return Ok(()),
         Ok(run) => {
             failure.run.service = run.service;
@@ -456,6 +490,14 @@ mod tests {
             "reprise-task-back-up.service".into()
         }
         #[zbus(property)]
+        fn fragment_path(&self) -> String {
+            "/home/u/reprise-task-back-up.service".into()
+        }
+        #[zbus(property)]
+        fn inactive_exit_timestamp(&self) -> u64 {
+            1_900_000_000_000_000
+        }
+        #[zbus(property)]
         fn job(&self) -> (u32, OwnedObjectPath) {
             let path = if self.0 == 0 { "/" } else { JOB_PATH };
             (self.0, OwnedObjectPath::try_from(path).unwrap())
@@ -487,8 +529,31 @@ mod tests {
                 let _fake = manager(&bus, job).await;
                 let run = ended(&connect(&bus.1).await).await.unwrap();
                 let service = "reprise-task-back-up.service".to_string();
-                assert_eq!(run, Ended { service, asked }, "{job:?}");
+                let want = Ended {
+                    service,
+                    file: "/home/u/reprise-task-back-up.service".into(),
+                    at: 1_900_000_000_000_000,
+                    asked,
+                };
+                assert_eq!(run, want, "{job:?}");
             });
+        }
+    }
+
+    #[test]
+    fn a_task_deleted_while_it_ran_leaves_no_last_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (runs, file) = (tmp.path().join("runs"), tmp.path().join("there.service"));
+        std::fs::write(&file, "").unwrap();
+        for (file, left) in [(file, 1), (tmp.path().join("gone"), 0), (PathBuf::new(), 0)] {
+            let ended = Ended {
+                service: "reprise-task-back-up.service".into(),
+                file,
+                at: 1,
+                asked: true,
+            };
+            keep(&runs, &ended, &Run::default()).unwrap();
+            assert_eq!(std::fs::read_dir(&runs).unwrap().count(), left);
         }
     }
 
@@ -563,6 +628,11 @@ mod tests {
     const RUN: &str = "8ad5d81b5f154701a47dc7732deb907d";
     const LONG: Duration = Duration::from_secs(60);
 
+    /// The manager's word on this process's unit.
+    fn word(conn: &Connection) -> zbus::Result<Ended> {
+        reprisebus::wait(ended(conn))
+    }
+
     fn never() -> io::Result<()> {
         panic!("a follower is there")
     }
@@ -579,7 +649,7 @@ mod tests {
                 connect(&bus.1).await,
             )
         });
-        tell_on(&conn, RUN, "ended by TERM".into(), never).unwrap();
+        tell_on(&conn, word(&conn), RUN, "ended by TERM".into(), never).unwrap();
         assert_eq!(bodies(&sent), [""; 0]);
     }
 
@@ -601,8 +671,8 @@ mod tests {
             started = Some(follower(&bus, Duration::from_millis(300), &opened));
             Ok(())
         };
-        tell_on(&conn, RUN, "first".into(), start).unwrap();
-        tell_on(&conn, "", "second".into(), never).unwrap();
+        tell_on(&conn, word(&conn), RUN, "first".into(), start).unwrap();
+        tell_on(&conn, word(&conn), "", "second".into(), never).unwrap();
         let (thread, name) = started.expect("the first failure starts it");
         assert_eq!(bodies(&sent), ["first", "second"]);
         for (_, actions) in lock(&sent).iter() {
@@ -687,7 +757,7 @@ mod tests {
             follower(&bus, LONG, &opened);
             Ok(())
         };
-        tell_on(&conn, RUN, "late".into(), start).unwrap();
+        tell_on(&conn, word(&conn), RUN, "late".into(), start).unwrap();
         drop(ending);
         let sent = lock(&sent);
         assert_eq!(sent.len(), 1);
@@ -705,10 +775,10 @@ mod tests {
         };
         let ((_server, sent), conn) =
             zbus::block_on(async { (server(&bus).await, connect(&bus.1).await) });
-        tell_on(&conn, RUN, "no manager".into(), never).unwrap();
+        tell_on(&conn, word(&conn), RUN, "no manager".into(), never).unwrap();
         let _manager = zbus::block_on(manager(&bus, None));
         let gone = || Err(io::ErrorKind::NotFound.into());
-        tell_on(&conn, RUN, "no program".into(), gone).unwrap();
+        tell_on(&conn, word(&conn), RUN, "no program".into(), gone).unwrap();
         assert_eq!(
             *lock(&sent),
             [("no manager".into(), vec![]), ("no program".into(), vec![])]

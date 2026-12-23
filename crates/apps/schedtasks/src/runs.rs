@@ -1,11 +1,15 @@
-//! A task's last run from the journal: the user manager forgets every run at log off, its
-//! messages about them stay.
+//! A task's last run once the user manager forgot it, as it does at log off: from the manager's
+//! messages in the journal and, for a task New Task made, from a file its service leaves after
+//! each run ([`keep`]). The file is there when the journal has dropped the run; the journal has the
+//! run a power cut ended before the file.
 
 use crate::model::{Run, Task};
+use crate::units::{self, Folders};
 use reprisebus::mutex::lock;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// The `MESSAGE_ID`s the manager gives a unit's start and end (systemd's `sd-messages.h`). It
@@ -66,11 +70,7 @@ fn last(json: &str) -> Option<Run> {
             FAILED => run.result = text(e, "UNIT_RESULT").unwrap_or_default(),
             // A "Control process" is an ExecStartPre= or ExecStopPost= command.
             EXITED if text(e, "MESSAGE")?.contains(": Main process exited") => {
-                run.exit_code = match text(e, "EXIT_CODE")?.as_str() {
-                    "exited" => libc::CLD_EXITED,
-                    "dumped" => libc::CLD_DUMPED,
-                    _ => libc::CLD_KILLED,
-                };
+                run.exit_code = exit_code(&text(e, "EXIT_CODE")?);
                 run.exit_status = text(e, "EXIT_STATUS")?.parse().ok()?;
             }
             _ => {}
@@ -79,27 +79,88 @@ fn last(json: &str) -> Option<Run> {
     Some(run)
 }
 
-/// Gives `found` each of `tasks` whose run the manager forgot, by its timer, with its last run as
-/// `read` ([`journal`]) finds it, once for as long as the timer is listed: `asked` holds the timers
-/// read. Each has a call of its own, as a task that runs often would push a rare one's run past any
-/// line limit, and [`READERS`] threads share them. A run from before the task was made in `dir`,
-/// New Task's folder, can be a deleted task's of the same name and stays out.
+/// The `CLD_*` code systemd words as `how`; 0 for none, when the program never started.
+fn exit_code(how: &str) -> i32 {
+    match how {
+        "" => 0,
+        "exited" => libc::CLD_EXITED,
+        "dumped" => libc::CLD_DUMPED,
+        _ => libc::CLD_KILLED,
+    }
+}
+
+/// The run that started at `at` and ended as `$SERVICE_RESULT`, `$EXIT_CODE` and `$EXIT_STATUS`
+/// say, the last a signal's name when one ended it.
+pub fn ended(at: u64, result: &str, code: &str, status: &str) -> Run {
+    Run {
+        at,
+        result: result.into(),
+        exit_code: exit_code(code),
+        exit_status: status.parse().unwrap_or(0),
+    }
+}
+
+/// Where the last runs' files are, beside the stamps of at-startup tasks.
+pub fn folder() -> Option<PathBuf> {
+    Some(reprisexdg::state_home()?.join("reprise/schedtasks"))
+}
+
+/// The file of `service`'s last run in `dir`; None for a service New Task did not make.
+fn file(dir: &Path, service: &str) -> Option<PathBuf> {
+    let stem = service.strip_suffix(".service")?;
+    units::is_our_stem(stem).then(|| dir.join(format!("{stem}.last")))
+}
+
+/// Has `dir` hold `run` as `service`'s last.
+pub fn keep(dir: &Path, service: &str, run: &Run) -> io::Result<()> {
+    let Some(file) = file(dir, service) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir)?;
+    units::put_over(&file, &serde_json::to_string(run)?)
+}
+
+fn kept(dir: &Path, service: &str) -> Option<Run> {
+    serde_json::from_str(&std::fs::read_to_string(file(dir, service)?).ok()?).ok()
+}
+
+/// Drops the run [`keep`] left for `service`, whose task is new or gone.
+pub fn forget(dir: &Path, service: &str) {
+    if let Some(file) = file(dir, service)
+        && let Err(e) = std::fs::remove_file(&file)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        log::warn!("{} stays: {e}", file.display());
+    }
+}
+
+/// Gives `found` each of `tasks` whose run the manager forgot, by its timer, once for as long as the
+/// timer is listed: `asked` holds the timers read. The run in its file ([`keep`]) comes at once, and
+/// `read`'s ([`journal`]) after it if that is later or there is no file. Each has a read of its own,
+/// as a task that runs often would push a rare one's run past any line limit, and [`READERS`]
+/// threads share them. A run in the journal from before the task was made can be a deleted task's
+/// of the same name and stays out.
 pub fn recall(
     tasks: &[Task],
     asked: &mut HashSet<String>,
-    dir: Option<&Path>,
+    folders: Option<&Folders>,
     read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
     found: impl Fn(String, Option<Run>) + Clone + Send + 'static,
 ) {
     asked.retain(|a| tasks.iter().any(|t| t.timer == *a));
-    let forgotten: Vec<(String, String, Option<u64>)> = tasks
+    let dir = folders.and_then(|f| f.runs.as_deref());
+    let forgotten: Vec<(String, String, Option<u64>, Option<Run>)> = tasks
         .iter()
         .filter(|t| t.run_forgotten() && asked.insert(t.timer.clone()))
         .map(|t| {
-            let since = dir
+            let since = folders
                 .filter(|_| t.ours)
-                .and_then(|d| crate::units::made_at(d, &t.timer));
-            (t.timer.clone(), t.service.clone(), since)
+                .and_then(|f| units::made_at(&f.own, &t.timer));
+            let kept = dir.and_then(|d| kept(d, &t.service));
+            if kept.is_some() {
+                found(t.timer.clone(), kept.clone());
+            }
+            (t.timer.clone(), t.service.clone(), since, kept)
         })
         .collect();
     let readers = forgotten.len().min(READERS);
@@ -108,9 +169,12 @@ pub fn recall(
         let (left, read, found) = (Arc::clone(&left), read.clone(), found.clone());
         crate::systemd::spawn("reprise-schedtasks-runs", move || {
             let next = || lock(&left).next();
-            while let Some((timer, service, since)) = next() {
-                let run = read(&service).filter(|r| since.is_none_or(|s| r.at >= s));
-                found(timer, run);
+            while let Some((timer, service, since, kept)) = next() {
+                let logged = read(&service).filter(|r| since.is_none_or(|s| r.at >= s));
+                let later = logged.as_ref().map(|r| r.at) > kept.as_ref().map(|r| r.at);
+                if later || kept.is_none() {
+                    found(timer, logged);
+                }
             }
         });
     }
@@ -222,11 +286,11 @@ mod tests {
     fn recalled(
         tasks: &[Task],
         asked: &mut HashSet<String>,
-        dir: Option<&Path>,
+        folders: Option<&Folders>,
         read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
     ) -> BTreeMap<String, Option<Run>> {
         let (tx, rx) = channel();
-        recall(tasks, asked, dir, read, move |timer, run| {
+        recall(tasks, asked, folders, read, move |timer, run| {
             tx.send((timer, run)).unwrap();
         });
         rx.iter().collect()
@@ -321,6 +385,122 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_run_shows_while_the_journal_gives_no_answer_and_a_later_one_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            own: dir.path().into(),
+            search: vec![],
+            runs: Some(dir.path().into()),
+        };
+        let tasks: Vec<Task> = (0..READERS + 2)
+            .map(|i| Task {
+                timer: format!("reprise-task-{i}.timer"),
+                service: format!("reprise-task-{i}.service"),
+                ..Task::default()
+            })
+            .collect();
+        for t in &tasks {
+            keep(dir.path(), &t.service, &at(100)).unwrap();
+        }
+        let journal = Arc::new(Mutex::new(()));
+        let silent = lock(&journal);
+        let read = {
+            let journal = Arc::clone(&journal);
+            move |service: &str| {
+                let _answers = lock(&journal);
+                Some(at(if service.contains("-0") { 200 } else { 100 }))
+            }
+        };
+        let (tx, found) = channel();
+        let asked = &mut HashSet::new();
+        recall(&tasks, asked, Some(&folders), read, move |timer, run| {
+            tx.send((timer, run)).unwrap();
+        });
+        let shown = |run: u64| move |t: &Task| (t.timer.clone(), Some(at(run)));
+        let at_once: Vec<_> = found.try_iter().collect();
+        assert_eq!(at_once, tasks.iter().map(shown(100)).collect::<Vec<_>>());
+        drop(silent);
+        assert_eq!(found.iter().collect::<Vec<_>>(), [shown(200)(&tasks[0])]);
+    }
+
+    #[test]
+    fn a_kept_run_reads_back_until_it_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().join("schedtasks");
+        let service = "reprise-task-back-up.service";
+        assert_eq!(kept(&dir, service), None);
+        for (word, code, status, exit_code, exit_status) in [
+            ("success", "exited", "0", libc::CLD_EXITED, 0),
+            ("exit-code", "exited", "23", libc::CLD_EXITED, 23),
+            ("signal", "killed", "TERM", libc::CLD_KILLED, 0),
+            ("exit-code", "", "", 0, 0),
+        ] {
+            let run = ended(100 * S, word, code, status);
+            let read = Run {
+                at: 100 * S,
+                result: word.into(),
+                exit_code,
+                exit_status,
+            };
+            assert_eq!(run, read);
+            keep(&dir, service, &run).unwrap();
+            assert_eq!(kept(&dir, service), Some(run));
+        }
+        keep(&dir, "app-firefox.service", &at(100)).unwrap();
+        forget(&dir, service);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_later_of_the_journals_run_and_the_kept_one_shows_and_an_edit_hides_only_the_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            own: tmp.path().into(),
+            search: vec![],
+            runs: Some(tmp.path().join("runs")),
+        };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let ago = |s: u64| now.as_secs() - s;
+        // The journal's run, the kept one and the one shown; the service's file is new.
+        let cases = [
+            ("edited", Some(ago(100)), Some(ago(100)), Some(ago(100))),
+            ("dropped", None, Some(ago(900)), Some(ago(900))),
+            (
+                "cut-off",
+                Some(ago(0) + 60),
+                Some(ago(900)),
+                Some(ago(0) + 60),
+            ),
+            ("older", Some(ago(100)), None, None),
+        ];
+        let tasks = cases.map(|(name, _, kept, _)| {
+            let service = format!("reprise-task-{name}.service");
+            std::fs::write(tmp.path().join(&service), "").unwrap();
+            if let Some(s) = kept {
+                keep(folders.runs.as_deref().unwrap(), &service, &at(s)).unwrap();
+            }
+            Task {
+                timer: format!("reprise-task-{name}.timer"),
+                service,
+                ours: true,
+                ..Task::default()
+            }
+        });
+        let read = move |service: &str| {
+            let name = service.strip_prefix("reprise-task-")?;
+            let case = cases
+                .iter()
+                .find(|c| name.strip_suffix(".service") == Some(c.0));
+            Some(at(case?.1?))
+        };
+        let shown = recalled(&tasks, &mut HashSet::new(), Some(&folders), read);
+        for (name, _, _, run) in cases {
+            let timer = format!("reprise-task-{name}.timer");
+            assert_eq!(shown[&timer], run.map(at), "{name}");
+        }
+    }
+
+    #[test]
     fn a_task_leaves_only_the_runs_from_before_it_was_made() {
         let dir = tempfile::tempdir().unwrap();
         let wants = dir.path().join("timers.target.wants");
@@ -357,7 +537,12 @@ mod tests {
             let case = cases.find(|c| service.strip_suffix(".service") == Some(c.0));
             case.map(|c| at(c.3))
         };
-        let found = recalled(&tasks, &mut HashSet::new(), Some(dir.path()), read);
+        let folders = Folders {
+            own: dir.path().into(),
+            search: vec![],
+            runs: None,
+        };
+        let found = recalled(&tasks, &mut HashSet::new(), Some(&folders), read);
         let shown = found.into_iter().filter(|(_, run)| run.is_some());
         assert_eq!(
             shown.map(|(timer, _)| timer).collect::<Vec<_>>(),

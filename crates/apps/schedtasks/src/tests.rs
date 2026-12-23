@@ -546,6 +546,7 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     let folders = units::Folders {
         own: tmp.path().into(),
         search: vec![],
+        runs: None,
     };
     let was = units::NewTask {
         name: "Back up".into(),
@@ -1085,6 +1086,7 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     let folders = units::Folders {
         own: tmp.path().into(),
         search: vec![],
+        runs: None,
     };
     let task = units::NewTask {
         name: "Back up".into(),
@@ -1130,6 +1132,7 @@ fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
     let folders = units::Folders {
         own: tmp.path().into(),
         search: vec![],
+        runs: None,
     };
     let task = units::NewTask {
         name: "Back up".into(),

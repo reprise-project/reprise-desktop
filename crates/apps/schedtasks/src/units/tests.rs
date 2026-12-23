@@ -15,6 +15,7 @@ fn own(dir: &Path) -> Folders {
     Folders {
         own: dir.into(),
         search: vec![],
+        runs: None,
     }
 }
 
@@ -497,6 +498,7 @@ fn a_drop_in_folder_in_any_searched_folder_takes_its_units_name() {
     let folders = Folders {
         own: dir.clone(),
         search: vec![control, dir, runtime],
+        runs: None,
     };
     assert_eq!(free_stem(&folders, "x", &[]), "reprise-task-x-4");
 }
@@ -515,6 +517,7 @@ fn a_unit_file_in_any_searched_folder_takes_its_name() {
     let folders = Folders {
         own: dir.clone(),
         search: vec![control, dir, system],
+        runs: None,
     };
     assert_eq!(free_stem(&folders, "x", &[]), "reprise-task-x-3");
 }

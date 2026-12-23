@@ -219,6 +219,8 @@ pub struct Folders {
     pub own: PathBuf,
     /// Every folder searched. A drop-in folder in any of them applies to a unit of its name.
     pub search: Vec<PathBuf>,
+    /// The folder of the last runs' files ([`crate::runs::keep`]).
+    pub runs: Option<PathBuf>,
 }
 
 impl Folders {
@@ -231,6 +233,7 @@ impl Folders {
                 .filter(|p| p.starts_with('/'))
                 .map(PathBuf::from)
                 .collect(),
+            runs: crate::runs::folder(),
         })
     }
 
@@ -846,7 +849,8 @@ pub fn rewrite(dir: &Path, timer: &str, task: &NewTask, notifier: Option<&Path>)
     Ok(())
 }
 
-fn put_over(path: &Path, text: &str) -> io::Result<()> {
+/// Puts `text` in the file `path`, whole or not at all.
+pub fn put_over(path: &Path, text: &str) -> io::Result<()> {
     let (mut f, tmp) = reprisefs::ops::create_temp_beside(path, None)?;
     let done = (|| {
         f.write_all(text.as_bytes())?;
