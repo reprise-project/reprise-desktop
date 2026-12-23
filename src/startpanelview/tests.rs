@@ -1391,15 +1391,15 @@ fn opening_and_closing_start_asks_only_its_output_for_frames() {
 }
 
 #[test]
-fn the_uninstall_row_opens_start_on_all_programs() {
+fn the_uninstall_row_opens_the_list_of_programs() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
     h.state.app_index = vec![app("Notepad", "Utility")];
     let pick = crate::search::Picked::Setting(crate::search::Setting::Uninstall);
+    crate::spawn::record();
     h.state.run_search_pick(pick, "uninstall");
-    let v = h.state.start_panel.as_ref().expect("Start opened");
-    assert_eq!(v.model.mode(), Mode::Programs);
+    assert_eq!(crate::spawn::recorded(), ["reprise-updates"]);
 }
 
 #[test]
