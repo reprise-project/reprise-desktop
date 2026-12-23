@@ -2097,6 +2097,31 @@ fn a_paste_under_save_changes_for_exit_survives_no_and_exit_waits() {
     assert!(np.answer_box(Some(1)).quit, "the second No exits");
 }
 
+#[test]
+fn a_log_off_is_told_which_text_is_unsaved_and_whether_notepad_keeps_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut np = unsaved_mine();
+    np.rescue_dir = Some(tmp.path().join("recovery"));
+    assert_eq!(np.holds_log_off().unwrap(), "Not saved: \"mine\"");
+    np.rescue();
+    assert_eq!(np.holds_log_off().unwrap(), "Kept by Notepad: \"mine\"");
+    np.edit.select_all();
+    np.edit
+        .paste("\n  \nA shopping list with a lot of things on it\n");
+    assert_eq!(
+        np.holds_log_off().unwrap(),
+        "Not saved: \"A shopping list with a lot o...\"",
+        "a text the recovery file does not have yet is not kept"
+    );
+    np.edit.select_all();
+    np.edit.paste("\n");
+    assert_eq!(np.holds_log_off().unwrap(), "The text has unsaved changes");
+    np.path = Some("/home/u/Letters/todo.txt".into());
+    assert_eq!(np.holds_log_off().unwrap(), "Not saved: changes in Letters");
+    let saved = Notepad::new(None);
+    assert_eq!(saved.holds_log_off(), None, "nothing unsaved holds nothing");
+}
+
 /// A session end closes the window, and the text a No leaves unsaved is what a kill rescues.
 #[test]
 fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_file() {
@@ -2111,7 +2136,7 @@ fn a_paste_under_save_changes_at_a_session_end_survives_no_into_the_recovery_fil
     );
     np.event(MAIN, Event::Resized, &mut test_ctx());
     assert!(
-        np.unsaved.load(Ordering::Relaxed),
+        np.unsaved.lock().unwrap().is_some(),
         "the log off asks to save"
     );
     np.rescue();

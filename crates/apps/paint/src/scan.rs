@@ -11,6 +11,7 @@ use reprisefs::portable::{self, Device as Camera};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
 use reprisekit::controls::form::{Control, Item};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 pub const CLIENT: (i32, i32) = (420, 240);

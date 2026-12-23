@@ -626,13 +626,16 @@ fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
         .bytes;
     p.event(MAIN, Event::PastedImage(png), &mut ctx);
     assert!(!p.doc.dirty);
-    assert!(p.unsaved.load(Ordering::Relaxed), "a floating paste holds");
+    assert!(
+        p.unsaved.lock().unwrap().is_some(),
+        "a floating paste holds"
+    );
 
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Polygon);
     drag(&mut p, &mut ctx, (1, 1), (8, 1), BTN_LEFT);
     assert!(p.doc.pending() && !p.doc.dirty);
-    assert!(p.unsaved.load(Ordering::Relaxed), "an open polygon holds");
+    assert!(p.unsaved.lock().unwrap().is_some(), "an open polygon holds");
 
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Text);
@@ -648,7 +651,7 @@ fn a_floating_paste_a_polygon_or_typed_text_holds_off_a_log_off() {
         &mut ctx,
     );
     assert!(!p.doc.dirty);
-    assert!(p.unsaved.load(Ordering::Relaxed), "typed text holds");
+    assert!(p.unsaved.lock().unwrap().is_some(), "typed text holds");
 }
 
 #[test]
@@ -1403,20 +1406,25 @@ fn a_saved_picture_reads_back_and_clears_the_changes_and_the_log_off_hold() {
     let mut p = Paint::new(None);
     pick(&mut p, &mut ctx, Tool::Pencil);
     assert!(
-        !p.unsaved.load(Ordering::Relaxed),
+        p.unsaved.lock().unwrap().is_none(),
         "a new picture holds nothing"
     );
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     assert!(
-        p.unsaved.load(Ordering::Relaxed),
+        p.unsaved.lock().unwrap().is_some(),
         "a stroke holds off a log off"
+    );
+    p.path = Some("/home/u/Letters/logo.png".into());
+    assert_eq!(
+        p.holds_log_off().unwrap(),
+        "The picture in Letters has unsaved changes"
     );
     let path = dir.path().join("drawing.png");
     p.path = Some(path.clone());
     p.event(MAIN, key(0x73, true), &mut ctx);
     assert!(!p.doc.dirty);
     assert!(
-        !p.unsaved.load(Ordering::Relaxed),
+        p.unsaved.lock().unwrap().is_none(),
         "the save lets the log off go"
     );
     let again = Paint::new(Some(path));

@@ -944,14 +944,25 @@ fn recovered_name(file: &Path) -> String {
     let Ok((text, _)) = read_recovered(file, document::MAX_OPEN_BYTES) else {
         return untitled;
     };
-    let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) else {
-        return untitled;
-    };
-    let line = match line.char_indices().nth(LINE_CHARS) {
-        Some((cut, _)) => format!("{}...", line[..cut].trim_end()),
-        None => line.to_string(),
-    };
-    tr!("recovered-untitled", line = line)
+    match first_words(text.lines(), LINE_CHARS) {
+        Some(line) => tr!("recovered-untitled", line = line),
+        None => untitled,
+    }
+}
+
+/// The first of `lines` that is not blank, cut to `max` characters: how a text with no file is
+/// told from another.
+pub(crate) fn first_words(
+    lines: impl IntoIterator<Item = impl AsRef<str>>,
+    max: usize,
+) -> Option<String> {
+    lines.into_iter().find_map(|line| {
+        let line = line.as_ref().trim();
+        match line.char_indices().nth(max) {
+            Some((cut, _)) => Some(format!("{}...", line[..cut].trim_end())),
+            None => (!line.is_empty()).then(|| line.to_string()),
+        }
+    })
 }
 
 /// [`recovered_name`] without a read: an Untitled document is named so.
