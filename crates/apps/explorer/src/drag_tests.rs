@@ -235,7 +235,7 @@ fn a_drag_over_the_window_lights_only_a_folder_it_can_enter() {
     let at = centre(&ex, &ctx, crate_);
     let r = ex.drag_over(at.0, at.1, &ctx);
     let a = r.drag_accept.flatten().expect("the other folder takes it");
-    assert_eq!(a.kind, DropKind::Uris);
+    assert_eq!(a.kind, DropKind::Web);
     assert_eq!(a.preferred, Some(DragAction::Move), "a move inside a drive");
     assert_eq!(ex.sv.drop_target, Some(crate_));
 
@@ -294,8 +294,8 @@ fn what_a_drag_drops_as() {
         link: true,
         text: true,
     };
-    assert_eq!(drop_kind(link), Some(DropKind::Uris));
-    assert_eq!(drop_kind(FILES), Some(DropKind::Uris));
+    assert_eq!(drop_kind(link), Some(DropKind::Web));
+    assert_eq!(drop_kind(FILES), Some(DropKind::Web));
     let text = Offered {
         text: true,
         ..Offered::default()
@@ -1079,6 +1079,62 @@ fn another_drag_does_not_take_our_dropped_drags_files() {
     assert!(!a.actions.move_, "its files are not known yet");
 }
 
+/// The picture beside a dropped link arrives under its own name, next to a file that has it; a
+/// link that is no web address makes no file, and a box says so.
+#[test]
+fn a_browsers_picture_becomes_a_file_and_a_drop_of_nothing_says_so() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = explorer(&mut ctx);
+    std::fs::write(dir.path().join("cat.png"), "mine").expect("write");
+    let bg = background(&ex, &ctx);
+    let mut drop = |ex: &mut Explorer, items: Vec<Uri>| {
+        ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
+        let data = Dropped::Uris(items);
+        let (copy, source) = (DragAction::Copy, Actions::ALL);
+        ex.drag_drop(bg, data, copy, source, DropId(0), &mut ctx);
+        ex.finish_puts(&mut ctx);
+    };
+    let picture = Uri::Picture {
+        name: "cat.png".into(),
+        bytes: b"theirs"[..].into(),
+    };
+    drop(&mut ex, vec![picture]);
+    let read = |name: &str| std::fs::read(dir.path().join(name)).expect(name);
+    assert_eq!(read("cat.png"), b"mine");
+    assert_eq!(read("cat (2).png"), b"theirs");
+    assert!(ex.dialog().is_none());
+
+    let count = || std::fs::read_dir(dir.path()).expect("list").count();
+    let before = count();
+    drop(&mut ex, Vec::new());
+    assert!(ex.dialog().is_some(), "a box says the drop brought nothing");
+    assert_eq!(count(), before);
+}
+
+#[test]
+fn a_failed_drag_out_of_another_windows_compressed_folder_raises_no_second_box() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = explorer(&mut ctx);
+    let bg = background(&ex, &ctx);
+    let copies = crate::tests::scratch().join("cache/reprise/archives/1/a.txt");
+    for (named, boxed) in [(copies, false), (PathBuf::from("/tmp/a.txt"), true)] {
+        for landed_empty in [true, false] {
+            ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
+            ex.drag_files(vec![named.clone()], &ctx);
+            ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
+            if landed_empty {
+                let (copy, source) = (DragAction::Copy, Actions::ALL);
+                let data = Dropped::Uris(Vec::new());
+                ex.drag_drop(bg, data, copy, source, DropId(0), &mut ctx);
+            } else {
+                ex.drag_gone(Some(DropId(0)), &mut ctx);
+            }
+            assert_eq!(ex.dialog().is_some(), boxed, "{}", named.display());
+            ex.dialogs = Default::default();
+        }
+    }
+}
+
 #[test]
 fn a_move_only_source_writes_no_link() {
     let mut ctx = test_ctx();
@@ -1116,7 +1172,7 @@ fn a_dropped_web_link_is_a_trusted_link() {
         );
         return;
     }
-    let links = [WebLink {
+    let links = [Uri::Url {
         url: "https://example.org/page".into(),
         title: Some("Example Page".into()),
     }];
@@ -1133,11 +1189,11 @@ fn a_dropped_web_link_is_a_trusted_link() {
 fn write_links_keeps_going_past_a_failure() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let links = [
-        WebLink {
+        Uri::Url {
             url: "https://a.org/".into(),
             title: Some("..hidden".into()),
         },
-        WebLink {
+        Uri::Url {
             url: "https://b.org/".into(),
             title: None,
         },
@@ -1146,6 +1202,12 @@ fn write_links_keeps_going_past_a_failure() {
     assert!(dir.path().join("hidden.desktop").is_file());
     assert!(dir.path().join("b.org.desktop").is_file());
     let gone = dir.path().join("gone");
+    let picture = Uri::Picture {
+        name: "cat.png".into(),
+        bytes: b"x"[..].into(),
+    };
+    let err = write_links(&[picture], &gone).expect_err("no folder");
+    assert!(err.starts_with("Cannot copy cat.png: "), "{err}");
     let err = write_links(&links, &gone).expect_err("no folder");
     assert!(err.starts_with("Cannot create hidden.desktop"), "{err}");
 }
@@ -1730,7 +1792,7 @@ fn a_drop_on_the_address_bar_goes_into_its_field() {
     );
     let bg = background(&ex, &ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
-    ex.drag_gone(None);
+    ex.drag_gone(None, &mut ctx);
     let r = ex.drag_drop(
         at,
         Dropped::Text("/tmp".into()),
@@ -2806,8 +2868,8 @@ fn overlapping_slow_drops_each_land_where_they_were_dropped() {
     ex.drag_landed(on_box.0, on_box.1, DropId(1), &ctx);
 
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
-    ex.drag_gone(None);
-    ex.drag_gone(Some(DropId(9)));
+    ex.drag_gone(None, &mut ctx);
+    ex.drag_gone(Some(DropId(9)), &mut ctx);
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![two.clone()], &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(2), &ctx);
@@ -2852,8 +2914,10 @@ fn a_drop_whose_data_failed_is_forgotten() {
     ex.drag_enter(bg.0, bg.1, FILES, false, &ctx);
     ex.drag_files(vec![far.clone()], &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(3), &ctx);
-    ex.drag_gone(Some(DropId(3)));
+    ex.drag_gone(Some(DropId(3)), &mut ctx);
     assert!(ex.landed.is_empty());
+    assert!(ex.dialog().is_some(), "a box says the drop brought nothing");
+    ex.dismiss_up(&mut ctx);
 
     let data = Dropped::Files(vec![far]);
     ex.drag_drop(

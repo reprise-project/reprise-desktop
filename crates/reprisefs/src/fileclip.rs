@@ -66,7 +66,7 @@ pub fn decode(mime: &str, bytes: &[u8]) -> FileClip {
         .into_iter()
         .filter_map(|d| match d {
             Dropped::File(p) => Some(p),
-            Dropped::Url { .. } => None,
+            Dropped::Url { .. } | Dropped::Picture { .. } => None,
         })
         .collect();
     FileClip { paths, cut }

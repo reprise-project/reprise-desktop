@@ -248,7 +248,7 @@ fn title_in(html: &[u8]) -> Option<String> {
 /// A character a name must not carry: a control, or a bidi or zero-width format character, which
 /// would turn or pad the label unseen. The zero-width joiner and non-joiner stay: scripts and
 /// emoji sequences spell with them.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

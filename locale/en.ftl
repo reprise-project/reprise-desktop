@@ -735,6 +735,14 @@ lock-backoff =
        *[other] { $seconds } seconds
     } and retry.
 
+## A drop on the desktop
+# The box after a drop from another program (a browser, say) that brought nothing to put there.
+drop-brought-nothing-title = Drop
+drop-brought-nothing =
+    Nothing was added here. The other program did not hand over a file, a picture or a web address.
+
+    To copy a finished download, open the folder it was saved in and drag it from there.
+
 ## Notifications
 notify-center-name = Notifications
 notify-balloons-name = Notifications

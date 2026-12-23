@@ -1215,11 +1215,11 @@ impl State {
         });
     }
 
-    /// Make a web link file for each of `links` (URL, page title) another program dropped on `target`:
-    /// on a desktop cell the first lands there and the rest in the free cells after it; on a folder icon
-    /// they go by name. Other targets take none. Each is named after its page
-    /// ([`reprisefs::dropdata::link_name`]), numbered past a taken name.
-    pub fn put_links(&mut self, links: Vec<(String, Option<String>)>, target: &DropTarget) {
+    /// Make a file for each web link and picture of `links` another program dropped on `target`:
+    /// on a desktop cell the first lands there and the rest in the free cells after it; on a folder
+    /// icon they go by name. Other targets take none. A link is named after its page
+    /// ([`reprisefs::dropdata::link_name`]), and each is numbered past a taken name.
+    pub fn put_links(&mut self, links: Vec<reprisefs::dropdata::Dropped>, target: &DropTarget) {
         if links.is_empty() {
             return;
         }
@@ -1264,7 +1264,8 @@ impl State {
             }
         };
         let history = self.desktop_history();
-        let action = Action::changes(DropOp::Shortcut.failure_title(), State::rescan_desktop);
+        let op = reprisefs::dropdata::made_by(&links);
+        let action = Action::changes(op.failure_title(), State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
@@ -1272,19 +1273,31 @@ impl State {
             history.iter().for_each(SharedUndo::clear);
             let mut landed = Vec::new();
             let mut failed = None;
-            for ((url, title), cell) in links.iter().zip(cells) {
-                let name = reprisefs::dropdata::link_name(url, title.as_deref());
-                let Some(text) = reprisefs::apps::link_text(&name, url) else {
-                    continue;
+            for (link, cell) in links.iter().zip(cells) {
+                use reprisefs::dropdata::{Dropped, link_name};
+                let (name, made) = match link {
+                    Dropped::File(_) => continue,
+                    Dropped::Picture { name, bytes } => {
+                        let made = reprisefs::dragpicture::save(&dir, name, bytes);
+                        (name.clone(), made)
+                    }
+                    Dropped::Url { url, title } => {
+                        let name = link_name(url, title.as_deref());
+                        let Some(text) = reprisefs::apps::link_text(&name, url) else {
+                            continue;
+                        };
+                        let made = reprisefs::apps::write_link(&dir, &name, &text);
+                        (name, made)
+                    }
                 };
-                match reprisefs::apps::write_link(&dir, &name, &text) {
+                match made {
                     Ok(dest) => {
                         let file = dest.file_name().unwrap_or_default();
                         landed.push((file.to_string_lossy().into_owned(), cell));
                     }
                     Err(e) => {
                         log::warn!("drop into {}: {e}", dir.display());
-                        failed = Some(DropOp::Shortcut.failure(&name, &e));
+                        failed = Some(op.failure(&name, &e));
                         break;
                     }
                 }

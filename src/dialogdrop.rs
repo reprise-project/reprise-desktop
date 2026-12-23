@@ -49,6 +49,7 @@ fn sandboxed_list_taken(bytes: &[u8]) -> bool {
         && items.iter().all(|d| match d {
             Dropped::File(p) => reprisefs::dropdata::portal_exported(p),
             Dropped::Url { .. } => true,
+            Dropped::Picture { .. } => false,
         })
 }
 
@@ -74,6 +75,7 @@ pub fn field_line(mime: &str, bytes: &[u8]) -> DropLine {
         .map(|d| match d {
             Dropped::File(p) => p.to_string_lossy().into_owned(),
             Dropped::Url { url, .. } => url,
+            Dropped::Picture { name, .. } => name,
         })
         .collect();
     DropLine::Paths(reprisekit::textedit::paths_line(&items))
@@ -94,6 +96,7 @@ pub fn name_line(mime: &str, bytes: &[u8]) -> DropLine {
                 .to_string_lossy()
                 .into_owned(),
             Dropped::Url { url, .. } => url,
+            Dropped::Picture { name, .. } => name,
         })
         .collect();
     DropLine::Paths(names.join(" "))

@@ -81,7 +81,16 @@ pub fn is_web_url(url: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dropped {
     File(PathBuf),
-    Url { url: String, title: Option<String> },
+    Url {
+        url: String,
+        title: Option<String>,
+    },
+    /// The picture beside a web page's link, whole, under a clean file name
+    /// ([`crate::dragpicture`]).
+    Picture {
+        name: String,
+        bytes: std::sync::Arc<[u8]>,
+    },
 }
 
 /// Whether a drag offering `offered` has its files read through the
@@ -254,6 +263,21 @@ pub fn open_unlinked_below(
     open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
 }
 
+/// Whether the `items` a sandboxed program's link names are taken: it names no file, as the
+/// document portal lends none by a link.
+pub fn web_only(items: &[Dropped]) -> bool {
+    !(items.iter()).any(|d| matches!(d, Dropped::File(_)))
+}
+
+/// What putting the `links` and pictures of a drop into a folder does, for its failure's words: a
+/// picture is copied there, a link becomes a shortcut.
+pub fn made_by(links: &[Dropped]) -> crate::ops::DropOp {
+    match links.iter().any(|d| matches!(d, Dropped::Picture { .. })) {
+        true => crate::ops::DropOp::Copy,
+        false => crate::ops::DropOp::Shortcut,
+    }
+}
+
 /// Whether the `items` of a sandboxed program the document portal knows as `app` are taken: files
 /// only, each [`lent_unlinked`] to it below `root`.
 pub fn all_lent(root: &Path, app: Option<&str>, items: &[Dropped]) -> bool {
@@ -410,7 +434,7 @@ fn utf16_or_utf8(bytes: &[u8]) -> String {
     text.trim_end_matches('\0').to_string()
 }
 
-/// Cut to [`LINK_NAME_MAX`] bytes on a character boundary so " (N).desktop" fits the 255-byte file name limit.
+/// The name of the link file for `url`: its page's `title`, else its host ([`clean_name`]).
 pub fn link_name(url: &str, title: Option<&str>) -> String {
     let host = || {
         let rest = url.split_once("://")?.1;
@@ -423,19 +447,30 @@ pub fn link_name(url: &str, title: Option<&str>) -> String {
         .filter(|t| !t.trim().is_empty())
         .or_else(host)
         .unwrap_or_else(|| "Link".into());
-    let mut clean = String::new();
-    for c in raw.chars().filter(|c| !c.is_control() && *c != '/') {
-        if clean.len() + c.len_utf8() > LINK_NAME_MAX {
-            break;
-        }
-        clean.push(c);
-    }
-    let clean = clean.trim().trim_start_matches('.').trim().to_string();
+    let clean = clean_name(&raw);
     if clean.is_empty() {
         "Link".into()
     } else {
         clean
     }
+}
+
+/// `raw`, a name from another program, as part of one file name: without slashes, control and
+/// unseen characters, and dots, dashes and spaces it starts with. Empty when nothing is left. Cut
+/// to [`LINK_NAME_MAX`] bytes on a character boundary so " (N).desktop" fits the 255-byte file
+/// name limit.
+pub fn clean_name(raw: &str) -> String {
+    let mut clean = String::new();
+    let seen = |c: &char| !crate::newshortcut::hidden(*c) && *c != '/';
+    let led = |c: &char| c.is_whitespace() || matches!(c, '.' | '-');
+    for c in raw.chars().filter(seen).skip_while(led) {
+        if clean.len() + c.len_utf8() > LINK_NAME_MAX {
+            break;
+        }
+        clean.push(c);
+    }
+    clean.truncate(clean.trim_end().len());
+    clean
 }
 
 #[cfg(test)]

@@ -20,7 +20,11 @@
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
-use reprisefs::dropdata::{self, Dropped};
+use reprisefs::{
+    dragpicture,
+    dropdata::{self, Dropped},
+};
+use reprisekit::tr;
 use smithay::{
     input::dnd::{DndAction, Source},
     reexports::calloop::timer::{TimeoutAction, Timer},
@@ -41,7 +45,8 @@ const COPY: DndAction = DndAction::Copy;
 const MOVE: DndAction = DndAction::Move;
 const ASK: DndAction = DndAction::Ask;
 
-/// The most a drop's data may be: a list of paths or links, never a file.
+/// The most a drop's data may be: a list of paths or links. The picture beside a link may take
+/// [`dragpicture::MAX_BYTES`].
 pub(crate) const MAX_BYTES: usize = 1 << 20;
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -256,7 +261,7 @@ pub struct Receiving {
     at: (i32, i32),
     /// The drop menu is asking about this drop: Some(false) while open, Some(true) once closed with its pick (if any) due.
     waiting: Option<bool>,
-    links: Vec<(String, Option<String>)>,
+    links: Vec<Dropped>,
     in_place: bool,
     /// A read waiting for a drop thread holds a `Weak` of it and is dropped once the drop is.
     alive: std::sync::Arc<()>,
@@ -303,12 +308,9 @@ pub struct Drops {
 }
 
 /// What cannot go on `target` is dropped: a folder on its own icon, a zip or a folder holding it on
-/// the zip's icon, a launcher on its own icon, and links anywhere but a desktop cell or folder
+/// the zip's icon, a launcher on its own icon, and links and pictures anywhere but a desktop cell or folder
 /// icon.
-fn split(
-    items: Vec<Dropped>,
-    target: &DropTarget,
-) -> (Vec<DragSource>, Vec<(String, Option<String>)>) {
+fn split(items: Vec<Dropped>, target: &DropTarget) -> (Vec<DragSource>, Vec<Dropped>) {
     let mut files = Vec::new();
     let mut links = Vec::new();
     for item in items {
@@ -319,10 +321,8 @@ fn split(
             Dropped::File(path) if matches!(target, DropTarget::Launch { path: own, .. } if same_path(own, &path)) =>
                 {}
             Dropped::File(path) => files.push(DragSource::file(path)),
-            Dropped::Url { url, title } if Spot::of(target) == Spot::Place => {
-                links.push((url, title))
-            }
-            Dropped::Url { .. } => {}
+            link if Spot::of(target) == Spot::Place => links.push(link),
+            Dropped::Url { .. } | Dropped::Picture { .. } => {}
         }
     }
     (files, links)
@@ -332,8 +332,10 @@ fn split(
 /// their folders, which a file on a mount that never answers holds.
 #[derive(Debug)]
 struct Sorted {
+    /// The drag brought no item at all.
+    nothing: bool,
     files: Vec<DragSource>,
-    links: Vec<(String, Option<String>)>,
+    links: Vec<Dropped>,
     /// The first file sits on the target folder's file system.
     same: bool,
     /// Every file sits in the target folder already.
@@ -344,6 +346,7 @@ struct Sorted {
 
 /// `items` dropped on `target`, whose folder is `dir`.
 fn sort(items: Vec<Dropped>, target: &DropTarget, dir: Option<&std::path::Path>) -> Sorted {
+    let nothing = items.is_empty();
     let (files, links) = split(items, target);
     let same = files
         .first()
@@ -355,11 +358,37 @@ fn sort(items: Vec<Dropped>, target: &DropTarget, dir: Option<&std::path::Path>)
     };
     let in_place = !paths.is_empty() && paths.iter().all(|p| found.here.contains(p));
     Sorted {
+        nothing,
         files,
         links,
         same,
         in_place,
         found,
+    }
+}
+
+/// Whether `source` writes its files after the drag starts ([`dropdata::STAGED`]); it tells itself
+/// why they did not come.
+fn is_staged(source: &SeatSource) -> bool {
+    !source.mark().sandboxed()
+        && (source.metadata()).is_some_and(|m| dropdata::staged(&m.mime_types))
+}
+
+/// The picture read off `pipe` as `mime` beside the link `items`, which stay the drop when it does
+/// not come whole ([`dragpicture`]).
+fn with_picture(items: Vec<Dropped>, pipe: Option<(String, OwnedFd)>) -> Vec<Dropped> {
+    let Some((mime, read)) = pipe else {
+        return items;
+    };
+    match reprisefs::pipe::read_bounded(&read, dragpicture::MAX_BYTES, READ_TIMEOUT) {
+        Ok(bytes) => match dragpicture::dropped(&mime, bytes.into(), &items) {
+            Some(picture) => vec![picture],
+            None => items,
+        },
+        Err(e) => {
+            log::warn!("drop: reading the dragged picture: {e}");
+            items
+        }
     }
 }
 
@@ -407,22 +436,26 @@ fn same_path(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 /// A document portal key is traded for its files, which blocks on the bus: runs off the loop.
-/// A sandboxed program's link is taken only when it names no file, any other list only when
-/// [`dropdata::all_lent`] to its `mark`'s app.
+/// A sandboxed program's link that names a file holds no item, which leaves the picture beside it;
+/// any other list of its is taken only when [`dropdata::all_lent`] to its `mark`'s app.
 fn items(mime: &str, bytes: &[u8], mark: &dropdata::Mark) -> std::io::Result<Vec<Dropped>> {
     if mime != dropdata::FILE_TRANSFER {
         let items = dropdata::decode(mime, bytes);
-        if mark.sandboxed() {
-            let refused = match dropdata::is_link_mime(mime) {
-                true => (items.iter().any(|d| matches!(d, Dropped::File(_))))
-                    .then_some("a sandboxed program's link names a file"),
-                false => (!dropdata::all_lent(&document_root(), mark.app(), &items)).then_some(
-                    "a sandboxed program's list names files the document portal does not lend it",
-                ),
-            };
-            if let Some(why) = refused {
-                return Err(std::io::Error::other(why));
+        if !mark.sandboxed() {
+            return Ok(items);
+        }
+        let web = dropdata::web_only(&items);
+        if dropdata::is_link_mime(mime) {
+            if !web {
+                log::warn!("drop: a sandboxed program's link names a file");
+                return Ok(Vec::new());
             }
+            return Ok(items);
+        }
+        if (items.is_empty() || !web) && !dropdata::all_lent(&document_root(), mark.app(), &items) {
+            return Err(std::io::Error::other(
+                "a sandboxed program's list names files the document portal does not lend it",
+            ));
         }
         return Ok(items);
     }
@@ -452,8 +485,11 @@ pub(crate) fn portal_files(bytes: &[u8]) -> std::io::Result<Vec<std::path::PathB
 
 /// The types of `offered` Reprise reads `source`'s drop as. A sandboxed program's URI list is
 /// taken only for document portal files ([`items`]), so a link it also offers drops as the link.
+/// A drag from no web page that has a portal key is a download's: the key brings the file.
 fn readable(source: &SeatSource, mut offered: Vec<String>) -> Vec<String> {
-    if source.sandboxed() && offered.iter().any(|m| m == dropdata::MOZ_URL) {
+    let has = |mime| offered.iter().any(|m| m == mime);
+    let download = has(dropdata::FILE_TRANSFER) && !has(dropdata::HTML);
+    if source.sandboxed() && has(dropdata::MOZ_URL) && !(download && has(dropdata::URI_LIST)) {
         offered.retain(|m| m != dropdata::URI_LIST);
     }
     offered
@@ -711,21 +747,12 @@ impl State {
         let Some((target, alive)) = found else {
             return;
         };
+        let pictured = mime == dropdata::MOZ_URL
+            && (source.metadata()).is_some_and(|m| dragpicture::mime(&m.mime_types).is_some());
         let mark = source.mark();
         // A copy out of a compressed folder writes its files while the drop waits for them.
-        let staged = !mark.sandboxed()
-            && source
-                .metadata()
-                .is_some_and(|m| dropdata::staged(&m.mime_types));
-        let dir = match &target {
-            DropTarget::Folder(dir) => Some(dir.clone()),
-            DropTarget::Desktop(_) => self.desktop.as_ref().map(|v| v.dir.clone()),
-            DropTarget::Quick(_)
-            | DropTarget::Pin { .. }
-            | DropTarget::Trash
-            | DropTarget::Zip(_)
-            | DropTarget::Launch { .. } => None,
-        };
+        let staged = is_staged(source);
+        let dir = self.drop_dir(&target);
         let wait = if staged {
             dropdata::STAGED_WAIT
         } else {
@@ -736,22 +763,22 @@ impl State {
                 Reading::Pipe(read) => reprisefs::pipe::read_bounded(&read, MAX_BYTES, wait),
                 Reading::Peeked(bytes) => Ok(bytes),
             };
-            let got = bytes
-                .and_then(|bytes| items(mime, &bytes, &mark))
-                .map(|items| sort(items, &target, dir.as_deref()));
+            let got = match bytes.and_then(|bytes| items(mime, &bytes, &mark)) {
+                Ok(items) if pictured && dropdata::web_only(&items) => {
+                    return Box::new(move |state| state.receive_picture(id, items));
+                }
+                got => got.map(|items| sort(items, &target, dir.as_deref())),
+            };
             Box::new(move |state| state.drop_received(id, got))
         };
         // A long wait takes a drop read's thread, not one of the file jobs'.
-        let deadline = match staged {
-            true => {
-                let wanted = Box::new(move || alive.strong_count() > 0);
-                self.spawn_drop_job(work, Some(wanted));
-                dropdata::STAGED_WAIT + self.fsjobs.deadline()
-            }
-            false => {
-                self.spawn_fs_job(work);
-                self.fsjobs.deadline()
-            }
+        let deadline = if staged || pictured {
+            let wanted = Box::new(move || alive.strong_count() > 0);
+            self.spawn_drop_job(work, Some(wanted));
+            wait.max(2 * READ_TIMEOUT) + self.fsjobs.deadline()
+        } else {
+            self.spawn_fs_job(work);
+            self.fsjobs.deadline()
         };
         let deadline = Timer::from_duration(deadline);
         let armed = self.handle.insert_source(deadline, move |_, _, state| {
@@ -761,6 +788,46 @@ impl State {
         if let Err(e) = armed {
             log::warn!("drop: no deadline for drop {id}: {}", e.error);
         }
+    }
+
+    /// The folder a drop on `target` lands in, None on a target that is none.
+    fn drop_dir(&self, target: &DropTarget) -> Option<std::path::PathBuf> {
+        match target {
+            DropTarget::Folder(dir) => Some(dir.clone()),
+            DropTarget::Desktop(_) => self.desktop.as_ref().map(|v| v.dir.clone()),
+            DropTarget::Quick(_)
+            | DropTarget::Pin { .. }
+            | DropTarget::Trash
+            | DropTarget::Zip(_)
+            | DropTarget::Launch { .. } => None,
+        }
+    }
+
+    /// Reads the picture beside the link `items` of drop `id`, within the deadline
+    /// [`State::receive_drop`] set. It is asked for only once the link is in: an X11 source answers
+    /// one request at a time, and a second one replaces the first.
+    fn receive_picture(&mut self, id: u64, items: Vec<Dropped>) {
+        let Some(r) = self.dnd.drops.receiving.iter().find(|r| r.id == id) else {
+            return;
+        };
+        let (source, target) = (r.source.clone(), r.target.clone());
+        let alive = std::sync::Arc::downgrade(&r.alive);
+        let offered = source.metadata().map(|m| m.mime_types);
+        let picture = (offered.as_deref())
+            .and_then(dragpicture::mime)
+            .and_then(|mime| {
+                let (r, w) = std::io::pipe()
+                    .inspect_err(|e| log::warn!("drop: pipe: {e}"))
+                    .ok()?;
+                source.send(mime, OwnedFd::from(w));
+                Some((mime.to_string(), OwnedFd::from(r)))
+            });
+        let dir = self.drop_dir(&target);
+        let work = move || -> crate::fsjobs::OnLoop {
+            let got = Ok(sort(with_picture(items, picture), &target, dir.as_deref()));
+            Box::new(move |state| state.drop_received(id, got))
+        };
+        self.spawn_drop_job(work, Some(Box::new(move || alive.strong_count() > 0)));
     }
 
     /// A drop whose data is still being read and sorted at its deadline (its target folder sits
@@ -807,6 +874,7 @@ impl State {
         };
         let target = r.target.clone();
         let Sorted {
+            nothing,
             files,
             links,
             same,
@@ -825,7 +893,16 @@ impl State {
             settle(plan, same, allowed)
         };
         match settled {
-            Settle::Refuse => end(r, None),
+            Settle::Refuse => {
+                let told = is_staged(&r.source);
+                end(r, None);
+                if nothing && !told {
+                    self.open_dialog(crate::dialog::Dialog::error(
+                        &tr!("drop-brought-nothing-title"),
+                        tr!("drop-brought-nothing"),
+                    ));
+                }
+            }
             Settle::Put(op) => {
                 let action = report(op, in_place, allowed);
                 end(r, action);
@@ -937,6 +1014,13 @@ mod tests {
         at: smithay::utils::Point<f64, smithay::utils::Logical>,
     ) -> Option<&'static [&'static str]> {
         state.drop_over(source, &state.scene_hit(at), at)
+    }
+
+    /// Closes every box up, which would take the next drop, and counts them.
+    fn close_boxes(state: &mut State) -> usize {
+        let up = state.dialogs.views.len();
+        (0..up).rev().for_each(|i| state.close_dialog_at(i));
+        up
     }
 
     fn plan(a: Option<Answer>) -> Option<(DndAction, Plan)> {
@@ -1411,6 +1495,8 @@ mod tests {
                     h.roundtrip(&mut c);
                 }
             }
+            // The box a refused list raises would take the next drop.
+            close_boxes(&mut h.state);
             (targets, c.side.source_ends.clone())
         };
         let root = test_document_root();
@@ -1462,7 +1548,8 @@ mod tests {
     }
 
     #[test]
-    fn a_sandboxed_programs_link_to_a_file_is_refused_on_the_desktop() {
+    fn a_sandboxed_programs_link_and_picture_are_taken_on_the_desktop_and_its_link_to_a_file_refused()
+     {
         use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
         use wayland_client::{Proxy, protocol::wl_data_device_manager::DndAction as WcAction};
         crate::spawn::record();
@@ -1473,8 +1560,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
         let mut c = h.connect_sandboxed();
-        let mut drop = |link: &str| {
-            let theirs = c.data_source(&[dropdata::MOZ_URL], link.as_bytes());
+        let mut drop = |mimes: &[&str], data: &[u8]| {
+            let theirs = c.data_source(mimes, data);
             theirs.set_actions(WcAction::Copy);
             h.roundtrip(&mut c);
             let ours: WlDataSource = (c.server)
@@ -1485,7 +1572,7 @@ mod tests {
             over(&mut h.state, &source, (600.0, 400.0).into());
             h.roundtrip(&mut c);
             let over = h.state.dnd.drops.over.take().expect("over the desktop");
-            assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{link}");
+            assert_eq!(over.answer.map(|a| a.plan), Some(Plan::Link), "{mimes:?}");
             h.state.drop_released(source, over, None);
             let end = std::time::Instant::now() + Duration::from_secs(3);
             while c.side.source_ends.is_empty() {
@@ -1493,18 +1580,31 @@ mod tests {
                 h.run_for(5);
                 h.roundtrip(&mut c);
             }
-            c.side.source_ends.clone()
+            let boxes = close_boxes(&mut h.state);
+            (c.side.source_ends[0], boxes)
         };
+        let link = &[MOZ_URL][..];
         assert_eq!(
-            drop("file:///home/u/.ssh/id_ed25519\nkey"),
-            [false],
-            "a link naming a file is refused"
+            drop(link, b"file:///home/u/.ssh/id_ed25519\nkey"),
+            (false, 1),
+            "a link naming a file is refused, and a box says so"
         );
         assert_eq!(
-            drop("https://a.test/\nA page"),
-            [true],
+            drop(link, b"https://a.test/\nA page"),
+            (true, 0),
             "a web link is taken"
         );
+        let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+        let named = "application/octet-stream;name=\"../cat.png\"";
+        let picture = &[MOZ_URL, named][..];
+        assert_eq!(drop(picture, gif), (true, 0), "a picture is taken");
+        assert_eq!(drop(picture, &gif[..20]), (false, 1), "one cut short");
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        while !dir.join("cat.gif").exists() {
+            assert!(std::time::Instant::now() < end, "no picture came");
+            h.run_for(5);
+        }
+        assert_eq!(std::fs::read(dir.join("cat.gif")).unwrap(), gif);
         assert!(h.state.filejobs.jobs.is_empty(), "nothing goes to Explorer");
     }
 
@@ -1593,6 +1693,7 @@ mod tests {
             h.until("the drop ends", |_| !list.heard.lock().unwrap().is_empty());
             if sandboxed {
                 assert_eq!(*list.heard.lock().unwrap(), ["cancel"]);
+                assert_eq!(close_boxes(&mut h.state), 1);
                 assert!(h.state.filejobs.jobs.is_empty(), "nothing goes to Explorer");
             } else {
                 assert_eq!(*list.heard.lock().unwrap(), ["finished"]);
@@ -1607,6 +1708,142 @@ mod tests {
                 assert_eq!(args, ["--put", "move", &desk, "--", &key]);
             }
         }
+    }
+
+    /// An X11 browser's drag of a picture, or a compressed folder's. As XWayland's window reads
+    /// it: a read closes the one open before it, and each answer, some time later and in the
+    /// order asked, goes to the read open by then.
+    struct X11Picture {
+        offers: Vec<(&'static str, &'static [u8])>,
+        asked: std::sync::Mutex<Vec<(std::time::Instant, String)>>,
+        open: std::sync::Mutex<Option<OwnedFd>>,
+        ended: std::sync::Mutex<Option<bool>>,
+    }
+
+    impl X11Picture {
+        fn answer(&self) {
+            use std::io::Write;
+            let mut asked = self.asked.lock().unwrap();
+            if !(asked.first()).is_some_and(|(at, _)| at.elapsed() > Duration::from_millis(50)) {
+                return;
+            }
+            let (_, mime) = asked.remove(0);
+            let offer = self.offers.iter().find(|(m, _)| *m == mime);
+            if let (Some((_, data)), Some(fd)) = (offer, self.open.lock().unwrap().take()) {
+                let _ = std::fs::File::from(fd).write_all(data);
+            }
+        }
+    }
+
+    impl smithay::utils::IsAlive for X11Picture {
+        fn alive(&self) -> bool {
+            true
+        }
+    }
+
+    impl smithay::input::dnd::Source for X11Picture {
+        fn metadata(&self) -> Option<smithay::input::dnd::SourceMetadata> {
+            Some(smithay::input::dnd::SourceMetadata {
+                mime_types: self.offers.iter().map(|(m, _)| m.to_string()).collect(),
+                dnd_actions: [DndAction::Copy].into_iter().collect(),
+            })
+        }
+        fn choose_action(&self, _: DndAction) {}
+        fn send(&self, mime: &str, fd: OwnedFd) {
+            let at = std::time::Instant::now();
+            self.asked.lock().unwrap().push((at, mime.to_string()));
+            *self.open.lock().unwrap() = Some(fd);
+        }
+        fn drop_performed(&self) {}
+        fn cancel(&self) {
+            *self.ended.lock().unwrap() = Some(false);
+        }
+        fn finished(&self) {
+            *self.ended.lock().unwrap() = Some(true);
+        }
+    }
+
+    #[test]
+    fn an_x11_browsers_picture_a_local_files_link_and_a_failed_copy_out_of_a_zip() {
+        const GIF: &[u8] = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+        crate::spawn::record();
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        crate::fsjobs::setup(&mut h.state);
+        let dir = crate::harness::scratch().join("x11-picture-drop");
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::desktopview::create(&mut h.state, dir.clone(), Default::default(), None);
+        let mut drop = |mark, offers: &[(&'static str, &'static [u8])]| {
+            let theirs = std::sync::Arc::new(X11Picture {
+                offers: offers.to_vec(),
+                asked: Default::default(),
+                open: Default::default(),
+                ended: Default::default(),
+            });
+            let census = crate::xwayland::census::Census::clearing(|clears, asked| {
+                if let (true, crate::xwayland::Asked::DragRead { drag, mime, fd }) = (clears, asked)
+                {
+                    drag.x11_send(&mime, fd);
+                }
+            });
+            let source = SeatSource::x11(theirs.clone(), mark, Some(census));
+            over(&mut h.state, &source, (600.0, 400.0).into());
+            let over = h.state.dnd.drops.over.take().expect("over the desktop");
+            h.state.drop_released(source, over, None);
+            h.until("the drop ends", |_| {
+                theirs.answer();
+                theirs.ended.lock().unwrap().is_some()
+            });
+            let taken = theirs.ended.lock().unwrap().expect("ended");
+            (taken, close_boxes(&mut h.state))
+        };
+        let came = |name: &str| {
+            let end = std::time::Instant::now() + Duration::from_secs(3);
+            while !dir.join(name).exists() {
+                assert!(std::time::Instant::now() < end, "no picture {name}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), GIF);
+        };
+        let (host, boxed) = (crate::dnd::X11Mark::Cleared, crate::dnd::X11Mark::Held);
+        let web: (_, &[u8]) = (MOZ_URL, b"https://a.test/cat.gif\ncat.gif");
+        assert_eq!(drop(host, &[web, ("image/gif", GIF)]), (true, 0));
+        came("cat.gif");
+        let local: (_, &[u8]) = (MOZ_URL, b"file:///home/u/dog.gif\ndog.gif");
+        assert_eq!(
+            drop(boxed, &[local, ("image/gif", GIF)]),
+            (true, 0),
+            "the picture of a file a sandboxed browser may not name"
+        );
+        came("Picture.gif");
+        assert_eq!(
+            drop(boxed, &[local, ("image/gif", &GIF[..20])]),
+            (false, 1),
+            "never the file once the picture is cut short"
+        );
+        assert_eq!(drop(host, &[local, ("image/gif", GIF)]), (true, 0));
+        assert_eq!(
+            drop(host, &[(dropdata::URI_LIST, b""), (dropdata::STAGED, b"")]),
+            (false, 0),
+            "Explorer says itself why a copy out of a zip brought nothing"
+        );
+        assert_eq!(drop(host, &[(dropdata::URI_LIST, b"")]), (false, 1));
+        h.until("the local file goes to Explorer", |s| {
+            !s.filejobs.jobs.is_empty()
+        });
+        let args = &h.state.filejobs.jobs[0].args;
+        assert_eq!(args.last().unwrap(), "/home/u/dog.gif");
+        assert!(!dir.join("dog.gif").exists(), "no picture written anew");
+    }
+
+    #[test]
+    fn a_sandboxed_programs_list_of_web_addresses_alone_is_taken() {
+        let mark = dropdata::Mark::of(&[dropdata::SANDBOXED]);
+        assert!(mark.sandboxed());
+        let read = |list: &[u8]| items(dropdata::URI_LIST, list, &mark).map(|items| items.len());
+        assert_eq!(read(b"https://a.test/\r\nhttps://b.test/\r\n").unwrap(), 2);
+        assert!(read(b"https://a.test/\r\nfile:///etc/passwd\r\n").is_err());
+        assert!(read(b"").is_err(), "an empty list");
     }
 
     #[test]

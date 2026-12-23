@@ -4851,7 +4851,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         } => ex.drag_enter(x, y, offered, own, ctx),
         Event::DragFiles { paths } => ex.drag_files(paths, ctx),
         Event::DragMotion { x, y, .. } => ex.drag_over(x, y, ctx),
-        Event::DragLeave { landed } => ex.drag_gone(landed),
+        Event::DragLeave { landed } => ex.drag_gone(landed, ctx),
         Event::DragLanded { x, y, drop } => ex.drag_landed(x, y, drop, ctx),
         Event::DragDrop {
             x,
