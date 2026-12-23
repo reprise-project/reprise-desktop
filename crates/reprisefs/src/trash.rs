@@ -1302,10 +1302,12 @@ pub fn restore_over(
             open_at(cwd(), &c_path(dir)?, libc::O_PATH | libc::O_DIRECTORY)?
         }
     };
+    let holder = (at.as_fd(), entry.as_c_str());
     let held = match drive {
-        Some(_) => bins.trash_beneath(root, (at.as_fd(), &entry), &t.original, id)?,
-        None => bins.trash_held((at.as_fd(), &entry), &t.original, id)?,
+        Some(_) => bins.trash_beneath(root, holder, &t.original, id),
+        None => bins.trash_held(holder, &t.original, id),
     };
+    let held = held.map_err(|e| crate::ops::refused_there(e, holder, id))?;
     #[cfg(test)]
     if let Some(then) = crate::ops::AFTER_BINNING.get() {
         then(&t.original, stop);
@@ -3761,6 +3763,37 @@ mod tests {
     }
 
     /// The next Delete makes the room.
+    /// A file alone and one in a folder that merges.
+    #[test]
+    fn a_restore_whose_bin_refuses_the_file_in_the_way_says_that_it_is_still_there() {
+        for file in ["x.txt", "D/x.txt"] {
+            let (t, bins, _drive, cap) = capped();
+            let home = t.path().join("home");
+            let top = home.join(Path::new(file).iter().next().unwrap());
+            sparse(&home.join(file), 1);
+            let (put, _) = bins.trash(&top).unwrap();
+            sparse(&home.join(file), cap + 1);
+            let over = Replacing {
+                seen: crate::replace::Seen::of(&top).unwrap(),
+                files: crate::ops::merge_clashes(&put.files, &top, true)
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            let refused = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap_err();
+            assert_eq!(
+                refused.to_string().rsplit("x.txt: ").next(),
+                Some(
+                    "the existing file could not go to the Recycle Bin and is still there: it is \
+                     too big for the Recycle Bin"
+                ),
+                "{file}"
+            );
+            assert_eq!(fs::metadata(home.join(file)).unwrap().len(), cap + 1);
+            assert!(put.files.exists() && put.info.exists(), "{file}: it stays");
+        }
+    }
+
     #[test]
     fn a_restore_merge_into_a_full_bin_erases_nothing() {
         let (t, bins, _drive, cap) = capped();

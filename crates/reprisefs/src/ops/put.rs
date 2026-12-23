@@ -239,6 +239,18 @@ fn refused(e: io::Error) -> io::Error {
     of_entry(e.kind(), reprisekit::tr!("replace-bin-refused", why = why))
 }
 
+/// [`refused`] while the entry `name` of `dir` is still the file `id` the bin was to take.
+pub(crate) fn refused_there(
+    e: io::Error,
+    (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+    id: FileId,
+) -> io::Error {
+    match super::at::stat_at(dir, name).is_ok_and(|st| Seen::of_stat(&st).id() == id) {
+        true => refused(e),
+        false => e,
+    }
+}
+
 /// Why [`put_in`] failed. `Display` is the sentence a host puts after
 /// "Cannot move x: " in its error box ([`DropOp::failure`]).
 #[derive(Debug)]
@@ -1873,7 +1885,9 @@ fn merge_held(
                     if let Some(bins) = &run.bin {
                         // From the held folder, the bin keeping its own path as where it came
                         // from; the id check fails it once another file holds the name.
-                        let held = bins.trash_held((dest.fd, entry), &shown_to, seen.id())?;
+                        let (at, id) = ((dest.fd, entry.as_c_str()), seen.id());
+                        let held = (bins.trash_held(at, &shown_to, id))
+                            .map_err(|e| refused_there(e, at, id))?;
                         #[cfg(test)]
                         if let Some(then) = AFTER_BINNING.get() {
                             then(&shown_to, stop);
