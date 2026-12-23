@@ -11,7 +11,9 @@ use reprise_accounts_helper::remote::LogOn;
 use reprise_accounts_helper::switch::{Switch, Turn};
 use reprise_accounts_helper::{Give, Order, PATH, Task};
 
-use crate::taskmgr::{MESSAGE_MAX, root_cmdline, shown};
+use reprisekit::person::{self, Named, printable};
+
+use crate::taskmgr::{MESSAGE_MAX, root_cmdline};
 
 const HAND_OVER_ACTION: &str = "org.reprise.accounts.hand-over";
 const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
@@ -35,22 +37,15 @@ const ACTIONS: [&str; 6] = [
 /// `message`, whose command line the caller wrote; None for any other action. `caller` is the pid
 /// polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    message_in(Path::new("/proc"), action_id, message, caller, &named)
+    message_in(Path::new("/proc"), action_id, message, caller, &|login| {
+        named(login).text
+    })
 }
 
-/// [`shown_name`] of the account passwd has as `login`. It may ask a server.
-pub fn named(login: &str) -> String {
+/// The account passwd has as `login`, by both of its names. It may ask a server.
+pub fn named(login: &str) -> Named {
     let entry = repriselogin::users::lookup(login).ok().flatten();
-    shown_name(login, entry.as_ref().map_or("", |e| e.full_name()))
-}
-
-/// The account `login` as "Mia Long (mia)", `full` being its full name. The user name stays: an
-/// account's owner may choose the full name.
-fn shown_name(login: &str, full: &str) -> String {
-    match shown(full, NAME_MAX) {
-        full if full.is_empty() || full == login => login.to_string(),
-        full => crate::tr!("polkit-account", name = full, account = login),
-    }
+    person::named(entry.as_ref().map_or("", |e| e.full_name()), login)
 }
 
 fn message_in(
@@ -98,7 +93,7 @@ fn message_in(
             "polkit-give-files",
             account = login,
             uid = uid,
-            home = shown(&home.to_string_lossy(), HOME_MAX),
+            home = printable(&home.to_string_lossy(), HOME_MAX),
             to = named(&to)
         ),
         (
@@ -126,9 +121,9 @@ fn message_in(
             } else {
                 "yes"
             },
-            name = shown(full_name.trim(), NAME_MAX)
+            name = printable(full_name.trim(), NAME_MAX)
         ),
-        _ => shown(message, MESSAGE_MAX),
+        _ => printable(message, MESSAGE_MAX),
     })
 }
 
@@ -164,8 +159,8 @@ mod tests {
         let status = format!("Tgid:\t900\nUid:\t1000\t{euid}\t{euid}\t{euid}\n");
         std::fs::write(caller.join("status"), status).unwrap();
         let named = |login: &str| match login {
-            "mia" => shown_name(login, "Mia Long"),
-            _ => shown_name(login, ""),
+            "mia" => person::named("Mia Long", login).text,
+            _ => person::named("", login).text,
         };
         let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named);
         std::fs::remove_dir_all(proc).unwrap();
@@ -223,15 +218,6 @@ mod tests {
             "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia Long \
              (mia), and remove its scheduled jobs?"
         );
-    }
-
-    #[test]
-    fn a_full_name_is_cut_and_never_stands_alone() {
-        assert_eq!(shown_name("mia", ""), "mia");
-        assert_eq!(shown_name("root", "root"), "root");
-        let long = shown_name("mia", &"M\n".repeat(200));
-        assert!(long.ends_with(" (mia)") && !long.contains('\n'), "{long}");
-        assert!(long.chars().count() < 80, "{long}");
     }
 
     #[test]

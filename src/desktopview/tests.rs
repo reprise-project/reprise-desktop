@@ -3606,6 +3606,26 @@ fn a_file_named_like_a_system_icon_deleted_with_none_shown_parks_its_cell() {
 }
 
 #[test]
+fn a_new_full_name_renames_the_home_icon_where_it_stands() {
+    let saved = BTreeMap::from([("/home".to_string(), (3, 3))]);
+    let (mut h, _) = desktop_saved_with("desktop-renamed-user", &[], saved, |h| {
+        h.state.config.system_icons = vec!["home".into()]
+    });
+    let home = reprisefs::places::home_label();
+    let shown = |s: &State| s.desktop.as_ref().unwrap().entries[0].label.clone();
+    h.until("the home icon", |s| {
+        !s.desktop.as_ref().unwrap().entries.is_empty()
+    });
+    assert_eq!(shown(&h.state), home);
+    let placed = h.state.desktop.as_ref().unwrap().cells[0];
+    let was = &mut h.state.desktop.as_mut().unwrap().entries[0];
+    (was.name, was.label) = ("Rosa's Home".into(), "Rosa's Home".into());
+    h.state.show_user_name();
+    h.until("the new name", |s| shown(s) == home);
+    assert_eq!(h.state.desktop.as_ref().unwrap().cells[0], placed);
+}
+
+#[test]
 fn a_placed_icon_deleted_and_brought_back_returns_to_its_cell() {
     let (mut h, desk) = desktop_in("desktop-gone-back", &["a.txt", "b.txt"]);
     h.state.place_icon("b.txt", (3, 3).into());

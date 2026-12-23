@@ -415,6 +415,29 @@ fn automatic_logon_offers_full_names_and_saves_the_user_name() {
 }
 
 #[test]
+fn a_long_or_odd_full_name_leaves_the_user_name_whole_in_automatic_logon() {
+    let mut a = app(&tmp("odd-names"));
+    a.login_source = || {
+        let mut source = repriselogin::users::sample();
+        for e in &mut source.entries {
+            if e.name == "anna" {
+                e.gecos = format!("Anna\u{202E}{}", " Berg".repeat(40));
+            }
+        }
+        source
+    };
+    open_login(&mut a);
+    let item = login(&a).item("login_autologin").unwrap();
+    let form::Control::Combo(c) = &item.control else {
+        panic!("a combo")
+    };
+    let row = &c.items[1];
+    assert!(row.text.starts_with("Anna? Berg"), "{}", row.text);
+    assert!(row.text.ends_with("... (anna)"), "{}", row.text);
+    assert_eq!(row.keep, " (anna)".len(), "a narrow list cuts before it");
+}
+
+#[test]
 fn a_front_file_without_a_thumbprint_line_shows_an_empty_one() {
     let old = pages::Prints::parse("3F:9A:01\n").unwrap();
     assert_eq!(old.fingerprint, "3F:9A:01");

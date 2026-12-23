@@ -9,6 +9,7 @@ use reprisekit::blue;
 use reprisekit::classic::widgets::{BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::glass::contrast::Contrast;
+use reprisekit::person::{self, Named};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 use reprisekit::wallpapers::{Builtin, Design};
@@ -393,15 +394,12 @@ fn screens_note(c: &MachineConfig) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoUser {
     pub login: String,
-    shown: String,
+    shown: Named,
 }
 
 impl AutoUser {
     pub fn new(login: String, full_name: &str) -> AutoUser {
-        let shown = match full_name {
-            "" => login.clone(),
-            name => tr!("pages-login-account", name = name, account = login.as_str()),
-        };
+        let shown = person::named(full_name, &login);
         AutoUser { login, shown }
     }
 }
@@ -410,7 +408,7 @@ impl AutoUser {
 /// user name.
 fn autologin_rows(c: &MachineConfig, users: &[AutoUser]) -> Vec<String> {
     let mut rows = vec![nobody()];
-    rows.extend(users.iter().map(|u| u.shown.clone()));
+    rows.extend(users.iter().map(|u| u.shown.text.clone()));
     if let Some(u) = &c.login.autologin_user
         && !users.iter().any(|a| a.login == *u)
     {
@@ -464,6 +462,11 @@ pub fn show_login(
         None => 0,
     };
     page.set_combo_rows(LOGIN_AUTOLOGIN, &rows, picked_user, DROP_ROWS);
+    if let Some(Control::Combo(c)) = page.item_mut(LOGIN_AUTOLOGIN).map(|i| &mut i.control) {
+        for (row, user) in c.items.iter_mut().skip(1).zip(users) {
+            row.keep = user.shown.keep;
+        }
+    }
     let backgrounds = background_rows(c, picture);
     let shown = (backgrounds.iter())
         .position(|r| r.0 == c.login.background)
@@ -572,7 +575,7 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUse
         LOGIN_AUTOLOGIN => {
             if let Some((row, text)) = combo(id) {
                 // The row of an account that is not among `users` is its user name.
-                let login = (users.iter().find(|a| a.shown == text)).map(|a| a.login.clone());
+                let login = (users.iter().find(|a| a.shown.text == text)).map(|a| a.login.clone());
                 c.login.autologin_user = (row > 0).then(|| login.unwrap_or(text));
             }
         }

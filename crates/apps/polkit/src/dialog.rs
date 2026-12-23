@@ -8,6 +8,9 @@ use std::cell::Cell;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::combo::{self, Combo, ListItem};
 use reprisekit::controls::form::{self, Control, Form, Item};
+#[cfg(test)]
+use reprisekit::person;
+use reprisekit::person::Named;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -106,7 +109,7 @@ impl std::fmt::Debug for Outcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
     pub login: String,
-    pub shown: String,
+    pub shown: Named,
 }
 
 #[cfg(test)]
@@ -114,7 +117,7 @@ impl From<&str> for User {
     fn from(login: &str) -> User {
         User {
             login: login.into(),
-            shown: login.into(),
+            shown: person::named("", login),
         }
     }
 }
@@ -147,7 +150,10 @@ impl RunAs {
         let mut combo = Combo::with_items(
             users
                 .iter()
-                .map(|u| ListItem::shell(u.shown.clone(), user_icon.clone(), 0))
+                .map(|u| ListItem {
+                    keep: u.shown.keep,
+                    ..ListItem::shell(u.shown.text.clone(), user_icon.clone(), 0)
+                })
                 .collect(),
             selected.min(users.len().saturating_sub(1)),
             8,
@@ -594,7 +600,7 @@ mod tests {
     fn the_box_shows_full_names_and_submits_the_user_name() {
         let mia = User {
             login: "mia".into(),
-            shown: "Mia Long (mia)".into(),
+            shown: person::named("Mia Long", "mia"),
         };
         let users = [User::from("root"), mia.clone()];
         let caption = |d: &RunAs| match d.form.item("following").map(|i| &i.control) {
@@ -610,7 +616,9 @@ mod tests {
             let Some(Control::Combo(c)) = d.form.item("user").map(|i| &i.control) else {
                 panic!("a combo")
             };
-            assert_eq!(c.items[c.selected].text, "Mia Long (mia)");
+            let row = &c.items[c.selected];
+            assert_eq!(row.text, "Mia Long (mia)");
+            assert_eq!(row.keep, " (mia)".len(), "a narrow box cuts the full name");
             type_into(&mut d, "password", "hunter2");
             match d.event(form::Event::Default) {
                 Outcome::Submit { user, .. } => assert_eq!(user, "mia"),

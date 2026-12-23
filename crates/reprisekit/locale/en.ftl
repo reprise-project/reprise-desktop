@@ -323,6 +323,9 @@ powerbox-prompt-turn-off = &What do you want the computer to do?
 powerbox-prompt-log-off = &What do you want to do?
 powerbox-help = &Help
 
+## An account by its full name $name and its user name $account
+person-named = { $name } ({ $account })
+
 ## The login screen
 logon-title = Log On to Reprise
 logon-user-name = &User name:

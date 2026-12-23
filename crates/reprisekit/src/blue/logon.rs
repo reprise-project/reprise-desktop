@@ -159,26 +159,27 @@ fn field_at(x: i32, y: i32, right: i32, k: Lines) -> Rect {
     Rect::new(x, y, w, k.field)
 }
 
-/// How many tiles fit in the middle with room left for one of them, noted, to stand open.
-fn fit(f: &Frame, k: Lines) -> usize {
-    let room = f.middle.height - 2 * SIDE_GAP - (open_height(true, k, MESSAGE_LINES) - TILE_H);
+/// How many tiles fit in the middle with room left for one of them, noted, to stand open over
+/// `rows` of message.
+fn fit(f: &Frame, k: Lines, rows: usize) -> usize {
+    let room = f.middle.height - 2 * SIDE_GAP - (open_height(true, k, rows) - TILE_H);
     ((room + TILE_GAP) / (TILE_H + TILE_GAP)).max(1) as usize
 }
 
 /// How many tiles `output` shows at once: the host's [`Logon::column`].
 pub fn column(theme: &Theme, output: Rect) -> usize {
-    fit(&frame(output), lines(theme.text))
+    fit(&frame(output), lines(theme.text), MESSAGE_LINES)
 }
 
-/// The message lines an open tile `w` wide keeps: two, or a remote client's notice whole under
-/// the Caps Lock notice's line, so neither cuts the other.
+/// The message lines an open tile `w` wide keeps: two, or a text shown whole under the Caps Lock
+/// notice's line, so neither cuts the other.
 fn tile_rows(m: &Logon, theme: &Theme, text: &TextRenderer, w: i32) -> usize {
     let s = theme.scale.max(1);
     let width = (w - TILE_PAD - FRAMED - TEXT_GAP) * s;
     let px = design_px(theme) * s as u32;
-    m.remote_notice().map_or(MESSAGE_LINES, |n| {
-        (1 + wrapped_rows(text.for_output(s), &n, width, px)).max(MESSAGE_LINES)
-    })
+    m.whole_texts()
+        .map(|t| 1 + wrapped_rows(text.for_output(s), &t, width, px))
+        .fold(MESSAGE_LINES, usize::max)
 }
 
 /// The message lines the open tile `i` was laid out with on `l`.
@@ -203,7 +204,7 @@ fn tile_parts(
         Screen::Tile(i) => Some(i),
         _ => None,
     };
-    let fit = fit(f, k);
+    let fit = fit(f, k, rows);
     let mut first = m.first_tile.min(n.saturating_sub(fit));
     if let Some(sel) = open.or(match m.focus {
         Part::Tile(i) => Some(i),

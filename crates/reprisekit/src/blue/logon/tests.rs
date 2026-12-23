@@ -669,14 +669,13 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// `lines` hold the Caps Lock notice when it shows, then the remote notice whole: no line is cut.
+/// `lines` hold the Caps Lock notice when it shows, then the text shown whole: no line is cut.
 /// At 125% the longest IPv6 address is wider than the area and breaks inside itself.
 fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
-    let caps = m.caps_lock.then(strings::caps_lock);
-    let want: Vec<String> = caps.into_iter().chain(m.remote_notice()).collect();
     let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
     let bare = |s: String| s.replace(' ', "");
-    assert_eq!(bare(got.join(" ")), bare(want.join(" ")), "{what}: {got:?}");
+    let want = crate::logon::tests::whole(m);
+    assert_eq!(bare(got.concat()), bare(want), "{what}: {got:?}");
 }
 
 fn remote_since(dated: bool, clients: &[&str]) -> crate::logon::RemoteSince {
@@ -709,6 +708,47 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
                     &lines,
                     &format!("{pct}% @{s} dated {dated} caps {caps} {clients:?}"),
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
+    let many: Vec<LogonUser> = (users().into_iter().cycle().take(12).enumerate())
+        .map(|(i, u)| LogonUser {
+            name: format!("user{i}"),
+            ..u
+        })
+        .collect();
+    for (pct, s) in [100, 125, 150].into_iter().flat_map(|p| [(p, 1), (p, 2)]) {
+        let theme = crate::interfaces::blue_theme_in(Variant::Blue, false)
+            .with_text_size(pct)
+            .scaled(s);
+        let text = TextRenderer::load(&theme.fonts);
+        for output in [OUTPUT, Rect::new(0, 0, 800, 600)] {
+            for (tile, users) in [(None, vec![]), (Some(1), users()), (Some(7), many.clone())] {
+                let mut m = Logon::new(Interface::Blue, users, true, Some("jo"));
+                m.column = column(&theme, output);
+                if let Some(i) = tile {
+                    m.click(Part::Tile(i));
+                }
+                for (what, m) in crate::logon::tests::asked_for_a_new_password(&m) {
+                    let what = format!("{pct}% @{s} {output:?} tile {tile:?} {what}");
+                    let l = layout(&m, &theme, &text, output);
+                    let field = l.rect(Part::Password).expect("a field");
+                    let k = lines(theme.text);
+                    let px = design_px(&theme) * s as u32;
+                    let lines = said_lines(&m, &l, field, k, text.for_output(s), px, s);
+                    assert_whole(&m, &lines, &what);
+                    let end = field.bottom() + ROW_GAP + lines.len() as i32 * k.line;
+                    let middle = frame(output).middle.bottom();
+                    assert!(end <= middle, "{what}: {end} in the bottom band");
+                    let tiles = l.parts.iter().filter(|(p, _)| matches!(p, Part::Tile(_)));
+                    for (p, r) in tiles {
+                        assert!(r.bottom() <= middle, "{what}: {p:?} in the bottom band");
+                    }
+                }
             }
         }
     }

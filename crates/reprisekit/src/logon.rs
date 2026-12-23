@@ -5,6 +5,7 @@ use crate::access::accesskit::{Live, NodeId, Role};
 use crate::access::{self as ax, ROOT, Tree};
 use crate::interface::Interface;
 use crate::media::{NowPlaying, Transport};
+use crate::person::{self, Named};
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, access_key, split_mnemonic};
@@ -178,6 +179,18 @@ impl LogonUser {
             &self.real_name
         }
     }
+
+    /// Both names, for the name field of this user's lock: another may have the same full name.
+    pub fn named(&self) -> Named {
+        person::named(&self.real_name, &self.name)
+    }
+}
+
+/// A lock's name field, which shows `name` and takes no typing.
+pub fn fixed_name(name: String) -> TextEdit {
+    let mut edit = TextEdit::new(name, false);
+    edit.set_read_only(true);
+    edit
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -455,8 +468,7 @@ impl Logon {
             Interface::Classic => Screen::Typed,
             _ => Screen::Tile(0),
         };
-        m.name = TextEdit::new(m.users[0].shown(), false);
-        m.name.set_read_only(true);
+        m.name = fixed_name(m.users[0].named().text);
         m.password = m.fresh_password(false);
         m.focus = Part::Password;
         m
@@ -468,8 +480,7 @@ impl Logon {
             return false;
         }
         self.users[0].real_name = real_name.into();
-        self.name = TextEdit::new(self.users[0].shown(), false);
-        self.name.set_read_only(true);
+        self.name = fixed_name(self.users[0].named().text);
         true
     }
 
@@ -920,8 +931,7 @@ impl Logon {
         }
     }
 
-    /// A lock's notice while a remote client holds the session, standing in for its heading. Every
-    /// look keeps room for all of it with the Caps Lock notice above it.
+    /// A lock's notice while a remote client holds the session, standing in for its heading.
     pub fn remote_notice(&self) -> Option<String> {
         match (self.purpose, &self.remote_since) {
             (Purpose::Unlock { .. }, Some(since)) => Some(text::remote_in_use(since)),
@@ -929,9 +939,16 @@ impl Logon {
         }
     }
 
-    /// Whether the message area shows [`Logon::remote_notice`] rather than a message or hint.
-    pub fn shows_remote_notice(&self) -> bool {
-        self.remote_notice().is_some() && self.said() == self.remote_notice()
+    /// The texts every look keeps room for whole, the Caps Lock notice above them: a remote
+    /// client's notice, and what the conversation says beside its question.
+    pub fn whole_texts(&self) -> impl Iterator<Item = String> {
+        let beside = self.message.clone().filter(|_| self.prompt.is_some());
+        self.remote_notice().into_iter().chain(beside)
+    }
+
+    /// Whether the message area shows one of [`Logon::whole_texts`].
+    pub fn shows_whole_text(&self) -> bool {
+        (self.said()).is_some_and(|said| self.whole_texts().any(|t| t == said))
     }
 
     /// What the screen says while busy.

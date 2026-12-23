@@ -49,6 +49,7 @@ mod dndsource;
 mod editmenuview;
 mod eis;
 mod emojiview;
+mod etcwatch;
 mod eventsound;
 mod fdlimit;
 mod flipview;
@@ -274,7 +275,6 @@ mod windowstill;
 mod winmenu;
 mod xwayland;
 mod zerocopy;
-mod zonewatch;
 
 use clap::Parser;
 use compositor::State;
@@ -523,7 +523,7 @@ fn run(
     iconwatch::setup(&mut state);
     quickwatch::setup(&mut state);
     proxywatch::setup(&mut state);
-    zonewatch::setup(&mut state);
+    etcwatch::setup(&mut state);
     recentwatch::setup(&mut state);
     restartinto::refresh(&mut state);
     xwayland::start(&mut state);
