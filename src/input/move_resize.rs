@@ -229,6 +229,7 @@ impl State {
             edges,
             right: start.right(),
             bottom: start.bottom(),
+            from: (start.width, start.height),
         });
         self.interaction = Interaction::Resize {
             window: w,
@@ -285,7 +286,7 @@ impl State {
                 let moved = (pos.x - press.0).abs() >= slop || (pos.y - press.1).abs() >= slop;
                 let restore = start.restore_rect(was_snapped);
                 self.end_move(window, snap, restore, caption && moved);
-                self.remember_file_dialog(window, true);
+                self.remember_file_dialog_place(window);
                 self.user_placed(window);
             }
             Interaction::Resize { window, .. } => {

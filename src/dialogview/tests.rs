@@ -987,8 +987,7 @@ fn a_browse_dialog_opens_over_run_on_runs_output_past_a_place_kept_on_another() 
     assert!(area.contains(r.x, r.y), "Run opens on TEST-2");
     let kept = repriseconf::filedialog::Geometry {
         at: Some((100, 100)),
-        width: 600,
-        height: 400,
+        size: Some((600, 400)),
     };
     (h.state.wm.file_dialog.geometry).insert(crate::filedlggeom::OWN_APP.into(), kept);
     h.state.browse_started(Browsing {

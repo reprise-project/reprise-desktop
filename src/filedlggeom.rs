@@ -1,5 +1,5 @@
-//! The size file dialogs open at and the place the user last moved one to, per app: toplevels
-//! tagged `file-dialog` each keep a [`Geometry`] under their app's table in
+//! The size the user last gave a file dialog and the place they last moved one to, per app:
+//! toplevels tagged `file-dialog` each keep a [`Geometry`] under their app's table in
 //! `repriseconf::filedialog`'s file.
 
 use std::collections::BTreeMap;
@@ -77,20 +77,19 @@ pub struct Opening {
     pub at: Option<(i32, i32)>,
 }
 
-/// How a dialog with client minimum `min`, a frame `pad` larger than its client and a title bar
-/// `caption` high opens from `g` at `text_size`: the kept size held between `min` and the work
-/// area of the output its title bar lands on (else `screens.fallback`), at the kept place moved
-/// inside that work area when there is one and its title bar lands on one of `screens`.
+/// How a dialog of client `size` and minimum `min`, a frame `pad` larger than its client and a
+/// title bar `caption` high opens, moved to `at` before: the size held between `min` and the work
+/// area of the output its title bar lands on (else `screens.fallback`), at `at` moved inside that
+/// work area when its title bar lands on one of `screens`.
 pub fn opening(
-    g: &Geometry,
-    text_size: u32,
+    at: Option<(i32, i32)>,
+    (w, h): (i32, i32),
     min: (i32, i32),
     pad: (i32, i32),
     caption: i32,
     screens: &Screens,
 ) -> Opening {
-    let (w, h) = g.size_at(text_size);
-    let on = g.at.and_then(|(x, y)| {
+    let on = at.and_then(|(x, y)| {
         let bar = Rect::new(x, y, w + pad.0, caption);
         crate::window::landing(bar, &screens.outputs).map(|(_, a)| ((x, y), *a))
     });
@@ -117,11 +116,18 @@ impl State {
         Some((v.rect(), v.output.clone()))
     }
 
-    /// [`opening`] of `file-dialog` toplevel `w`'s kept geometry. A dialog over a window or a
-    /// Reprise dialog keeps its place only on that one's output and fits that output; any
-    /// other fits the pointer's when its place is on no output.
+    /// What is kept for `file-dialog` toplevel `w`'s app.
+    fn file_dialog_kept(&self, w: WindowId) -> Option<Geometry> {
+        (self.wm.file_dialog.geometry)
+            .get(&self.file_dialog_app(w))
+            .copied()
+    }
+
+    /// [`opening`] of `file-dialog` toplevel `w` from its kept geometry, at its own size when the
+    /// user gave none. A dialog over a window or a Reprise dialog keeps its place only on that one's
+    /// output and fits that output; any other fits the pointer's when its place is on no output.
     fn file_dialog_opening(&self, w: WindowId, win: &Window) -> Option<Opening> {
-        let g = *self.wm.file_dialog.geometry.get(&self.file_dialog_app(w))?;
+        let g = self.file_dialog_kept(w)?;
         let over = self.file_dialog_over(w).map(|(_, o)| o);
         let outputs = (over.clone()).map_or_else(|| self.scene.outputs().to_vec(), |o| vec![o]);
         let fallback = over.or_else(|| self.placement_output(None));
@@ -133,8 +139,9 @@ impl State {
         };
         let m = &self.config.theme.metrics;
         Some(opening(
-            &g,
-            self.config.accessibility.text_size,
+            g.at,
+            g.size_at(self.config.accessibility.text_size)
+                .unwrap_or((win.client_w, win.client_h)),
             win.size_limits().min,
             self.frame_pad(win.chrome()),
             m.caption_height + m.frame_width,
@@ -155,9 +162,11 @@ impl State {
         owner.or(self.win(w)).map(Window::app).unwrap_or_default()
     }
 
-    /// The client size a `file-dialog` toplevel `w` asks first.
+    /// The client size a `file-dialog` toplevel `w` asks first: the one the user gave the last
+    /// one, else none, so the program picks its own.
     pub fn file_dialog_size(&self, w: WindowId) -> Option<(i32, i32)> {
         let win = self.win(w).filter(|x| x.file_dialog && x.is_resizable())?;
+        self.file_dialog_kept(w)?.size?;
         Some(self.file_dialog_opening(w, win)?.client)
     }
 
@@ -181,29 +190,36 @@ impl State {
         Some(crate::window::centre_on(over, total, area))
     }
 
-    /// Keeps `file-dialog` toplevel `w`'s normal client size for the next one, and where it is
-    /// once the user `moved` it there.
-    pub fn remember_file_dialog(&mut self, w: WindowId, moved: bool) {
+    /// Keeps where the user moved `file-dialog` toplevel `w` for the next one.
+    pub fn remember_file_dialog_place(&mut self, w: WindowId) {
+        self.remember_file_dialog(w, |g, win, _| Geometry {
+            at: Some((win.normal_frame().x, win.normal_frame().y)),
+            ..g
+        });
+    }
+
+    /// Keeps the normal client size the user gave `file-dialog` toplevel `w` for the next one.
+    pub fn remember_file_dialog_size(&mut self, w: WindowId) {
+        self.remember_file_dialog(w, |g, win, config| {
+            let frame = win.normal_frame();
+            let m = &config.theme.metrics;
+            let (w, h, chrome) = (frame.width, frame.height, win.chrome());
+            let client = FrameGeometry::client_size_for_total(m, w, h, false, chrome);
+            g.with_size(client, win.sized_text_size(config.accessibility.text_size))
+        });
+    }
+
+    fn remember_file_dialog(
+        &mut self,
+        w: WindowId,
+        changed: impl FnOnce(Geometry, &Window, &crate::config::Config) -> Geometry,
+    ) {
         let Some(win) = self.win(w).filter(|x| x.file_dialog && x.mapped) else {
             return;
         };
-        let frame = match (win.fullscreen, win.maximized) {
-            (true, false) => win.saved_fullscreen,
-            (_, true) => win.saved,
-            _ => None,
-        }
-        .unwrap_or(win.frame_rect());
-        let m = &self.config.theme.metrics;
-        let client =
-            FrameGeometry::client_size_for_total(m, frame.width, frame.height, false, win.chrome());
-        let app = self.file_dialog_app(w);
-        let at = match moved {
-            true => Some((frame.x, frame.y)),
-            false => self.wm.file_dialog.geometry.get(&app).and_then(|g| g.at),
-        };
-        let text_size = win.sized_text_size(self.config.accessibility.text_size);
-        let g = Geometry::kept(at, client, text_size);
-        self.wm.file_dialog.store(app, g);
+        let kept = self.file_dialog_kept(w).unwrap_or_default();
+        let g = changed(kept, win, &self.config);
+        self.wm.file_dialog.store(self.file_dialog_app(w), g);
     }
 }
 
@@ -213,8 +229,7 @@ mod tests {
 
     const G: Geometry = Geometry {
         at: Some((1500, 300)),
-        width: 700,
-        height: 600,
+        size: Some((700, 600)),
     };
 
     fn screens() -> Screens {
@@ -299,6 +314,72 @@ mod tests {
         h.state.move_to(main.id, 500, 300);
         let again = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
         assert_eq!(at_of(&h, again.id), over(&h, again.id, main.id));
+    }
+
+    #[test]
+    fn a_dialog_nobody_sized_keeps_no_size_and_a_sized_one_does() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (420, 240));
+        drag(&mut h, d.id, (40, 60));
+        c.destroy(d);
+        h.roundtrip(&mut c);
+        let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
+        assert_eq!(h.state.file_dialog_size(d.id), None, "only moved");
+        assert_eq!(at_of(&h, d.id), (40, 60));
+        let f = h.state.win(d.id).unwrap().frame_rect();
+        let corner = (f64::from(f.right()) - 1.0, f64::from(f.bottom()) - 1.0);
+        h.pointer_to(corner.0, corner.1);
+        h.button(crate::harness::LEFT, true);
+        h.pointer_to(corner.0 + 50.0, corner.1 + 30.0);
+        h.roundtrip(&mut c);
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        c.destroy(d);
+        h.roundtrip(&mut c);
+        let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (600, 400));
+        assert_eq!(h.state.file_dialog_size(d.id), Some((650, 430)));
+    }
+
+    #[test]
+    fn a_border_only_clicked_and_a_size_undone_by_escape_keep_no_size() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let main = h.map_toplevel(&mut c, "test.app", 300, 200);
+        let d = h.map_dialog(&mut c, "test.app", Some(main), FILE_DIALOG_TAG, (420, 240));
+        let f = h.state.win(d.id).unwrap().frame_rect();
+        h.pointer_to(f64::from(f.right()) - 1.0, f64::from(f.bottom()) - 1.0);
+        h.button(crate::harness::LEFT, true);
+        assert!(h.state.interaction.is_resize_of(d.id), "the corner sizes");
+        h.button(crate::harness::LEFT, false);
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.file_dialog_size(d.id), None, "only clicked");
+
+        h.state.begin_key_size(d.id);
+        let by = |h: &mut Harness, dx, dy| {
+            let at = h.state.pointer_location();
+            h.pointer_to(at.x + dx, at.y + dy);
+        };
+        by(&mut h, 40.0, 0.0);
+        by(&mut h, 40.0, 0.0);
+        h.roundtrip(&mut c);
+        // An arrow along the other axis adds its side at the size reached.
+        use reprisekit::classic::frame::Edges;
+        h.state.set_resize_edges(Edges::RIGHT | Edges::BOTTOM);
+        by(&mut h, 0.0, 40.0);
+        h.roundtrip(&mut c);
+        let sized = h.state.win(d.id).unwrap().frame_rect();
+        assert!(
+            sized.width != f.width && sized.height != f.height,
+            "{sized:?}"
+        );
+        h.state.cancel_interaction();
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.win(d.id).unwrap().frame_rect(), f, "undone");
+        assert_eq!(h.state.file_dialog_size(d.id), None);
     }
 
     #[test]
@@ -393,8 +474,7 @@ mod tests {
             k.geometry.get("org.example.A"),
             Some(&Geometry {
                 at: Some((5, 6)),
-                width: 600,
-                height: 400
+                size: Some((600, 400)),
             })
         );
         assert_eq!(k.geometry.get("org.example.B"), None, "no geometry kept");
@@ -404,7 +484,7 @@ mod tests {
     #[test]
     fn a_kept_place_opens_there_while_its_title_bar_is_on_an_output() {
         let s = screens();
-        let open = |g: Geometry| opening(&g, 100, MIN, PAD, 30, &s).at;
+        let open = |g: Geometry| opening(g.at, g.size_at(100).unwrap(), MIN, PAD, 30, &s).at;
         assert_eq!(open(at(100, 100)), Some((100, 100)));
         assert_eq!(
             open(at(2000, 300)),
@@ -416,7 +496,7 @@ mod tests {
     #[test]
     fn a_kept_place_moves_inside_the_work_area_its_title_bar_lands_on() {
         let s = screens();
-        let open = |g: Geometry, ts| opening(&g, ts, MIN, PAD, 30, &s).at;
+        let open = |g: Geometry, ts| opening(g.at, g.size_at(ts).unwrap(), MIN, PAD, 30, &s).at;
         assert_eq!(open(at(-500, 10), 100), Some((0, 10)), "off the left edge");
         assert_eq!(
             open(at(2000, 900), 100),
@@ -428,7 +508,7 @@ mod tests {
             fallback: s.fallback,
         };
         assert_eq!(
-            opening(&at(1800, 300), 100, MIN, PAD, 30, &one).at,
+            opening(Some((1800, 300)), (700, 600), MIN, PAD, 30, &one).at,
             Some((1920 - 708, 300)),
             "left straddling an output since unplugged"
         );
@@ -442,7 +522,7 @@ mod tests {
     #[test]
     fn a_title_bar_off_every_output_opens_at_the_default_place() {
         let s = screens();
-        let open = |g: Geometry| opening(&g, 100, MIN, PAD, 30, &s).at;
+        let open = |g: Geometry| opening(g.at, g.size_at(100).unwrap(), MIN, PAD, 30, &s).at;
         assert_eq!(open(at(2000, 1030)), None, "below the shorter output");
         assert_eq!(open(at(100, -30)), None, "above the top");
         assert_eq!(open(at(3200, 100)), None, "right of the last output");
@@ -450,13 +530,16 @@ mod tests {
             outputs: vec![],
             fallback: Rect::new(0, 0, 1920, 1050),
         };
-        assert_eq!(opening(&G, 100, MIN, PAD, 30, &none).at, None);
+        assert_eq!(
+            opening(G.at, G.size_at(100).unwrap(), MIN, PAD, 30, &none).at,
+            None
+        );
     }
 
     #[test]
     fn a_kept_size_is_held_between_the_minimum_and_the_work_area() {
         let s = screens();
-        let size = |g: Geometry, ts| opening(&g, ts, MIN, PAD, 30, &s).client;
+        let size = |g: Geometry, ts| opening(g.at, g.size_at(ts).unwrap(), MIN, PAD, 30, &s).client;
         assert_eq!(size(at(100, 100), 100), (700, 600));
         assert_eq!(size(at(100, 100), 150), (1050, 900), "grown with the text");
         assert_eq!(
@@ -474,11 +557,7 @@ mod tests {
             (1400, 1050 - 34),
             "off every output: the work area it opens on"
         );
-        let small = Geometry {
-            width: 300,
-            height: 200,
-            ..G
-        };
+        let small = G.with_size((300, 200), 100);
         assert_eq!(size(small, 100), MIN);
     }
 }
