@@ -1,5 +1,5 @@
 //! The Rename dialog for several items in Classic, Blue and Glass light and dark, replacing with
-//! a clash, numbering and by date taken, then a drive name's limit balloon with its stem up and down, written to
+//! a clash, with a text in front, numbering and by date taken, then a drive name's limit balloon with its stem up and down, written to
 //! `target/reprisekit-gallery-rename@<scale>.png`.
 
 use crate::interfaces;
@@ -40,7 +40,9 @@ fn forms() -> Vec<form::Form> {
         find: "IMG_".into(),
         with: "Holiday ".into(),
         ignore_case: true,
+        front: "2024 ".into(),
         base: "Photo".into(),
+        zeros: true,
         keep_ext: true,
     };
     let names = ["IMG_0041.jpg", "img_0042.jpg", "IMG_0043.png", "notes.txt"];
@@ -68,7 +70,7 @@ fn forms() -> Vec<form::Form> {
             let ext = old.rsplit_once('.').map_or("", |(_, e)| e);
             Row {
                 old: old.to_string(),
-                new: format!("Photo ({}).{ext}", i + 1),
+                new: format!("Photo ({:02}).{ext}", i + 1),
                 problem: None,
                 note: None,
                 undated: false,
@@ -76,6 +78,18 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut number, &rows, true);
+    let mut front = batchrename::form(&Fields {
+        scheme: Scheme::Front,
+        ..fields.clone()
+    });
+    let rows = names.map(|old| Row {
+        old: old.to_string(),
+        new: format!("2024 {old}"),
+        problem: None,
+        note: None,
+        undated: false,
+    });
+    batchrename::set_preview(&mut front, &rows, true);
     let mut date = batchrename::form(&Fields {
         scheme: Scheme::Date,
         ..fields.clone()
@@ -124,7 +138,7 @@ fn forms() -> Vec<form::Form> {
         placed: 0,
     };
     sortphotos::set_plan(&mut sort, &plan);
-    vec![replace, number, date, long, sort]
+    vec![replace, front, number, date, long, sort]
 }
 
 pub fn render(s: i32) -> Canvas {

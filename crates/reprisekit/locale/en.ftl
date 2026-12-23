@@ -877,8 +877,12 @@ sortphotos-sort = &Sort
 batchrename-replace-text = &Replace text
 batchrename-replace-with = Replace &with:
 batchrename-ignore-case = &Ignore case
+# Before the field that takes the text every new name starts with.
+batchrename-front = Put this text in &front:
 batchrename-number-the-names = N&umber the names
 batchrename-base-name = &Base name:
+# Every number gets the digits of the last one, so that the names list in order everywhere.
+batchrename-zeros = &Leading zeros (01)
 batchrename-date-taken = Use the &date taken (2024-07-15 20.05.00)
 batchrename-keep-extensions = Keep &extensions
 batchrename-preview = &Preview:

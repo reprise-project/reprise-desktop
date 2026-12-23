@@ -11,7 +11,7 @@ pub(crate) mod links;
 mod mounts;
 mod parts;
 mod put;
-pub(crate) mod unfit;
+pub mod unfit;
 
 #[cfg(test)]
 pub(crate) use copy::BEFORE_READ;

@@ -13,39 +13,77 @@ const SERVED: [u64; 2] = [
     0xfe53_4d42, // SMB2
 ];
 
-/// Whether `dir` is on FAT, exFAT, NTFS (also through FUSE) or an SMB share.
-fn picky(dir: &Path) -> bool {
-    super::put::fs_type(dir).is_some_and(|t| {
-        SERVED.contains(&t)
-            || FIXED_MODES.iter().any(|&f| f as u64 == t)
-            || t == FUSE as u64 && fuseblk(dir).is_some()
-    })
+/// `statfs` types that refuse every name [`unfit`] finds fault with.
+const STRICT: [u64; 2] = [
+    0x4d44,      // FAT
+    0x2011_bab0, // exFAT
+];
+
+/// How a drive that takes names that differ in the case of their letters for one takes the
+/// characters of [`unfit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picky {
+    /// It refuses them.
+    Strict,
+    /// It may take them, as an NTFS drive and a share do by how they are mounted.
+    Lenient,
+}
+
+/// How `dir` takes names when it is on FAT, exFAT, NTFS (also through FUSE) or an SMB share, else
+/// None. Asks the drive.
+pub fn picky(dir: &Path) -> Option<Picky> {
+    let t = super::put::fs_type(dir)?;
+    if STRICT.contains(&t) {
+        return Some(Picky::Strict);
+    }
+    let lenient = SERVED.contains(&t)
+        || FIXED_MODES.iter().any(|&f| f as u64 == t)
+        || t == FUSE as u64 && fuseblk(dir).is_some();
+    lenient.then_some(Picky::Lenient)
+}
+
+/// What a drive refuses in a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// Each character once, with a space between them.
+    Chars(String),
+    Control,
+    /// At its end.
+    Space,
+    /// At its end.
+    Dot,
+}
+
+impl Unfit {
+    /// The word or characters a message selects on, as `copy-unfit-name` does.
+    pub fn word(&self) -> &str {
+        match self {
+            Unfit::Chars(c) => c,
+            Unfit::Control => "control",
+            Unfit::Space => "space",
+            Unfit::Dot => "dot",
+        }
+    }
 }
 
 /// The characters of `name` that FAT, exFAT and NTFS do not hold, or the space or dot it cannot
-/// end with, as `copy-unfit-name` takes them: its `char` and its `chars`.
-fn unfit(name: &str) -> Option<(String, String)> {
+/// end with.
+pub fn unfit(name: &str) -> Option<Unfit> {
     let mut bad: Vec<String> = Vec::new();
     for c in name.chars() {
         if c.is_ascii_control() {
-            return Some(("control".into(), String::new()));
+            return Some(Unfit::Control);
         }
         if "\"*:<>?\\|".contains(c) && !bad.contains(&c.into()) {
             bad.push(c.into());
         }
     }
-    let char = match (&bad[..], name.chars().last()) {
-        ([], Some(' ')) => "space".into(),
-        ([], Some('.')) => "dot".into(),
-        ([], _) => return None,
-        ([c], _) => c.clone(),
-        _ => "several".into(),
-    };
-    let quoted: Vec<String> = (bad.iter())
-        .map(|c| tr!("copy-unfit-char", char = c.as_str()))
-        .collect();
-    // No break between them: a line that starts with one reads as punctuation.
-    Some((char, quoted.join("\u{a0}")))
+    match (&bad[..], name.chars().last()) {
+        ([], Some(' ')) => Some(Unfit::Space),
+        ([], Some('.')) => Some(Unfit::Dot),
+        ([], _) => None,
+        _ => Some(Unfit::Chars(bad.join(" "))),
+    }
 }
 
 /// `e`, met as an entry took `name` in the folder `dir`, saying what the name holds when that is
@@ -54,13 +92,24 @@ pub(crate) fn met(e: io::Error, name: &OsStr, dir: &Path) -> io::Error {
     if e.raw_os_error() != Some(libc::EINVAL) {
         return e;
     }
-    let Some((char, chars)) = unfit(&name.to_string_lossy()) else {
+    let Some(unfit) = unfit(&name.to_string_lossy()) else {
         return e;
     };
-    match picky(dir) {
+    let quoted: Vec<String> = (unfit.word().split(' '))
+        .map(|c| tr!("copy-unfit-char", char = c))
+        .collect();
+    match picky(dir).is_some() {
         true => of_entry(
             io::ErrorKind::InvalidFilename,
-            tr!("copy-unfit-name", char = char, chars = chars),
+            tr!(
+                "copy-unfit-name",
+                char = match &unfit {
+                    Unfit::Chars(c) if c.contains(' ') => "several",
+                    one => one.word(),
+                },
+                // No break between them: a line that starts with one reads as punctuation.
+                chars = quoted.join("\u{a0}")
+            ),
         ),
         false => e,
     }
@@ -117,5 +166,20 @@ mod tests {
             "sshfs"
         );
         assert_eq!(said("a:b", libc::EACCES, FAT), "Access is denied");
+    }
+
+    #[test]
+    fn only_fat_and_exfat_surely_refuse_a_character() {
+        let how = |fs| {
+            FS_TYPE.set(Some(fs));
+            let how = picky(Path::new("/"));
+            FS_TYPE.set(None);
+            how
+        };
+        assert_eq!([0x4d44, 0x2011_bab0].map(how), [Some(Picky::Strict); 2]);
+        let ntfs = [0x7366_746e, 0x5346_544e];
+        assert_eq!(ntfs.map(how), [Some(Picky::Lenient); 2]);
+        assert_eq!(SERVED.map(how), [Some(Picky::Lenient); 2]);
+        assert_eq!(how(0xef53), None, "ext4");
     }
 }

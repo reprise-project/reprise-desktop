@@ -15,11 +15,12 @@ use reprisefs::bydate::{self, Beside, By, Move, Photo};
 use reprisefs::film;
 use reprisefs::jobs::{PutItem, With};
 use reprisefs::ops::DropOp;
+use reprisefs::ops::unfit::{self, Picky};
 use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -218,6 +219,19 @@ fn listed(
     pictures.extend(films.into_iter().filter(own));
     pictures.sort();
     Some(Ok((pictures, beside)))
+}
+
+/// Those of `dirs` on a drive that takes fewer names than Linux ([`unfit::picky`]). A drive that
+/// does not answer in time is none.
+pub(crate) fn picky(dirs: BTreeSet<PathBuf>, stop: &AtomicBool) -> HashMap<PathBuf, Picky> {
+    (dirs.into_iter())
+        .take_while(|_| !stop.load(Ordering::Relaxed))
+        .filter_map(|dir| {
+            let at = dir.clone();
+            let picky = read_in_turn(&dir, move || Ok(unfit::picky(&at)));
+            Some((dir, picky.ok()??))
+        })
+        .collect()
 }
 
 /// `dirs` with the pictures right in each and what is beside them, for a rename of files with the
