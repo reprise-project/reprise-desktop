@@ -7,7 +7,8 @@ use crate::raster::Rect;
 use crate::selection::Mods;
 
 /// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
-/// cell in a 90-degree cone; List's Left/Right a column, `list_across`; `iconview::move_page`
+/// cell in a 90-degree cone; List's Left/Right a column, `list_across`; Thumbnails' the next or
+/// previous item, so Right goes on from a row's end to the next row; `iconview::move_page`
 /// over `lay.body` for Page Up/Down),
 /// let `mods` decide the selection, then scroll it into view; `true` when the focus or
 /// the selection moved. Details uses `details_step`.
@@ -43,6 +44,12 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
         }
         IconMove::Left | IconMove::Right if sv.mode == Mode::List => {
             list_across(focus, &lay.cells, dir == IconMove::Right)
+        }
+        IconMove::Left if sv.mode == Mode::Thumbnails && focus.is_some() => {
+            focus.map(|i| i.saturating_sub(1))
+        }
+        IconMove::Right if sv.mode == Mode::Thumbnails && focus.is_some() => {
+            focus.map(|i| (i + 1).min(lay.cells.len().saturating_sub(1)))
         }
         _ => iconview::move_selection(focus, &lay.cells, dir),
     };
