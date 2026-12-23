@@ -6,12 +6,12 @@ use crate::bitmap::skewed_size;
 use repriseapp::asks::Answer;
 use repriseapp::picture::{Effect, resize_bytes};
 use repriseapp::resizeform::{self, number};
-use repriseapp::{BTN_LEFT, PointerInput};
+use repriseapp::{BTN_LEFT, KeyInput, PointerInput};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::combo::Combo;
-use reprisekit::controls::form::{CHECK, Control, Item};
+use reprisekit::controls::combo::{self, Combo};
+use reprisekit::controls::form::{CHECK, Control, Item, Part};
 use reprisekit::controls::msgbox;
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{TextEdit, keysym};
 use std::time::Instant;
 
 /// The largest side a picture may be given, in pixels.
@@ -34,8 +34,9 @@ const SIZE: &str = "size";
 const BOLD: &str = "bold";
 const ITALIC: &str = "italic";
 const UNDERLINE: &str = "underline";
+const OPAQUE: &str = "opaque";
 
-pub const FONTS_CLIENT: (i32, i32) = (410, 36);
+pub const FONTS_CLIENT: (i32, i32) = (556, 36);
 
 /// An effect dialog's Preview check box.
 pub(crate) const PREVIEW: &str = "preview";
@@ -266,23 +267,52 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
         .iter()
         .position(|&s| s == font.px)
         .unwrap_or(0);
+    let mut size = Combo::new(&sizes, size_at, 12);
+    size.edit = Some(TextEdit::new(font.px.to_string(), true));
+    let mut family = Combo::new(&names, at, 12);
+    family.elide = true;
+    let mut opaque = Item::check(OPAQUE, 414, 10, &tr!("fonts-opaque")).checked(font.opaque);
+    opaque.rect.width = FONTS_CLIENT.0 - 8 - opaque.rect.x;
     Form::new(vec![
         Item::new(
             FAMILY,
             Rect::new(8, 7, 160, reprisekit::controls::combo::COMBO_H),
-            Control::Combo(Combo::new(&names, at, 12)),
+            Control::Combo(family),
         )
         .named(tr!("fonts-family")),
         Item::new(
             SIZE,
             Rect::new(174, 7, 48, reprisekit::controls::combo::COMBO_H),
-            Control::Combo(Combo::new(&sizes, size_at, 12)),
+            Control::Combo(size),
         )
         .named(tr!("fonts-size")),
         Item::check(BOLD, 230, 10, &tr!("fonts-bold")).checked(font.bold),
         Item::check(ITALIC, 280, 10, &tr!("fonts-italic")).checked(font.italic),
         Item::check(UNDERLINE, 334, 10, &tr!("fonts-underline")).checked(font.underline),
+        opaque,
     ])
+}
+
+fn size_edit(f: &mut Form) -> Option<&mut TextEdit> {
+    match f.item_mut(SIZE).map(|i| &mut i.control) {
+        Some(Control::Combo(c)) => c.edit.as_mut(),
+        _ => None,
+    }
+}
+
+/// The Size field's number, at most [`textbox::MAX_SIZE`]; `None` for one the text cannot take.
+fn typed_size(f: &mut Form) -> Option<u32> {
+    let px: u32 = size_edit(f)?.text().trim().parse().ok()?;
+    (px > 0).then_some(px.min(textbox::MAX_SIZE))
+}
+
+/// The Fonts bar hands the keyboard on: no field is picked, and Size shows `px`, selected so that
+/// typing there replaces it.
+fn leave_fonts(f: &mut Form, px: u32) {
+    f.set_focus(None);
+    if let Some(edit) = size_edit(f) {
+        edit.set_selected(px.to_string());
+    }
 }
 
 impl Paint {
@@ -563,57 +593,61 @@ impl Paint {
         let Some(f) = &mut self.fonts else {
             return Reply::none();
         };
-        let was_open = f.popup_open();
-        let out = repriseapp::keys::form_input(f, &ev, ctx);
-        let left_press = matches!(
-            ev,
+        // A press on Size's number closes its list too, but what is typed next is for the number.
+        let closes = match ev {
             Event::Pointer(PointerInput::Press {
+                x,
+                y,
                 button: BTN_LEFT,
                 ..
-            })
-        );
-        let clicked = matches!(
-            ev,
-            Event::Pointer(PointerInput::Press { .. } | PointerInput::Release { .. })
-        );
+            }) if f.popup_open() => {
+                let hit = f.hit(x, y, &ctx.text, f.units().px(ctx.base_px()));
+                !hit.is_some_and(|h| {
+                    f.items[h.item].id == SIZE && matches!(h.part, Part::Combo(combo::Hit::Field))
+                })
+            }
+            _ => false,
+        };
+        let was = f.focus();
+        let out = repriseapp::keys::form_input(f, &ev, ctx);
+        let pressed = matches!(ev, Event::Pointer(PointerInput::Press { .. }));
+        let released = matches!(ev, Event::Pointer(PointerInput::Release { .. }));
+        if pressed {
+            self.size_pressed =
+                f.focus() != was && f.focus().is_some_and(|i| f.items[i].id == SIZE);
+        } else if released
+            && std::mem::take(&mut self.size_pressed)
+            && let Some(edit) = size_edit(f).filter(|e| !e.has_selection())
+        {
+            edit.select_all();
+        }
+        let old = &self.text.font;
+        let family = f.combo_selected(FAMILY).and_then(|i| self.families.get(i));
+        let font = textbox::Font {
+            family: family.unwrap_or(&old.family).clone(),
+            px: typed_size(f).unwrap_or(old.px),
+            bold: f.checked(BOLD) == Some(true),
+            italic: f.checked(ITALIC) == Some(true),
+            underline: f.checked(UNDERLINE) == Some(true),
+            opaque: f.checked(OPAQUE) == Some(true),
+        };
+        let changed = font != *old;
+        let ended =
+            |k: &KeyInput| matches!(k.sym, keysym::ESCAPE | keysym::RETURN | keysym::KP_ENTER);
         let done = f.take_chosen().is_some()
-            || left_press && was_open && !f.popup_open()
-            || matches!(&ev, Event::Key(k) if k.sym == keysym::ESCAPE)
-            || match out {
-                Some(form::Event::Changed(_)) => clicked,
-                Some(form::Event::Default) => true,
-                _ => false,
-            };
+            || closes && !f.popup_open()
+            || matches!(&ev, Event::Key(k) if ended(k))
+            || changed && (pressed || released);
         let left = ev == Event::Focus(false) && !f.popup_open();
         if done || left {
-            f.set_focus(None);
+            leave_fonts(f, font.px);
         }
-        let reply = match out {
-            Some(form::Event::Changed(_)) => {
-                if let Some(i) = f.combo_selected(FAMILY)
-                    && let Some(name) = self.families.get(i)
-                {
-                    self.text.font.family = name.clone();
-                }
-                if let Some(i) = f.combo_selected(SIZE) {
-                    self.text.font.px = textbox::SIZES[i];
-                }
-                self.text.font.bold = f.checked(BOLD) == Some(true);
-                self.text.font.italic = f.checked(ITALIC) == Some(true);
-                self.text.font.underline = f.checked(UNDERLINE) == Some(true);
-                Reply {
-                    redraw: true,
-                    redraw_wins: vec![MAIN],
-                    ..Reply::none()
-                }
-            }
-            Some(form::Event::None) | None => Reply::none(),
-            Some(_) => Reply::redraw(),
-        };
+        self.text.font = font;
         Reply {
-            redraw: reply.redraw || done || left,
+            redraw: done || left || !matches!(out, Some(form::Event::None) | None),
+            redraw_wins: Vec::from_iter(changed.then_some(MAIN)),
             raise: done.then_some(MAIN),
-            ..reply
+            ..Reply::none()
         }
     }
 }

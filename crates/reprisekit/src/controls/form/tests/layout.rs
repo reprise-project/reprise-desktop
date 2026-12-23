@@ -741,6 +741,34 @@ fn an_eliding_combo_keeps_its_width_for_a_long_value() {
 }
 
 #[test]
+fn an_editable_combo_keeps_room_for_three_digits_in_a_form_too_narrow() {
+    use crate::controls::combo::{self, Combo};
+    let theme = Theme::default();
+    let text = TextRenderer::stub(11, |_| 8);
+    let fitted = |width: i32| {
+        let mut size = Combo::new(&["8", "300"], 0, 2);
+        size.edit = Some(TextEdit::new("300", true));
+        let names = Combo::new(&["A rather long font name"], 0, 1);
+        let f = Form::new(vec![
+            Item::new("name", Rect::new(8, 7, 100, 21), Control::Combo(names)),
+            Item::new("size", Rect::new(114, 7, width, 21), Control::Combo(size)),
+            Item::check("bold", 180, 10, "Bold"),
+        ]);
+        let mut canvas = Canvas::new(240, 36);
+        draw(&mut canvas, &text, &theme.paint(), &f, false, 11);
+        let r = f.rect("size").unwrap();
+        let Control::Combo(c) = &f.item("size").unwrap().control else {
+            unreachable!()
+        };
+        (r, combo::layout(c, r, &theme.controls()).text.width)
+    };
+    let (built, _) = fitted(60);
+    assert_eq!(built, Rect::new(114, 7, 60, 21), "beside a wider value");
+    let (grown, room) = fitted(30);
+    assert!(grown.right() < 180 && room >= 3 * 8, "{grown:?} {room}");
+}
+
+#[test]
 fn a_named_picture_is_an_image_node_and_an_unnamed_one_is_left_out() {
     use crate::access::{ROOT, Tree};
     let f = Form::new(vec![

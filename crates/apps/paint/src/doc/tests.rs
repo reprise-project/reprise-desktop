@@ -489,9 +489,8 @@ fn escape_takes_back_a_shape_in_progress() {
 #[test]
 fn text_coverage_blends_into_the_primary_colour() {
     let mut d = doc(3, 1);
-    d.opts.opaque = false;
     d.text_box = Some(Rect::new(0, 0, 3, 1));
-    d.ink_text(Rect::new(0, 0, 3, 1), &[255, 0, 128]);
+    d.ink_text(Rect::new(0, 0, 3, 1), &[255, 0, 128], false);
     assert_eq!(d.img.px, [BLACK, WHITE, 0xFF7F_7F7F]);
     assert!(d.text_box.is_none());
     assert_eq!(d.hist.depth(), 1);
@@ -569,13 +568,11 @@ fn a_logo_with_soft_edges_keeps_an_opaque_picture_opaque_in_both_modes() {
 #[test]
 fn text_over_clear_pixels_keeps_its_coverage_as_alpha() {
     let mut d = Doc::new(Bitmap::new(3, 1, TRANSPARENT));
-    d.opts.opaque = false;
-    d.ink_text(Rect::new(0, 0, 3, 1), &[0x80, 0xFF, 0]);
+    d.ink_text(Rect::new(0, 0, 3, 1), &[0x80, 0xFF, 0], false);
     assert_eq!(d.img.px, [0x8000_0000, BLACK, TRANSPARENT]);
 
     let mut d = Doc::new(Bitmap::new(1, 1, RED));
-    d.opts.opaque = false;
-    d.ink_text(Rect::new(0, 0, 1, 1), &[0x80]);
+    d.ink_text(Rect::new(0, 0, 1, 1), &[0x80], false);
     assert_eq!(
         d.img.px,
         [0xFF7F_0000],

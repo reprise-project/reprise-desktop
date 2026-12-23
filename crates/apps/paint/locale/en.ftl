@@ -251,6 +251,8 @@ fonts-size = Size
 fonts-bold = &Bold
 fonts-italic = &Italic
 fonts-underline = &Underline
+# The secondary colour fills the text's box; without it the picture shows between the letters.
+fonts-opaque = &Opaque background
 
 ## Files
 title-open = Open

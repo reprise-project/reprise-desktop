@@ -310,7 +310,7 @@ impl Paint {
             self.doc.text_box = None;
         } else {
             let cover = self.text.cover(b.width, b.height);
-            self.doc.ink_text(b, &cover);
+            self.doc.ink_text(b, &cover, self.text.font.opaque);
         }
         self.text.clear();
     }
@@ -321,6 +321,12 @@ impl Paint {
         match options_of(self.tool) {
             Options::None => {}
             Options::Opaque => o.opaque = i == 0,
+            Options::TextOpaque => {
+                self.text.font.opaque = i == 0;
+                if self.fonts.is_some() {
+                    self.open_fonts();
+                }
+            }
             Options::Eraser => o.eraser = view::ERASERS[i],
             Options::Zoom => {
                 self.magnify = view::MAGNIFY[i];

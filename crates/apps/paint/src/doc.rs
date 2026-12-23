@@ -81,7 +81,7 @@ pub struct Options {
     pub eraser: i32,
     pub spray: i32,
     pub fill: FillStyle,
-    /// A selection or text box covers what is under it in the secondary colour too.
+    /// A selection covers what is under it in the secondary colour too.
     pub opaque: bool,
 }
 
@@ -1027,10 +1027,10 @@ impl Doc {
     }
 
     /// Lays text coverage `cover` (one byte per pixel of `r`) on the picture in the primary colour,
-    /// over the secondary colour when opaque, as one step.
-    pub fn ink_text(&mut self, r: Rect, cover: &[u8]) {
+    /// over the secondary colour when `opaque`, as one step.
+    pub fn ink_text(&mut self, r: Rect, cover: &[u8], opaque: bool) {
         self.begin();
-        if self.opts.opaque {
+        if opaque {
             self.img.fill_rect(r, self.secondary);
         }
         blend_cover(&mut self.img, r, cover, self.primary);
