@@ -261,7 +261,10 @@ fn choices(inside: bool) -> RightsFacts {
         group: choice(0, false),
         others: choice(3, true),
         inside: inside.then_some(true),
-        home: inside.then(|| vec!["Hidden items get no new rights.".into()]),
+        folder: inside.then(|| FolderNote {
+            lines: vec!["Hidden items get no new rights.".into()],
+            rows: 4,
+        }),
         notes: vec![
             ("This item has rules for single people or groups.".into(), 0),
             (
@@ -291,7 +294,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
             "v_right3",
             "v_right6",
         ];
-        let after = [ALLOW_INSIDE, "v_home"].into_iter().filter(|_| is_dir);
+        let after = [ALLOW_INSIDE, "v_folder"].into_iter().filter(|_| is_dir);
         let rest = after.chain(["v_note0", "v_note1", "l_attr"]);
         let all: Vec<_> = order.into_iter().chain(rest).map(need).collect();
         assert!(all.windows(2).all(|w| w[0].bottom() <= w[1].y), "{all:?}");
@@ -312,7 +315,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
             ALLOW_GROUP,
             ALLOW_OTHERS,
             ALLOW_INSIDE,
-            "v_home",
+            "v_folder",
             "v_note0",
             "v_note1",
         ];
@@ -331,10 +334,34 @@ fn the_choices_stand_beside_their_labels_and_fit() {
             "Hidden items directly in your home folder get no new rights; only those in other folders do.",
             "Others can then also open hidden items inside that only this folder kept closed.",
         ];
-        set_home(&mut long, &home.map(String::from));
+        set_folder_note(&mut long, &home.map(String::from));
         long.drawn_with(&theme.paint());
         let mut over = Vec::new();
-        for (name, page, ours) in [("short", page, &ours[..]), ("long", long, &ours[1..])] {
+        let noted = |rows, lines: &[&str]| {
+            let mut facts = choices(true);
+            if let Some(choices) = &mut facts.choices {
+                let lines = lines.iter().map(|l| (*l).into()).collect();
+                choices.folder = Some(FolderNote { lines, rows });
+            }
+            let page = rights_page(true, facts).0;
+            page.drawn_with(&theme.paint());
+            page
+        };
+        let later = noted(
+            3,
+            &[
+                "Files and folders made in it so far keep their rights, and the folders go on passing them on. The box above ends that for your own.",
+            ],
+        );
+        let passed =
+            "With the box ticked, what is made later in the folders inside gets the same rights.";
+        let strict = noted(6, &[home[0], home[1], passed]);
+        for (name, page, ours) in [
+            ("short", page, &ours[..]),
+            ("long", long, &ours[1..]),
+            ("later", later, &ours[..]),
+            ("strict", strict, &ours[..]),
+        ] {
             let all = page.overflows(text, theme.fonts.size_px).into_iter();
             let ours = all.filter(|(id, _)| ours.contains(id));
             over.extend(ours.map(|(id, by)| (name.to_string(), id, by)));
