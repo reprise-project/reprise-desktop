@@ -891,6 +891,7 @@ pub(crate) fn draw_edit(
     }
     let empty = Rect::new(r.x + 5 * s, r.y + 2 * s, s, lay.step);
     let (bar, placed) = caret.map_or((empty, None), |(bar, placed)| (bar, Some(placed)));
+    let reach = placed.as_ref().map_or(bar, CaretBar::reach);
     if caret_state.shown() && bar_on {
         match placed {
             Some(placed) => placed.draw(c, cs.hilight_text),
@@ -899,6 +900,7 @@ pub(crate) fn draw_edit(
     }
     if caret_state.focused() {
         c.report_spot(own.spot(r, bar));
+        c.report_caret(reach);
     }
 }
 

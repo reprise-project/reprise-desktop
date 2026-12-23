@@ -203,6 +203,28 @@ fn a_frame_fills_the_page_once() {
 }
 
 #[test]
+fn a_blink_draws_the_caret_alone() {
+    use reprisekit::interface::Interface;
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let mut ctx = test_ctx();
+        ctx.theme = reprisekit::interfaces::theme_for(look);
+        let mut np = at_the_end(&mut ctx);
+        np.event(MAIN, Event::Focus(true), &mut ctx);
+        let (whole, blink) = repriseapp::check_blink_for_tests(&mut np, MAIN, &mut ctx);
+        assert!(blink * 50 < whole, "{look:?}: {blink} of {whole} px");
+        for _ in 0..30 {
+            let (x, y) = (100, 100);
+            let wheel = PointerInput::Scroll { x, y, rows: -3 };
+            np.event(MAIN, Event::Pointer(wheel), &mut ctx);
+        }
+        let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+        np.draw(MAIN, &mut c, &ctx);
+        let blinks = c.take_caret().expect("a focused edit reports its caret");
+        assert_eq!((blinks.width, blinks.height), (1, 1), "out of view");
+    }
+}
+
+#[test]
 fn a_shorter_text_area_leaves_a_caret_scrolled_out_of_view_there() {
     let mut ctx = test_ctx();
     let mut np = at_the_end(&mut ctx);

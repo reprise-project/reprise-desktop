@@ -149,6 +149,9 @@ impl Canvas {
         if let Some(spot) = &src.spot {
             self.spot = Some(Box::new((**spot).clone().offset(x, y)));
         }
+        if let Some(r) = src.told.as_ref().and_then(|t| t.caret) {
+            self.report_caret(Rect::new(r.x + x, r.y + y, r.width, r.height));
+        }
         if let Some(ask) = src.motion.as_ref().and_then(|m| m.asked.as_ref()) {
             for r in &ask.rects {
                 self.ask_frame(ask.after, Rect::new(r.x + x, r.y + y, r.width, r.height));

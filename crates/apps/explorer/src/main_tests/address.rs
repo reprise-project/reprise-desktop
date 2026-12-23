@@ -235,6 +235,8 @@ fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
     assert!(!app.event(MAIN, Event::Blink, &mut ctx).redraw);
     app.inner.as_mut().expect("the window").focus = Focus::Address;
     assert!(app.event(MAIN, Event::Blink, &mut ctx).redraw);
+    let (whole, blink) = repriseapp::check_blink_for_tests(&mut app, MAIN, &mut ctx);
+    assert!(blink * 50 < whole, "{blink} of {whole} px");
     let _ = app.event(MAIN, Event::Focus(false), &mut ctx);
     assert!(
         !app.event(MAIN, Event::Blink, &mut ctx).redraw,

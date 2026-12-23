@@ -2203,7 +2203,7 @@ pub fn draw(
         }
         if let Some((bar, bar_on, placed)) = row_caret {
             let spot = Rect::new(bar.x.min(clip.right() - s).max(clip.x), y, s, line_h);
-            caret_bar = Some((spot, placed.as_ref().map_or(spot, |p| p.rect(c))));
+            caret_bar = Some((spot, placed.as_ref().map(CaretBar::reach)));
             if let Some(placed) = &placed
                 && caret.shown()
                 && bar_on
@@ -2227,9 +2227,9 @@ pub fn draw(
             Rect::new(cx.min(clip.right() - s).max(clip.x), y, s, line_h)
         });
         c.report_spot(edit.spot(lay.frame, bar));
-        if c.blink_only() {
-            c.report_damage(caret_bar.map(|(_, drawn)| drawn).unwrap_or_default());
-        }
+        // A caret out of view blinks nowhere: one pixel stands for it.
+        let nowhere = Rect::new(inner.x, inner.y, s, s);
+        c.report_caret(caret_bar.and_then(|(_, reach)| reach).unwrap_or(nowhere));
     }
     if let Some(sb) = lay.vscroll {
         let (visible, total) = vextent(text, m, edit, lay);

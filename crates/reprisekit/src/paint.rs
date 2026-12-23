@@ -393,6 +393,8 @@ fn edit_field(
     }
     if caret.focused() {
         c.report_spot(own.spot(inner, bar));
+        let hl = highlight_by(&hls, bar);
+        c.report_caret(CaretBar::ground_at(c, bar, x_at(edit.caret()), hl, room).reach());
     }
 }
 

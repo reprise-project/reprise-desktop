@@ -309,6 +309,7 @@ impl Host {
             cues: Cues::opened(self.key_last),
             parent: None,
             spot: None,
+            blink: Default::default(),
             tip: None,
             tip_waits: false,
             offered: None,

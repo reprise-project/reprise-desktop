@@ -498,6 +498,8 @@ fn draw_with(
                 bar.draw(c, cs.hilight_text);
             }
             if let Some(e) = &ud.edit {
+                let hl = highlight_by(&hls, bar);
+                c.report_caret(CaretBar::ground_at(c, bar, x, hl, room).reach());
                 c.report_spot(TextSpot {
                     digits: true,
                     ..e.spot(lay.edit.scaled(s), bar)

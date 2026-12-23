@@ -4739,6 +4739,16 @@ fn shown_names(t: &TaskMgr) -> Vec<String> {
 }
 
 #[test]
+fn a_blink_draws_the_filters_caret_alone() {
+    let mut ctx = ctx();
+    let mut t = services_mgr(&mut ctx);
+    t.event(MAIN, alt('i'), &mut ctx);
+    t.event(MAIN, typed('s'), &mut ctx);
+    let (whole, blink) = repriseapp::check_blink_for_tests(&mut t, MAIN, &mut ctx);
+    assert!(blink * 50 < whole, "{blink} of {whole} px");
+}
+
+#[test]
 fn the_filter_field_narrows_the_services_and_keys_go_back_to_the_list() {
     let mut ctx = ctx();
     let mut t = services_mgr(&mut ctx);

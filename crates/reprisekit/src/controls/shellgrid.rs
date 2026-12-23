@@ -437,6 +437,7 @@ pub(crate) fn draw_grid(
     let u = lay.controls.text;
     let body = lay.body.scaled(s);
     let mut bc = c.scratch(body.width.max(0) as u32, body.height.max(0) as u32);
+    bc.clip_as_part(c, body);
     let all = Rect::new(0, 0, body.width, body.height);
     bc.fill_rect(all, cs.window);
     // Device px moved into the scratch canvas' own space; `off` scales a logical rect first.

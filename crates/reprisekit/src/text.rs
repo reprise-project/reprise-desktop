@@ -147,6 +147,8 @@ pub fn first_graphemes(text: &str, n: usize) -> &str {
 mod bidi;
 #[cfg(test)]
 mod bidi_tests;
+#[cfg(test)]
+mod blink_tests;
 pub(crate) mod contrast;
 #[cfg(test)]
 mod contrast_tests;
@@ -851,13 +853,16 @@ impl CaretBar {
         });
     }
 
-    /// The logical pixels it takes in `c`: the damage a blink reports.
-    pub fn rect(&self, c: &Canvas) -> Rect {
-        let (b, s) = (self.place(c), self.s);
-        if b.is_empty() {
-            return self.bar;
-        }
-        let (x0, x1) = (b.x.div_euclid(s), (b.right() + s - 1).div_euclid(s));
+    /// The logical rect of every place it may take, for [`Canvas::report_caret`]: a redraw of
+    /// that rect alone reads the ink that picks the place, and changes nothing outside it.
+    pub fn reach(&self) -> Rect {
+        let s = self.s;
+        let b = Rect {
+            x: self.x,
+            ..self.bar.scaled(s)
+        };
+        let dev = self.area.join(&b);
+        let (x0, x1) = (dev.x.div_euclid(s), (dev.right() + s - 1).div_euclid(s));
         Rect::new(x0, self.bar.y, x1 - x0, self.bar.height)
     }
 }

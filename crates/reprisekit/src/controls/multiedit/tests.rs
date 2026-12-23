@@ -1202,58 +1202,30 @@ fn right_and_delete_step_over_a_zwj_family_whole() {
 }
 
 #[test]
-fn a_blink_only_frame_damages_just_the_caret_bar() {
+fn a_caret_scrolled_out_of_view_blinks_in_one_pixel() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let m = Metrics::default();
-    let mut t = e("one\ntwo");
-    t.place(p(1, 2), false);
+    let mut t = e(&["line"; 40].join("\n"));
+    t.place(p(0, 2), false);
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 200, 60), 1);
-    let draw_with = |caret, blink_only| {
+    let blinks = |top, caret| {
+        let view = View {
+            top,
+            ..View::default()
+        };
         let mut c = Canvas::new(200, 60);
-        c.set_blink_only(blink_only);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &m,
-            &t,
-            View::default(),
-            &lay,
-            caret,
-            None,
-        );
-        c
+        let paint = classic_paint(&theme.colors, 1);
+        draw(&mut c, &text, &paint, &m, &t, view, &lay, caret, None);
+        c.take_caret()
     };
-    let mut full = draw_with(Caret::Shown, false);
-    assert_eq!(
-        full.take_damage(),
-        None,
-        "a normal frame damages everything"
-    );
-    let mut on = draw_with(Caret::Shown, true);
-    let off = draw_with(Caret::Hidden, true);
-    let spot = on.take_spot().expect("focused").caret;
-    let damage = on.take_damage().expect("a blink damages");
-    let [bar] = damage[..] else {
-        panic!("one damaged rect, got {damage:?}")
-    };
-    assert_eq!((bar.width, bar.height), (spot.width, spot.height));
-    assert!(
-        (spot.x - 1..=spot.x).contains(&bar.x) && bar.y == spot.y,
-        "the bar {bar:?} is the spot's {spot:?} or a pixel left of it"
-    );
-    assert_eq!(on.pixels, full.pixels, "the same pixels either way");
-    let changed: Vec<usize> = (0..on.pixels.len())
-        .filter(|&i| on.pixels[i] != off.pixels[i])
-        .collect();
-    assert!(!changed.is_empty());
-    assert!(
-        changed
-            .iter()
-            .all(|&i| bar.contains((i % 200) as i32, (i / 200) as i32)),
-        "the blink changes nothing outside the bar"
-    );
+    let shown = blinks(0, Caret::Shown).expect("a focused edit reports its caret");
+    assert_eq!(shown.height, m.line_h, "in view, its row");
+    assert_eq!(blinks(0, Caret::Hidden), Some(shown), "shown or hidden");
+    let inner = lay.inner;
+    let nowhere = Rect::new(inner.x, inner.y, 1, 1);
+    assert_eq!(blinks(20, Caret::Shown), Some(nowhere));
+    assert_eq!(blinks(0, Caret::Unfocused), None);
 }
 
 /// The A's foot inks the pen's column: the caret and the drop point stand in the free column left
@@ -1688,7 +1660,6 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
         let lay = layout(&text, &m, &t, Rect::new(0, 0, w, 60), 1);
         let draw_with = |caret| {
             let mut c = Canvas::with_scale(w as u32, 60, 2);
-            c.set_blink_only(true);
             let paint = classic_paint(cs, 1);
             draw(
                 &mut c,
@@ -1704,7 +1675,7 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
             c
         };
         let (mut on, off) = (draw_with(Caret::Shown), draw_with(Caret::Hidden));
-        let damage = on.take_damage().expect("a blink reports its damage");
+        let blinks = on.take_caret().expect("a focused edit reports its caret");
         let clip = text_clip(lay.inner, 1).scaled(2);
         let at = |i: usize| (i as i32 % (2 * w), i as i32 / (2 * w));
         let changed: Vec<_> = (0..on.pixels.len())
@@ -1713,15 +1684,10 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
             .collect();
         assert!(!changed.is_empty(), "{w} px: the caret blinks");
         let outside = |r: Rect| changed.iter().filter(|&&(x, y)| !r.contains(x, y)).count();
-        let undamaged = outside(
-            damage
-                .iter()
-                .fold(Rect::default(), |a, r| a.join(r))
-                .scaled(2),
-        );
         assert_eq!(
-            undamaged, 0,
-            "{w} px: every blinking px lies in the damage {damage:?}"
+            outside(blinks.scaled(2)),
+            0,
+            "{w} px: every blinking px lies in {blinks:?}"
         );
         assert_eq!(
             outside(clip),

@@ -1141,6 +1141,7 @@ pub fn draw_focused(
         body.height.max(0) as u32,
         c.scale(),
     );
+    bc.clip_as_part(c, body);
     let all = Rect::new(0, 0, body.width, body.height);
     bc.fill_rect(all, cs.window);
     let row_h = lay.row_h * s;

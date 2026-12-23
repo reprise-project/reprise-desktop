@@ -79,7 +79,7 @@ impl Host {
     }
 
     /// One blink: the caret flips and [`blink_target`] hears it. A
-    /// window that was clean redraws at once as a blink-only frame, whose damage is the caret.
+    /// window that was clean draws at once where its caret blinks ([`motion::SlotBlink::area`]).
     fn blink(&mut self) -> TimeoutAction {
         if !self.slots.iter().any(|s| s.blinks(self.focus)) {
             self.blink_armed = false;
@@ -90,17 +90,20 @@ impl Host {
         let blinks = |win| slot(win).is_some_and(|s| s.blinks(self.focus));
         let target = blink_target(self.focus, self.pointer_in, blinks)
             .and_then(slot)
-            .map(|s| (s.id, !s.dirty && !s.frame_pending && s.configured));
-        if let Some((win, clean)) = target {
-            let quiet = clean && self.menu_popups.is_none();
+            .map(|s| {
+                let clean = !s.dirty && !s.frame_pending && s.configured;
+                (s.id, s.blink.area().filter(|_| clean))
+            });
+        if let Some((win, caret)) = target {
+            let caret = caret.filter(|_| self.menu_popups.is_none());
             self.send(win, Event::Blink);
             let qh = self.qh.clone();
-            if quiet
+            if caret.is_some()
                 && self
                     .slot_mut(win)
                     .is_some_and(|s| std::mem::take(&mut s.dirty))
             {
-                self.draw_frame(win, &qh, true);
+                self.draw_frame(win, &qh, caret);
             }
         }
         TimeoutAction::ToDuration(Duration::from_millis(BLINK_MS))
