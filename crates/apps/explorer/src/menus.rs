@@ -78,9 +78,9 @@ pub struct MenuState {
     /// The place is a compressed folder: the item menu holds only Open, Copy, Extract and
     /// Extract All, and Delete and Rename with `into_zip`.
     pub archive: bool,
-    /// The compressed folder's own folder is known and takes writes: its item menu's Extract puts
-    /// the selection there.
-    pub extract_entries: bool,
+    /// The folder a compressed folder's item menu names, where its Extract puts the selection:
+    /// the one holding the archive, when it is known and takes writes.
+    pub extract_entries: Option<String>,
     /// The place is a folder whose sheet has a Customize page: not a drive's top.
     pub customize: bool,
     /// Every selected item has a local path, for Copy as Path.
@@ -277,7 +277,7 @@ impl Default for MenuState {
             can_forward: false,
             extract: None,
             archive: false,
-            extract_entries: false,
+            extract_entries: None,
             customize: false,
             local_paths: false,
             compress: None,
@@ -1053,7 +1053,7 @@ pub fn item_menu(
         return bin_item_menu();
     }
     if state.archive {
-        return archive_item_menu(state.extract_entries, state.into_zip);
+        return archive_item_menu(state.extract_entries.as_deref(), state.into_zip);
     }
     let mut m = Menu::default();
     let facts = itemmenu::Facts {
@@ -1218,18 +1218,19 @@ pub fn shell_row_menu(place: &Place) -> Menu {
 }
 
 /// An entry of a compressed folder opens (a file as a read-only copy) or copies out, the
-/// selection extracts beside the archive (greyed unless `extracts`), or the whole archive
+/// selection extracts to the folder `extracts` names (greyed without one), or the whole archive
 /// extracts; in a zip that takes files (`writes`) it is also deleted or renamed.
-fn archive_item_menu(extracts: bool, writes: bool) -> Menu {
+fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     let mut m = Menu::default();
     m.row(bold(tr!("menu-item-open"), true), Command::Open);
     m.sep();
     m.row(row(tr!("menu-item-copy"), true), Command::Copy);
     m.sep();
-    m.row(
-        row(tr!("menu-item-extract"), extracts),
-        Command::ExtractEntries,
-    );
+    let extract = match extracts {
+        Some(to) => tr!("menu-item-extract-to", folder = escape_mnemonic(to)),
+        None => tr!("menu-item-extract"),
+    };
+    m.row(row(extract, extracts.is_some()), Command::ExtractEntries);
     m.row(row(tr!("menu-item-extract-all"), true), Command::ExtractAll);
     if writes {
         m.sep();
