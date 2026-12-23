@@ -1841,7 +1841,7 @@ fn shortcut_facts(info: &FileInfo, l: &reprisefs::launcher::Launcher) -> fileshe
     filesheet::ShortcutFacts {
         name: info.name.clone(),
         target_type: l.target_type.clone(),
-        target_location: l.location.clone(),
+        target_location: (l.location.as_deref()).map_or_else(String::new, crate::place::shown),
         symlink: l.kind == reprisefs::launcher::Kind::Symlink,
         fields: l.fields(),
     }
