@@ -112,6 +112,13 @@ impl Notepad {
         kept.map_or(!self.blank(), |edits| edits != self.edit.edits())
     }
 
+    /// Whether the recovery file has the text shown, so it outlives Notepad however that ends.
+    pub(crate) fn kept(&self) -> bool {
+        self.rescued.is_some()
+            && self.keeping.writing.is_none()
+            && (self.paged.is_some() || self.keeping.holds == self.edit.edits())
+    }
+
     fn wake_at(&mut self, due: Instant, now: Instant) {
         let set = self.keeping.timer.is_some_and(|t| now < t && t <= due);
         if let Some(waker) = self.waker.as_ref().filter(|_| !set) {

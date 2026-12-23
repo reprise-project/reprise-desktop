@@ -141,6 +141,18 @@ impl Paint {
         self.doc.dirty || self.doc.in_step() || !self.text.is_empty()
     }
 
+    /// Why Paint holds off a log off: the picture has unsaved changes, told from another of its
+    /// name by its folder.
+    pub(crate) fn holds_log_off(&self) -> Option<String> {
+        self.unsaved_now().then(|| {
+            let folder = self.path.as_ref().and_then(|p| p.parent()?.file_name());
+            match folder {
+                Some(f) => tr!("logout-unsaved-in", folder = f.to_string_lossy()),
+                None => tr!("logout-unsaved"),
+            }
+        })
+    }
+
     /// Runs `then` once the changes are saved or let go; asks first when there are changes. Open
     /// closes when it asks, since the prompt's Yes may open Save As.
     pub(crate) fn confirm(&mut self, then: Then) -> Reply {

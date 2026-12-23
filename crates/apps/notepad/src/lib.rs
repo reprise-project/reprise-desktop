@@ -70,8 +70,7 @@ use reprisekit::tr;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use window::{EditFont, edit_font};
 
 const GOTO: WinId = WinId::named("goto");
@@ -233,8 +232,9 @@ struct Notepad {
     /// would.
     #[cfg(test)]
     walk_gate: Option<std::sync::mpsc::Receiver<()>>,
-    /// [`Notepad::dirty`] after the last event, read by the log off question off the main thread.
-    unsaved: Arc<AtomicBool>,
+    /// [`Notepad::holds_log_off`] after the last event, read by the log off question off the main
+    /// thread.
+    unsaved: Arc<Mutex<Option<String>>>,
 }
 
 impl Notepad {
@@ -246,6 +246,37 @@ impl Notepad {
             Some(_) => self.rescued.is_some(),
             None => self.edit.modified(),
         }
+    }
+
+    fn tell_unsaved(&self) {
+        *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
+    }
+
+    /// Why Notepad holds off a log off: whether its recovery file has the unsaved text, and which
+    /// text it is, by its file's folder or, with no file, its first words.
+    fn holds_log_off(&self) -> Option<String> {
+        const WORDS_CHARS: usize = 28;
+        const LINES: usize = 100;
+        if !self.dirty() {
+            return None;
+        }
+        let what = match self.path.as_ref().and_then(|p| p.parent()) {
+            Some(folder) => {
+                let name = folder.file_name().unwrap_or(folder.as_os_str());
+                tr!("logout-changes-in", folder = name.to_string_lossy())
+            }
+            None => {
+                let lines = self.edit.lines().iter().take(LINES);
+                let Some(words) = file::first_words(lines, WORDS_CHARS) else {
+                    return Some(tr!("logout-unsaved"));
+                };
+                tr!("logout-words", words = words)
+            }
+        };
+        Some(match self.kept() {
+            true => tr!("logout-kept", what = what),
+            false => tr!("logout-not-saved", what = what),
+        })
     }
 
     fn new(path: Option<PathBuf>) -> Notepad {
@@ -617,7 +648,7 @@ impl App for Notepad {
         }
         self.sync_menus();
         self.keep_text(std::time::Instant::now());
-        self.unsaved.store(self.dirty(), Ordering::Relaxed);
+        self.tell_unsaved();
         reply
     }
 
@@ -824,9 +855,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         Some(file) => notepad.open_recovered(file, None),
         None => notepad.offer_recovered(),
     }
-    notepad.unsaved.store(notepad.dirty(), Ordering::Relaxed);
-    let (unsaved, why) = (notepad.unsaved.clone(), tr!("logout-unsaved"));
-    reprisebus::inhibit::on_query_end(move || unsaved.load(Ordering::Relaxed).then(|| why.clone()));
+    notepad.tell_unsaved();
+    let unsaved = notepad.unsaved.clone();
+    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
     repriseapp::run(Box::new(notepad)).unwrap_or_else(|e| e.exit());
 }
 

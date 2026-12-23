@@ -53,8 +53,7 @@ use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 const PROMPT: WinId = WinId::named("prompt");
 const DIALOG: WinId = WinId::named("dialog");
@@ -182,7 +181,7 @@ struct Paint {
     /// Where the custom colours are kept; `None` keeps them for this run only.
     state_path: Option<PathBuf>,
     /// The custom colours read past the start's wait, once they land.
-    custom_late: Arc<std::sync::Mutex<Option<state::Custom>>>,
+    custom_late: Arc<Mutex<Option<state::Custom>>>,
     /// The Color dialog changed the custom colours this run: a late read leaves them.
     custom_set: bool,
     /// Reads and writes the files Paint keeps under home, in order, off the loop.
@@ -202,8 +201,8 @@ struct Paint {
     recent: Recent,
     /// The File menu's recent files.
     menu_files: MenuFiles,
-    /// The picture has unsaved changes, which holds off a log off; read on the bus's thread.
-    unsaved: Arc<AtomicBool>,
+    /// [`Paint::holds_log_off`] after the last event, read on the bus's thread.
+    unsaved: Arc<Mutex<Option<String>>>,
     edit_colors: Option<(ColorDialog, colors::Target)>,
     alt_arm: AltArm,
     /// Shift is held, as the last key events had it.
@@ -598,7 +597,7 @@ impl App for Paint {
         if ribbon::shown(&ctx.theme) {
             self.sync_ribbon(ctx, None);
         }
-        self.unsaved.store(self.unsaved_now(), Ordering::Relaxed);
+        *reprisebus::mutex::lock(&self.unsaved) = self.holds_log_off();
         Reply {
             redraw_all: reply.redraw_all || printed || listed,
             ..reply
@@ -810,9 +809,9 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         paint.recent.record(&p);
     }
     paint.offer_recovered();
-    paint.unsaved.store(paint.unsaved_now(), Ordering::Relaxed);
-    let (unsaved, why) = (paint.unsaved.clone(), tr!("logout-unsaved"));
-    reprisebus::inhibit::on_query_end(move || unsaved.load(Ordering::Relaxed).then(|| why.clone()));
+    *reprisebus::mutex::lock(&paint.unsaved) = paint.holds_log_off();
+    let unsaved = paint.unsaved.clone();
+    reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
     repriseapp::run(Box::new(paint)).unwrap_or_else(|e| e.exit());
 }
 

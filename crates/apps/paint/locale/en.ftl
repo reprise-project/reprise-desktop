@@ -265,6 +265,7 @@ filter-pictures = All Picture Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif
 filter-all = All Files (*.*)
 # Why Paint holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The picture has unsaved changes
+logout-unsaved-in = The picture in { $folder } has unsaved changes
 # $name is the picture's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->
