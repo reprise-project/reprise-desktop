@@ -678,6 +678,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         pinned: Some(false),
         compress: Some("src.zip".into()),
         local_paths: true,
+        sort_photos: true,
         ..MenuState::default()
     };
     let targets = [
@@ -701,8 +702,14 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
             true,
             Command::Node(Verb::OpenInNewWindow),
         ),
+        ("Open in Terminal", true, Command::Node(Verb::OpenTerminal)),
         ("Pin to Places", true, Command::NodePin(true)),
         ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
+        (
+            "Sort into Folders by Date Taken...",
+            true,
+            Command::Node(Verb::SortPhotos),
+        ),
         ("Sharing and Security...", false, Command::Nothing),
         ("Compress to 'src.zip'", true, Command::Node(Verb::Compress)),
         ("Send To", true, Command::Nothing),

@@ -1417,8 +1417,7 @@ pub fn tree_menu(
 }
 
 /// A plain folder's tree menu: Expand or Collapse, then the file list's rows for it acting on the
-/// node. Open in Terminal is left out: Collapse holds its access key. Rename greys unless the
-/// node `renames`.
+/// node. Rename greys unless the node `renames`.
 pub fn tree_folder_menu(
     expanded: bool,
     has_children: bool,
@@ -1432,8 +1431,9 @@ pub fn tree_folder_menu(
         Command::ToggleNode,
     );
     let facts = itemmenu::Facts {
-        terminal: false,
         send_to: !send_to.is_empty(),
+        // A drive's node has [`tree_menu`].
+        eject: None,
         ..item_facts(state, ItemKind::Folder)
     };
     for (item, verb) in itemmenu::rows(&facts) {
@@ -1442,6 +1442,10 @@ pub fn tree_folder_menu(
             // The tree's Open already explores the node.
             Some(Verb::Explore) => {}
             Some(Verb::Open) => m.row(item.bold(false), Command::OpenNode),
+            Some(Verb::OpenTerminal) => {
+                let label = tr!("menu-tree-open-in-terminal");
+                m.row(row(label, true), Command::Node(Verb::OpenTerminal));
+            }
             Some(Verb::SendTo) => m.sub(item, send_to_menu(send_to, Command::NodeSendTo)),
             Some(Verb::Rename) => m.row(item.enabled(renames), Command::NodeRename),
             Some(verb) => m.row(item, node_command(verb)),
@@ -1468,7 +1472,9 @@ fn node_command(verb: Verb) -> Command {
         Verb::Properties => Command::NodeProperties,
         Verb::OpenInNewTab
         | Verb::OpenInNewWindow
+        | Verb::OpenTerminal
         | Verb::DiskUsage
+        | Verb::SortPhotos
         | Verb::Compress
         | Verb::Paste
         | Verb::CopyAsPath

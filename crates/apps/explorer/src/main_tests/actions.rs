@@ -1126,6 +1126,42 @@ fn the_tree_folder_menus_rows_take_the_node() {
     assert_eq!(made.len(), 1, "one shortcut to Reports beside it: {made:?}");
 }
 
+/// The tree folder menu opens a terminal in the node's folder, and sorts the photos of one in
+/// Pictures, which only such a one offers.
+#[test]
+fn the_tree_folder_menu_opens_a_terminal_and_sorts_photos() {
+    use crate::dialogs::Dialog;
+    use reprisefs::itemmenu::Verb;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let sub = dir.path().join("Trip");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
+    ex.build_tree(&mut ctx);
+    ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
+    for pictures in [false, true] {
+        ex.roots.pictures = pictures
+            .then(|| dir.path().to_path_buf())
+            .into_iter()
+            .collect();
+        ex.open_node_menu((10, 10), false, &mut ctx);
+        let m = ex.popup.as_ref().expect("the menu is up").menu();
+        let offers = |v| (0..m.items().len()).any(|i| m.command(&[i]) == Command::Node(v));
+        assert!(offers(Verb::OpenTerminal));
+        assert_eq!(offers(Verb::SortPhotos), pictures);
+    }
+
+    let r = ex.run(Command::Node(Verb::OpenTerminal), &mut ctx);
+    assert_eq!(r.handoffs, 1, "the terminal starts with a token");
+    let Some(crate::Launch::Terminal(_, at, ..)) = ex.launches.back() else {
+        panic!("a terminal starts");
+    };
+    assert_eq!(*at, sub);
+    ex.run(Command::Node(Verb::SortPhotos), &mut ctx);
+    assert!(matches!(ex.dialog(), Some(Dialog::SortPhotos(s)) if s.dir == sub));
+}
+
 /// F5 looks for the pinned folders again: a pinned folder made since shows as there.
 #[test]
 fn f5_finds_a_pinned_folder_made_since() {
