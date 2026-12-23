@@ -193,10 +193,12 @@ impl Notepad {
                 return Reply::redraw_all();
             }
         };
-        // The document's own path is what Save As opened on, so it is not "another" file.
-        let taken = self.path.as_deref() != Some(&path);
+        // The document's own path is what Save As opened on, so it is not "another" file, but for
+        // what another program wrote there. A file shown a page at a time tells that by itself.
+        let own = self.path.as_deref() == Some(&path);
+        let unchanged = (own && self.paged.is_none()).then_some(self.stamp);
         let format = self.saveas_format();
-        self.saveas_look(path, format, taken)
+        self.saveas_look(path, format, unchanged, !own)
     }
 
     /// Save As goes, and the overwrite question it raised with it.
@@ -222,19 +224,26 @@ impl Notepad {
 
     /// Save As's write in `format`; one that cannot hold the text asks over Save As first.
     pub(crate) fn saveas_write_in(&mut self, path: PathBuf, format: Format) -> Reply {
-        self.saveas_look(path, format, false)
+        self.saveas_look(path, format, None, false)
     }
 
     /// Save As's look at `path` on the save job, then its write in `format` of a document shown
-    /// whole whose text `format` holds; with `taken` another file having the name asks first.
-    fn saveas_look(&mut self, path: PathBuf, format: Format, taken: bool) -> Reply {
+    /// whole whose text `format` holds; a file no longer as `unchanged` stamps it asks first, and
+    /// with `taken` another file having the name does.
+    fn saveas_look(
+        &mut self,
+        path: PathBuf,
+        format: Format,
+        unchanged: Option<Option<Stamp>>,
+        taken: bool,
+    ) -> Reply {
         let bytes = match self.paged.is_none() && format.holds(self.edit.lines()) {
             true => encode(self.edit.lines(), format),
             false => None,
         };
         let look = crate::saving::Look {
             path: path.clone(),
-            unchanged: None,
+            unchanged,
             rescued: self.rescued.as_ref().map(|r| r.path().to_path_buf()),
             read_only: true,
             taken,
@@ -266,11 +275,13 @@ impl Notepad {
                 let b = self.read_only_box(&path);
                 self.asks.ask_over(SAVEAS, b, Ask::Error);
             }
-            Found::Taken => {
+            // A removed file leaves nothing to write over, unless it is back by now.
+            Found::Changed(None) => return self.saveas_look(path, format, None, true),
+            Found::Taken | Found::Changed(Some(_)) => {
                 let b = self.overwrite_box(&path);
                 self.asks.ask_over(SAVEAS, b, Ask::Overwrite(path));
             }
-            Found::Changed { .. } | Found::Cancelled => {}
+            Found::Cancelled => {}
             Found::Clear if self.paged.is_some() => {
                 return self.saveas_paged(path).unwrap_or_else(Reply::redraw_all);
             }

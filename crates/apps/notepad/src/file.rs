@@ -8,7 +8,7 @@ impl Notepad {
     /// was opened or saved asks first. False when there is nowhere to write yet (the caller opens
     /// Save As), when it did not write, or while the write is out.
     pub(crate) fn save(&mut self) -> bool {
-        self.save_in(self.format, true)
+        self.save_in(self.format, Some(self.stamp))
     }
 
     /// The box over a save whose file another program wrote, with [`SHOW_OTHER`] unless it is
@@ -33,10 +33,11 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes writes over the other program's change and runs the action waiting on the save; No
-    /// keeps the file and drops the action. [`SHOW_OTHER`] does as No and opens the file in a
+    /// Yes writes over the other program's change, the file as `seen` when the box came up, and runs
+    /// the action waiting on the save; one that changed again asks again. No keeps the file and
+    /// drops the action. [`SHOW_OTHER`] does as No and opens the file in a
     /// Notepad of its own, so both texts can be read and edited before the next save asks again.
-    pub(crate) fn changed_answered(&mut self, answer: Option<usize>) -> Reply {
+    pub(crate) fn changed_answered(&mut self, seen: Option<Seen>, answer: Option<usize>) -> Reply {
         if answer != Some(0) {
             self.pending.cancelled();
             let show = self.path.as_ref().filter(|_| answer == Some(SHOW_OTHER));
@@ -48,7 +49,7 @@ impl Notepad {
                 ..Reply::redraw_all()
             };
         }
-        let ok = self.save_in(self.format, false);
+        let ok = self.save_in(self.format, Some(seen.map(Stamp::from)));
         self.after_save(ok)
     }
 
@@ -64,10 +65,10 @@ impl Notepad {
         }
     }
 
-    /// Writes the document over its file in `format` and adopts it; with `look_changed` a file
-    /// another program wrote since asks first. A format that cannot hold the text writes nothing
+    /// Writes the document over its file in `format` and adopts it; a file that is no longer as
+    /// `unchanged` stamps it, None for one that was not there, asks first. A format that cannot hold the text writes nothing
     /// and asks whether to save in UTF-8.
-    fn save_in(&mut self, format: Format, look_changed: bool) -> bool {
+    fn save_in(&mut self, format: Format, unchanged: Option<Option<Stamp>>) -> bool {
         let Some(p) = self.path.clone() else {
             return false;
         };
@@ -83,7 +84,7 @@ impl Notepad {
         };
         let look = saving::Look {
             path: p.clone(),
-            unchanged: look_changed.then_some(self.stamp),
+            unchanged,
             rescued: None,
             read_only: plain,
             taken: false,
@@ -99,9 +100,9 @@ impl Notepad {
     pub(crate) fn save_found(&mut self, p: PathBuf, format: Format, found: saving::Found) -> bool {
         use saving::Found;
         match found {
-            Found::Changed { gone } => {
-                let b = self.changed_box(&p, gone);
-                self.ask(b, Ask::Changed);
+            Found::Changed(seen) => {
+                let b = self.changed_box(&p, seen.is_none());
+                self.ask(b, Ask::Changed(seen));
                 false
             }
             Found::ReadOnly => {
@@ -154,7 +155,7 @@ impl Notepad {
             return false;
         }
         // The zip's read ended as no zip while the job looked: the write is still to do.
-        self.save_in(format, false)
+        self.save_in(format, None)
     }
 
     /// Whether a save is waiting on a box (the file changed on disk, takes no writes, or its
@@ -165,7 +166,7 @@ impl Notepad {
             || (self.asks.iter()).any(|(_, ask)| {
                 matches!(
                     ask,
-                    Ask::Changed | Ask::ReadOnly | Ask::Update | Ask::Unheld(None)
+                    Ask::Changed(_) | Ask::ReadOnly | Ask::Update | Ask::Unheld(None)
                 )
             })
     }
@@ -351,7 +352,7 @@ impl Notepad {
                 if let Some(path) = &self.path {
                     self.pending.becomes_utf8(path);
                 }
-                let ok = self.save_in(utf8, false);
+                let ok = self.save_in(utf8, None);
                 self.after_save(ok)
             }
             (Some(_), _) => Reply::redraw_all(),

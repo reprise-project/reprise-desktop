@@ -24,8 +24,7 @@ impl Stamp {
     /// The file `path` names, through a symlink, whose own times stay put when its target is
     /// rewritten. `None` when there is no file.
     pub(crate) fn of(path: &Path) -> Option<Stamp> {
-        let file = Seen::of(&std::fs::metadata(path).ok()?);
-        Some(Stamp { file, bytes: None })
+        Some(Seen::of(&std::fs::metadata(path).ok()?).into())
     }
 
     /// [`Stamp::of`] a file just read from, or written as, `bytes`.
@@ -43,6 +42,13 @@ impl Stamp {
                 && self.bytes.is_some_and(|b| {
                     reprisefs::ops::read_regular(path, now.len).is_ok_and(|now| hash(&now) == b)
                 })
+    }
+}
+
+/// The file as it was seen, whatever it holds.
+impl From<Seen> for Stamp {
+    fn from(file: Seen) -> Stamp {
+        Stamp { file, bytes: None }
     }
 }
 

@@ -298,7 +298,7 @@ fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
 
         let mut next = recovered(&dir);
         assert!(!next.save());
-        assert!(matches!(next.asks.up(), Some((_, Ask::Changed))));
+        assert!(matches!(next.asks.up(), Some((_, Ask::Changed(_)))));
         assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), since);
         assert!(next.dirty());
         assert_eq!(kept(&dir).len(), 1, "kept until it is saved");
@@ -341,4 +341,41 @@ fn a_damaged_texts_copy_has_no_file_to_save_over() {
         (again.edit.text().as_str(), &again.path),
         ("cba\u{FFFD}", &None)
     );
+}
+
+#[test]
+fn save_as_of_a_recovered_text_on_its_own_name_asks_over_a_file_written_since() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let file = tmp.path().join("list.txt");
+    for (since, asks) in [
+        (Some("milk"), false),
+        (Some("milk, eggs"), true),
+        (None, false),
+    ] {
+        let dir = tmp.path().join("recovery");
+        std::fs::write(&file, "milk").expect("write");
+        let mut np = Notepad::new(Some(file.clone()));
+        np.rescue_dir = Some(dir.clone());
+        paste(&mut np, "bread, ");
+        np.rescue();
+        drop(np);
+        match since {
+            Some(text) => std::fs::write(&file, text).expect("write"),
+            None => std::fs::remove_file(&file).expect("remove"),
+        }
+
+        let mut next = recovered(&dir);
+        next.saveas_dialog();
+        next.saveas_driven(repriseapp::filedlg::Driven::Picked(file.clone()));
+        if asks {
+            assert!(matches!(next.asks.up(), Some((_, Ask::Overwrite(p))) if *p == file));
+            assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), since);
+            assert_eq!(kept(&dir).len(), 1);
+            next.answer_box(Some(0));
+        }
+        assert!(next.asks.is_empty());
+        let saved = std::fs::read_to_string(&file).expect("read");
+        assert_eq!(saved, "bread, milk");
+        assert!(!next.dirty() && kept(&dir).is_empty());
+    }
 }
