@@ -603,7 +603,8 @@ impl Paint {
     }
 
     /// The Fonts bar's events. A pick or a click that is done, a click that closes a list, Enter
-    /// and Escape give the keyboard back to the picture, where the text is typed.
+    /// and Escape give the keyboard back to the picture, where the text is typed. A click on
+    /// Size's number leaves it there.
     pub(crate) fn fonts_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
             self.fonts = None;
@@ -624,21 +625,27 @@ impl Paint {
         let Some(f) = &mut self.fonts else {
             return Reply::none();
         };
-        // A press on Size's number closes its list too, but what is typed next is for the number.
-        let closes = match ev {
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) if f.popup_open() => {
-                let hit = f.hit(x, y, &ctx.text, f.units().px(ctx.base_px()));
-                !hit.is_some_and(|h| {
-                    f.items[h.item].id == SIZE && matches!(h.part, Part::Combo(combo::Hit::Field))
-                })
+        // A press that closes a list is done with the bar, unless it is on Size's number: what is
+        // typed next is for that. The form only closes another field's list on the press, so
+        // there it takes the press once more.
+        let mut closes = false;
+        if let Event::Pointer(PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            ..
+        }) = ev
+            && f.popup_open()
+        {
+            let hit = f.hit(x, y, &ctx.text, f.units().px(ctx.base_px()));
+            match hit.filter(|h| f.items[h.item].id == SIZE).map(|h| h.part) {
+                Some(Part::Combo(combo::Hit::Field)) => {}
+                Some(Part::Edit(_)) => {
+                    repriseapp::keys::form_input(f, &ev, ctx);
+                }
+                _ => closes = true,
             }
-            _ => false,
-        };
+        }
         let was = f.focus();
         let out = repriseapp::keys::form_input(f, &ev, ctx);
         let pressed = matches!(ev, Event::Pointer(PointerInput::Press { .. }));
