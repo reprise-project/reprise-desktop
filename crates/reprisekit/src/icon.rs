@@ -61,18 +61,26 @@ pub fn closer_to_target(w: i32, best: Option<i32>) -> bool {
 }
 
 /// Largest side a client-supplied icon (xdg-toplevel-icon, _NET_WM_ICON)
-/// may have: a client picks the size, and the copy runs on the main loop.
+/// is kept at: a client picks the size, and the copy runs on the main loop.
 pub const MAX_CLIENT_ICON: usize = 512;
 
 /// Convert a raw `w`x`h` pixel buffer (row pitch `stride` bytes) in one of
-/// the four DRM_FORMAT_* 32 bpp layouts into premultiplied ARGB u32s.
+/// the four DRM_FORMAT_* 32 bpp layouts into premultiplied ARGB u32s. Past
+/// `MAX_CLIENT_ICON` a side it takes every n-th pixel of every n-th row, so a client that claims a
+/// huge icon costs no more than the largest one kept.
 /// X formats (no alpha channel) get alpha 0xFF; BGR variants swap R and B.
 /// A colour channel above its alpha clamps to the alpha, so the blits'
 /// source-over sums stay within 255.
-/// Returns `None` for an unsupported format, a buffer too short for the
-/// claimed dimensions, or a side past `MAX_CLIENT_ICON`.
-pub fn convert(pixels: &[u8], w: usize, h: usize, stride: usize, format: u32) -> Option<Vec<u32>> {
-    if w == 0 || h == 0 || w > MAX_CLIENT_ICON || h > MAX_CLIENT_ICON {
+/// Returns `None` for an unsupported format or a buffer too short for the
+/// claimed dimensions.
+pub fn convert(
+    pixels: &[u8],
+    w: usize,
+    h: usize,
+    stride: usize,
+    format: u32,
+) -> Option<IconSource> {
+    if w == 0 || h == 0 {
         return None;
     }
     let (bgr, has_alpha) = match format {
@@ -82,13 +90,15 @@ pub fn convert(pixels: &[u8], w: usize, h: usize, stride: usize, format: u32) ->
         DRM_FORMAT_XBGR8888 => (true, false),
         _ => return None,
     };
-    if stride < w * 4 || pixels.len() < stride.checked_mul(h)? {
+    if stride < w.checked_mul(4)? || pixels.len() < stride.checked_mul(h)? {
         return None;
     }
-    let mut out = Vec::with_capacity(w * h);
-    for y in 0..h {
+    let step = w.max(h).div_ceil(MAX_CLIENT_ICON);
+    let (across, down) = (w.div_ceil(step), h.div_ceil(step));
+    let mut out = Vec::with_capacity(across * down);
+    for y in (0..h).step_by(step) {
         let row = &pixels[y * stride..];
-        for x in 0..w {
+        for x in (0..w).step_by(step) {
             let o = x * 4;
             let (b0, b1, b2, b3) = (row[o], row[o + 1], row[o + 2], row[o + 3]);
             let a = if has_alpha { b3 } else { 0xFF };
@@ -97,7 +107,11 @@ pub fn convert(pixels: &[u8], w: usize, h: usize, stride: usize, format: u32) ->
             out.push((a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32);
         }
     }
-    Some(out)
+    Some(IconSource {
+        width: across as u32,
+        height: down as u32,
+        pixels: out,
+    })
 }
 
 /// Premultiply one straight-alpha ARGB8888 pixel, the `_NET_WM_ICON`
@@ -818,22 +832,19 @@ mod tests {
     }
 
     #[test]
-    fn convert_refuses_oversized_and_empty_icons() {
+    fn an_icon_over_the_largest_side_is_thinned_out_and_an_empty_one_refused() {
         let px = vec![0u8; 4 * 4 * 4];
         assert!(convert(&px, 4, 4, 16, DRM_FORMAT_ARGB8888).is_some());
         assert!(convert(&px, 0, 4, 16, DRM_FORMAT_ARGB8888).is_none());
-        // A sparse shm buffer can claim any size; the copy must not happen.
-        assert!(
-            convert(
-                &px,
-                MAX_CLIENT_ICON + 1,
-                1,
-                4 * (MAX_CLIENT_ICON + 1),
-                DRM_FORMAT_ARGB8888
-            )
-            .is_none()
-        );
-        assert!(convert(&px, 1, MAX_CLIENT_ICON + 1, 4, DRM_FORMAT_ARGB8888).is_none());
+        assert!(convert(&px, 1, 688, 4, DRM_FORMAT_ARGB8888).is_none());
+        let huge = usize::MAX / 2;
+        assert!(convert(&px, huge, 1, huge, DRM_FORMAT_ARGB8888).is_none());
+
+        let (w, h) = (688, 344);
+        let red = [0, 0, 0xff, 0xff].repeat(w * h);
+        let icon = convert(&red, w, h, 4 * w, DRM_FORMAT_ARGB8888).unwrap();
+        assert_eq!((icon.width, icon.height), (344, 172));
+        assert_eq!(icon.pixels, vec![0xffff_0000; 344 * 172]);
     }
     use crate::theme::Theme;
 
@@ -875,14 +886,18 @@ mod tests {
     #[test]
     fn convert_xrgb_forces_opaque() {
         let bytes = [0x10, 0x20, 0x30, 0xAA];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_XRGB8888).unwrap();
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_XRGB8888)
+            .unwrap()
+            .pixels;
         assert_eq!(px, vec![0xFF30_2010]);
     }
 
     #[test]
     fn convert_abgr_swaps_red_and_blue() {
         let bytes = [0x10, 0x20, 0x30, 0x40];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ABGR8888).unwrap();
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ABGR8888)
+            .unwrap()
+            .pixels;
         assert_eq!(px, vec![0x4010_2030]);
     }
 
@@ -890,7 +905,9 @@ mod tests {
     fn convert_clamps_colour_channels_to_alpha() {
         // Alpha 0x10 with 0xFF channels is not premultiplied: each clamps to 0x10.
         let bytes = [0xFF, 0x08, 0xFF, 0x10];
-        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ARGB8888).unwrap();
+        let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ARGB8888)
+            .unwrap()
+            .pixels;
         assert_eq!(px, vec![0x1010_0810]);
         // Composited over opaque white, no channel carries into the next.
         let mut c = Canvas::new(1, 1);
