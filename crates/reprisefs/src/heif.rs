@@ -62,10 +62,16 @@ pub(crate) fn item(
     let part = |kind: &[u8; 4]| {
         (boxes(meta.get(4..)?).find(|b| b.0 == *kind)).map(|(_, body)| Bytes(body))
     };
-    let about = (part(b"pitm").and_then(main_item))
-        .zip(part(b"iref"))
-        .and_then(|(main, iref)| described(iref, main));
-    let id = item_id(part(b"iinf")?, item, &about.unwrap_or_default())?;
+    let iinf = part(b"iinf")?;
+    let about = match part(b"iref") {
+        None => HashMap::new(),
+        Some(iref) => match (part(b"pitm").and_then(main_item)).and_then(|m| described(iref, m)) {
+            Some(about) => about,
+            // Which picture an item describes cannot be told: a wrong one's date would do harm.
+            None => return item_id(iinf, item, &HashMap::new()).map(|_| Err(())),
+        },
+    };
+    let id = item_id(iinf, item, &about)?;
     let idat = part(b"idat").map(|b| b.0);
     let found = part(b"iloc").and_then(|iloc| {
         let place = place(iloc, id)?;

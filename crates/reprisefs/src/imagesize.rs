@@ -10,14 +10,8 @@ use std::io::{Read, Seek, SeekFrom};
 
 /// How much of a file [`dimensions`] may need. Most formats state
 /// their size in the first 30 bytes; a JPEG's frame header follows APPn segments
-/// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`. [`read_head`] reads them.
+/// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`. [`head_of`] reads them.
 pub const HEAD_BYTES: usize = 256 << 10;
-
-/// The bytes of `path` where an image states its size, for [`dimensions`]. Only a regular file is
-/// opened.
-pub fn read_head(path: &std::path::Path) -> Option<Vec<u8>> {
-    head_of(&mut crate::ops::open_regular(path).ok()?).ok()
-}
 
 /// The width and height `head` (a file's first bytes) states, `None` for
 /// a format this does not read, a header cut short, or a zero side.
@@ -175,7 +169,7 @@ fn tiff(head: &[u8]) -> Option<(u32, u32)> {
 
 /// The first [`HEAD_BYTES`] of `file`, for [`dimensions`]. A TIFF's first IFD may follow its
 /// pixels: one not whole in those bytes gives the file's header pointed at that IFD, then the IFD.
-fn head_of(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
+pub(crate) fn head_of(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>> {
     let mut head = Vec::new();
     file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
     let Some((big, ifd)) = tiff_order(&head).and_then(|b| Some((b, u32_in(&head, 4, b)?))) else {

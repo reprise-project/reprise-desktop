@@ -1484,8 +1484,10 @@ mod tests {
         });
         let codestream = vec![0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
         for (bytes, how) in [(coded(&jpg), jpg), (coded(&png), png), (codestream, jxl)] {
-            let file = crate::exif::with_exif(&bytes, &how, &tiff).unwrap();
-            let taken = crate::media::picture(&file).and_then(|m| m.taken);
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let bytes = crate::exif::with_exif(&bytes, &how, &tiff).unwrap();
+            std::fs::write(&file, bytes).unwrap();
+            let taken = crate::media::picture(file.path()).and_then(|m| m.taken);
             assert!(taken.is_some() && taken == exif_taken(&tiff), "{how:?}");
         }
     }

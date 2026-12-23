@@ -117,7 +117,7 @@ fn read_in_turn<T: Send + 'static>(
 pub(crate) fn dates(paths: Vec<PathBuf>, stop: &Arc<AtomicBool>) -> Option<io::Result<Vec<Photo>>> {
     bydate::read_all(paths, stop, |path| {
         let at = path.to_path_buf();
-        read_in_turn(path, move || Ok(reprisefs::imagesize::read_head(&at)))
+        read_in_turn(path, move || Ok(bydate::taken(&at)))
     })
 }
 
