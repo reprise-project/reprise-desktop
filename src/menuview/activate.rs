@@ -198,8 +198,8 @@ impl State {
             Tc::TileVertical => crate::arrange::tile_vertical(wins.len(), usable),
             _ => return,
         };
-        let before: Vec<(WindowId, Before)> = (wins.iter())
-            .filter_map(|&w| Some((w, self.win(w).map(Before::of)?)))
+        let before: Vec<_> = (wins.iter())
+            .filter_map(|&w| Some((w, self.win(w).map(Before::of)?, self.kept_entry(w))))
             .collect();
         let groups = self.wm.snap.take_out(&wins);
         for &w in &wins {
@@ -210,7 +210,7 @@ impl State {
         }
         self.sync_tiled();
         let mut windows = Vec::new();
-        for ((w, before), r) in before.into_iter().zip(&rects) {
+        for ((w, before, kept), r) in before.into_iter().zip(&rects) {
             if let Some(x) = self.win_mut(w).filter(|x| x.maximized) {
                 // One size ask, the slot's: a client picking its own size would answer the
                 // unmaximize with its maximized one first. Undo writes `own_size` back.
@@ -228,7 +228,9 @@ impl State {
                 chrome,
             );
             self.place_for_arrange(w, *r, (cw, ch), None);
-            if let Some(put) = self.win(w).map(|x| (x.x, x.y)) {
+            if let Some(x) = self.win_mut(w) {
+                let put = (x.x, x.y);
+                x.arranged = Some((put, kept));
                 windows.push(Placed { id: w, put, before });
             }
         }
@@ -353,6 +355,7 @@ impl State {
                 x.restore_ways = b.restore_ways;
                 x.snapped = b.snapped;
                 x.zone = b.zone;
+                x.arranged = b.arranged;
             }
         }
         self.wm.snap.put_back(a.groups, &ws);
@@ -582,6 +585,7 @@ struct Before {
     restore_ways: [Option<crate::window::way::Way>; crate::window::way::RESTORES],
     snapped: Option<Rect>,
     zone: Option<crate::window::SnapZone>,
+    arranged: Option<((i32, i32), Option<crate::windowrules::Remembered>)>,
 }
 
 impl Before {
@@ -596,6 +600,7 @@ impl Before {
             restore_ways: x.restore_ways.clone(),
             snapped: x.snapped,
             zone: x.zone.clone(),
+            arranged: x.arranged.clone(),
         }
     }
 }
@@ -728,6 +733,114 @@ mod tests {
         assert_eq!(row(&mut h), None, "the undo is spent");
         h.state.set_maximized(b.id, false);
         assert_eq!(asked(&h, b), None, "restored, b picks its size");
+    }
+
+    #[test]
+    fn a_window_closed_where_a_cascade_or_tile_put_it_keeps_its_own_frame() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let a = h.map_toplevel(&mut c, "test.a", 300, 200);
+        let b = h.map_toplevel(&mut c, "test.b", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.move_to(a.id, 40, 50);
+        h.state.set_maximized(b.id, true);
+        h.roundtrip(&mut c);
+        let kept = |h: &Harness| [a, b].map(|t| h.state.kept_entry(t.id).expect("a frame"));
+        let own = kept(&h);
+        assert!(own[1].maximized && !own[0].maximized);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_ne!(at(&h, a), Some((40, 50)));
+        assert_eq!(kept(&h), own, "after Cascade");
+        command(&mut h, &mut c, TaskbarCommand::TileVertical);
+        assert_eq!(kept(&h), own, "after Tile on top of it");
+        command(&mut h, &mut c, TaskbarCommand::UndoArrange);
+        assert_eq!(kept(&h), own, "after Undo Tile");
+    }
+
+    fn kept(h: &Harness, t: Toplevel) -> crate::windowrules::Remembered {
+        h.state.kept_entry(t.id).expect("a frame")
+    }
+
+    /// A window of client size 300x200 at (40, 50), and what is kept for it, cascaded since.
+    fn cascaded() -> (
+        Harness,
+        TestClient,
+        Toplevel,
+        crate::windowrules::Remembered,
+    ) {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "test.a", 300, 200);
+        h.roundtrip(&mut c);
+        h.state.move_to(t.id, 40, 50);
+        let own = kept(&h, t);
+        h.pointer_to(500.0, 400.0);
+        command(&mut h, &mut c, TaskbarCommand::Cascade);
+        assert_ne!(asked(&h, t), Some((300, 200)));
+        assert_eq!(kept(&h, t), own);
+        (h, c, t, own)
+    }
+
+    #[test]
+    fn a_cascaded_window_maximized_since_is_kept_maximized() {
+        let (mut h, mut c, t, own) = cascaded();
+        h.state.set_maximized(t.id, true);
+        h.roundtrip(&mut c);
+        let want = crate::windowrules::Remembered {
+            maximized: true,
+            ..own.clone()
+        };
+        assert_eq!(kept(&h, t), want);
+        h.state.set_maximized(t.id, false);
+        h.roundtrip(&mut c);
+        assert_eq!(kept(&h, t), own, "restored");
+    }
+
+    #[test]
+    fn a_cascaded_window_moved_or_snapped_since_keeps_its_own_size() {
+        let (mut h, mut c, t, own) = cascaded();
+        h.state
+            .snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 512, 700));
+        h.roundtrip(&mut c);
+        assert!(h.state.win(t.id).is_some_and(|w| w.snapped.is_some()));
+        assert_eq!(kept(&h, t), own, "snapped");
+        let caption = |h: &Harness| {
+            let r = h.state.win(t.id).expect("window").frame_rect();
+            (f64::from(r.x + r.width / 2), f64::from(r.y + 10))
+        };
+        for at in [(500.0, 400.0), (560.0, 430.0)] {
+            let from = caption(&h);
+            h.pointer_to(from.0, from.1);
+            h.state.begin_move(t.id, true);
+            h.pointer_to(at.0, at.1);
+            h.state.end_interaction();
+            h.roundtrip(&mut c);
+            let w = h.state.win(t.id).expect("window");
+            let want = crate::windowrules::Remembered {
+                x: w.x,
+                y: w.y,
+                ..own.clone()
+            };
+            assert!(w.snapped.is_none() && (w.x, w.y) != (own.x, own.y));
+            assert_eq!(kept(&h, t), want, "dropped at {at:?}");
+        }
+    }
+
+    #[test]
+    fn a_cascaded_window_sized_by_hand_keeps_the_size_the_hand_gave_it() {
+        let (mut h, mut c, t, _) = cascaded();
+        let r = h.state.win(t.id).expect("window").frame_rect();
+        h.pointer_to(f64::from(r.right() - 1), 200.0);
+        h.state
+            .begin_resize(t.id, reprisekit::classic::frame::Edges::RIGHT);
+        h.pointer_to(f64::from(r.right() - 101), 200.0);
+        h.state.end_interaction();
+        h.roundtrip(&mut c);
+        let (client, entry) = (asked(&h, t).expect("a size"), kept(&h, t));
+        assert_eq!((entry.width, entry.height), client);
     }
 
     #[test]

@@ -543,7 +543,8 @@ impl State {
     }
 
     /// The size ended: the group's zones take the splits its followed or open sides moved; any
-    /// other moved side takes the window out of its group, with no size from before the snap.
+    /// other moved side takes the window out of its group, with no size from before the snap or
+    /// from before a Cascade or Tile.
     pub(crate) fn end_group_resize(&mut self) {
         let (followers, end) = self.wm.snap.end_resize();
         for &w in &followers {
@@ -558,6 +559,7 @@ impl State {
                 self.wm.snap.leave_group(end.window);
                 if let Some(win) = self.win_mut(end.window) {
                     win.snapped = None;
+                    win.arranged = None;
                 }
             }
         }
