@@ -555,6 +555,36 @@ fn an_open_recycle_bin_lists_a_drives_trash_once_udisks_reports_it_mounted() {
     assert!(!listed(&ex), "its file goes once the stick unmounts");
 }
 
+#[test]
+fn properties_greys_for_several_items_of_the_bin() {
+    use reprisekit::controls::menu::MenuItem;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let gone = ["a.txt", "b.txt"].map(|n| home.path().join(n));
+    for path in &gone {
+        std::fs::write(path, "x").expect("write");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(home.path().into()), &mut ctx);
+    ex.delete_now(&gone, &[], &mut ctx);
+    ex.finish_puts(&mut ctx);
+    ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
+    assert_eq!(ex.items.len(), 2);
+    for (picked, live) in [(vec![0], true), (vec![0, 1], false)] {
+        ex.sv.selection.set = picked.into_iter().collect();
+        let menu =
+            crate::menus::item_menu(&ex.menu_state(), crate::menus::ItemKind::File, &[], &[]);
+        let row = (0..menu.items().len())
+            .find(|&i| menu.command(&[i]) == Command::Properties)
+            .expect("a Properties row");
+        let greyed = matches!(menu.items()[row], MenuItem::Entry { enabled: false, .. });
+        assert_eq!(!greyed, live);
+        ex.run(Command::Properties, &mut ctx);
+        assert_eq!(ex.props.take().is_some(), live, "Alt+Enter does as the row");
+    }
+}
+
 /// A folder in the Recycle Bin shows the bytes it holds in the Size column, the Details pane and
 /// the preview, an empty one 0 bytes, and the status bar counts them, for the folder selected and
 /// in the bin's total.

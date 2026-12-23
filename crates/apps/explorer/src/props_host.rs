@@ -811,13 +811,19 @@ impl Explorer {
         props
     }
 
-    fn open_set_properties(&mut self, ctx: &mut Ctx) -> Reply {
-        self.app_index.ready();
+    /// Whether several items are picked where [`Explorer::open_set_properties`] has no sheet.
+    pub(crate) fn no_set_sheet(&self) -> bool {
         use crate::place::Place;
-        if matches!(
+        let bare = matches!(
             self.place,
             Place::Computer | Place::RecycleBin | Place::Network(_)
-        ) {
+        );
+        bare && self.picked().nth(1).is_some()
+    }
+
+    fn open_set_properties(&mut self, ctx: &mut Ctx) -> Reply {
+        self.app_index.ready();
+        if self.no_set_sheet() {
             return Reply::none();
         }
         let sel = &self.sv.selection;

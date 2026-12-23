@@ -2068,8 +2068,12 @@ impl Explorer {
     }
 
     /// Whether [`Explorer::properties`] has no sheet for the selection: Desktop rows, several or
-    /// one whose place has none, and rows with nothing on disk but an unmounted drive's.
+    /// one whose place has none, several items of a place with no combined sheet
+    /// ([`Explorer::no_set_sheet`]), and rows with nothing on disk but an unmounted drive's.
     fn sheetless(&self) -> bool {
+        if self.no_set_sheet() {
+            return true;
+        }
         let row = self.sv.selection.single().and_then(|i| self.shell_row(i));
         !self.sv.selection.is_empty()
             && !self.picked().any(|(_, it)| place::on_disk(it))
