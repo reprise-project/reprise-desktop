@@ -1,6 +1,6 @@
 # Features
 
-See [programs.md](programs.md) for bundled apps and [interfaces.md](interfaces.md) for Classic, Blue and Glass. Every default shortcut below can be rebound except the Super tap, `Super+Shift+Esc` and VT switches.
+Start > Help and Support opens this page. See [programs.md](programs.md) for bundled apps, [interfaces.md](interfaces.md) for Classic, Blue and Glass, [install.md](install.md) for optional programs and [configuration.md](configuration.md) for the settings file. Every default shortcut below can be rebound except the Super tap, `Super+Shift+Esc` and VT switches.
 
 ## Taskbar
 
@@ -109,6 +109,10 @@ Configure multiple monitors (mode, fractional scale from 1 to 4 in 0.25 steps, r
 Reprise saves layouts per connected monitor set and restores them on dock or undock. Press `Super+P` to switch between Extend, Duplicate, Only 1 and Only 2. Windows on a screen that goes move to another one, inside its work area, and come back when the screen does; a maximized window stays maximized and fills whichever screen it is on. Night light follows sunset/sunrise or a schedule and can be paused from the tray displays icon (which also adjusts brightness per display). It warms the monitors only: a Remote Desktop client gets the desktop's own colours. Convertibles with `iio-sensor-proxy` support `[display] auto_rotate`. Explicit sync is enabled for drivers that need it.
 
 ## Input
+
+A text field can bring up an on-screen keyboard once the program `squeekboard` is installed and set up as [install.md](install.md) says.
+
+A language that Settings > Region and Language does not list has to be added to the system first, in a terminal. On Ubuntu, run `sudo locale-gen hu_HU.UTF-8` with the language's own name. On Arch, remove the `#` before its line in `/etc/locale.gen`, then run `sudo locale-gen`.
 
 Switch keyboard layouts with `Left Alt+Shift` or the tray icon, optionally per window (`[keyboard] layout_per_window`). The new layout's name shows on screen (`[osd] layout`). Shortcuts use the first Latin layout when a non-Latin layout is active. Hold `Super` for one second to view the active shortcut sheet (`[shortcut_overlay]`).
 
