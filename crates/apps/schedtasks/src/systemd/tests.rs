@@ -648,6 +648,7 @@ fn own(dir: &Path) -> units::Folders {
     units::Folders {
         own: dir.into(),
         search: vec![run.join("user.control"), run.join("user")],
+        runs: Some(dir.join("runs")),
     }
 }
 
@@ -671,9 +672,17 @@ fn new_task_writes_reloads_and_enables_its_timer() {
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
         let taken = ["reprise-task-back-up.timer".to_string()];
+        let runs = own(&dir).runs.unwrap();
+        let service = "reprise-task-back-up-2.service";
+        crate::runs::keep(&runs, service, &Run::default()).unwrap();
         let timer = create(&conn, Some(&own(&dir)), &new_task(), &taken)
             .await
             .unwrap();
+        assert_eq!(
+            left(&runs),
+            [""; 0],
+            "a task gone by hand left its last run"
+        );
         assert_eq!(timer, "reprise-task-back-up-2.timer");
         assert!(dir.join("reprise-task-back-up-2.service").is_file());
         assert_eq!(
@@ -847,7 +856,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
     zbus::block_on(async move {
         let (_fake, conn, calls) =
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
-        let refused = delete(&conn, Some(&dir), "backup.timer").await;
+        let refused = delete(&conn, Some(&folders), "backup.timer").await;
         assert_eq!(
             refused.map_err(|e| told(&e)),
             Err("Scheduled Tasks did not make this task".into())
@@ -857,7 +866,11 @@ fn delete_removes_only_a_pair_new_task_wrote() {
             "nothing touched"
         );
         let service = timer.replace(".timer", ".service");
-        delete(&conn, Some(&dir), &timer).await.unwrap();
+        let runs = folders.runs.clone().unwrap();
+        crate::runs::keep(&runs, &service, &Run::default()).unwrap();
+        delete(&conn, Some(&folders), &timer).await.unwrap();
+        assert_eq!(left(&runs), [""; 0]);
+        std::fs::remove_dir(&runs).unwrap();
         assert_eq!(
             *lock(&calls),
             [
@@ -881,7 +894,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
         );
         units::write(&folders, &new_task(), &[], None).unwrap();
         std::fs::remove_file(dir.join(&service)).unwrap();
-        delete(&conn, Some(&dir), &timer).await.unwrap();
+        delete(&conn, Some(&folders), &timer).await.unwrap();
         assert!(
             !dir.join(&timer).exists(),
             "a half-done Delete is done again"

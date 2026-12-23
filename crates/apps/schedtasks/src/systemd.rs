@@ -195,7 +195,7 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                         }
                     })
                 }
-                Cmd::Delete(timer) => reprisebus::wait(delete(&conn, dir, timer)),
+                Cmd::Delete(timer) => reprisebus::wait(delete(&conn, folders.as_ref(), timer)),
                 cmd => reprisebus::wait(act(&conn, cmd)),
             };
             if let Err(e) = done {
@@ -214,7 +214,8 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                 let found = move |timer, run| {
                     post.post(Update::LastRun(timer, run));
                 };
-                crate::runs::recall(&tasks, &mut asked_runs, dir, crate::runs::journal, found);
+                let (folders, read) = (folders.as_ref(), crate::runs::journal);
+                crate::runs::recall(&tasks, &mut asked_runs, folders, read, found);
             }
             Err(e) => {
                 log::info!("systemd user timers: {e}");
@@ -513,6 +514,9 @@ async fn create(
         .map_err(|e| failed(&e.to_string()))?;
     let units = [timer.as_str()];
     let service = timer.replace(".timer", ".service");
+    if let Some(runs) = &folders.runs {
+        crate::runs::forget(runs, &service);
+    }
     let started = async {
         call(conn, "EnableUnitFiles", &(&units[..], false, false)).await?;
         call(conn, "Reload", &()).await?;
@@ -707,12 +711,17 @@ async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
     Ok(model::is_on(&timer_state(&unit(conn, timer).await?)))
 }
 
-/// Disables and stops timer `timer` and stops its service, removes their files from `dir` and
-/// reloads, when the pair is ours ([`units::ours`]) by the manager's current `FragmentPath`;
-/// anything else is refused untouched. The service goes first, so a Delete that stops between
-/// the two can be done again.
-async fn delete(conn: &Connection, dir: Option<&Path>, timer: &str) -> zbus::Result<()> {
-    let dir = dir.ok_or_else(no_folder)?;
+/// Disables and stops timer `timer` and stops its service, removes their files and reloads,
+/// when the pair is ours ([`units::ours`]) by the manager's current `FragmentPath`; anything else
+/// is refused untouched. The service goes first, so a Delete that stops between the two can be done
+/// again.
+async fn delete(
+    conn: &Connection,
+    folders: Option<&units::Folders>,
+    timer: &str,
+) -> zbus::Result<()> {
+    let folders = folders.ok_or_else(no_folder)?;
+    let dir = &folders.own;
     check_ours(conn, dir, timer).await?;
     let service = format!("{}.service", timer.strip_suffix(".timer").unwrap_or(timer));
     call(conn, "DisableUnitFiles", &(&[timer][..], false)).await?;
@@ -721,6 +730,9 @@ async fn delete(conn: &Connection, dir: Option<&Path>, timer: &str) -> zbus::Res
     forget_runs(conn, &service, false).await;
     forget_missed(conn, timer).await;
     units::remove(dir, timer).map_err(|e| failed(&e.to_string()))?;
+    if let Some(runs) = &folders.runs {
+        crate::runs::forget(runs, &service);
+    }
     call(conn, "Reload", &()).await?;
     // A failed service stays loaded, with no file, until its failure is reset.
     let _ = call(conn, "ResetFailedUnit", &(&service,)).await;

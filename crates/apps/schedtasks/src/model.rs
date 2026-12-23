@@ -9,7 +9,7 @@ pub const NEVER: u64 = u64::MAX;
 
 /// One run of a task's service: when it started, in wall-clock µs, and how it ended, as in
 /// [`Task`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     pub at: u64,
     pub result: String,
