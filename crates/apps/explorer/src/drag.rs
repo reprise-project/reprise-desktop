@@ -125,6 +125,7 @@ pub fn bin_accept(offered: Offered) -> Option<Accept> {
         kind: DropKind::Uris,
         actions: move_,
         preferred: Some(DragAction::Move),
+        in_place: false,
     })
 }
 
@@ -139,11 +140,11 @@ pub fn launcher_accept(offered: Offered) -> Option<Accept> {
         kind: DropKind::Uris,
         actions: copy,
         preferred: Some(DragAction::Copy),
+        in_place: false,
     })
 }
 
-/// `on_device`: every file sits on the target folder's file system ([`Facts`]).
-pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, on_device: bool) -> Accept {
+pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, facts: Facts) -> Accept {
     let copy = Actions {
         copy: true,
         move_: false,
@@ -155,7 +156,7 @@ pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, on_device: bool) 
         Some(_) => Actions::ALL,
         None => Actions { ask: true, ..copy },
     };
-    let moves = actions.move_ && on_device;
+    let moves = actions.move_ && facts.on_device;
     Accept {
         kind: DropKind::Web,
         actions,
@@ -164,6 +165,7 @@ pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, on_device: bool) 
         } else {
             DragAction::Copy
         }),
+        in_place: facts.in_place,
     }
 }
 
@@ -185,6 +187,7 @@ pub fn named_in_place(paths: &[PathBuf], dir: &Path) -> bool {
 /// they are read on a listing thread; unknown (a mount not answering) is `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
+    /// Every file sits on the folder's file system.
     pub on_device: bool,
     pub in_place: bool,
     /// No such path on disk. Only a closed tab's folder is asked ([`Explorer::stale_tab`]): a
@@ -1103,10 +1106,10 @@ impl Explorer {
         if self.zip_into(&dir).is_some() {
             // A zip takes copies of files only.
             return (offered.files && !paths.is_some_and(<[_]>::is_empty))
-                .then(|| accept_for(offered, Some(&[]), false));
+                .then(|| accept_for(offered, Some(&[]), Facts::default()));
         }
-        let on_device = self.facts(files, &dir, ctx).unwrap_or_default().on_device;
-        Some(accept_for(offered, paths, on_device))
+        let facts = self.facts(files, &dir, ctx).unwrap_or_default();
+        Some(accept_for(offered, paths, facts))
     }
 
     /// The data of `drop`: it goes where it landed ([`Explorer::drag_landed`]), and a drop that

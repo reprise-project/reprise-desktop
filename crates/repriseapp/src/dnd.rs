@@ -245,9 +245,23 @@ pub struct Accept {
     pub kind: DropKind,
     pub actions: Actions,
     pub preferred: Option<DragAction>,
+    /// The files lie in the target's folder already, so a move leaves them as they are.
+    pub in_place: bool,
 }
 
 impl Accept {
+    /// This answer to a drag offering `mimes`: a browser's
+    /// ([`reprisefs::dropdata::from_browser`]) prefers a copy, but not of files `in_place`.
+    pub(crate) fn answering(self, mimes: &[String]) -> Accept {
+        let browser = reprisefs::dropdata::from_browser(mimes);
+        let copies = self.actions.copy && !self.in_place && browser;
+        let preferred = match self.preferred {
+            Some(DragAction::Move) if copies => Some(DragAction::Copy),
+            preferred => preferred,
+        };
+        Accept { preferred, ..self }
+    }
+
     /// `set_actions`'s two arguments; a preferred action outside `actions`
     /// is dropped (sending it is a protocol error).
     pub fn wl_actions(&self) -> (DndAction, DndAction) {
@@ -495,6 +509,7 @@ mod tests {
                 ask: true,
             },
             preferred: Some(DragAction::Copy),
+            in_place: false,
         };
         assert_eq!(
             a.wl_actions(),
@@ -510,6 +525,32 @@ mod tests {
             ..a
         };
         assert_eq!(none.wl_actions().1, DndAction::empty());
+    }
+
+    #[test]
+    fn a_move_of_a_browsers_files_is_a_copy_unless_a_key_picks_it() {
+        let moves = Accept {
+            kind: DropKind::Web,
+            actions: Actions::ALL,
+            preferred: Some(DragAction::Move),
+            in_place: false,
+        };
+        let download = mimes(&["application/x-moz-file", URI_LIST, FILE_TRANSFER]);
+        let (takes, prefers) = moves.answering(&download).wl_actions();
+        assert_eq!(prefers, DndAction::Copy);
+        assert!(takes.contains(DndAction::Move), "Shift still moves");
+        let files = mimes(&[FILE_TRANSFER, URI_LIST, GNOME_FILES, TEXT_UTF8, HOST_FILES]);
+        assert_eq!(moves.answering(&files), moves);
+        let qt = mimes(&[MOZ_URL, URI_LIST]);
+        assert_eq!(moves.answering(&qt), moves, "a Qt file manager on X11");
+        let there = Accept {
+            in_place: true,
+            ..moves
+        };
+        assert_eq!(there.answering(&download), there, "a move leaves them");
+        let mut bin = moves;
+        bin.actions.copy = false;
+        assert_eq!(bin.answering(&download), bin, "the Recycle Bin only moves");
     }
 
     #[test]

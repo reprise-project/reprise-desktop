@@ -108,6 +108,15 @@ pub fn sandboxed<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == SANDBOXED)
 }
 
+/// Whether a web browser, or a program built on one, made a drag offering `offered`, by the types
+/// it offers beside the files. It still lists a download dragged out of it, so a target copies
+/// the files unless the person asks for a move. [`MOZ_URL`] says nothing: Qt offers it too.
+pub fn from_browser<S: AsRef<str>>(offered: &[S]) -> bool {
+    let own = ["application/x-moz-", "chromium/"];
+    let browsers = |m: &S| own.iter().any(|o| m.as_ref().starts_with(o));
+    offered.iter().any(browsers)
+}
+
 /// Whether a drag offering `offered` writes its files after it starts ([`STAGED`]).
 pub fn staged<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == STAGED)
