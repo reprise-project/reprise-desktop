@@ -1219,6 +1219,48 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     let tail: Vec<std::ffi::OsString> = vec![photo.clone().into(), "--sort=modified:desc".into()];
     assert!(spawn[0].ends_with(&tail), "{spawn:?}");
 
+    let deep = dir.path().join("week 1/b.png");
+    std::fs::create_dir(dir.path().join("week 1")).expect("mkdir");
+    std::fs::write(&deep, b"\x89PNG\r\n\x1a\n").expect("write");
+    std::fs::write(dir.path().join("c.txt"), "").expect("write");
+    ex.search_run = |q, _| {
+        let found = ["a.png", "week 1/b.png", "c.txt"];
+        Some(found.map(|n| q.root.join(n)).to_vec())
+    };
+    ex.search_focus();
+    let typed = |sym: u32, text: Option<&str>| {
+        Event::Key(repriseapp::KeyInput {
+            sym,
+            utf8: text.map(String::from),
+            mods: repriseapp::Mods::default(),
+            edit: reprisekit::textedit::key_for(sym, false, false, text),
+        })
+    };
+    ex.event(MAIN, typed(u32::from('p'), Some("p")), &mut ctx);
+    ex.event(MAIN, typed(keysym::RETURN, None), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
+    let at = (ex.items.iter().position(|it| it.path == deep)).expect("found");
+    ex.sv.selection.set_only(Some(at));
+    let spawn = ex.open_selected_as(ScriptOpen::Terminal, &mut ctx).spawn;
+    let (named, found) = spawn[0].split_at(spawn[0].len() - 3);
+    assert!(
+        named.ends_with(&[deep.clone().into_os_string()]),
+        "{spawn:?}"
+    );
+    let mut pictures: Vec<_> = found[1..].to_vec();
+    pictures.sort();
+    assert_eq!(found[0], "--found");
+    assert_eq!(pictures, [photo.clone().into_os_string(), deep.into()]);
+    ex.end_search(&mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.search.shown().is_none() && ex.items.iter().any(|it| it.path == photo)
+    });
+    let at = (ex.items.iter().position(|it| it.path == photo)).expect("listed");
+    let open = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.sv.selection.set_only(Some(at));
+        ex.open_selected_as(ScriptOpen::Terminal, ctx).spawn
+    };
+
     let own = "[Desktop Entry]\nType=Application\nName=Image Viewer\n\
                Exec=other-viewer %f\nMimeType=image/png;\n";
     let own = reprisefs::apps::parse_desktop(own, &"reprise-imageviewer.desktop".parse().unwrap())

@@ -395,7 +395,9 @@ fn space_pauses_a_slideshow_and_plays_it_again() {
 #[test]
 fn the_slideshow_has_five_paces() {
     let mut ctx = test_ctx();
-    let (_dir, mut v) = slideshow_of(2, &mut ctx);
+    let (dir, mut v) = slideshow_of(2, &mut ctx);
+    let state = dir.path().join("state/imageviewer.toml");
+    v.slides.restore(state.clone());
     let now = v.clock.unwrap();
     assert_eq!(v.slide_due, Some(now + Duration::from_secs(3)), "Medium");
     for (r, secs) in [
@@ -418,6 +420,12 @@ fn the_slideshow_has_five_paces() {
         Some(v.clock.unwrap() + Duration::from_millis(1500)),
         "the next show keeps the pace"
     );
+    v.command(menu::title::SLIDESHOW, slides::row::SHUFFLE, &ctx);
+    v.command(menu::title::SLIDESHOW, slides::row::LOOP, &ctx);
+    let mut next = slides::Slides::default();
+    next.restore(state);
+    assert_eq!(next.kept, v.slides.kept, "and so does the next run");
+    assert!(next.kept.shuffle && !next.kept.looping);
 }
 
 #[test]
@@ -579,11 +587,11 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
             "Shuffle",
             "Loop",
             "Titles",
-            "Slowest",
-            "Slower",
-            "Slow",
-            "Medium",
-            "Fast",
+            "Slowest (30 seconds)",
+            "Slower (10 seconds)",
+            "Slow (6 seconds)",
+            "Medium (3 seconds)",
+            "Fast (1.5 seconds)",
             "Exit Slide Show",
         ];
         names
@@ -1498,14 +1506,6 @@ fn page_setup_and_print_sit_above_exit_in_the_file_menu() {
     assert_eq!(label(menu::row::EXIT), "Exit");
 }
 
-/// Points `$XDG_CACHE_HOME`, where copies out of compressed folders go, at a scratch folder once
-/// per process.
-fn scratch_cache() {
-    static SCRATCH: std::sync::Once = std::sync::Once::new();
-    SCRATCH.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("imageviewer-cache-{}", std::process::id()));
-        // SAFETY: std serialises its own env access; no other test reads this variable.
-        unsafe { std::env::set_var("XDG_CACHE_HOME", dir) };
 #[test]
 fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     use menu::{row, title};
@@ -1542,6 +1542,14 @@ fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     }
 }
 
+/// Points `$XDG_CACHE_HOME`, where copies out of compressed folders go, at a scratch folder once
+/// per process.
+fn scratch_cache() {
+    static SCRATCH: std::sync::Once = std::sync::Once::new();
+    SCRATCH.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("imageviewer-cache-{}", std::process::id()));
+        // SAFETY: std serialises its own env access; no other test reads this variable.
+        unsafe { std::env::set_var("XDG_CACHE_HOME", dir) };
     });
 }
 
@@ -3606,10 +3614,10 @@ mod saving {
 fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture_opens() {
     let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2), ("c.bmp", 2, 2)]);
     let at = |name: &str| dir.path().join(name);
-    let (path, order, _) = launch(vec![at("b.bmp").into(), "--sort=name:desc".into()]);
-    assert_eq!(path, Some(at("b.bmp")));
-    let mut v = Viewer::new(path);
-    v.order = order;
+    let asked = launch(vec![at("b.bmp").into(), "--sort=name:desc".into()]);
+    assert_eq!(asked.path, Some(at("b.bmp")));
+    let mut v = Viewer::new(asked.path);
+    v.order = asked.order;
     v.load_current();
     v.list_folder();
     assert_eq!(v.folder.pictures, [at("c.bmp"), at("b.bmp"), at("a.bmp")]);
@@ -3627,7 +3635,54 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
         v.folder.pictures,
         ["a.bmp", "b.bmp", "c.bmp", "d.bmp"].map(at)
     );
-    assert_eq!(launch(vec![at("b.bmp").into()]).1, folder::BY_NAME);
+    assert_eq!(launch(vec![at("b.bmp").into()]).order, folder::BY_NAME);
+}
+
+#[test]
+fn a_picture_opened_from_a_search_steps_through_what_was_found_until_another_opens() {
+    let near = folder(&[("a.bmp", 2, 2), ("b.bmp", 40, 40)]);
+    let far = folder(&[("c.bmp", 2, 2), ("d.bmp", 2, 2)]);
+    let (b, c, d) = (
+        near.path().join("b.bmp"),
+        far.path().join("c.bmp"),
+        far.path().join("d.bmp"),
+    );
+    let found = [&d, &b, &c].map(|p| p.clone().into_os_string());
+    let args = [vec![b.clone().into(), "--found".into()], found.to_vec()].concat();
+    let asked = launch(args);
+    assert_eq!(asked.path, Some(b.clone()));
+    let mut ctx = test_ctx();
+    let mut v = Viewer::new(asked.path);
+    v.step_through(asked.found);
+    v.load_current();
+    v.list_folder();
+    v.sync_menus();
+    assert_eq!(v.folder.position(), "2 of 3");
+    v.command(menu::title::IMAGE, menu::row::CROP, &ctx);
+    v.crop.as_mut().unwrap().frame.keep(Aspect::SixteenNine);
+    press(&mut v, keysym::RETURN, &mut ctx);
+    v.saveas_picked(near.path().join("cut.bmp"));
+    let wait = Instant::now() + Duration::from_secs(20);
+    while v.save_woke().is_none() {
+        assert!(Instant::now() < wait, "the save ended");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(v.folder.position(), "2 of 3", "a crop is none of them");
+    v.sync_menus();
+    v.command(menu::title::IMAGE, menu::row::CROP, &ctx);
+    v.crop.as_mut().unwrap().frame.keep(Aspect::SixteenNine);
+    press(&mut v, keysym::RETURN, &mut ctx);
+    v.saveas_picked(b.clone());
+    saving::answer(&mut v, &mut ctx, true);
+    land(&mut v, &mut ctx);
+    assert!(v.picture.as_ref().is_some_and(|p| p.size() == (40, 23)));
+    assert_eq!(v.folder.position(), "2 of 3", "nor one over the picture");
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(v.folder.current(), Some(c.as_path()));
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    assert_eq!(v.folder.current(), Some(d.as_path()), "round to the first");
+    v.show(d);
+    assert_eq!(v.folder.position(), "2 of 2", "its folder's");
 }
 
 #[test]
@@ -3656,8 +3711,9 @@ fn a_folder_listed_again_keeps_its_order_until_every_picture_is_read() {
 fn a_slideshow_launch_goes_full_screen_once_the_window_is_on_an_output() {
     let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2)]);
     let at = dir.path().join("a.bmp");
-    let (path, _, slideshow) = launch(vec!["--slideshow".into(), at.clone().into()]);
-    assert_eq!((path.as_deref(), slideshow), (Some(at.as_path()), true));
+    let asked = launch(vec!["--slideshow".into(), at.clone().into()]);
+    let slideshow = asked.slideshow;
+    assert_eq!((asked.path.as_ref(), slideshow), (Some(&at), true));
     let mut v = opened(at);
     v.slideshow_at_start = slideshow;
     let mut ctx = test_ctx();
@@ -4685,6 +4741,7 @@ mod cropping {
             v.event(MAIN, up(*x, *y), &mut ctx);
             assert_eq!(picked(&mut v, &ctx), [name.as_str()]);
         }
+        v.event(MAIN, alt('5'), &mut ctx);
         drag(&mut v, (0, 5), (18, 35), &mut ctx);
         let r = frame(&v).unwrap();
         assert_eq!((r.width, r.height), (25, 31), "drawn standing");
@@ -4789,4 +4846,3 @@ mod cropping {
         reprisekit::pins::check_file(&file, &got);
     }
 }
-        v.event(MAIN, alt('5'), &mut ctx);

@@ -53,11 +53,11 @@ slides-loop = &Loop
 # A check row: each picture's Title, as typed in its Properties, shows over it.
 slides-titles = &Titles
 # How long each picture shows: 30, 10, 6, 3 or 1.5 seconds.
-slides-slowest = Sl&owest
-slides-slower = Slo&wer
-slides-slow = &Slow
-slides-medium = &Medium
-slides-fast = &Fast
+slides-slowest = Sl&owest (30 seconds)
+slides-slower = Slo&wer (10 seconds)
+slides-slow = &Slow (6 seconds)
+slides-medium = &Medium (3 seconds)
+slides-fast = &Fast (1.5 seconds)
 slides-exit = E&xit Slide Show
 
 ## The command bar

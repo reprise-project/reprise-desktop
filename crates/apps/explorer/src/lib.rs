@@ -4193,16 +4193,57 @@ impl Explorer {
     /// The Image Viewer, which walks the opened picture's folder in this window's sort.
     const SORTED_VIEWER: &str = "reprise-imageviewer";
 
-    /// `open` with this window's sort ([`Field::sort_arg`]) when it starts the Image Viewer's own
-    /// entry and program, and the window shows that sort (a grouped view keeps its own order).
-    fn hand_sort(&self, open: &mut reprisefs::props::Opening) {
+    /// The most bytes of found pictures' paths handed over each side of the one opened: a command
+    /// line holds 2 MB.
+    const FOUND_BYTES: usize = 256 << 10;
+
+    /// `open`, which opens the file at `path`, with what the Image Viewer steps through when it
+    /// starts that program from its own entry: the pictures a search shown here found, else the
+    /// folder in this window's sort ([`Field::sort_arg`]) when the window shows that (a grouped
+    /// view keeps its own order).
+    fn hand_order(&self, path: &Path, open: &mut reprisefs::props::Opening) {
         let entry = (open.app.as_ref()).is_some_and(|a| a.stem() == Self::SORTED_VIEWER);
         let program = (open.argv.first().map(Path::new))
             .and_then(Path::file_name)
             .is_some_and(|n| n == Self::SORTED_VIEWER);
-        if let Some(sort) = self.sort_arg().filter(|_| entry && program) {
+        if !entry || !program {
+            return;
+        }
+        let found = self.found_around(path);
+        if !found.is_empty() {
+            open.argv.push("--found".into());
+            open.argv.extend(found);
+        } else if let Some(sort) = self.sort_arg() {
             open.argv.push(sort.into());
         }
+    }
+
+    /// The pictures of the search shown, in the list's order, as many round the one at `path` as
+    /// [`Explorer::FOUND_BYTES`] holds; empty without a search or that picture.
+    fn found_around(&self, path: &Path) -> Vec<std::ffi::OsString> {
+        if self.search.shown().is_none() {
+            return Vec::new();
+        }
+        let pictures: Vec<&Path> = (self.items.iter())
+            .filter(|it| !it.is_dir && repriseapp::decode::is_viewable(&it.path))
+            .map(|it| it.path.as_path())
+            .collect();
+        let Some(at) = pictures.iter().position(|p| *p == path) else {
+            return Vec::new();
+        };
+        let fits = || {
+            let mut room = Self::FOUND_BYTES;
+            move |p: &&&Path| {
+                let left = room.checked_sub(p.as_os_str().len() + 1);
+                room = left.unwrap_or(0);
+                left.is_some()
+            }
+        };
+        let before = pictures[..at].iter().rev().take_while(fits()).count();
+        let after = pictures[at..].iter().take_while(fits()).count();
+        (pictures[at - before..at + after].iter())
+            .map(|p| p.as_os_str().to_owned())
+            .collect()
     }
 
     /// The Image Viewer's argument for this window's sort ([`Field::sort_arg`]), when the window
@@ -4220,7 +4261,7 @@ impl Explorer {
         mut open: reprisefs::props::Opening,
         answered: Option<(PathBuf, Confirm)>,
     ) -> Reply {
-        self.hand_sort(&mut open);
+        self.hand_order(path, &mut open);
         let name = (open.app.as_ref())
             .filter(|_| open.dir.is_some())
             .and_then(|id| self.app_index.iter().find(|e| e.id == *id))

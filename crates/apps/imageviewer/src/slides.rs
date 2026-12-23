@@ -1,5 +1,5 @@
-//! The slideshow: its pace, Shuffle and Loop, kept for the program's run, its Titles, kept between
-//! runs, how it steps along the folder, and the menu a right-click opens while it runs.
+//! The slideshow: its pace, Shuffle, Loop and Titles, kept between runs, how it steps along the
+//! folder, and the menu a right-click opens while it runs.
 
 use super::*;
 use crate::menu::title;
@@ -8,7 +8,8 @@ use reprisekit::controls::imageview;
 use serde::{Deserialize, Serialize};
 
 /// How long each picture shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Pace {
     Slowest,
     Slower,
@@ -51,41 +52,34 @@ pub(crate) mod row {
 pub(crate) struct Kept {
     /// The slideshow shows each picture's Title over it.
     pub(crate) slide_titles: bool,
+    pub(crate) pace: Pace,
+    pub(crate) shuffle: bool,
+    /// Past the last picture the show starts over; without it the show pauses there.
+    #[serde(rename = "loop")]
+    pub(crate) looping: bool,
 }
 
 impl Default for Kept {
     fn default() -> Kept {
-        Kept { slide_titles: true }
+        Kept {
+            slide_titles: true,
+            pace: Pace::Medium,
+            shuffle: false,
+            looping: true,
+        }
     }
 }
 
 /// The slideshow's settings and where a running one stands.
+#[derive(Default)]
 pub(crate) struct Slides {
     /// A slideshow runs, playing or paused; it plays while [`Viewer::slide_due`] is set.
     pub(crate) on: bool,
-    pub(crate) pace: Pace,
-    pub(crate) shuffle: bool,
-    /// Past the last picture the show starts over; without it the show pauses there.
-    pub(crate) looping: bool,
     pub(crate) kept: Kept,
     /// The file [`Slides::kept`] is in; None under test.
     pub(crate) state: Option<PathBuf>,
     /// The pictures this shuffled round has shown, in order, so Back retraces them.
     shown: Vec<PathBuf>,
-}
-
-impl Default for Slides {
-    fn default() -> Slides {
-        Slides {
-            on: false,
-            pace: Pace::Medium,
-            shuffle: false,
-            looping: true,
-            kept: Kept::default(),
-            state: None,
-            shown: Vec::new(),
-        }
-    }
 }
 
 impl Slides {
@@ -110,7 +104,7 @@ impl Slides {
 
     /// Whether the round has shown every picture, so only Loop steps on.
     pub(crate) fn at_end(&self, folder: &Folder) -> bool {
-        match self.shuffle {
+        match self.kept.shuffle {
             true => self.unshown(folder).next().is_none(),
             false => folder.at + 1 >= folder.pictures.len(),
         }
@@ -119,10 +113,10 @@ impl Slides {
     /// Whether [`Slides::advance`] moves on, or with `back` back.
     pub(crate) fn can_step(&self, folder: &Folder, back: bool) -> bool {
         folder.pictures.len() > 1
-            && match (self.shuffle, back) {
+            && match (self.kept.shuffle, back) {
                 (true, true) => !self.shown.is_empty(),
-                (false, true) => self.looping || folder.at > 0,
-                (_, false) => self.looping || !self.at_end(folder),
+                (false, true) => self.kept.looping || folder.at > 0,
+                (_, false) => self.kept.looping || !self.at_end(folder),
             }
     }
 
@@ -133,12 +127,12 @@ impl Slides {
         if folder.pictures.len() < 2 {
             return false;
         }
-        if !self.shuffle {
+        if !self.kept.shuffle {
             let at_edge = match back {
                 true => folder.at == 0,
                 false => folder.at + 1 >= folder.pictures.len(),
             };
-            if at_edge && !self.looping {
+            if at_edge && !self.kept.looping {
                 return false;
             }
             return folder.step(if back { Step::Previous } else { Step::Next });
@@ -153,7 +147,7 @@ impl Slides {
             return false;
         }
         if self.at_end(folder) {
-            if !self.looping {
+            if !self.kept.looping {
                 return false;
             }
             self.shown.clear();
@@ -178,7 +172,7 @@ impl Viewer {
             Some(_) => tr!("slides-pause"),
             None => tr!("slides-play"),
         };
-        let pace = |p: Pace| s.pace == p;
+        let pace = |p: Pace| s.kept.pace == p;
         let rows = [
             Some((
                 MenuItem::item(&play).shortcut(Some("Space".into())),
@@ -194,11 +188,11 @@ impl Viewer {
             )),
             None,
             Some((
-                MenuItem::item(&tr!("slides-shuffle")).checked(s.shuffle),
+                MenuItem::item(&tr!("slides-shuffle")).checked(s.kept.shuffle),
                 row::SHUFFLE,
             )),
             Some((
-                MenuItem::item(&tr!("slides-loop")).checked(s.looping),
+                MenuItem::item(&tr!("slides-loop")).checked(s.kept.looping),
                 row::LOOP,
             )),
             Some((
@@ -241,21 +235,22 @@ impl Viewer {
             row::NEXT => return self.slide_step(false),
             row::BACK => return self.slide_step(true),
             row::SHUFFLE => {
-                self.slides.shuffle = !self.slides.shuffle;
+                self.keep(|k| k.shuffle = !k.shuffle);
                 self.slides.restart();
             }
-            row::LOOP => self.slides.looping = !self.slides.looping,
+            row::LOOP => self.keep(|k| k.looping = !k.looping),
             row::TITLES => return self.toggle_titles(),
             row::SLOWEST | row::SLOWER | row::SLOW | row::MEDIUM | row::FAST => {
-                self.slides.pace = match r {
+                let pace = match r {
                     row::SLOWEST => Pace::Slowest,
                     row::SLOWER => Pace::Slower,
                     row::SLOW => Pace::Slow,
                     row::MEDIUM => Pace::Medium,
                     _ => Pace::Fast,
                 };
+                self.keep(|k| k.pace = pace);
                 if self.slide_due.is_some() {
-                    self.slide_due = Some(self.now() + self.slides.pace.every());
+                    self.slide_due = Some(self.now() + self.slides.kept.pace.every());
                     self.arm();
                 }
             }
@@ -268,11 +263,11 @@ impl Viewer {
     /// Plays the slideshow, starting over at the end of a round without Loop (asking first about
     /// an unsaved turn), or pauses it.
     pub(crate) fn play(&mut self, on: bool) -> Reply {
-        self.slide_due = on.then(|| self.now() + self.slides.pace.every());
+        self.slide_due = on.then(|| self.now() + self.slides.kept.pace.every());
         self.arm();
-        if on && !self.slides.looping && self.slides.at_end(&self.folder) {
+        if on && !self.slides.kept.looping && self.slides.at_end(&self.folder) {
             self.slides.restart();
-            if !self.slides.shuffle && self.folder.pictures.len() > 1 {
+            if !self.slides.kept.shuffle && self.folder.pictures.len() > 1 {
                 return self.leave(save::Leave::Step(Step::First));
             }
         }
@@ -281,12 +276,17 @@ impl Viewer {
 
     /// Shows or hides the pictures' Titles, now and in later runs.
     fn toggle_titles(&mut self) -> Reply {
+        self.keep(|k| k.slide_titles = !k.slide_titles);
+        Reply::redraw()
+    }
+
+    /// Makes `change`, for this run and later ones.
+    fn keep(&mut self, change: impl FnOnce(&mut Kept)) {
         let was = self.slides.kept;
-        self.slides.kept.slide_titles = !was.slide_titles;
+        change(&mut self.slides.kept);
         if let Some(state) = &self.slides.state {
             repriseconf::statefile::save_changes(state, &was, &self.slides.kept);
         }
-        Reply::redraw()
     }
 
     /// The Title over the picture a slideshow shows; None without one or with Titles off.
