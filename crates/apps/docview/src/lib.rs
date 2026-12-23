@@ -274,6 +274,9 @@ struct Viewer {
     place_key: Option<place::Key>,
     /// The kept page the next draw goes to.
     resume: Option<usize>,
+    /// The file and page session restore started the program with ([`PAGE`]): the page the file
+    /// opens at.
+    start_at: Option<(PathBuf, usize)>,
 }
 
 impl Viewer {
@@ -356,6 +359,7 @@ impl Viewer {
             place_key: None,
             resume: None,
             back: None,
+            start_at: None,
         };
         v.sync_menus();
         v
@@ -563,8 +567,18 @@ impl Viewer {
         self.host.icons.prime(&mut ctx.icons);
     }
 
-    /// Takes the page and zoom kept for `doc`, just opened from `self.path`.
+    /// Takes the page and zoom kept for `doc`, just opened from `self.path`; the page the program
+    /// was started at goes before the kept one.
     fn find_place(&mut self, doc: &Doc) {
+        self.kept_place(doc);
+        if let Some((_, page)) =
+            (self.start_at.take()).filter(|(path, _)| self.path.as_ref() == Some(path))
+        {
+            self.resume = Some(page);
+        }
+    }
+
+    fn kept_place(&mut self, doc: &Doc) {
         let (Some(store), Some(path)) = (&self.places, &self.path) else {
             return;
         };
@@ -717,6 +731,16 @@ impl Extended for Viewer {
         self.full && self.doc.is_some()
     }
 
+    fn reopen(&self, win: WinId) -> Option<String> {
+        let path = std::path::absolute(self.path.as_ref().filter(|_| win == MAIN)?).ok()?;
+        let path = path.to_str()?;
+        let started = self.start_at.as_ref().map(|&(_, page)| page);
+        match started.or(self.resume).unwrap_or(self.current) {
+            0 => Some(path.to_string()),
+            page => Some(format!("{PAGE}{}:{path}", page + 1)),
+        }
+    }
+
     fn tool_window(&self, win: WinId) -> bool {
         win == FIND
     }
@@ -809,8 +833,26 @@ impl Extended for Viewer {
     }
 }
 
-/// Runs the program; `args` are the command line after its name: the file to show, `--render`
-/// and the renderer's arguments, or [`thumbnail::FLAG`] and its own.
+/// `--page=3:FILE` shows FILE at its page 3, in one argument as session restore gives only one.
+const PAGE: &str = "--page=";
+
+/// The file `arg` names and the page, from 0, it asks for.
+fn started_with(arg: OsString) -> (PathBuf, Option<usize>) {
+    let paged = arg.to_str().and_then(|a| {
+        let (page, path) = a.strip_prefix(PAGE)?.split_once(':')?;
+        Some((
+            PathBuf::from(path),
+            page.parse::<usize>().ok()?.checked_sub(1)?,
+        ))
+    });
+    match paged {
+        Some((path, page)) => (path, Some(page)),
+        None => (arg.into(), None),
+    }
+}
+
+/// Runs the program; `args` are the command line after its name: the file to show, alone or
+/// after [`PAGE`], `--render` and the renderer's arguments, or [`thumbnail::FLAG`] and its own.
 pub fn main(args: Vec<OsString>) {
     if args.first().is_some_and(|a| a == "--render") {
         std::process::exit(render::main(&args[1..]));
@@ -819,8 +861,9 @@ pub fn main(args: Vec<OsString>) {
         std::process::exit(thumbnail::main(&args[1..]));
     }
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let path = args.into_iter().next().map(PathBuf::from);
-    let mut viewer = Viewer::new(path);
+    let start = args.into_iter().next().map(started_with);
+    let mut viewer = Viewer::new(start.as_ref().map(|(path, _)| path.clone()));
+    viewer.start_at = start.and_then(|(path, page)| Some((path, page?)));
     viewer.forms = repriseapp::start_forms();
     viewer.recent = Recent::new(DESKTOP);
     viewer.places = Some(place::Store::session());
