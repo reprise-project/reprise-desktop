@@ -58,7 +58,7 @@ pub fn command_for(app: &AppEntry, terminal: &str) -> String {
 
 /// The arguments that run `app`, none for an entry Reprise refuses to run.
 fn launch_args(app: &AppEntry, terminal: &str) -> Vec<String> {
-    (apps::launch_argv(app, terminal).unwrap_or_default().iter())
+    (apps::typed_argv(app, terminal).unwrap_or_default().iter())
         .map(|a| a.to_string_lossy().into_owned())
         .collect()
 }

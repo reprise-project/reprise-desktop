@@ -239,16 +239,33 @@ impl ScriptEnd {
     }
 }
 
-/// Run by `sh -c` with the script's path as `$0`, so no path is ever part of the shell text, and as
-/// `$1` its name without control characters, which titles the terminal (OSC 0) until the script
-/// sets a title of its own.
-const STAY: &str = r#"printf '\033]0;%s\007' "$1"; "$0"; s=$?; echo; [ "$s" -eq 0 ] || echo "The script ended with status $s."; printf 'Press Enter to close.'; read -r _"#;
-/// [`STAY`] that exits when the script succeeds, so a failure is never closed unread. The wrapper
-/// leads the terminal's session and its exit hangs up its process group (`$$`), so it first waits
-/// up to 2 s for the script's background children to leave the group, as `setsid cmd &` does.
-/// The scan reads `/proc` with builtins only: a forked check would itself be in the group.
-const CLOSE: &str = r#"printf '\033]0;%s\007' "$1"; "$0"; s=$?
-if [ "$s" -eq 0 ]; then
+/// What [`held`] runs, which decides when the terminal closes by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    Script(ScriptEnd),
+    /// A `Terminal=true` launcher's program: its terminal waits when the program ends within
+    /// [`SHORT_S`], before anyone could read it, and closes with one that ran longer.
+    Launcher,
+}
+
+/// See [`Held::Launcher`]: seconds.
+const SHORT_S: u32 = 5;
+
+/// The start of the shell text [`held`] runs by `sh -c`: `$0` is the terminal's title (OSC 0) until
+/// the command sets one of its own, `$1` and `$2` the two texts, the rest the command, so nothing
+/// from a file is ever part of the shell text.
+const RUN: &str = r#"ended=$1 ask=$2; shift 2
+modes=$(stty -g 2>/dev/null)
+while :; do
+printf '\033]0;%s\007' "$0"
+read -r up _ < /proc/uptime; began=${up%.*}
+"$@"; s=$?
+"#;
+/// Closes when the script succeeds, so a failure is never closed unread. The wrapper leads the
+/// terminal's session and its exit hangs up its process group (`$$`), so it first waits up to 2 s
+/// for the script's background children to leave the group, as `setsid cmd &` does. The scan reads
+/// `/proc` with builtins only: a forked check would itself be in the group.
+const CLOSE: &str = r#"if [ "$s" -eq 0 ]; then
     read -r up _ < /proc/uptime
     end=$((${up%.*} * 100 + 1${up#*.} - 100 + 200))
     while :; do
@@ -263,7 +280,58 @@ if [ "$s" -eq 0 ]; then
         sleep 0.05
     done
 fi
-echo; echo "The script ended with status $s."; printf 'Press Enter to close.'; read -r _"#;
+"#;
+/// The end of the shell text: waits for one key, R to go round again or Enter to close. What was
+/// typed while the command ran is dropped first, so it neither closes the window unread nor runs
+/// the command again. A key's escape sequence comes in one read, so F3's `ESC O R` is no R.
+const ASK: &str = r##"[ -t 0 ] && stty "$modes" 2>/dev/null
+echo; [ "$s" -eq 0 ] || printf '%s\n' "${ended%%#*}$s${ended#*#}"
+if [ -t 0 ]; then
+    stty -icanon -echo min 0 time 0
+    dd bs=4096 count=1 >/dev/null 2>&1
+    stty min 1
+fi
+printf '%s' "$ask"
+while :; do
+    case $(dd bs=16 count=1 2>/dev/null) in
+    "") exit 0 ;;
+    r | R) break ;;
+    esac
+done
+[ -t 0 ] && stty "$modes"
+echo
+done"##;
+
+/// The arguments that run `argv` in a terminal titled `title` and hold the window open after it as
+/// `held` says, to read its output or run it again.
+pub(crate) fn held(title: &str, held: Held, argv: Vec<OsString>) -> Vec<OsString> {
+    let closes = match held {
+        Held::Script(ScriptEnd::Stay) => String::new(),
+        Held::Script(ScriptEnd::Close) => CLOSE.to_string(),
+        Held::Launcher => format!(
+            "read -r up _ < /proc/uptime; [ $((${{up%.*}} - began)) -lt {SHORT_S} ] || exit \"$s\"\n"
+        ),
+    };
+    let ended = match held {
+        Held::Script(_) => tr!("terminal-script-ended", status = "#"),
+        Held::Launcher => tr!("terminal-program-ended", status = "#"),
+    };
+    let wrapper = [RUN, &closes, ASK].concat();
+    let title = crate::names::shown_line(title, usize::MAX);
+    let sh = ["/bin/sh".into(), "-c".into(), wrapper, title];
+    let texts = [ended, tr!("terminal-ask")];
+    (sh.into_iter().chain(texts).map(OsString::from))
+        .chain(argv)
+        .collect()
+}
+
+/// `argv` without what [`held`] put around the command.
+#[cfg(test)]
+pub(crate) fn unheld(mut argv: Vec<OsString>) -> Vec<OsString> {
+    let at = argv.iter().position(|a| a == "/bin/sh").expect("held");
+    argv.drain(at..at + 6);
+    argv
+}
 
 /// How opening a script runs it: the `script_open` key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -826,19 +894,8 @@ pub fn run_argv(
         use std::os::unix::ffi::OsStrExt;
         executable(Path::new(std::ffi::OsStr::from_bytes(interpreter)))?;
     }
-    let wrapper = match end {
-        ScriptEnd::Close => CLOSE,
-        ScriptEnd::Stay => STAY,
-    };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let name = crate::names::shown_line(&name, usize::MAX);
-    let argv = vec![
-        "sh".into(),
-        "-c".into(),
-        wrapper.into(),
-        path.into(),
-        name.into(),
-    ];
+    let argv = held(&name, Held::Script(end), vec![path.into()]);
     crate::apps::in_terminal(terminal, argv).map_err(|why| io::Error::other(format!("{why:?}")))
 }
 
@@ -1154,14 +1211,16 @@ mod tests {
         let argv =
             |path: &Path, end| run_argv(path, ScriptOpen::Terminal, "foot --title x", end).unwrap();
         assert_eq!(
-            argv(&script, ScriptEnd::Close),
-            os(&["foot", "--title", "x", "-e", "sh", "-c", CLOSE, p, name])
+            argv(&script, ScriptEnd::Close)[..6],
+            os(&["foot", "--title", "x", "-e", "/bin/sh", "-c"])
         );
-        assert_eq!(
-            argv(&script, ScriptEnd::Stay),
-            os(&["foot", "--title", "x", "-e", "sh", "-c", STAY, p, name]),
-            "the path is an argument, never shell text"
-        );
+        for end in [ScriptEnd::Stay, ScriptEnd::Close] {
+            let argv = argv(&script, end);
+            let (wrapper, name_and_texts) = (argv[6].to_str().unwrap(), &argv[7..]);
+            assert!(!wrapper.contains("hi $1"), "never shell text: {wrapper}");
+            assert_eq!(name_and_texts[0], *name);
+            assert_eq!(name_and_texts[3..], os(&[p]), "the path is an argument");
+        }
         assert_eq!(argv(&elf, ScriptEnd::Stay), os(&[elf.to_str().unwrap()]));
         assert_eq!(
             run_argv(&script, ScriptOpen::Run, "foot", ScriptEnd::Stay).unwrap(),
@@ -1207,7 +1266,7 @@ mod tests {
         );
         for end in [ScriptEnd::Stay, ScriptEnd::Close] {
             let argv = run_argv(&script, ScriptOpen::Terminal, "foot", end).unwrap();
-            let at = argv.iter().position(|a| a == "sh").unwrap();
+            let at = argv.iter().position(|a| a == "/bin/sh").unwrap();
             let out = std::process::Command::new("sh")
                 .args(&argv[at + 1..])
                 .stdin(std::process::Stdio::null())
@@ -1219,6 +1278,17 @@ mod tests {
         }
     }
 
+    /// The wrapper of a script's terminal titled `t`, as the terminal starts it.
+    fn holding(end: ScriptEnd, script: &Path) -> std::process::Command {
+        command(held("t", Held::Script(end), vec![script.into()]))
+    }
+
+    fn command(argv: Vec<OsString>) -> std::process::Command {
+        let mut c = std::process::Command::new(&argv[0]);
+        c.args(&argv[1..]);
+        c
+    }
+
     /// What a wrapper given the title `t` wrote after it.
     fn untitled(out: Vec<u8>) -> String {
         let out = String::from_utf8(out).unwrap();
@@ -1226,15 +1296,13 @@ mod tests {
     }
 
     #[test]
-    fn the_stay_wrapper_runs_the_script_and_waits_for_enter() {
+    fn the_stay_wrapper_runs_the_script_until_enter_closes_it_and_again_on_r() {
         use std::io::Write;
         let d = dir("stay").join("a b $x 'q\"");
         std::fs::create_dir_all(&d).unwrap();
         let run = |body: &[u8]| {
             let script = file(&d, "s $(id).sh", body, 0o755);
-            let mut child = std::process::Command::new("sh")
-                .args(["-c", STAY])
-                .args([script.as_os_str(), "t".as_ref()])
+            let mut child = holding(ScriptEnd::Stay, &script)
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .spawn()
@@ -1244,17 +1312,102 @@ mod tests {
         };
         assert_eq!(
             run(b"#!/bin/sh\necho hello; exit 3\n"),
-            "hello\n\nThe script ended with status 3.\nPress Enter to close."
+            "hello\n\nThe script ended with status 3.\nPress Enter to close. Press R to run it again."
         );
         assert_eq!(
             run(b"#!/bin/sh\necho \"$0\"\n"),
             format!(
-                "{}\n\nPress Enter to close.",
+                "{}\n\nPress Enter to close. Press R to run it again.",
                 d.join("s $(id).sh").display()
             ),
             "a clean exit shows no status, and the script gets its own path"
         );
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    /// Runs `argv` with a terminal of its own as its session's, typing each of `typed` once the
+    /// output holds the text before it. Returns the output once it ends.
+    fn typed_into(argv: Vec<OsString>, typed: &[(&str, &[u8])]) -> String {
+        use std::io::{Read, Write};
+        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::os::unix::process::CommandExt;
+        let (mut ours, mut theirs) = (-1, -1);
+        let null = std::ptr::null_mut();
+        // SAFETY: both fds are written on success, and nothing else is asked for.
+        let opened = unsafe { libc::openpty(&mut ours, &mut theirs, null, null as _, null as _) };
+        assert_eq!(opened, 0);
+        // SAFETY: openpty made both, and each has this one owner.
+        let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+        let mut c = command(argv);
+        c.stdin(theirs.try_clone().unwrap());
+        c.stdout(theirs.try_clone().unwrap());
+        c.stderr(theirs);
+        // SAFETY: setsid and ioctl are async-signal-safe.
+        unsafe {
+            c.pre_exec(|| {
+                libc::setsid();
+                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                Ok(())
+            })
+        };
+        let mut child = c.spawn().unwrap();
+        drop(c);
+        let mut tty = std::fs::File::from(ours);
+        let (mut said, mut from, mut buf) = (String::new(), 0, [0; 4096]);
+        let mut typed = typed.iter();
+        let mut next = typed.next();
+        // The read fails with EIO once the child and its terminal are gone.
+        while let Ok(n @ 1..) = tty.read(&mut buf) {
+            said.push_str(std::str::from_utf8(&buf[..n]).unwrap());
+            while let Some((after, keys)) = next
+                && let Some(at) = said[from..].find(after)
+            {
+                from += at + after.len();
+                tty.write_all(keys).unwrap();
+                next = typed.next();
+            }
+        }
+        child.wait().unwrap();
+        said
+    }
+
+    #[test]
+    fn a_held_terminal_takes_one_key_and_drops_what_was_typed_before_the_end() {
+        let d = tempfile::tempdir().unwrap();
+        let runs = d.path().join("runs");
+        let body = format!(
+            "#!/bin/sh\nn=$(cat '{0}')x; echo $n >'{0}'\necho \"run $n\"; sleep 0.3\n",
+            runs.display()
+        );
+        std::fs::write(&runs, "").unwrap();
+        let script = file(d.path(), "a.sh", body.as_bytes(), 0o755);
+        let ask = "run it again.";
+        let said = typed_into(
+            held("t", Held::Script(ScriptEnd::Stay), vec![script.into()]),
+            &[("run x", b"r\n"), (ask, b"r"), (ask, b"\n")],
+        );
+        assert_eq!(said.matches("run x").count(), 2, "{said:?}");
+        assert!(said.contains("run xx"), "R ran it again: {said:?}");
+    }
+
+    #[test]
+    fn a_launchers_terminal_waits_after_a_short_run_only() {
+        let run = |line: &str| {
+            let argv = vec!["sh".into(), "-c".into(), line.into()];
+            let c = command(held("t", Held::Launcher, argv))
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            untitled(c.stdout)
+        };
+        let ask = "Press Enter to close. Press R to run it again.";
+        assert_eq!(run("echo hello"), format!("hello\n\n{ask}"));
+        assert_eq!(
+            run("exit 3"),
+            format!("\nThe program ended with status 3.\n{ask}")
+        );
+        let long = format!("echo hello; sleep {SHORT_S}.2");
+        assert_eq!(run(&long), "hello\n", "{SHORT_S} s and more close");
     }
 
     #[test]
@@ -1268,9 +1421,7 @@ mod tests {
             let (enter, mut key) = std::io::pipe().unwrap();
             key.write_all(b"\n").unwrap();
             drop(key);
-            let out = std::process::Command::new("sh")
-                .args(["-c", CLOSE])
-                .args([script.as_os_str(), "t".as_ref()])
+            let out = holding(ScriptEnd::Close, &script)
                 .stdin(enter)
                 .stderr(std::process::Stdio::null())
                 .output()
@@ -1284,12 +1435,12 @@ mod tests {
         );
         assert_eq!(
             run("bad.sh", b"#!/bin/sh\nif then\n").0,
-            "\nThe script ended with status 2.\nPress Enter to close.",
+            "\nThe script ended with status 2.\nPress Enter to close. Press R to run it again.",
             "a syntax error"
         );
         assert_eq!(
             run("env.sh", b"#!/usr/bin/env no-such-interpreter-x\n").0,
-            "\nThe script ended with status 127.\nPress Enter to close.",
+            "\nThe script ended with status 127.\nPress Enter to close. Press R to run it again.",
             "a missing `env` interpreter"
         );
         let _ = std::fs::remove_dir_all(&d);
@@ -1306,9 +1457,7 @@ mod tests {
         );
         let script = file(&d, "bg.sh", body.as_bytes(), 0o755);
         let start = std::time::Instant::now();
-        let mut child = std::process::Command::new("sh")
-            .args(["-c", CLOSE])
-            .arg(&script)
+        let mut child = holding(ScriptEnd::Close, &script)
             .process_group(0)
             .stdin(std::process::Stdio::null())
             .spawn()

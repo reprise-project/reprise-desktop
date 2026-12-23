@@ -223,7 +223,7 @@ fn a_terminal_launcher_needs_a_terminal_reprise_knows_and_finds() {
     let e = entry("Name=S\nTerminal=true\nExec=/bin/sh -c \"echo 'hi'\"");
     let p = LaunchPlan::with_path(&e, "xterm -hold", t.path().as_os_str()).unwrap();
     assert_eq!(
-        strings(&p.argv()),
+        strings(&crate::program::unheld(p.argv())),
         [
             &*xterm.to_string_lossy(),
             "-hold",
