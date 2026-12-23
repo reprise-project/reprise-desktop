@@ -305,7 +305,8 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     .unwrap();
     pick(&mut d, "notes.txt");
     d.ask_trash(r.join("notes.txt"));
-    let (b, path) = d.confirm.up().expect("asks first");
+    wake_until(&mut d, "asks first", |d| !d.confirm.is_empty());
+    let (b, path) = d.confirm.up().unwrap();
     assert_eq!(path, &r.join("notes.txt"));
     assert_eq!(
         b.fields.text,
@@ -314,6 +315,31 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     reprisefs::configfile::set_path(None);
     reprisefs::trash::set_home_trash(None);
     reprisefs::trash::set_mount_table(None);
+}
+
+#[test]
+fn move_to_recycle_bin_of_someone_elses_file_asks_and_says_whose_it_is() {
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let mut d = counted(t.path());
+    let others = Others {
+        people: vec!["Anna".into()],
+        files: 1,
+        ..Default::default()
+    };
+    let looked = Trashed::Looked {
+        path: t.path().join("notes.txt"),
+        kind: ConfirmKind::File,
+        confirm: false,
+        others,
+    };
+    d.trashed.as_ref().unwrap().0.post(looked);
+    d.wake();
+    let (b, _) = d.confirm.up().expect("it asks with the confirmation off");
+    assert_eq!(
+        b.fields.text,
+        "This file belongs to Anna. Are you sure you want to send 'notes.txt' to the Recycle Bin?"
+    );
 }
 
 /// Clean Up's places under `root`: a cache with a file and a thumbnail, and a bin holding one
@@ -406,10 +432,11 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
                 edit: None,
             });
             d.event(MAIN, press, &mut ctx);
-            assert!(d.confirm.is_empty(), "{chord}");
+            assert!(d.confirm.is_empty() && !d.looking, "{chord}");
         }
     }
     d.event(MAIN, key(keysym::DELETE), &mut ctx);
+    wake_until(&mut d, "a bare Delete asks", |d| !d.confirm.is_empty());
     let asked = d.confirm.up().map(|(_, p)| p.clone());
     reprisefs::configfile::set_path(None);
     assert_eq!(asked, Some(r.join("notes.txt")), "a bare Delete asks first");

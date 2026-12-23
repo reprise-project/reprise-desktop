@@ -23,6 +23,7 @@ use repriseapp::{
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind};
 use reprisefs::cleanup::{Found, Part, Places};
+use reprisefs::owners::Others;
 use reprisefs::props::short_size;
 use reprisefs::usage::{Kind, ROOT, Scan, Sort};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
@@ -170,8 +171,17 @@ enum Act {
     Command(u32),
 }
 
-/// A Move to Recycle Bin's answer, from its thread.
-type Trashed = (PathBuf, Result<(), String>);
+/// A step of Move to Recycle Bin, from its thread.
+enum Trashed {
+    /// Whether it asks, and whose files go.
+    Looked {
+        path: PathBuf,
+        kind: ConfirmKind,
+        confirm: bool,
+        others: Others,
+    },
+    Done(PathBuf, Result<(), String>),
+}
 
 struct DiskUsage {
     scan: Option<Scan>,
@@ -193,6 +203,8 @@ struct DiskUsage {
     confirm: Asks<PathBuf>,
     note: NoticeBox,
     trashed: Option<(Poster<Trashed>, Receiver<Trashed>)>,
+    /// A Move to Recycle Bin waits for [`Trashed::Looked`].
+    looking: bool,
     waker: Option<repriseapp::Waker>,
     trash_icon: Option<Canvas>,
     /// Browse...'s folder dialog while it is up.
@@ -271,6 +283,7 @@ impl DiskUsage {
             confirm: Asks::new(CONFIRM),
             note: NoticeBox::default(),
             trashed: None,
+            looking: false,
             waker: None,
             trash_icon: None,
             pick: None,
@@ -537,16 +550,34 @@ impl DiskUsage {
         }
     }
 
-    /// Move to Recycle Bin on `path`, asked first unless `[recycle_bin] confirm` is off.
+    /// Move to Recycle Bin on `path`, asked first ([`Self::ask_binning`]) once a thread looked at
+    /// whose files go: unless `[recycle_bin] confirm` is off and all are the user's.
     fn ask_trash(&mut self, path: PathBuf) -> Reply {
-        if !bincap::Policy::load().confirm {
-            self.trash(path);
-            return Reply::redraw();
+        let Some((poster, _)) = &self.trashed else {
+            return Reply::none();
+        };
+        if std::mem::replace(&mut self.looking, true) {
+            return Reply::none();
         }
+        let poster = poster.clone();
         let is_dir = self.picked().is_some_and(|l| l.kind == Kind::Dir);
         let kind = ConfirmKind::of(1, is_dir);
+        std::thread::spawn(move || {
+            let others = reprisefs::owners::others(std::slice::from_ref(&path));
+            poster.post(Trashed::Looked {
+                path,
+                kind,
+                confirm: bincap::Policy::load().confirm,
+                others,
+            });
+        });
+        Reply::redraw()
+    }
+
+    fn ask_binning(&mut self, path: PathBuf, kind: ConfirmKind, others: &Others) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let (title, text) = bincap::delete_prompt(kind, &name, 1, false, BinLack::None);
+        let text = others.lead(kind, text);
         let buttons = [dlgtemplate::yes(), dlgtemplate::no()];
         let fields = Fields {
             text,
@@ -559,7 +590,6 @@ impl DiskUsage {
         };
         let msg = MsgBox::on_template(title, Template::MessageBox, fields);
         self.confirm.ask(msg, path);
-        Reply::redraw()
     }
 
     /// Moves `path` to its Recycle Bin on a thread of its own.
@@ -574,7 +604,7 @@ impl DiskUsage {
                 None => Err(std::io::Error::other(tr!("no-recycle-bin"))),
             };
             let done = done.map_err(|e| reprisefs::dialogops::delete_failed_text(&path, &e));
-            poster.post((path, done));
+            poster.post(Trashed::Done(path, done));
         });
     }
 
@@ -583,7 +613,25 @@ impl DiskUsage {
             Some((_, rx)) => rx.try_iter().collect(),
             None => Vec::new(),
         };
-        for (path, result) in done {
+        let mut boxes = false;
+        for step in done {
+            let (path, result) = match step {
+                Trashed::Looked {
+                    path,
+                    kind,
+                    confirm,
+                    others,
+                } => {
+                    self.looking = false;
+                    match confirm || others.ask() {
+                        true => self.ask_binning(path, kind, &others),
+                        false => self.trash(path),
+                    }
+                    boxes = true;
+                    continue;
+                }
+                Trashed::Done(path, result) => (path, result),
+            };
             match result {
                 Ok(()) => {
                     if let Some(scan) = &self.scan {
@@ -600,7 +648,7 @@ impl DiskUsage {
                 }
             }
         }
-        let boxes = self.wake_cleanup();
+        boxes |= self.wake_cleanup();
         self.sync();
         match boxes {
             true => Reply::redraw_all(),

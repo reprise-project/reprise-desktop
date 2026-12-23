@@ -856,6 +856,26 @@ fn delete_asks_then_sends_the_picture_to_the_recycle_bin_and_shows_the_next() {
 }
 
 #[test]
+fn delete_of_someone_elses_picture_says_whose_it_is() {
+    let dir = folder(&[("dunes.bmp", 4, 4)]);
+    let path = dir.path().join("dunes.bmp");
+    let mut v = opened(path.clone());
+    let others = reprisefs::owners::Others {
+        people: vec!["Anna".into()],
+        files: 1,
+        ..Default::default()
+    };
+    let fate = reprisefs::bincap::Fate::Recycle;
+    let mode = reprisefs::bincap::delete_mode(others.ask(), &[fate], false);
+    v.fated(path, mode, &others);
+    let (b, _) = v.delete.up().expect("it asks with the confirmation off");
+    assert_eq!(
+        b.fields.text,
+        "This file belongs to Anna. Are you sure you want to send 'dunes.bmp' to the Recycle Bin?"
+    );
+}
+
+#[test]
 fn set_as_desktop_background_points_the_wallpaper_at_the_picture() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("dunes.bmp"));
