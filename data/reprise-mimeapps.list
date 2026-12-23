@@ -45,3 +45,10 @@ application/vnd.flatpak=reprise-install.desktop
 application/x-alpm-package=reprise-install.desktop
 application/vnd.debian.binary-package=reprise-install.desktop
 application/pdf=reprise-docview.desktop
+# Web browsers declare these sound and film types too, so each line names the players.
+audio/ogg=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop;org.gnome.Rhythmbox3.desktop;rhythmbox.desktop;org.kde.elisa.desktop;org.gnome.Decibels.desktop;org.strawberrymusicplayer.strawberry.desktop
+audio/x-vorbis+ogg=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop;org.gnome.Rhythmbox3.desktop;rhythmbox.desktop;org.kde.elisa.desktop;org.gnome.Decibels.desktop;org.strawberrymusicplayer.strawberry.desktop
+audio/flac=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop;org.gnome.Rhythmbox3.desktop;rhythmbox.desktop;org.kde.elisa.desktop;org.gnome.Decibels.desktop;org.strawberrymusicplayer.strawberry.desktop
+audio/webm=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop;org.gnome.Rhythmbox3.desktop;rhythmbox.desktop;org.kde.elisa.desktop;org.gnome.Decibels.desktop;org.strawberrymusicplayer.strawberry.desktop
+video/ogg=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop
+video/webm=mpv.desktop;vlc.desktop;org.videolan.VLC.desktop;vlc_vlc.desktop;io.github.celluloid_player.Celluloid.desktop;org.kde.haruna.desktop;smplayer.desktop;org.gnome.Showtime.desktop;org.gnome.Totem.desktop
