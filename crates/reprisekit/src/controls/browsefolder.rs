@@ -2,8 +2,8 @@
 //! three buttons (Make New Folder, accept, Cancel). The host fills tree nodes as
 //! they open and decides what can be picked, greying buttons via `set_enabled`.
 //! A button takes focus on press and acts on release over it. A folder made by
-//! Make New Folder opens in the tree's rename box; the default ring follows a
-//! focused button, but Make New Folder takes it only from a pointer press.
+//! Make New Folder opens in the tree's rename box. The default ring is on the
+//! button Enter presses ([`BrowseFolder::default`]).
 //! Under a look with a button band the buttons sit on it ([`form::BAND_ABOVE`] over them).
 
 use crate::access::{self, Tree};
@@ -102,8 +102,6 @@ pub struct BrowseFolder {
     pub focus: Focus,
     pub accept_enabled: bool,
     pub new_folder_enabled: bool,
-    /// The button wearing the default ring while the tree or Make New Folder has the focus.
-    default: Focus,
     size: (i32, i32),
     /// The keyboard cues it draws with: none until the host says the dialog was
     /// opened from the keyboard or [`BrowseFolder::cue`] brings them out.
@@ -137,7 +135,6 @@ impl BrowseFolder {
             focus: Focus::Accept,
             accept_enabled: true,
             new_folder_enabled: true,
-            default: Focus::Accept,
             size: CLIENT,
             cues: Cues::NONE,
             thumb: None,
@@ -152,8 +149,15 @@ impl BrowseFolder {
     /// Move the focus, keeping the tree's pick drawn as focused only while the tree has it.
     pub fn set_focus(&mut self, f: Focus) {
         self.focus = f;
-        self.default = Focus::Accept;
         self.sync_tree();
+    }
+
+    /// The button Enter presses: the focused one, accept from the tree.
+    fn default(&self) -> Focus {
+        match self.focus {
+            Focus::Tree => Focus::Accept,
+            button => button,
+        }
     }
 
     fn sync_tree(&mut self) {
@@ -165,19 +169,16 @@ impl BrowseFolder {
     pub fn new_folder_made(&mut self, path: Path, lay: &Layout) {
         self.tree.selected = Some(path.clone());
         self.tree.follow(&lay.tree);
-        let ring = self.default;
         self.set_focus(Focus::Tree);
-        self.default = ring;
         self.tree.begin_edit(path);
         self.renames += 1;
     }
 
     /// The host refused a name for the node at `path`: reopen the box on the kept
-    /// `name`, selected, with the default ring back on accept.
+    /// `name`, selected.
     pub fn reopen_edit(&mut self, path: Path, name: &str) {
         self.tree.edit = Some((path, TextEdit::new(name, true)));
         self.renames += 1;
-        self.default = Focus::Accept;
     }
 
     /// Notes the rename box the paste key or a middle press asked the clipboard in, as where the
@@ -404,7 +405,6 @@ impl BrowseFolder {
                     return Event::None;
                 }
                 self.set_focus(b);
-                self.default = b;
                 self.buttons.press(Some(b), false);
                 Event::Redraw
             }
@@ -629,10 +629,6 @@ impl BrowseFolder {
         treeview::draw(c, text, &content, &self.tree, &lay.tree, None, px);
         draw_lines(c, text, cs, lay.hint, &hint(p), line_h, px, s);
         draw_size_grip(c, p, lay.grip.scaled(s));
-        let ring = |f: Focus| match self.focus {
-            Focus::Tree | Focus::NewFolder => f == self.default,
-            focus => f == focus,
-        };
         let buttons = [
             (
                 lay.new_folder,
@@ -650,7 +646,7 @@ impl BrowseFolder {
                 p,
                 r.scaled(s),
                 &self.cues.label(label),
-                ring(f),
+                f == self.default(),
                 self.buttons.of(f),
                 enabled,
                 self.cues.focus && self.focus == f,
@@ -691,18 +687,28 @@ impl BrowseFolder {
                 lay.new_folder,
                 &new_folder_label(),
                 self.new_folder_enabled,
-                false,
+                self.default() == Focus::NewFolder,
             ),
         );
         let accept = tree.push(
             root,
             "accept",
-            access::button(lay.accept, &self.accept, self.accept_enabled, true),
+            access::button(
+                lay.accept,
+                &self.accept,
+                self.accept_enabled,
+                self.default() == Focus::Accept,
+            ),
         );
         let cancel = tree.push(
             root,
             "cancel",
-            access::button(lay.cancel, &tr!("cancel"), true, false),
+            access::button(
+                lay.cancel,
+                &tr!("cancel"),
+                true,
+                self.default() == Focus::Cancel,
+            ),
         );
         tree.push(root, "hint", access::label(lay.hint, &hint(p), true));
         tree.set_focus(match self.focus {
@@ -1147,7 +1153,7 @@ mod tests {
     }
 
     #[test]
-    fn a_made_folder_is_picked_and_the_ring_stays_where_the_press_put_it() {
+    fn a_made_folder_is_picked_and_the_ring_is_on_the_button_enter_presses() {
         let theme = Theme::default();
         let cs = &theme.colors;
         let t = text();
@@ -1165,19 +1171,21 @@ mod tests {
         d.new_folder_made(vec![0, 0], &lay);
         assert_eq!(d.tree.selected, Some(vec![0, 0]));
         assert_eq!(d.focus, Focus::Tree);
-        assert_eq!(ring_x(&d), [true, false], "the ring on Make New Folder");
-        d.set_focus(Focus::Cancel);
-        d.set_focus(Focus::Tree);
-        assert_eq!(ring_x(&d), [false, true], "back on the accept button");
+        assert_eq!(ring_x(&d), [false, true], "the ring on the accept button");
+        let accepted = d.key(&lay, form::Key::Enter);
+        assert_eq!(accepted, Event::Rename(vec![0, 0], "My Documents".into()));
+        d.tree.edit = None;
+        assert_eq!(d.key(&lay, form::Key::Enter), Event::Accept(vec![0, 0]));
 
         let mut k = sample();
         k.set_focus(Focus::Tree);
         k.key(&lay, form::Key::Tab { back: false });
         assert_eq!(k.focus, Focus::NewFolder);
-        assert_eq!(ring_x(&k), [false, true], "tabbed to: the ring stays");
+        assert_eq!(ring_x(&k), [true, false], "tabbed to");
+        assert_eq!(k.key(&lay, form::Key::Enter), Event::NewFolder(vec![0, 1]));
         assert_eq!(k.key(&lay, form::Key::Space), Event::NewFolder(vec![0, 1]));
         k.new_folder_made(vec![0, 0], &lay);
-        assert_eq!(ring_x(&k), [false, true], "and stays while it is named");
+        assert_eq!(ring_x(&k), [false, true], "on accept while it is named");
     }
 
     #[test]
@@ -1358,13 +1366,13 @@ mod tests {
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let mf = d.hit(&lay, lay.new_folder.x + 5, lay.new_folder.y + 5);
         d.click(&lay, mf);
+        assert_eq!(d.default(), Focus::NewFolder, "the pressed button");
         d.new_folder_made(vec![0, 1], &lay);
-        assert_eq!(d.default, Focus::NewFolder, "the press put the ring there");
+        assert_eq!(d.default(), Focus::Accept, "what Enter presses next");
         d.reopen_edit(vec![0, 1], "Stuff");
         let (path, ed) = d.tree.edit.as_ref().expect("the box is open");
         assert_eq!(path, &vec![0, 1]);
         assert_eq!(ed.selected_text(), "Stuff", "the kept name, selected");
-        assert_eq!(d.default, Focus::Accept);
     }
 
     #[test]
