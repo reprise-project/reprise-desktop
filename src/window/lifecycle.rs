@@ -887,6 +887,7 @@ impl State {
         if self.focused == Some(w) {
             self.note_handover(w);
             self.focused = None;
+            self.x11_focus_gone(w);
             if let Some(l) = launch {
                 crate::mapfocus::give_back(l, self.turns.count());
             }
