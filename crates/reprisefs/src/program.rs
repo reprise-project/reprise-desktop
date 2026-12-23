@@ -239,13 +239,15 @@ impl ScriptEnd {
     }
 }
 
-/// Run by `sh -c` with the script's path as `$0`, so no path is ever part of the shell text.
-const STAY: &str = r#""$0"; s=$?; echo; [ "$s" -eq 0 ] || echo "The script ended with status $s."; printf 'Press Enter to close.'; read -r _"#;
+/// Run by `sh -c` with the script's path as `$0`, so no path is ever part of the shell text, and as
+/// `$1` its name without control characters, which titles the terminal (OSC 0) until the script
+/// sets a title of its own.
+const STAY: &str = r#"printf '\033]0;%s\007' "$1"; "$0"; s=$?; echo; [ "$s" -eq 0 ] || echo "The script ended with status $s."; printf 'Press Enter to close.'; read -r _"#;
 /// [`STAY`] that exits when the script succeeds, so a failure is never closed unread. The wrapper
 /// leads the terminal's session and its exit hangs up its process group (`$$`), so it first waits
 /// up to 2 s for the script's background children to leave the group, as `setsid cmd &` does.
 /// The scan reads `/proc` with builtins only: a forked check would itself be in the group.
-const CLOSE: &str = r#""$0"; s=$?
+const CLOSE: &str = r#"printf '\033]0;%s\007' "$1"; "$0"; s=$?
 if [ "$s" -eq 0 ]; then
     read -r up _ < /proc/uptime
     end=$((${up%.*} * 100 + 1${up#*.} - 100 + 200))
@@ -792,8 +794,9 @@ pub fn paint_argv(path: &Path) -> Vec<OsString> {
 /// would be looked up on `PATH`. A binary, and a script `open` runs bare, is its own path. A
 /// script `open` puts in `terminal` (the `terminal` key) runs there, which `end` keeps open
 /// after it; one that cannot start (no execute permission, a noexec mount, a missing
-/// interpreter) is an error here, since the terminal would start anyway. Reads the file's first
-/// line.
+/// interpreter) is an error here, since the terminal would start anyway, and so is a `#!` line
+/// that ends in CR LF, whose CR would be read as part of the program's name; after an option, as
+/// `perl -w`, it starts. Reads the file's first line.
 pub fn run_argv(
     path: &Path,
     open: ScriptOpen,
@@ -801,12 +804,20 @@ pub fn run_argv(
     end: ScriptEnd,
 ) -> io::Result<Vec<OsString>> {
     let line = head(path, 128)?;
-    let Some(rest) = line
-        .strip_prefix(b"#!")
-        .filter(|_| open == ScriptOpen::Terminal)
-    else {
+    let Some(rest) = line.strip_prefix(b"#!") else {
         return Ok(vec![path.into()]);
     };
+    let first = rest.split_inclusive(|b| *b == b'\n').next();
+    if let Some(first) = first.and_then(|l| l.strip_suffix(b"\r\n")) {
+        let mut words = first.split(|b| matches!(b, b' ' | b'\t'));
+        let last = words.rfind(|w| !w.is_empty());
+        if !last.is_some_and(|w| w.starts_with(b"-")) {
+            return Err(io::Error::other(tr!("run-failed-line-ends")));
+        }
+    }
+    if open != ScriptOpen::Terminal {
+        return Ok(vec![path.into()]);
+    }
     executable(path)?;
     let interpreter = rest
         .split(|b| matches!(b, b' ' | b'\t' | b'\n'))
@@ -819,7 +830,15 @@ pub fn run_argv(
         ScriptEnd::Close => CLOSE,
         ScriptEnd::Stay => STAY,
     };
-    let argv = vec!["sh".into(), "-c".into(), wrapper.into(), path.into()];
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = crate::names::shown_line(&name, usize::MAX);
+    let argv = vec![
+        "sh".into(),
+        "-c".into(),
+        wrapper.into(),
+        path.into(),
+        name.into(),
+    ];
     crate::apps::in_terminal(terminal, argv).map_err(|why| io::Error::other(format!("{why:?}")))
 }
 
@@ -1131,15 +1150,16 @@ mod tests {
         let elf = file(&d, "tool", b"\x7fELF\x02\x01\x01\0", 0o755);
         let os = |v: &[&str]| -> Vec<OsString> { v.iter().map(OsString::from).collect() };
         let p = script.to_str().unwrap();
+        let name = "hi $1 `x`.sh";
         let argv =
             |path: &Path, end| run_argv(path, ScriptOpen::Terminal, "foot --title x", end).unwrap();
         assert_eq!(
             argv(&script, ScriptEnd::Close),
-            os(&["foot", "--title", "x", "-e", "sh", "-c", CLOSE, p])
+            os(&["foot", "--title", "x", "-e", "sh", "-c", CLOSE, p, name])
         );
         assert_eq!(
             argv(&script, ScriptEnd::Stay),
-            os(&["foot", "--title", "x", "-e", "sh", "-c", STAY, p]),
+            os(&["foot", "--title", "x", "-e", "sh", "-c", STAY, p, name]),
             "the path is an argument, never shell text"
         );
         assert_eq!(argv(&elf, ScriptEnd::Stay), os(&[elf.to_str().unwrap()]));
@@ -1159,6 +1179,53 @@ mod tests {
     }
 
     #[test]
+    fn a_script_with_cr_lf_line_ends_is_refused_with_that_reason() {
+        let d = tempfile::tempdir().unwrap();
+        let run = |head: &[u8], open| {
+            let script = file(d.path(), "a.sh", head, 0o755);
+            run_argv(&script, open, "foot", ScriptEnd::Stay)
+        };
+        for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
+            for head in [&b"#!/bin/sh\r\necho\r\n"[..], b"#!/usr/bin/env sh\r\n"] {
+                let said = run_failed_text("a.sh", &run(head, open).unwrap_err());
+                assert!(said.contains(&tr!("run-failed-line-ends")), "{said}");
+            }
+            for head in [&b"#!/bin/sh\necho a\r\n"[..], b"#!/bin/sh -w\r\n"] {
+                assert!(run(head, open).is_ok(), "{open:?}: {head:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_scripts_terminal_is_titled_with_its_name_without_control_characters() {
+        let d = tempfile::tempdir().unwrap();
+        let script = file(
+            d.path(),
+            "my\x1b]0;x\x07 script.sh",
+            b"#!/bin/sh\necho out\n",
+            0o755,
+        );
+        for end in [ScriptEnd::Stay, ScriptEnd::Close] {
+            let argv = run_argv(&script, ScriptOpen::Terminal, "foot", end).unwrap();
+            let at = argv.iter().position(|a| a == "sh").unwrap();
+            let out = std::process::Command::new("sh")
+                .args(&argv[at + 1..])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            let said = String::from_utf8(out.stdout).unwrap();
+            let want = "\x1b]0;my]0;x script.sh\x07out\n";
+            assert!(said.starts_with(want), "{end:?}: {said:?}");
+        }
+    }
+
+    /// What a wrapper given the title `t` wrote after it.
+    fn untitled(out: Vec<u8>) -> String {
+        let out = String::from_utf8(out).unwrap();
+        out.strip_prefix("\x1b]0;t\x07").expect("titled").into()
+    }
+
+    #[test]
     fn the_stay_wrapper_runs_the_script_and_waits_for_enter() {
         use std::io::Write;
         let d = dir("stay").join("a b $x 'q\"");
@@ -1167,13 +1234,13 @@ mod tests {
             let script = file(&d, "s $(id).sh", body, 0o755);
             let mut child = std::process::Command::new("sh")
                 .args(["-c", STAY])
-                .arg(&script)
+                .args([script.as_os_str(), "t".as_ref()])
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
             child.stdin.take().unwrap().write_all(b"\n").unwrap();
-            String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+            untitled(child.wait_with_output().unwrap().stdout)
         };
         assert_eq!(
             run(b"#!/bin/sh\necho hello; exit 3\n"),
@@ -1203,12 +1270,12 @@ mod tests {
             drop(key);
             let out = std::process::Command::new("sh")
                 .args(["-c", CLOSE])
-                .arg(&script)
+                .args([script.as_os_str(), "t".as_ref()])
                 .stdin(enter)
                 .stderr(std::process::Stdio::null())
                 .output()
                 .unwrap();
-            (String::from_utf8(out.stdout).unwrap(), out.status.code())
+            (untitled(out.stdout), out.status.code())
         };
         assert_eq!(
             run("ok.sh", b"#!/bin/sh\necho done\n"),

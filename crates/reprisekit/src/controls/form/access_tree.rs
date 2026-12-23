@@ -114,7 +114,8 @@ impl Form {
                 }
                 Control::Lines(lines) | Control::GreyedLines(lines) => {
                     let enabled = matches!(it.control, Control::Lines(_));
-                    let n = access::label(r, &lines.join(" "), enabled);
+                    // Drawn as written: an `&` in it is no access key.
+                    let n = access::static_text(r, &lines.join(" "), enabled);
                     label = Some(tree.push(up, key, said(it, n)));
                     noted = None;
                     continue;

@@ -19,6 +19,8 @@ script-run-in-terminal = Run in termina&l
 open-file-title = Open File
 run-failed = Cannot run { $name }: { $why }
 run-failed-not-found = The program that runs it was not found.
+# The file's first line ends in CR LF, which no script runs with.
+run-failed-line-ends = Its lines end in CR LF, as text files from other systems do. Save it with LF line ends in a text editor, then run it again.
 run-failed-denied = Access is denied.
 run-failed-not-a-program = It is not a program this computer can run.
 run-failed-changed = The file changed after Reprise asked about it. Open it again.
