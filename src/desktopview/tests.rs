@@ -690,6 +690,74 @@ fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn icons_past_the_edge_are_told_once_until_all_fit() {
+    let dir = crate::harness::scratch().join("desktop-full");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Desktop")).unwrap();
+    crate::state::OWN_PATH.set(Some(dir.join("state.toml")));
+    let file = |i: usize| dir.join("Desktop").join(format!("{i:02}.txt"));
+    for i in 0..60 {
+        std::fs::write(file(i), "").unwrap();
+    }
+    let mut h = crate::harness::Harness::new();
+    let only = h.output("TEST-1", 400, 300);
+    create(
+        &mut h.state,
+        dir.join("Desktop"),
+        crate::state::load(),
+        None,
+    );
+    h.state.toggle_auto_arrange();
+    assert!(h.state.desktop_auto_arrange());
+    h.state.rescan_desktop();
+    h.run_for(10);
+    let told = |h: &crate::harness::Harness| {
+        crate::notifyview::last_own_text(&h.state).filter(|(title, _)| title == "Desktop full")
+    };
+    let view = h.state.desktop.as_ref().unwrap();
+    let (grid, area) = (h.state.desktop_grid(), h.state.desktop_area());
+    let past = (view.cells.iter())
+        .filter(|r| !desktop::in_grid(grid, area, **r))
+        .count();
+    assert!(past > 1, "{past} of 60 icons lie past the edge");
+    let (_, body) = told(&h).expect("the notice shows");
+    assert_eq!(
+        body,
+        format!("{past} icons do not fit on the desktop. Its folder shows them all.")
+    );
+    let first = crate::notifyview::last_own(&h.state);
+    crate::notifyview::notice(&mut h.state, crate::notifyview::Own::Config, "other", "");
+    h.state.rescan_desktop();
+    h.run_for(10);
+    assert_eq!(told(&h), None, "told once");
+    h.state.scene.remove_output(&only);
+    h.state.output_removed(&only);
+    h.run_for(10);
+    h.output("TEST-1", 400, 300);
+    h.run_for(10);
+    assert_eq!(told(&h), None, "the only monitor unplugged and back");
+    assert!(h.state.notify.log.get(first).is_some());
+    for i in 1..60 {
+        std::fs::remove_file(file(i)).unwrap();
+    }
+    h.state.rescan_desktop();
+    h.run_for(10);
+    assert!(
+        h.state.notify.log.get(first).is_none(),
+        "the notice goes once all fit"
+    );
+    for i in 1..60 {
+        std::fs::write(file(i), "").unwrap();
+    }
+    h.state.rescan_desktop();
+    h.run_for(10);
+    assert!(told(&h).is_some(), "it filled up again");
+    assert_eq!(crate::notifyview::last_own(&h.state), first);
+    crate::state::OWN_PATH.set(None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A file job answering before the first read lands its icon among the older build's cells; the
 /// conversion then puts it in the cell it asked for, ahead of an older icon saved in another
 /// 100% cell that converts into the same one.

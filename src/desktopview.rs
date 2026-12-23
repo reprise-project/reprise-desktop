@@ -132,6 +132,8 @@ pub struct DesktopView {
     pub(crate) area_changed: Option<Instant>,
     /// Lays the icons out again once a changed area has settled.
     area_timer: Option<RegistrationToken>,
+    /// The notice about icons past the edge was shown and not all fit since.
+    told_full: bool,
     /// `positions` and `parked` still hold an older build's 100% cells: the first layout with an
     /// output after the first read converts them, and nothing is saved before it.
     pub(crate) unconverted: bool,
@@ -478,6 +480,7 @@ fn create_with(
         laid_area: None,
         area_changed: None,
         area_timer: None,
+        told_full: false,
         drawn: Vec::new(),
         drawn_theme: None,
         unconverted,

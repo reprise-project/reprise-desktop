@@ -585,6 +585,8 @@ pub enum Own {
     Colour,
     /// Screenshots still being written as the session ends.
     Saving,
+    /// More icons on the desktop than fit.
+    Desktop,
     Screenshot,
     Recording,
 }
@@ -592,6 +594,11 @@ pub enum Own {
 impl Own {
     fn keeps_entries(self) -> bool {
         matches!(self, Own::Screenshot | Own::Recording)
+    }
+
+    /// The id a replacing kind's notices take.
+    fn fixed_id(self) -> u32 {
+        u32::MAX - self as u32
     }
 
     /// Tells what just happened to the keyboard, so it shows over a full-screen window too.
@@ -667,6 +674,11 @@ pub fn notice_with_picture(
     show_own(state, kind, summary, body, actions, picture);
 }
 
+/// Takes the notice of `kind`, one that replaces its last, out of the history with its balloon.
+pub fn withdraw(state: &mut State, kind: Own) {
+    close(state, kind.fixed_id(), REASON_CLOSED);
+}
+
 /// Shows an own notice under `kind`'s id, or for a kind that keeps its entries under the next
 /// counted id with the kind's last balloon taken down; its actions are kept beside those of the
 /// earlier ones the history still holds.
@@ -693,7 +705,7 @@ fn show_own(
         state.notify.own_shown.push((kind, id));
         id
     } else {
-        u32::MAX - kind as u32
+        kind.fixed_id()
     };
     let v = &mut state.notify;
     v.own_last = id;
