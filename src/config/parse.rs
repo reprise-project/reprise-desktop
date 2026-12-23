@@ -155,6 +155,12 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Whether what [`Config::load`] returned is all the user's file says: it was there and read
+    /// without a notice.
+    pub fn read_whole(notice: Option<&Notice>, table: &toml::Table) -> bool {
+        notice.is_none() && !table.is_empty()
+    }
+
     /// Load for startup. A key that does not parse is dropped to its
     /// default and a non-TOML file yields all defaults. Returns a notice when anything was dropped,
     /// and the table read, the base of the first reload.

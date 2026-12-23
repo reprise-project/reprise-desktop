@@ -1217,9 +1217,8 @@ impl State {
     }
 
     /// Copy the configured pictures off the loop, so they show on once renamed, moved or deleted.
-    /// The other copies go when the config was `reloaded`: the one read at start names none where
-    /// it did not parse.
-    pub fn keep_wallpaper_files(&mut self, reloaded: bool) {
+    /// The other copies go when the config was read `whole` ([`Config::read_whole`](crate::config::Config::read_whole)).
+    pub fn keep_wallpaper_files(&mut self, whole: bool) {
         // The login screen keeps no state.
         if self.host == crate::compositor::Host::Greeter {
             return;
@@ -1231,7 +1230,7 @@ impl State {
         self.spawn_fs_job(move || {
             jobs.run(serial, || {
                 reprisefs::keptpicture::keep(&dir, &files);
-                if reloaded {
+                if whole {
                     reprisefs::keptpicture::remove_others(&dir, &files);
                 }
             });
