@@ -642,7 +642,11 @@ pub fn caption(u: &User) -> String {
         "accounts-caption",
         kind = u.kind(),
         login = u.login.as_str(),
-        on = if u.logged_on { "yes" } else { "no" }
+        on = match (u.off, u.logged_on) {
+            (true, _) => "off",
+            (false, true) => "yes",
+            (false, false) => "no",
+        }
     )
 }
 

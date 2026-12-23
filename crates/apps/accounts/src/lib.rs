@@ -6,6 +6,7 @@ reprisekit::strings!("accounts");
 mod acct;
 mod adduser;
 mod fingers;
+mod keepfiles;
 mod navhost;
 mod passwd;
 mod picture;
@@ -51,6 +52,7 @@ use repriselogin::account::AccountRefusal;
 
 const PROPS: WinId = WinId::named("props");
 const ADD: WinId = WinId::named("add");
+const KEEP_FILES: WinId = WinId::named("keep_files");
 const BROWSE: WinId = WinId::named("browse");
 
 const RD_PASSWORD: WinId = WinId::named("rd_password");
@@ -101,6 +103,7 @@ struct AccountsApp {
     /// How many Properties sheets have opened: the open one's number.
     sheets: u64,
     add: Option<adduser::AddUser>,
+    keep_files: Option<keepfiles::KeepFiles>,
     /// How many Add Account dialogs have opened: the open one's number.
     adds: u64,
     browse: Option<FileDlg>,
@@ -161,6 +164,7 @@ impl AccountsApp {
             props: None,
             sheets: 0,
             add: None,
+            keep_files: None,
             adds: 0,
             browse: None,
             browse_host: Host::default(),
@@ -601,7 +605,7 @@ impl AccountsApp {
             .users
             .rows
             .iter()
-            .filter(|u| u.admin)
+            .filter(|u| u.admin && !u.off)
             .map(|u| u.uid)
             .collect();
         admins == [uid]
@@ -731,6 +735,7 @@ impl AccountsApp {
                     Ask::Remove(uid) | Ask::LogOff(uid) => !rows.iter().any(|u| u.uid == *uid),
                     Ask::ClearFingers => false,
                 });
+                self.keep_files.take_if(|d| !d.lists(rows));
             }
             Err(e) => {
                 log::error!("AccountsService does not answer: {e}");
@@ -748,10 +753,12 @@ impl AccountsApp {
                     let p = self.props.as_mut().expect("checked above");
                     p.set_last_admin(last);
                     p.set_password_mode(u.password_mode);
+                    let mut off = Some(u.off);
                     if let After::Props { close, .. } = after
                         && ours
                     {
                         if done.is_ok() {
+                            off = None;
                             p.applied(u);
                             if close {
                                 self.close_props();
@@ -759,6 +766,9 @@ impl AccountsApp {
                         } else {
                             p.unapplied();
                         }
+                    }
+                    if let (Some(off), Some(p)) = (off, &mut self.props) {
+                        p.set_off(off);
                     }
                 }
             }
@@ -1172,16 +1182,47 @@ impl AccountsApp {
         Reply::redraw_all()
     }
 
+    fn delete(&mut self, op: Op) {
+        if !self.run(vec![op], After::Remove) {
+            self.fail(tr!("accounts-busy"));
+        }
+    }
+
+    fn keep_files_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
+        let Some(d) = self.keep_files.as_mut() else {
+            return Reply::none();
+        };
+        let out = match ev {
+            Event::CloseRequest => keepfiles::Outcome::Cancel,
+            ev => match form_input(&mut d.form, &ev, ctx) {
+                Some(e) => d.event(e),
+                None => return Reply::none(),
+            },
+        };
+        match out {
+            keepfiles::Outcome::None => return Reply::none(),
+            keepfiles::Outcome::Redraw => return Reply::redraw(),
+            keepfiles::Outcome::Cancel => self.keep_files = None,
+            keepfiles::Outcome::Delete(op) => {
+                self.keep_files = None;
+                self.delete(op);
+            }
+        }
+        Reply::redraw_all()
+    }
+
     /// `ask`'s box closed on `button`, None when dismissed.
     fn answered(&mut self, ask: Ask, button: Option<usize>) {
         match (ask, button) {
-            (Ask::Remove(uid), Some(b @ (0 | 1))) => {
-                let op = Op::Delete {
-                    uid,
-                    remove_files: b == 0,
-                };
-                if !self.run(vec![op], After::Remove) {
-                    self.fail(tr!("accounts-busy"));
+            (Ask::Remove(uid), Some(0)) => {
+                let files = acct::Files::Remove;
+                self.delete(Op::Delete { uid, files });
+            }
+            (Ask::Remove(uid), Some(1)) => {
+                if let Some(gone) = self.user(uid) {
+                    let mut d = keepfiles::KeepFiles::new(gone, &self.users.rows);
+                    d.shield(self.admin);
+                    self.keep_files = Some(d);
                 }
             }
             (Ask::LogOff(uid), Some(0)) => {
@@ -1318,6 +1359,15 @@ impl App for AccountsApp {
                 modal: false,
             });
         }
+        if self.keep_files.is_some() {
+            out.push(Child {
+                id: KEEP_FILES,
+                title: tr!("keep-files-title"),
+                size: self.forms.text.size(keepfiles::CLIENT),
+                fixed: true,
+                modal: true,
+            });
+        }
         if let Some(d) = &self.rd_password {
             out.push(Child {
                 id: RD_PASSWORD,
@@ -1409,6 +1459,12 @@ impl App for AccountsApp {
                     formscroll::follow(&mut d.fit, &mut d.form, ctx);
                     form::draw(c, &ctx.text, &paint, &d.form, true, px);
                     d.fit.draw(c, &paint, &d.form);
+                }
+            }
+            KEEP_FILES => {
+                c.fill_rect(c.bounds(), cs.button_face);
+                if let Some(d) = &self.keep_files {
+                    form::draw(c, &ctx.text, &paint, &d.form, true, px);
                 }
             }
             RD_PASSWORD => {
@@ -1513,6 +1569,11 @@ impl repriseapp::Extended for AccountsApp {
                     }
                 }
             }
+            KEEP_FILES => {
+                if let Some(d) = &self.keep_files {
+                    oneshot::access_form(&d.form, tree, &ctx.text, px);
+                }
+            }
             RD_PASSWORD => {
                 if let Some(d) = &self.rd_password {
                     oneshot::access_form(&d.form, tree, &ctx.text, px);
@@ -1552,6 +1613,7 @@ impl repriseapp::Extended for AccountsApp {
         let form = match win {
             PROPS => self.props.as_mut()?.sheet.open_mut(),
             ADD => &mut self.add.as_mut()?.form,
+            KEEP_FILES => &mut self.keep_files.as_mut()?.form,
             RD_PASSWORD => &mut self.rd_password.as_mut()?.form,
             ADD_FINGER => &mut self.add_finger.as_mut()?.form,
             _ => return None,
@@ -1583,6 +1645,7 @@ impl AccountsApp {
         match win {
             PROPS => self.props_event(ev, ctx),
             ADD => self.add_event(ev, ctx),
+            KEEP_FILES => self.keep_files_event(ev, ctx),
             RD_PASSWORD => self.rd_password_event(ev, ctx),
             ADD_FINGER => self.add_finger_event(ev, ctx),
             BROWSE => self.browse_event(ev, ctx),
@@ -2217,14 +2280,11 @@ mod tests {
         };
         let delete = Op::Delete {
             uid: 1001,
-            remove_files: false,
+            files: acct::Files::Keep,
         };
         assert!(app.run(vec![delete], After::Remove));
         assert!(app.stepped());
-        assert_eq!(
-            intro(&app),
-            "Handing the account's files to the administrator..."
-        );
+        assert_eq!(intro(&app), "Handing over the account's files...");
         assert!(app.accounts_done());
         assert_eq!(
             intro(&app),

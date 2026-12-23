@@ -130,7 +130,7 @@ fn gpasswd(args: &[&str]) -> Result<(), String> {
 
 /// Runs a `get*_r` look-up on `entry`, growing its buffer while it reports `ERANGE`; `copy` takes
 /// a found entry out while the buffer it points into is live.
-fn look_up<E, T>(
+pub(crate) fn look_up<E, T>(
     mut entry: E,
     call: impl Fn(&mut E, &mut [u8], &mut *mut E) -> libc::c_int,
     copy: impl Fn(&E) -> T,
@@ -213,7 +213,7 @@ pub fn group(name: &str) -> io::Result<Option<Group>> {
 
 /// # Safety
 /// `p` is null or points at a NUL-terminated string.
-unsafe fn text(p: *const libc::c_char) -> String {
+pub(crate) unsafe fn text(p: *const libc::c_char) -> String {
     if p.is_null() {
         return String::new();
     }

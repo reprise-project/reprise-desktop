@@ -7,25 +7,55 @@ use std::path::Path;
 
 use reprise_accounts_helper::add::Add;
 use reprise_accounts_helper::remote::LogOn;
-use reprise_accounts_helper::{Order, PATH, Task};
+use reprise_accounts_helper::switch::{Switch, Turn};
+use reprise_accounts_helper::{Give, Order, PATH, Task};
 
 use crate::taskmgr::{MESSAGE_MAX, root_cmdline, shown};
 
 const HAND_OVER_ACTION: &str = "org.reprise.accounts.hand-over";
 const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
 const ADD_ACTION: &str = "org.reprise.accounts.add";
-/// The most characters of a full name the box shows.
+const GIVE_ACTION: &str = "org.reprise.accounts.give-files";
+const SWITCH_ACTION: &str = "org.reprise.accounts.switch";
+/// The most characters of a full name and of a home the box shows.
 const NAME_MAX: usize = 60;
-const ACTIONS: [&str; 3] = [HAND_OVER_ACTION, LOG_ON_ACTION, ADD_ACTION];
+const HOME_MAX: usize = 100;
+const ACTIONS: [&str; 5] = [
+    HAND_OVER_ACTION,
+    LOG_ON_ACTION,
+    ADD_ACTION,
+    GIVE_ACTION,
+    SWITCH_ACTION,
+];
 
 /// The text the box shows for `action_id`, one of [`ACTIONS`], in place of polkit's
 /// `message`, whose command line the caller wrote; None for any other action. `caller` is the pid
 /// polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    message_in(Path::new("/proc"), action_id, message, caller)
+    let named = |login: &str| {
+        let entry = repriselogin::users::lookup(login).ok().flatten();
+        shown_name(login, entry.as_ref().map(|e| e.gecos.as_str()))
+    };
+    message_in(Path::new("/proc"), action_id, message, caller, &named)
 }
 
-fn message_in(proc: &Path, action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
+/// The account `login` as "Mia Long (mia)", from its passwd entry's `gecos`. The user name stays:
+/// an account's owner may choose the full name.
+fn shown_name(login: &str, gecos: Option<&str>) -> String {
+    let full = gecos.and_then(|g| g.split(',').next()).unwrap_or_default();
+    match shown(full.trim(), NAME_MAX) {
+        full if full.is_empty() => login.to_string(),
+        full => crate::tr!("polkit-account", name = full, account = login),
+    }
+}
+
+fn message_in(
+    proc: &Path,
+    action_id: &str,
+    message: &str,
+    caller: Option<u32>,
+    named: &dyn Fn(&str) -> String,
+) -> Option<String> {
     if !ACTIONS.contains(&action_id) {
         return None;
     }
@@ -35,8 +65,35 @@ fn message_in(proc: &Path, action_id: &str, message: &str, caller: Option<u32>) 
     Some(match (action_id, task) {
         (LOG_ON_ACTION, Some(Task::RemoteLogOn(LogOn { login, on }))) => {
             let on = if on { "yes" } else { "no" };
-            crate::tr!("polkit-remote-log-on", account = login, on = on)
+            crate::tr!("polkit-remote-log-on", account = named(&login), on = on)
         }
+        (SWITCH_ACTION, Some(Task::Switch(Switch { login, to }))) => {
+            let on = match to {
+                Turn::Off => "no",
+                Turn::On => "yes",
+                Turn::NewPassword => "new-password",
+            };
+            crate::tr!("polkit-switch", account = named(&login), on = on)
+        }
+        (
+            GIVE_ACTION,
+            Some(Task::Give(Give {
+                order:
+                    Order {
+                        uid,
+                        home: Some(home),
+                        login: Some(login),
+                        ..
+                    },
+                to,
+            })),
+        ) => crate::tr!(
+            "polkit-give-files",
+            account = login,
+            uid = uid,
+            home = shown(&home.to_string_lossy(), HOME_MAX),
+            to = named(&to)
+        ),
         (
             HAND_OVER_ACTION,
             Some(Task::HandOver(Order {
@@ -99,7 +156,11 @@ mod tests {
         std::fs::write(caller.join("cmdline"), cmdline).unwrap();
         let status = format!("Tgid:\t900\nUid:\t1000\t{euid}\t{euid}\t{euid}\n");
         std::fs::write(caller.join("status"), status).unwrap();
-        let shown = message_in(&proc, action, "Polkit's\nown.", Some(900));
+        let named = |login: &str| match login {
+            "mia" => shown_name(login, Some("Mia Long,room 4")),
+            _ => shown_name(login, None),
+        };
+        let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named);
         std::fs::remove_dir_all(proc).unwrap();
         shown.expect("one of the helper's actions")
     }
@@ -109,12 +170,52 @@ mod tests {
         let ask = |on| shown_for(LOG_ON_ACTION, &[PATH, "--remote-log-on", "mia", on], 0);
         assert_eq!(
             ask("on"),
-            "Let mia log on to this computer from another one?"
+            "Let Mia Long (mia) log on to this computer from another one?"
         );
         assert_eq!(
             ask("off"),
-            "Stop letting mia log on to this computer from another one?"
+            "Stop letting Mia Long (mia) log on to this computer from another one?"
         );
+    }
+
+    #[test]
+    fn the_box_names_who_is_switched_off_or_on() {
+        let ask = |login, on| shown_for(SWITCH_ACTION, &[PATH, "--switch", login, on], 0);
+        assert_eq!(
+            ask("mia", "off"),
+            "Switch the account of Mia Long (mia) off, so that nobody can log on with it?"
+        );
+        assert_eq!(ask("leo", "on"), "Switch the account of leo on again?");
+        assert_eq!(
+            ask("mia", "new-password"),
+            "Switch the account of Mia Long (mia) on again, with a new password?"
+        );
+    }
+
+    #[test]
+    fn the_box_names_the_deleted_account_its_home_and_who_gets_the_files() {
+        let line = [
+            PATH,
+            "--give-files",
+            "1001",
+            "1001",
+            "/home/sam",
+            "sam",
+            "mia",
+        ];
+        assert_eq!(
+            shown_for(GIVE_ACTION, &line, 0),
+            "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia Long \
+             (mia), and remove its scheduled jobs?"
+        );
+    }
+
+    #[test]
+    fn a_full_name_is_cut_and_never_stands_alone() {
+        assert_eq!(shown_name("mia", Some("")), "mia");
+        let long = shown_name("mia", Some(&"M\n".repeat(200)));
+        assert!(long.ends_with(" (mia)") && !long.contains('\n'), "{long}");
+        assert!(long.chars().count() < 80, "{long}");
     }
 
     #[test]

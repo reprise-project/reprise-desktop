@@ -68,7 +68,19 @@ polkit-process-unchecked =
 polkit-inspect = { $program } wants to show details for every user's processes.
 
 ## User Accounts' requests
-# A change to who can log on over Remote Desktop. $account is the user name; $on is yes when it
+# An account in the texts below: its full name and its user name.
+polkit-account = { $name } ({ $account })
+# An account that is switched off for a while, or on again. $on is yes, no or new-password.
+polkit-switch =
+    { $on ->
+        [yes] Switch the account of { $account } on again?
+        [new-password] Switch the account of { $account } on again, with a new password?
+       *[no] Switch the account of { $account } off, so that nobody can log on with it?
+    }
+# The files of a deleted account go to another one. $account is the user name it had, $uid its
+# user ID, $home its folder, $to who gets the files.
+polkit-give-files = Give the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left in { $home } to { $to }, and remove its scheduled jobs?
+# A change to who can log on over Remote Desktop. $account names whose; $on is yes when it
 # is to be let in, no when it no longer is.
 polkit-remote-log-on =
     { $on ->

@@ -256,8 +256,8 @@ impl AddUser {
             .set_enabled(CREATE, problem.is_none() && !self.busy);
     }
 
-    /// Create carries the administrator shield unless the user is an `admin`: AccountsService
-    /// asks for an administrator's password.
+    /// Create carries the administrator shield unless the user is an `admin`: the helper
+    /// that makes the account asks for an administrator's password.
     pub fn shield_create(&mut self, admin: bool) {
         self.form.set_shield(CREATE, !admin);
     }
