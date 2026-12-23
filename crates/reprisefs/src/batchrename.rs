@@ -24,8 +24,8 @@ pub enum Scheme {
     /// `base (1)`, `base (2)`... in the order given. With `zeros` the numbers have the digits of the
     /// last one, at least two: `base (01)`.
     Number { base: String, zeros: bool },
-    /// The date each item was taken ([`crate::bydate::stem`]), in the items' order. An item without
-    /// one keeps its name.
+    /// The date each item was taken or changed ([`crate::bydate::stem`]), in the items' order. An item
+    /// without one keeps its name.
     Taken(Vec<Option<Date>>),
 }
 

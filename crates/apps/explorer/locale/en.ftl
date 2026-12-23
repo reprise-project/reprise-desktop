@@ -165,6 +165,8 @@ menu-bar-add-to-favorites = &Add to Favorites...
 menu-bar-organize-favorites = &Organize Favorites...
 menu-bar-synchronize = &Synchronize...
 menu-bar-folder-options = &Folder Options...
+# In Tools, Organize and the menu of a folder's background; an item's own menu words it in reprisefs.
+menu-sort-files = Sort into Folders &by Date...
 menu-bar-help-and-support = &Help and Support
 menu-bar-about-explorer = &About Explorer
 menu-bar-file = &File
@@ -339,7 +341,7 @@ dialogs-title-move-items = Move Items
 dialogs-title-copy-items = Copy Items
 dialogs-title-extract-all = Extract Compressed (Zipped) Folders
 dialogs-title-rename = Rename
-sort-photos-title = Sort into Folders by Date Taken
+sort-photos-title = Sort into Folders by Date
 dialogs-not-found-explorer = Explorer
 dialogs-about-box-explorer = Explorer
 dialogs-children-browse = Browse
@@ -371,6 +373,8 @@ rename-replan-unfit = { $char ->
 rename-replan-name-in-use = name in use
 # Beside an item that keeps its name when photos are named by the date they were taken.
 rename-replan-no-date = no date
+# Beside a folder when files are named by the date they were modified.
+rename-replan-folder = folders keep their names
 # Beside a photo or film that is named by the date the camera wrote in it, and one whose old name gives the date.
 rename-replan-date-in-file = date in the file
 rename-replan-date-in-name = date in its name

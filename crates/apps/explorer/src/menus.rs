@@ -108,8 +108,11 @@ pub struct MenuState {
     /// The selection holds photos, or is a folder of them, to sort by date
     /// ([`Explorer::offers_sort_photos`]).
     pub sort_photos: bool,
-    /// The folder shown holds a photo to sort.
+    /// The folder shown holds a photo to sort, which its own menu offers.
     pub sort_photos_here: bool,
+    /// The folder shown holds any file to sort, by the date it was changed, which Tools and Organize
+    /// offer.
+    pub sort_files_here: bool,
     /// The item is a lone local picture the desktop shows: the menu has Set as Desktop
     /// Background.
     pub background: bool,
@@ -291,6 +294,7 @@ impl Default for MenuState {
             rotate: false,
             sort_photos: false,
             sort_photos_here: false,
+            sort_files_here: false,
             background: false,
             allow_launching: false,
             start_menu: None,
@@ -702,16 +706,12 @@ fn eject_row(m: &mut Menu, state: &MenuState) {
     m.row(row(label, true), Command::Eject);
 }
 
-/// Sort into Folders in a menu of the folder shown, when that holds photos: on several picked
-/// photos, else on all of them. Whether it is there.
-fn sort_photos_row(m: &mut Menu, state: &MenuState) -> bool {
-    if state.sort_photos_here {
-        m.row(
-            row(reprisefs::itemmenu::sort_photos_label(), !state.read_only),
-            Command::SortPhotosHere,
-        );
-    }
-    state.sort_photos_here
+/// Sort into Folders in a menu of the folder shown, on several picked files, else on all of them.
+fn sort_photos_row(m: &mut Menu, state: &MenuState) {
+    m.row(
+        row(tr!("menu-sort-files"), !state.read_only),
+        Command::SortPhotosHere,
+    );
 }
 
 /// The six menus of the bar with their commands, greyed and checked for
@@ -887,7 +887,8 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
     let mut tools = Menu::default();
     tools.row(row(tr!("menu-bar-synchronize"), false), Command::Nothing);
     tools.sep();
-    if sort_photos_row(&mut tools, state) {
+    if state.sort_files_here {
+        sort_photos_row(&mut tools, state);
         tools.sep();
     }
     tools.row(
@@ -973,7 +974,9 @@ pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         worn(row(tr!("organize-layout"), true), CmdGlyph::Layout),
         layout_menu(state, glyph),
     );
-    sort_photos_row(&mut m, state);
+    if state.sort_files_here {
+        sort_photos_row(&mut m, state);
+    }
     m.row(
         row(tr!("organize-folder-and-search-options"), true),
         Command::FolderOptions,
@@ -1310,7 +1313,9 @@ pub fn background_menu(state: &MenuState) -> Menu {
     if writable {
         m.row(row(terminal(), true), Command::OpenTerminalHere);
     }
-    sort_photos_row(&mut m, state);
+    if state.sort_photos_here {
+        sort_photos_row(&mut m, state);
+    }
     m.sep();
     m.row(
         row(

@@ -1,7 +1,8 @@
-//! Photos and films by the date their camera wrote in them, else the one in their name: the read of
-//! each one's date ([`read_all`]), the plan of a move into a folder per year or month ([`plan`]) and
-//! the name a rename by date gives ([`stem`]). A date is the camera's own clock, so a folder or name
-//! does not depend on where the computer stands, but for a film or name that gives it in UTC.
+//! Photos and films by the date their camera wrote in them, else the one in their name, and any file
+//! by the date it was changed: the read of each one's date ([`read_all`]), the plan of a move into a
+//! folder per year or month ([`plan`]) and the name a rename by date gives ([`stem`]). A photo's date
+//! is the camera's own clock, so a folder or name does not depend on where the computer stands, but
+//! for a film or name that gives it in UTC.
 //!
 //! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`) and the short film of a Live
 //! Photo along: the files beside it with its name up to the extension (`a.nef`, `a.xmp`, `a.mov` for
@@ -10,8 +11,11 @@
 //! of the list that moves. But edits named after a whole file of the folder are that file's alone and
 //! stay when it stays, and a film that is not known to run at most [`LIVE_MOST`] seconds is one of
 //! its own. While another picture of the name stays, not picked, the files that nobody picked stay
-//! with it, unless the picked one is the camera's. A raw file is never sorted by itself; one no photo
-//! has the name of leads its files in a rename.
+//! with it, unless the picked one is the camera's. A raw file no photo has the name of leads its
+//! files in a rename and a sort by the date of change; by the date taken none is sorted by itself.
+//!
+//! By the date of change a file also goes with the one it is named after ([`leaders`]):
+//! `a.nef.pp3` with `a.nef`, and `film.srt` with `film.mkv` when no other file has that name.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -36,13 +40,15 @@ impl By {
     }
 }
 
-/// Where a photo's date comes from.
+/// Where a date comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Said {
     InFile,
     InName,
     /// The name gives a day alone.
     DayInName,
+    /// The file system: when the file was last written to.
+    Changed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,12 +116,36 @@ pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
     }
 }
 
+/// Files that say something of another one of their name, as subtitles and lyrics do.
+const SIDE: [&str; 15] = [
+    "ass", "cue", "dop", "idx", "lrc", "nfo", "pp3", "sbv", "smi", "srt", "ssa", "sub", "sup",
+    "thm", "vtt",
+];
+
+fn is_side(name: &Path) -> bool {
+    has_ext(name, &SIDE) || is_edits(name)
+}
+
+/// What browsers put after the name of a file until all of it is there.
+const LOADING: [&str; 4] = ["part", "partial", "crdownload", "download"];
+
+/// The names of `beside` that are a download's which is not finished, each with its file's: that
+/// one's own, and the one it is to get, which some browsers hold with an empty file.
+pub fn downloads(beside: &Beside) -> HashMap<&OsStr, &OsStr> {
+    (beside.files.iter().map(OsString::as_os_str))
+        .filter(|f| has_ext(Path::new(f), &LOADING))
+        .flat_map(|f| [Some(f), Path::new(f).file_stem()].map(|name| Some((name?, f))))
+        .flatten()
+        .collect()
+}
+
 fn has_ext(name: &Path, any: &[&str]) -> bool {
     name.extension()
         .is_some_and(|e| any.iter().any(|a| e.eq_ignore_ascii_case(a)))
 }
 
-fn is_raw(name: &Path) -> bool {
+/// Whether `name` is a raw file's. The shared MIME types miss some cameras.
+pub fn is_raw(name: &Path) -> bool {
     has_ext(name, &RAW)
 }
 
@@ -179,6 +209,18 @@ pub struct Beside {
     pub links: HashSet<OsString>,
     /// Those of `files` that are the film of a Live Photo ([`films`]).
     pub live: HashSet<OsString>,
+    /// Those of `files` that are neither pictures nor films, nor links or hidden: they have only a
+    /// date of change and take none of a photo's files along.
+    pub others: HashSet<OsString>,
+    /// By the file they are named after, the files that go with it in a sort by the date of change
+    /// ([`leaders`]).
+    pub sides: HashMap<OsString, Vec<OsString>>,
+    /// Those that may belong to several files, so they stay ([`leaders`]).
+    pub unsure: HashSet<OsString>,
+    /// Files to sort that belong to a photo which is not sorted, so they stay ([`leaders`]).
+    pub strays: usize,
+    /// Downloads to sort that are not finished, so they stay ([`leaders`]).
+    pub loading: usize,
     /// Those of `files` that a sort of some picked photos leaves out.
     pub unpicked: HashSet<OsString>,
     /// Those of [`folder_names`] that something other than a folder has.
@@ -197,8 +239,8 @@ impl Beside {
 pub struct Move {
     pub path: PathBuf,
     pub folder: String,
-    /// The photo or raw file it goes along with, which moves before it, with nothing but files of
-    /// the same photo between; None for a photo.
+    /// The photo, raw file or other file it goes along with, which moves before it, with nothing but
+    /// files of the same one between; None for a file that leads.
     pub with: Option<PathBuf>,
 }
 
@@ -213,10 +255,12 @@ pub struct Plan {
     pub by_name: BTreeMap<String, Vec<String>>,
     /// The folders that cannot be made, as a file has their name, with the photos that stay for it.
     pub blocked: BTreeMap<String, usize>,
-    /// The files that go along with a photo.
+    /// The files that go along with a photo or another file.
     pub along: usize,
-    /// Files named after a photo that moves, which stay.
+    /// Files named after a photo that moves, which stay, and files that stay as theirs does.
     pub companions: usize,
+    /// Downloads that are not finished, which stay.
+    pub loading: usize,
     /// The names of the photos without a date that can be read, which stay.
     pub undated: Vec<String>,
     /// Photos whose folder has the name they would move to, which stay.
@@ -225,14 +269,22 @@ pub struct Plan {
 
 /// The sort of `photos`, taking the files that belong to them `along` or leaving them.
 pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
-    let mut out = Plan::default();
+    let mut out = Plan {
+        loading: beside.loading,
+        ..Plan::default()
+    };
+    let picked = |name: &OsStr| !beside.unpicked.contains(name);
+    // The sides that move or are counted.
+    let mut told: HashSet<&OsStr> = HashSet::new();
+    let by_change = |p: &Photo| p.taken.is_some_and(|t| t.said == Said::Changed);
     let name = |p: &Photo| {
         let name = p.path.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
     };
     let live = |p: &Photo| (p.path.file_name()).is_some_and(|name| beside.live.contains(name));
     let (films, photos): (Vec<_>, Vec<_>) = photos.iter().partition(|p| live(p));
-    let (raw, photos): (Vec<_>, Vec<_>) = photos.into_iter().partition(|p| is_raw(&p.path));
+    let (raw, photos): (Vec<_>, Vec<_>) =
+        (photos.into_iter()).partition(|p| is_raw(&p.path) && !by_change(p));
     let named: HashSet<&OsStr> = (photos.iter().filter(|p| !leaves(&p.path)))
         .flat_map(|p| names(&p.path))
         .collect();
@@ -241,9 +293,9 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         .map(|p| name(p))
         .collect();
     let led: HashSet<&OsStr> = raw.iter().filter_map(|p| p.path.file_stem()).collect();
-    out.companions = (films.iter().filter_map(|p| p.path.file_stem()))
-        .filter(|s| !named.contains(s) && !led.contains(s))
-        .count();
+    let films = (films.iter().filter_map(|p| p.path.file_stem()))
+        .filter(|s| !named.contains(s) && !led.contains(s));
+    out.companions = beside.strays + films.count();
     let mut moves = Vec::new();
     for p in &photos {
         let Some(folder) = p.taken.map(|t| by.folder(t.at)) else {
@@ -252,7 +304,11 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         };
         let held_by = p.path.parent().and_then(Path::file_name);
         if held_by == Some(folder.as_ref()) {
-            out.placed += 1;
+            let unit = p.path.file_name().into_iter().collect();
+            let sides = with_sides(unit, beside).into_iter().map(|(side, _)| side);
+            let sides: Vec<_> = sides.filter(|side| picked(side)).collect();
+            out.placed += 1 + sides.len();
+            told.extend(sides);
             continue;
         }
         if beside.in_way.contains(&folder) {
@@ -260,20 +316,25 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
             continue;
         }
         *out.folders.entry(folder.clone()).or_default() += 1;
-        if p.taken.is_some_and(|t| t.said != Said::InFile) {
+        if (p.taken).is_some_and(|t| matches!(t.said, Said::InName | Said::DayInName)) {
             let names = out.by_name.entry(folder.clone()).or_default();
             names.push(name(p));
         }
         moves.push((&p.path, folder));
     }
-    let own: HashSet<&OsStr> = photos.iter().filter_map(|p| p.path.file_name()).collect();
-    let picked = |name: &OsStr| !beside.unpicked.contains(name);
-    let leading = moves.iter().map(|(p, _)| p.as_path()).enumerate();
+    let sides = || beside.sides.values().flatten().chain(&beside.unsure);
+    let own: HashSet<&OsStr> = (photos.iter().filter_map(|p| p.path.file_name()))
+        .chain(sides().map(OsString::as_os_str))
+        .collect();
+    let leads = |p: &Path| p.file_name().is_some_and(|n| !beside.others.contains(n));
+    let leading = (moves.iter().map(|(p, _)| p.as_path()).enumerate()).filter(|(_, p)| leads(p));
     let mut leading: Vec<(usize, &Path)> = leading.collect();
     leading.sort_by_key(|(_, p)| rank(p));
     let named_after: Vec<&Path> = leading.iter().map(|(_, p)| *p).collect();
     out.companions += left(&named_after, &own, beside);
     let mut belong = belonging(leading.into_iter(), &own, &picked, beside);
+    // The sides that go along, and those that stay as nothing is to.
+    let (mut go, mut stay) = (0, 0);
     for (i, (photo, folder)) in moves.into_iter().enumerate() {
         let files = belong.remove(&i).unwrap_or_default();
         let of = |path: PathBuf, with| Move {
@@ -282,17 +343,49 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
             with,
         };
         out.moves.push(of(photo.clone(), None));
+        let mut unit: Vec<&OsStr> = photo.file_name().into_iter().collect();
         for (name, raw) in files {
             if !along || !beside.goes_along(name) {
                 continue;
             }
             out.along += 1;
+            unit.push(name);
             *out.folders.entry(folder.clone()).or_default() += 1;
             let with = raw.map_or_else(|| photo.clone(), |raw| photo.with_file_name(raw));
             (out.moves).push(of(photo.with_file_name(name), Some(with)));
         }
+        let sides = with_sides(unit, beside);
+        told.extend(sides.iter().map(|(side, _)| *side));
+        if !along {
+            stay += sides.len();
+            continue;
+        }
+        go += sides.len();
+        *out.folders.entry(folder.clone()).or_default() += sides.len();
+        let with = |name| Some(photo.with_file_name(name));
+        (out.moves).extend(
+            (sides.into_iter()).map(|(side, of_)| of(photo.with_file_name(side), with(of_))),
+        );
     }
-    out.companions -= out.along;
+    let left = sides().map(OsString::as_os_str);
+    let left = left.filter(|side| picked(side) && !told.contains(side));
+    out.companions = out.companions - out.along + stay + left.count();
+    out.along += go;
+    out
+}
+
+/// The files that go along with those of `unit` by [`Beside::sides`], each with the one it is named
+/// after, which comes before it.
+fn with_sides<'a>(mut unit: Vec<&'a OsStr>, beside: &'a Beside) -> Vec<(&'a OsStr, &'a OsStr)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(&file) = unit.get(at) {
+        for side in beside.sides.get(file).into_iter().flatten() {
+            out.push((side.as_os_str(), file));
+            unit.push(side);
+        }
+        at += 1;
+    }
     out
 }
 
@@ -319,6 +412,89 @@ pub(crate) fn along<'a>(
             (i, files.filter(|name| beside.goes_along(name)).collect())
         })
         .collect()
+}
+
+/// Of `files`, those a sort by the date of change moves for themselves. The rest go along with a
+/// photo of the folder's `pictures`, or by `beside`'s [`Beside::sides`] with the file they are named
+/// after: `a.nef.pp3` with `a.nef`, and one that is of use with another only ([`SIDE`]) with the one
+/// file that has its name up to the extension. This sets who stays there too.
+pub fn leaders(files: Vec<PathBuf>, pictures: &[PathBuf], beside: &mut Beside) -> Vec<PathBuf> {
+    let downloads = downloads(beside);
+    let (loading, files): (Vec<_>, Vec<_>) = (files.into_iter())
+        .partition(|p| (p.file_name()).is_some_and(|name| downloads.contains_key(name)));
+    let loading: HashSet<&&OsStr> = (loading.iter())
+        .filter_map(|p| downloads.get(p.file_name()?))
+        .collect();
+    let there: HashSet<&OsStr> = beside.files.iter().map(OsString::as_os_str).collect();
+    let whole = |name: &OsStr| {
+        let of = Path::new(name).file_stem()?;
+        there
+            .get(of)
+            .copied()
+            .filter(|of| Path::new(of).extension().is_some())
+    };
+    let sorted: HashSet<&OsStr> = files.iter().filter_map(|p| p.file_name()).collect();
+    let is_sorted = |name: &OsStr| sorted.contains(name);
+    let stays = |p: &Path| !p.file_name().is_some_and(is_sorted);
+    let named = |p: &&Path| p.file_name().is_some_and(|name| whole(name).is_none());
+    let mut photos: Vec<&Path> = (pictures.iter().map(PathBuf::as_path))
+        .filter(named)
+        .collect();
+    photos.sort_by_key(|p| (stays(p), rank(p)));
+    let photo_of: HashMap<&OsStr, &Path> = (along(&photos, &is_sorted, beside).into_iter())
+        .flat_map(|(i, names)| names.into_iter().map(move |name| (name, i)))
+        .map(|(name, i)| (name, photos[i]))
+        .collect();
+    // The one file of a name up to the extension, None for several. A photo's files are one with it.
+    let mut one: HashMap<&OsStr, Option<&OsStr>> = HashMap::new();
+    for &name in &there {
+        let path = Path::new(name);
+        if is_side(path) || has_ext(path, &LOADING) {
+            continue;
+        }
+        let of = photo_of
+            .get(name)
+            .and_then(|p| p.file_name())
+            .unwrap_or(name);
+        if let Some(stem) = path.file_stem() {
+            let had = one.entry(stem).or_insert(Some(of));
+            *had = had.filter(|had| *had == of);
+        }
+    }
+    let (mut sides, mut unsure) = (HashMap::<OsString, Vec<OsString>>::new(), HashSet::new());
+    let mut names: Vec<&OsStr> = (beside.others.iter().map(OsString::as_os_str))
+        .chain(pictures.iter().filter_map(|p| p.file_name()))
+        .filter(|name| !downloads.contains_key(name) && !photo_of.contains_key(name))
+        .collect();
+    names.sort_unstable();
+    for name in names {
+        let path = Path::new(name);
+        let by_stem = || one.get(path.file_stem()?).filter(|_| is_side(path));
+        match whole(name).map(Some).or_else(|| by_stem().copied()) {
+            Some(Some(of)) => sides.entry(of.into()).or_default().push(name.into()),
+            Some(None) => drop(unsure.insert(name.to_owned())),
+            None => {}
+        }
+    }
+    let beside_one: HashSet<&OsStr> = (sides.values().flatten().chain(&unsure))
+        .map(OsString::as_os_str)
+        .collect();
+    let photo_of = |p: &PathBuf| photo_of.get(p.file_name()?);
+    let strays = files
+        .iter()
+        .filter_map(photo_of)
+        .filter(|p| stays(p))
+        .count();
+    let leads = (files.iter())
+        .filter(|p| photo_of(p).is_none())
+        .filter(|p| p.file_name().is_none_or(|name| !beside_one.contains(name)))
+        .cloned()
+        .collect();
+    let loading = loading.len();
+    beside.sides = sides;
+    beside.unsure = unsure;
+    (beside.strays, beside.loading) = (strays, loading);
+    leads
 }
 
 /// Whether `photo` is a film, which leaves a picture or raw file of its name the files that have
@@ -459,8 +635,20 @@ pub fn date(path: &Path) -> Option<Date> {
         .or(named)
 }
 
-/// The date of each of `paths`, each read by `read` ([`date`]), which holds it to a deadline. The
-/// first that misses it fails them all, as the drive no longer answers. None once `stop` is set.
+/// When the file `path` was last changed, by the computer's clock. None where the Date Modified
+/// column is blank.
+pub fn changed(path: &Path) -> Option<Date> {
+    let at = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
+    let secs = Some(crate::listing::unix_secs(at)).filter(|s| *s != 0)?;
+    Some(Date {
+        at: Taken::local(secs)?,
+        said: Said::Changed,
+    })
+}
+
+/// The date of each of `paths`, each read by `read` ([`date`] or [`changed`]), which holds it to a
+/// deadline. The first that misses it fails them all, as the drive no longer answers. None once
+/// `stop` is set.
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,
@@ -951,6 +1139,241 @@ mod tests {
         assert_eq!(taken("a.nef", &photo), None);
         assert_eq!(taken("a.dng", &photo), None);
         assert_eq!(taken("a.tif", &photo[..far]), None, "cut short");
+    }
+
+    /// `sorted` of a folder of `pictures` and `others` by the date of change, all of one year.
+    fn by_change(sorted: &[&str], pictures: &[&str], others: &[&str]) -> Plan {
+        let at = |n: &&str| Path::new("/p").join(n);
+        let pictures: Vec<PathBuf> = pictures.iter().map(at).collect();
+        let others = others.iter().map(OsString::from);
+        let mut beside = Beside {
+            files: (pictures.iter().map(|p| p.file_name().unwrap().to_owned()))
+                .chain(others.clone())
+                .collect(),
+            others: others.filter(|n| !is_film(Path::new(n))).collect(),
+            ..Beside::default()
+        };
+        beside.live = (films(&pictures, &beside).into_iter())
+            .map(Into::into)
+            .collect();
+        let sorted: Vec<_> = sorted.iter().map(at).collect();
+        let leads = leaders(sorted.clone(), &pictures, &mut beside);
+        let unpicked = beside
+            .files
+            .iter()
+            .filter(|f| !sorted.contains(&Path::new("/p").join(f)));
+        beside.unpicked = unpicked.cloned().collect();
+        let changed = moment(2024, 7).map(|at| Date {
+            at,
+            said: Said::Changed,
+        });
+        let photos: Vec<_> = (leads.into_iter())
+            .map(|path| Photo {
+                path,
+                taken: changed,
+            })
+            .collect();
+        plan(&photos, By::Year, true, &beside)
+    }
+
+    #[test]
+    fn by_the_date_of_change_any_file_sorts_and_a_photos_files_still_go_with_it() {
+        let pictures = ["a.jpg", "a.nef", "b.nef"];
+        let others = [
+            "a.jpg.xmp",
+            "a.mov",
+            "a.nef.xmp",
+            "a.pdf",
+            "b.xmp",
+            "bill.pdf",
+            "bill.xmp",
+            "c.xmp",
+        ];
+        let all: Vec<&str> = pictures.iter().chain(&others).copied().collect();
+        let sorted = by_change(&all, &pictures, &others);
+        assert_eq!(
+            moved(&sorted),
+            [
+                ("/p/a.jpg", "2024", None),
+                ("/p/a.jpg.xmp", "2024", Some("/p/a.jpg")),
+                ("/p/a.mov", "2024", Some("/p/a.jpg")),
+                ("/p/a.nef", "2024", Some("/p/a.jpg")),
+                ("/p/a.nef.xmp", "2024", Some("/p/a.nef")),
+                ("/p/b.nef", "2024", None),
+                ("/p/b.xmp", "2024", Some("/p/b.nef")),
+                ("/p/a.pdf", "2024", None),
+                ("/p/bill.pdf", "2024", None),
+                ("/p/bill.xmp", "2024", Some("/p/bill.pdf")),
+                ("/p/c.xmp", "2024", None),
+            ],
+        );
+        assert_eq!((sorted.along, sorted.companions), (6, 0));
+        assert_eq!(sorted.folders, [("2024".to_string(), 11)].into());
+        assert!(sorted.by_name.is_empty() && sorted.undated.is_empty());
+    }
+
+    #[test]
+    fn by_the_date_of_change_a_picked_file_takes_its_own_files_and_none_leaves_its_photo() {
+        let pictures = ["a.jpg", "a.nef", "a.png"];
+        let others = ["a.mov", "bill.pdf", "bill.pdf.xmp", "bill.xmp"];
+        let bill = by_change(&["bill.pdf"], &pictures, &others);
+        let with = Some("/p/bill.pdf");
+        let bills = [
+            ("/p/bill.pdf", "2024", None),
+            ("/p/bill.pdf.xmp", "2024", with),
+            ("/p/bill.xmp", "2024", with),
+        ];
+        assert_eq!(moved(&bill), bills);
+        assert_eq!((bill.along, bill.companions), (2, 0));
+        let raw = by_change(&["a.nef", "a.mov", "bill.pdf"], &pictures, &others);
+        assert_eq!(moved(&raw), bills);
+        assert_eq!(raw.companions, 2, "their photo is not picked");
+        let edits = by_change(&["bill.xmp", "a.png"], &pictures, &others);
+        assert_eq!(moved(&edits), [("/p/a.png", "2024", None)]);
+        assert_eq!(edits.companions, 4, "bill.xmp stays, as bill.pdf does");
+        let second = by_change(&["a.nef", "a.png"], &pictures, &others);
+        assert_eq!(
+            moved(&second),
+            [
+                ("/p/a.png", "2024", None),
+                ("/p/a.nef", "2024", Some("/p/a.png")),
+            ]
+        );
+        assert_eq!(second.companions, 2);
+        let alone = by_change(&["a.nef"], &["a.nef", "a.png"], &["a.mov", "a.xmp"]);
+        let with = Some("/p/a.nef");
+        assert_eq!(
+            moved(&alone),
+            [
+                ("/p/a.nef", "2024", None),
+                ("/p/a.mov", "2024", with),
+                ("/p/a.xmp", "2024", with),
+            ],
+            "the png is an export"
+        );
+    }
+
+    #[test]
+    fn by_the_date_of_change_a_file_goes_with_the_one_it_is_named_after_where_that_is_certain() {
+        let sort = |files: &[&str]| by_change(files, &[], files);
+        let names = |plan: &Plan| {
+            let with = moved(plan)
+                .into_iter()
+                .map(|(p, _, with)| (p[3..].to_string(), with));
+            with.filter_map(|(p, with)| Some(format!("{p} with {}", &with?[3..])))
+                .collect::<Vec<_>>()
+        };
+        let raw = by_change(
+            &[
+                "a.jpg",
+                "a.nef",
+                "a.nef.pp3",
+                "a.nef.pp3.bak",
+                "b.nef",
+                "b.nef.pp3",
+            ],
+            &["a.jpg", "a.nef", "b.nef"],
+            &["a.nef.pp3", "a.nef.pp3.bak", "b.nef.pp3"],
+        );
+        assert_eq!(
+            names(&raw),
+            [
+                "a.nef with a.jpg",
+                "a.nef.pp3 with a.nef",
+                "a.nef.pp3.bak with a.nef.pp3",
+                "b.nef.pp3 with b.nef",
+            ]
+        );
+        assert_eq!((raw.along, raw.companions), (4, 0));
+        assert_eq!(raw.folders, [("2024".to_string(), 6)].into());
+        let film = sort(&["film.idx", "film.mkv", "film.sub", "film.txt.sig"]);
+        assert_eq!(
+            names(&film),
+            ["film.idx with film.mkv", "film.sub with film.mkv"]
+        );
+        let two = sort(&["film.avi", "film.mkv", "film.mkv.srt", "film.srt"]);
+        assert_eq!(names(&two), ["film.mkv.srt with film.mkv"]);
+        assert_eq!((two.moves.len(), two.companions), (3, 1), "film.srt stays");
+        let plain = sort(&["film", "film.srt", "notes", "notes.txt", "song.txt"]);
+        assert_eq!(names(&plain), ["film.srt with film"]);
+        assert_eq!((plain.moves.len(), plain.companions), (5, 0));
+    }
+
+    #[test]
+    fn a_file_stays_where_the_one_it_goes_with_stays() {
+        let photo = |name: &str, year| {
+            let taken = at(year, 7).map(|d| Date {
+                said: Said::Changed,
+                ..d
+            });
+            photo(&format!("/p/2024/{name}"), taken)
+        };
+        let beside = Beside {
+            files: ["a.mkv", "a.srt", "b.mkv", "b.srt", "c.mkv", "c.srt"]
+                .map(OsString::from)
+                .into(),
+            sides: ["a", "b", "c"]
+                .map(|n| (format!("{n}.mkv").into(), vec![format!("{n}.srt").into()]))
+                .into(),
+            in_way: ["2022".to_string()].into(),
+            ..Beside::default()
+        };
+        let files = [
+            photo("a.mkv", 2024),
+            photo("b.mkv", 2023),
+            photo("c.mkv", 2022),
+        ];
+        let sorted = plan(&files, By::Year, true, &beside);
+        let b = "/p/2024/b.mkv";
+        assert_eq!(
+            moved(&sorted),
+            [(b, "2023", None), ("/p/2024/b.srt", "2023", Some(b))]
+        );
+        assert_eq!((sorted.placed, sorted.companions), (2, 1));
+        let alone = plan(&files, By::Year, false, &beside);
+        assert_eq!(moved(&alone), [(b, "2023", None)]);
+        assert_eq!((alone.along, alone.companions), (0, 2));
+    }
+
+    #[test]
+    fn a_download_that_is_not_finished_stays_and_counts_once_with_the_file_it_is_to_get() {
+        let files = [
+            "a.iso",
+            "a.iso.part",
+            "a.iso.sig",
+            "b.partial",
+            "c.zip.crdownload",
+            "d.download",
+            "e.zip",
+        ];
+        let sorted = by_change(&files, &[], &files);
+        assert_eq!(moved(&sorted), [("/p/e.zip", "2024", None)]);
+        assert_eq!(
+            (sorted.loading, sorted.companions),
+            (4, 1),
+            "a.iso.sig stays too"
+        );
+        let picked = by_change(&["a.iso", "e.zip"], &[], &files);
+        assert_eq!((picked.moves.len(), picked.loading), (1, 1));
+    }
+
+    #[test]
+    fn the_date_of_change_is_the_files_own_and_blank_at_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("IMG_20230501_120010.jpg");
+        let file = std::fs::File::create(&path).unwrap();
+        let at = |secs| {
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            file.set_modified(when).unwrap();
+            changed(&path)
+        };
+        let want = Taken::local(1_600_000_000).map(|at| Date {
+            at,
+            said: Said::Changed,
+        });
+        assert_eq!(at(1_600_000_000), want);
+        assert_eq!(at(0), None);
+        assert_eq!(changed(&dir.path().join("gone")), None);
     }
 
     #[test]

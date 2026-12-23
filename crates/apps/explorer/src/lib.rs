@@ -1969,6 +1969,7 @@ impl Explorer {
         MenuState {
             sort_photos: false,
             sort_photos_here: self.offers_sort_photos_here(),
+            sort_files_here: self.offers_sort_files_here(),
             mode: self.sv.mode,
             sort: (self.sv.sort).unwrap_or_else(|| self.settings.folder_sort()),
             sort_cols: self.sort_cols(),

@@ -125,7 +125,21 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);
-    let mut sort = sortphotos::form(true, true);
+    let by_month = |changed| sortphotos::Choice {
+        changed,
+        by_month: true,
+        along: true,
+    };
+    let mut bills = sortphotos::form(by_month(true), false);
+    let plan = sortphotos::Plan {
+        folders: vec![("2024-07".into(), 12), ("2024-08".into(), 9)],
+        along: 2,
+        loading: 1,
+        ..Default::default()
+    };
+    sortphotos::set_plan(&mut bills, &plan);
+    sortphotos::set_whole(&mut bills);
+    let mut sort = sortphotos::form(by_month(false), true);
     let plan = sortphotos::Plan {
         folders: vec![("2024-07".into(), 128), ("2024-08".into(), 1)],
         blocked: vec![("2023-12".into(), 2)],
@@ -136,9 +150,10 @@ fn forms() -> Vec<form::Form> {
             .map(String::from)
             .into(),
         placed: 0,
+        loading: 0,
     };
     sortphotos::set_plan(&mut sort, &plan);
-    vec![replace, front, number, date, long, sort]
+    vec![replace, front, number, date, long, sort, bills]
 }
 
 pub fn render(s: i32) -> Canvas {

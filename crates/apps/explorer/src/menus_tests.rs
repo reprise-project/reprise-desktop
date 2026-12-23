@@ -72,14 +72,15 @@ fn copy_and_move_to_folder_take_the_selected_files_to_the_folder_picker() {
 }
 
 #[test]
-fn a_folder_of_photos_sorts_from_tools_and_organize_whatever_is_picked() {
-    let sorts = "Sort into Folders by Date Taken...";
+fn a_folder_sorts_from_tools_and_organize_whatever_is_picked_and_one_of_photos_from_its_menu() {
+    let sorts = "Sort into Folders by Date...";
     let run = |m: &Menu| {
         let at = m.items().iter().position(|i| label_of(i) == sorts)?;
         Some((enabled(m.items(), at), m.command(&[at])))
     };
     let photos = MenuState {
         sort_photos_here: true,
+        sort_files_here: true,
         selection: 1,
         ..MenuState::default()
     };
@@ -97,6 +98,14 @@ fn a_folder_of_photos_sorts_from_tools_and_organize_whatever_is_picked() {
             assert_eq!(run(menu), want);
         }
     }
+    let bills = MenuState {
+        sort_photos_here: false,
+        ..photos.clone()
+    };
+    let here = Some((true, Command::SortPhotosHere));
+    assert_eq!(run(&bar_menus(&bills)[4].1), here);
+    assert_eq!(run(&organize_menu(&bills, &no_glyphs)), here);
+    assert_eq!(run(&background_menu(&bills)), None);
 }
 
 #[test]
@@ -716,7 +725,7 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Pin to Places", true, Command::NodePin(true)),
         ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
         (
-            "Sort into Folders by Date Taken...",
+            "Sort into Folders by Date...",
             true,
             Command::Node(Verb::SortPhotos),
         ),
@@ -1732,6 +1741,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             can_undo: Some(reprisefs::undo::Label::Move),
             can_redo: Some(reprisefs::undo::Label::Move),
             sort_photos_here: true,
+            sort_files_here: true,
             ..MenuState::default()
         },
         MenuState {

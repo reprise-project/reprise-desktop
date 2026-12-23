@@ -820,13 +820,21 @@ sample-disabled = Disabled
 sample-selected = Selected
 sample-window-text = Window Text
 
-## The dialog that sorts photos into folders by date taken
+## The dialog that sorts photos, or any files, into folders by date
+# The two dates to sort by, side by side, each in half the dialog's width: when a photo was taken, or when any file was last changed (the Date Modified column).
+sortphotos-date-taken = Use the date ta&ken
+sortphotos-date-modified = Use the &date modified
 sortphotos-by-year = By &year (2024)
 sortphotos-by-month = By year and &month (2024-07)
-# The files are a photo's raw file, its edits and the short film of a Live Photo.
-sortphotos-along = &Take the files that belong to a photo along
+# The files are a photo's raw file, its edits and the short film of a Live Photo, a film's subtitles, and a file named after another, like report.pdf.sig.
+sortphotos-along = &Take the files that belong to another one along
 # Over the list of folders; $count below is the photos that go into one.
 sortphotos-folders = The files move into these &folders:
+# The same when the sort is for the whole folder, not some files picked in it. $what is files, or photos when only photos and films move.
+sortphotos-folders-whole = { $what ->
+        [photos] All photos and films of this folder go into these &folders:
+       *[files] All files of this folder go into these &folders:
+    }
 sortphotos-photos = { $count ->
         [one] { $count } file
        *[other] { $count } files
@@ -841,11 +849,11 @@ sortphotos-by-name-tip = { $more ->
         [0] Date from the name: { $names }
        *[other] Date from the name: { $names } and { $more } more
     }
-# In the list's notes while each photo's date is read.
-sortphotos-reading = Reading the dates of the photos...
+# In the list's notes while each file's date is read.
+sortphotos-reading = Reading the dates of the files...
 sortphotos-go-along = { $count ->
-        [one] { $count } file goes along with its photo.
-       *[other] { $count } files go along with their photos.
+        [one] { $count } file goes along with the one it belongs to.
+       *[other] { $count } files go along with the ones they belong to.
     }
 sortphotos-undated = { $count ->
         [one] { $count } file has no date Explorer can read. It stays.
@@ -856,10 +864,15 @@ sortphotos-placed = { $count ->
         [one] { $count } file is in its folder already.
        *[other] { $count } files are in their folder already.
     }
-# Files with a photo's name but another ending (its edits, film or raw), which a sort leaves.
+# Files named after another one (a photo's edits, film or raw file, a film's subtitles), which a sort leaves.
 sortphotos-companions = { $count ->
-        [one] { $count } file named after a photo does not move with it.
-       *[other] { $count } files named after a photo do not move with it.
+        [one] { $count } file named after another one stays.
+       *[other] { $count } files named after another one stay.
+    }
+# Files a browser is still writing, like film.mkv.part.
+sortphotos-loading = { $count ->
+        [one] { $count } download is not finished. It stays.
+       *[other] { $count } downloads are not finished. They stay.
     }
 # In half the list's width, beside the name of a photo or film that stays.
 sortphotos-no-date = no date, stays
@@ -869,8 +882,10 @@ sortphotos-blocked = { $count ->
        *[other] { $count } stay, name in use
     }
 # That row's tip. $name is the file's name, like 2024.
-sortphotos-blocked-tip = A file named { $name } is in the way of the folder. Rename it to sort these photos.
+sortphotos-blocked-tip = A file named { $name } is in the way of the folder. Rename it to sort these files.
 sortphotos-none = This folder holds no photos or films.
+# The same when any file could be sorted, by the date it was changed.
+sortphotos-no-files = This folder holds no files to sort.
 sortphotos-sort = &Sort
 
 ## The Rename dialog for several items
@@ -884,6 +899,8 @@ batchrename-base-name = &Base name:
 # Every number gets the digits of the last one, so that the names list in order everywhere.
 batchrename-zeros = &Leading zeros (01)
 batchrename-date-taken = Use the &date taken (2024-07-15 20.05.00)
+# The date in the Date Modified column.
+batchrename-date-modified = Use the date m&odified (2024-07-15 20.05.00)
 batchrename-keep-extensions = Keep &extensions
 batchrename-preview = &Preview:
 
@@ -1329,6 +1346,11 @@ batchrename-undated =
     { $count ->
         [one] { $count } item has no date and keeps its name.
        *[other] { $count } items have no date and keep their names.
+    }
+# Files in the preview that get their photo's new name: its raw file, edits and Live Photo's film.
+batchrename-go-along = { $count ->
+        [one] { $count } file goes along with its photo.
+       *[other] { $count } files go along with their photos.
     }
 # Files beside a photo that gets a new name, with its name and another ending, which the rename leaves out.
 batchrename-left =

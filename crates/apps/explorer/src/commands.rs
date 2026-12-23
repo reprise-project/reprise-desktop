@@ -28,10 +28,9 @@ pub enum Command {
     EditText,
     /// Rotate Clockwise (true) or Counterclockwise on the selected pictures.
     Rotate(bool),
-    /// Sort into Folders by Date Taken on the photos or the folder picked.
+    /// Sort into Folders by Date on the files or the folder picked.
     SortPhotos,
-    /// Sort into Folders by Date Taken on the photos picked in the folder shown, else on all of
-    /// its own.
+    /// Sort into Folders by Date on the files picked in the folder shown, else on all of its own.
     SortPhotosHere,
     /// Set as Desktop Background on the selected picture.
     SetBackground,
@@ -768,8 +767,8 @@ impl Explorer {
             Command::Edit => self.edit_selected(ctx),
             Command::EditText => self.edit_shortcuts(),
             Command::Rotate(cw) => self.rotate(cw, ctx),
-            Command::SortPhotos => self.begin_sort_photos(self.photos_picked(), ctx),
-            Command::SortPhotosHere => self.begin_sort_photos(self.photos_here(), ctx),
+            Command::SortPhotos => self.begin_sort_photos(self.files_of_menu(), ctx),
+            Command::SortPhotosHere => self.begin_sort_photos(self.files_here(), ctx),
             Command::SetBackground => self.set_background(ctx),
             Command::StartMenu(add) => self.put_in_start_menu(add, ctx),
             Command::SlideShow => self.slide_show(),
