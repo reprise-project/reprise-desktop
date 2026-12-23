@@ -203,6 +203,20 @@ pub(crate) fn reads_as_text(path: &Path) -> bool {
     !text.is_empty() && !text.starts_with("MZ") && !text.contains(odd)
 }
 
+/// Whether Notepad can show the regular file at `path`, by its start: no NUL byte, or UTF-16 after
+/// its mark with no NUL in it. Looser than [`reads_as_text`], for a file that nothing runs. An
+/// empty file does not.
+pub fn shows_as_text(path: &Path) -> bool {
+    let Ok(head) = head(path, 4096) else {
+        return false;
+    };
+    let nul = match head.starts_with(b"\xFF\xFE") || head.starts_with(b"\xFE\xFF") {
+        true => head.as_chunks::<2>().0.contains(&[0, 0]),
+        false => head.contains(&0),
+    };
+    !head.is_empty() && !nul
+}
+
 /// Opens `path` for reading without blocking on a FIFO.
 fn open(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -412,6 +426,9 @@ pub enum Asked {
     /// Such a program on a mount that runs none (`noexec`) or can't take the bit: the box only
     /// says so.
     CannotRun { noexec: bool },
+    /// A program out of a compressed folder, where none runs, that [`shows_as_text`]: Open in
+    /// Notepad, Cancel.
+    Zipped,
 }
 
 impl Asked {
@@ -434,6 +451,7 @@ impl Asked {
             Asked::Binary | Asked::Typed => vec![Run(ScriptOpen::Run), Cancel],
             Asked::Allow => vec![Allow, Cancel],
             Asked::CannotRun { .. } => vec![Ok],
+            Asked::Zipped => vec![Notepad, Cancel],
         }
     }
 
@@ -448,6 +466,7 @@ impl Asked {
                 let why = if noexec { "noexec" } else { "other" };
                 tr!("ask-cannot-run-text", name = &*name, why = why)
             }
+            Asked::Zipped => tr!("ask-zipped-text", name = &*name),
         }
     }
 
@@ -951,6 +970,20 @@ mod tests {
 
     fn runs(path: &Path) -> Option<Program> {
         program(path, &std::fs::metadata(path).unwrap())
+    }
+
+    #[test]
+    fn a_file_shows_as_text_in_any_encoding_and_a_binary_does_not() {
+        let d = tempfile::tempdir().unwrap();
+        let shows = |bytes: &[u8]| shows_as_text(&file(d.path(), "f", bytes, 0o600));
+        assert!(shows(b"\xFF\xFEW\0i\0n\0"), "UTF-16, low byte first");
+        assert!(shows(b"\xFE\xFF\0W\0i\0n"), "UTF-16, high byte first");
+        assert!(shows(b"echo caf\xE9\r\n"), "one byte a character");
+        assert!(!shows(b"W\0i\0n\0"), "UTF-16 with no mark");
+        assert!(!shows(b"\xFF\xFEW\0\0\0n\0"), "a NUL behind the mark");
+        assert!(!shows(b"\x7fELF\x02\x01\x01\0"));
+        assert!(!shows(b""));
+        assert!(!shows_as_text(d.path()), "a folder");
     }
 
     /// The launcher box for `gimp.desktop` holding `keys` in its `[Desktop Entry]` group, run
@@ -1927,6 +1960,8 @@ mod tests {
             assert_eq!(labels(Asked::Binary, open), [run, "Cancel"]);
             assert_eq!(labels(Asked::Typed, open), [run, "Cancel"]);
             assert_eq!(labels(Asked::Allow, open), ["&Allow and Run", "Cancel"]);
+            let read = ["Open in &Notepad", "Cancel"];
+            assert_eq!(labels(Asked::Zipped, open), read, "never a way to run it");
         }
         assert_eq!(
             Asked::of(Program::Binary).text("a.pdf"),

@@ -596,15 +596,18 @@ fn an_extract_here_names_the_files_it_left_as_they_were() {
     );
 }
 
-#[test]
-fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
+/// `name` holding `body`, opened by a double click in a compressed folder of it alone.
+fn opened_from_a_zip(name: &str, body: &[u8]) -> (tempfile::TempDir, Explorer, Reply, Ctx) {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("a temp dir");
     let d = dir.path();
     std::fs::create_dir(d.join("src")).expect("mkdir");
-    std::fs::write(d.join("src/setup.sh"), "#!/bin/sh\ntouch ran\n").expect("write");
+    std::fs::write(d.join("src").join(name), body).expect("write");
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(d.join("src").join(name), runs).expect("chmod");
     let made = std::process::Command::new("bsdtar")
         .current_dir(d.join("src"))
-        .args(["-a", "-cf", "../tools.zip", "setup.sh"])
+        .args(["-a", "-cf", "../tools.zip", name])
         .status()
         .expect("bsdtar runs");
     assert!(made.success());
@@ -612,14 +615,70 @@ fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
     ex.app_index = opener_index();
-    ex.select_paths(&[zip.join("setup.sh")]);
+    ex.select_paths(&[zip.join(name)]);
     let reply = ex.open_selected(&mut ctx);
-    assert!(reply.spawn.is_empty(), "nothing starts");
-    assert!(
-        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
-            if text.starts_with("setup.sh is a program")),
-        "a box says to extract it first"
-    );
+    (dir, ex, reply, ctx)
+}
+
+#[test]
+fn a_program_in_a_compressed_folder_is_not_opened_and_says_to_extract_first() {
+    for (name, body) in [
+        ("tool", &b"\x7fELF\x02\x01\x01\0"[..]),
+        ("setup.sh", b"\x7fELF\x02\x01\x01\0"),
+        ("setup.bat", b"MZ\x90\0"),
+        ("app.jar", b"PK\x03\x04\x14\0"),
+    ] {
+        let (_dir, ex, reply, _ctx) = opened_from_a_zip(name, body);
+        assert!(reply.spawn.is_empty() && reply.handoffs == 0, "{name}");
+        assert!(
+            matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { text, .. })
+                if text.starts_with(&format!("{name} is a program"))),
+            "a box says to extract {name} first"
+        );
+    }
+}
+
+/// Whatever its name says, and though a program is registered that would run it.
+#[test]
+fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
+    use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Event};
+    use std::os::unix::fs::PermissionsExt;
+    let launcher = "[Desktop Entry]\nType=Application\nName=E\nExec=touch ran\n";
+    for (name, body) in [
+        ("setup.sh", &b"#!/bin/sh\ntouch ran\n"[..]),
+        ("notes.txt", b"#!/bin/sh\ntouch ran\n"),
+        ("tool.py", b"print('ran')\n"),
+        ("go.desktop", launcher.as_bytes()),
+        ("keys.reg", b"\xFF\xFEW\0i\0n\0"),
+        ("cafe.bat", b"echo caf\xE9\r\n"),
+    ] {
+        let (_dir, mut ex, reply, mut ctx) = opened_from_a_zip(name, body);
+        assert!(reply.spawn.is_empty() && reply.handoffs == 0, "{name}");
+        let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("a box offers to read {name}")
+        };
+        assert_eq!(c.buttons(), ["Open in &Notepad", "Cancel"], "{name}");
+        assert!(c.text.starts_with(&format!("\"{name}\" is a program")));
+        let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
+        assert!(ex.dialog().is_none() && reply.handoffs == 0, "{name}");
+        let [argv] = &reply.spawn[..] else {
+            panic!("one program opens {name}: {:?}", reply.spawn)
+        };
+        assert_eq!(argv[0], "reprise-notepad", "{name}");
+        let copy = Path::new(&argv[1]);
+        assert!(reprisefs::archive::is_copy(copy) && copy.ends_with(name));
+        let mode = std::fs::metadata(copy)
+            .expect("copied")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o400, "{name} runs for nobody");
+
+        ex.open_selected(&mut ctx);
+        assert!(ex.dialog().is_some(), "Notepad is not remembered");
+        let reply = ex.dialog_outcome(Event::Default, &mut ctx);
+        assert!(ex.dialog().is_none() && reply.spawn.is_empty());
+        assert_eq!(reply.handoffs, 0, "Enter cancels");
+    }
 }
 
 #[test]

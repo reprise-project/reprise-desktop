@@ -707,6 +707,10 @@ ask-cannot-run-text =
         [noexec] the drive it is on is set to run no programs.
        *[other] the drive it is on can't keep the permission to run it.
     } To run it, copy it to your home folder first.
+ask-zipped-text =
+    "{ $name }" is a program, and programs do not run from inside a compressed folder. To run it, extract the folder first.
+
+    Do you want to open it in Notepad to read it?
 ask-link-target = It is a link to { $target }
 ask-allow-launching = Allow &Launching
 ask-open-as-text = Open as &Text

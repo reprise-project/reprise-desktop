@@ -253,7 +253,8 @@ pub(crate) enum Opened {
     Target(PathBuf, Box<Opened>),
     /// A file of a compressed folder that could not be copied out, and why.
     NotCopied(String),
-    /// A file of a compressed folder that would run as a program, which is not opened.
+    /// A file of a compressed folder that would run as a program and holds no text to read
+    /// ([`reprisefs::program::Asked::Zipped`]), which is not opened.
     Runs,
     /// A `.desktop` file not allowed to launch yet, as read: a box asks first
     /// ([`Explorer::ask_launcher`]).
@@ -3759,7 +3760,7 @@ impl Explorer {
                 modified: it.modified,
                 mode: 0o644,
             };
-            let (file, open) = (file.to_path_buf(), self.opening(false, open, to));
+            let (file, by_type) = (file.to_path_buf(), self.opening(false, open, to));
             let key = self.archives.key(&file);
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
@@ -3789,10 +3790,15 @@ impl Explorer {
                     globs.mime_of_name(&name).as_deref(),
                     &apps,
                 ) {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    return Opened::Runs;
+                    if !reprisefs::program::shows_as_text(&copy) {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        return Opened::Runs;
+                    }
+                    let asked = reprisefs::program::Asked::Zipped;
+                    let question = reprisefs::program::Question::new(&copy, asked);
+                    return Opened::Copied(copy, Box::new(Opened::Ask(open, question)));
                 }
-                Opened::Copied(copy.clone(), Box::new(open(copy.into(), how)))
+                Opened::Copied(copy.clone(), Box::new(by_type(copy.into(), how)))
             };
             return self.open_off_loop(it.path.clone(), copy, ctx);
         }

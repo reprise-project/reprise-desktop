@@ -1054,8 +1054,9 @@ impl Explorer {
     }
 
     /// Ask whether to run the file at `path`, a script as `open` says, first allowing one that
-    /// lacks the execute bit (a consent box, as the permission lasts), or (a script) open it in
-    /// Notepad; or say that it can't run where it is. An AppImage asked about opens `docs`.
+    /// lacks the execute bit (a consent box, as the permission lasts), or (a script, or the copy of
+    /// a compressed folder's program) open it in Notepad; or say that it can't run where it is. An
+    /// AppImage asked about opens `docs`.
     pub(crate) fn ask_run(
         &mut self,
         path: &std::path::Path,
