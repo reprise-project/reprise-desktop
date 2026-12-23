@@ -29,6 +29,7 @@ use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, BTN_RIGHT, Child, Ctx, Event, KeyInput, MAIN, PointerInput, Reply, WinId};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
+use reprisekit::controls::editmenu;
 use reprisekit::controls::filedlg::{self, DlgMode, FileDlg};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::hosted::Hosted;
@@ -724,7 +725,7 @@ impl SchedTasks {
             keysym::DELETE | keysym::KP_DELETE if on_list && k.mods == Default::default() => {
                 self.act(Act::Delete)
             }
-            keysym::MENU => {
+            sym if editmenu::opens(sym, k.mods.shift) => {
                 let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
                 self.open_menu(x, y, ctx, true)
             }

@@ -787,6 +787,24 @@ fn runs_read_by_now_move_their_rows_at_once_and_a_task_with_none_reads_never() {
 }
 
 #[test]
+fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
+    let mut w = window();
+    w.list(vec![backup(), cleanup()]);
+    w.pick("backup.timer");
+    let mut opens = |sym, shift| {
+        let Event::Key(mut k) = key(sym, None) else {
+            unreachable!()
+        };
+        k.mods.shift = shift;
+        w.app.event(MAIN, Event::Key(k), &mut ctx());
+        w.app.popup.take().is_some()
+    };
+    assert!(opens(keysym::MENU, false));
+    assert!(opens(keysym::F10, true));
+    assert!(!opens(keysym::F10, false));
+}
+
+#[test]
 fn stop_stops_a_running_task() {
     let mut w = window();
     let running = Task {
