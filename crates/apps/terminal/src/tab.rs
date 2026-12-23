@@ -388,6 +388,48 @@ impl Tab {
         term.grid()[Point::new(line, Column(col))].hyperlink()
     }
 
+    /// The text around the viewport's cell (`col`, `row`), the rows it wraps over joined, and where
+    /// the cell's character is in it, counted in characters. Reaches [`links::URI_MAX`] cells and
+    /// more past the cell's row either way.
+    pub fn text_at(&self, (col, row): (usize, usize)) -> Option<(String, usize)> {
+        use alacritty_terminal::grid::Dimensions;
+        use alacritty_terminal::term::cell::Flags;
+        let term = self.term.lock();
+        let grid = term.grid();
+        let cols = grid.columns();
+        if col >= cols || row >= grid.screen_lines() {
+            return None;
+        }
+        let wraps = |line: i32| {
+            let last = &grid[Line(line)][Column(cols - 1)];
+            last.flags.contains(Flags::WRAPLINE)
+        };
+        let at = row as i32 - grid.display_offset() as i32;
+        let reach = (links::URI_MAX / cols) as i32 + 1;
+        let (mut first, mut last) = (at, at);
+        while first > (at - reach).max(grid.topmost_line().0) && wraps(first - 1) {
+            first -= 1;
+        }
+        while last < (at + reach).min(grid.bottommost_line().0) && wraps(last) {
+            last += 1;
+        }
+        let (mut text, mut chars, mut found) = (String::new(), 0, 0);
+        for line in first..=last {
+            for (i, cell) in grid[Line(line)].into_iter().enumerate() {
+                let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+                if !cell.flags.intersects(spacer) {
+                    text.push(cell.c);
+                    text.extend(cell.zerowidth().into_iter().flatten());
+                    chars += 1 + cell.zerowidth().map_or(0, <[char]>::len);
+                }
+                if (line, i) == (at, col) {
+                    found = chars.saturating_sub(1);
+                }
+            }
+        }
+        Some((text, found))
+    }
+
     /// Step to the next match of `text` and scroll to it; a new query starts from the view's edge.
     /// False when nothing matches.
     pub fn find(&self, text: &str, match_case: bool, down: bool) -> bool {

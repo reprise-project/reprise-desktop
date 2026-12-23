@@ -417,9 +417,8 @@ impl Terminal {
                 ..Default::default()
             },
             BTN_RIGHT => {
-                let link = tab.link_at(cell).map(|l| l.uri().to_owned());
                 let selected = tab.selection().is_some_and(|s| !s.is_empty());
-                self.open_grid_menu(link, selected, (x, y), ctx, false)
+                self.open_grid_menu(self.address_at(cell), selected, (x, y), ctx, false)
             }
             _ => Reply::none(),
         }
@@ -632,22 +631,29 @@ impl Terminal {
 
     /// Open the link or the URL drawn at `cell`; None when there is neither. A link
     /// [`links::target`] refuses takes the click and opens nothing.
-    fn open_url(&mut self, (col, row): CellAt) -> Option<Reply> {
+    fn open_url(&mut self, cell: CellAt) -> Option<Reply> {
+        let target = self.address_at(cell)?.target;
+        Some(target.map_or_else(Reply::none, |t| self.open_target(t)))
+    }
+
+    /// The link or the URL drawn at the cell (`col`, `row`).
+    pub(crate) fn address_at(&self, (col, row): CellAt) -> Option<links::Found> {
         if row >= self.w.snap.rows {
             return None;
         }
         let host = cwd::hostname();
         if let Some(link) = self.w.tabs.current()?.link_at((col, row)) {
             let target = links::target(link.uri(), &host);
-            return Some(target.map_or_else(Reply::none, |t| self.open_target(t)));
+            let uri = link.uri().to_owned();
+            return Some(links::Found { uri, target });
         }
-        let line: String = self.w.snap.row(row).iter().map(|c| c.ch).collect();
-        let url = urls::at(&line, col)?;
-        let target = match url.starts_with("file://") {
-            true => links::target(&url, &host),
-            false => Some(links::Target::Uri(url)),
+        let (text, at) = self.w.tabs.current()?.text_at((col, row))?;
+        let uri = urls::at(&text, at).filter(|uri| uri.len() <= links::URI_MAX)?;
+        let target = match uri.starts_with("file://") {
+            true => links::target(&uri, &host),
+            false => Some(links::Target::Uri(uri.clone())),
         };
-        Some(target.map_or_else(Reply::none, |t| self.open_target(t)))
+        Some(links::Found { uri, target })
     }
 
     /// Open `target`: a URI with xdg-open, a file with the token the reply asks for
