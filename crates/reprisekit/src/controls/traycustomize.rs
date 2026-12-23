@@ -350,6 +350,8 @@ pub struct TrayCustomize {
     restore_w: Option<i32>,
     /// System Icons...' width at 100%, likewise.
     system_w: Option<i32>,
+    /// The Behavior column's, for the widest behaviour whole in its combo.
+    behaviour_w: Option<i32>,
     /// The page's scroll above its band, in a client shorter than the page.
     page_scroll: PageScroll,
 }
@@ -387,6 +389,7 @@ impl TrayCustomize {
             heading: Vec::new(),
             restore_w: None,
             system_w: None,
+            behaviour_w: None,
             page_scroll: PageScroll::default(),
         };
         if t.is_page() {

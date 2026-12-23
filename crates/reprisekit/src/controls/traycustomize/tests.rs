@@ -351,6 +351,22 @@ fn classic_behaviour_labels_fit_their_combo_field() {
     }
 }
 
+#[test]
+fn a_wide_font_takes_the_behaviour_columns_room_from_the_names() {
+    let text = TextRenderer::stub(11, |_| 7);
+    let mut t = sample(Wording::Classic);
+    t.fit(&text, 11);
+    t.select(0);
+    let l = t.layout(&text, 11, (0, 0));
+    assert_eq!(l.columns[1].right(), 320, "the two columns keep their room");
+    let cl = l.combo.unwrap().1;
+    let w = items(Wording::Classic);
+    for &b in w.choices() {
+        let (label, room) = (w.label(b), cl.text.width);
+        assert!(text.measure(&label, false, 11) <= room, "{label}: {room}");
+    }
+}
+
 /// Every row's open behaviour list, on a row cut by the list's bottom too, shows its four
 /// rows inside the client, at 100% and 200% text and on a list shortened to its least.
 #[test]
