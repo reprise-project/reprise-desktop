@@ -135,6 +135,8 @@ pub struct Launcher {
     /// The window rows go above the app rows.
     windows_first: bool,
     apps: Vec<FoundRow>,
+    /// The app rows go last ([`Launcher::set_loose`]).
+    loose: bool,
     settings_first: bool,
     settings: Vec<FoundRow>,
     found: Vec<Section>,
@@ -205,6 +207,7 @@ impl Launcher {
             windows: Vec::new(),
             windows_first: false,
             apps: Vec::new(),
+            loose: false,
             settings_first: false,
             settings: Vec::new(),
             found: Vec::new(),
@@ -262,10 +265,15 @@ impl Launcher {
         if settings_lead {
             settings(&mut v);
         }
-        if (lead || settings_lead) && !self.apps.is_empty() {
-            v.push(Line::Heading(Group::Programs));
+        let apps = |v: &mut Vec<Line>, headed: bool| {
+            if headed && !self.apps.is_empty() {
+                v.push(Line::Heading(Group::Programs));
+            }
+            v.extend((0..self.apps.len()).map(|i| Line::Row(Pick::App(i))));
+        };
+        if !self.loose {
+            apps(&mut v, lead || settings_lead);
         }
-        v.extend((0..self.apps.len()).map(|i| Line::Row(Pick::App(i))));
         if !lead {
             windows(&mut v);
         }
@@ -277,6 +285,10 @@ impl Launcher {
                 v.push(Line::Heading(Group::Found(s)));
                 v.extend((0..section.rows.len()).map(|i| Line::Row(Pick::Found(s, i))));
             }
+        }
+        if self.loose {
+            let headed = v.iter().any(|l| matches!(l, Line::Heading(_)));
+            apps(&mut v, headed);
         }
         if v.is_empty() && !self.query().is_empty() {
             v.push(Line::NoMatch);
@@ -418,6 +430,12 @@ impl Launcher {
         self.rebuild(None);
     }
 
+    /// Whether every app row holds the query's letters only scattered over its name, from no
+    /// word's start on: such rows go below all others. Call before `set_rows`.
+    pub fn set_loose(&mut self, loose: bool) {
+        self.loose = loose;
+    }
+
     /// Gives every row the icon the host found for it again (one that landed since), keeping the
     /// list and the highlight as they are. True when a row's icon changed.
     pub fn refill_icons(&mut self, icons: Refill) -> bool {
@@ -451,7 +469,8 @@ impl Launcher {
     }
 
     /// The host's found sections for the current query, in order, each best first; an empty one
-    /// shows no heading. The highlight stays on its row unless that row changed.
+    /// shows no heading. The highlight stays on its row unless that row changed or is the first of
+    /// the loose app rows, which the found ones go above.
     pub fn set_found(&mut self, found: Vec<Section>) {
         let picked = self.picked();
         let row = |f: &[Section], s: usize, i: usize| {
@@ -472,6 +491,7 @@ impl Launcher {
             .collect();
         let same = match picked {
             Some(Pick::Found(s, i)) => old.is_some() && row(&self.found, s, i) == old,
+            Some(Pick::App(0)) => !self.loose,
             _ => true,
         };
         let keep = picked
@@ -1629,6 +1649,36 @@ mod tests {
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 2..7);
         assert_eq!(l.selected(), 0);
+    }
+
+    #[test]
+    fn loose_programs_go_below_the_found_files_and_the_highlight_to_the_first() {
+        let mut l = Launcher::new();
+        typed(&mut l, "todo");
+        l.set_loose(true);
+        l.set_rows(apps(&["Import from Another Desktop"]));
+        assert_eq!(l.list.items, ["Import from Another Desktop"]);
+        let files = || Section {
+            heading: "Files".into(),
+            rows: apps(&["todo.txt"]),
+        };
+        l.set_found(vec![files()]);
+        let lines = [
+            "Files",
+            "todo.txt",
+            "Programs",
+            "Import from Another Desktop",
+        ];
+        assert_eq!(l.list.items, lines);
+        assert_eq!(l.picked(), Some(Pick::Found(0, 0)));
+        l.key(Key::Down);
+        assert_eq!(l.picked(), Some(Pick::App(0)));
+
+        l.set_loose(false);
+        l.set_rows(apps(&["Todoist"]));
+        l.set_found(vec![files()]);
+        assert_eq!(l.list.items, ["Todoist", "Files", "todo.txt"]);
+        assert_eq!(l.picked(), Some(Pick::App(0)));
     }
 
     #[test]
