@@ -39,7 +39,7 @@ pub enum Removal {
     Restore {
         files: PathBuf,
         record: Option<Trashed>,
-        over: Option<Replacing>,
+        over: Option<Box<Replacing>>,
         into: Option<PathBuf>,
     },
     /// Everything in the trash at this root ([`trash::empty_in`]).
@@ -1059,7 +1059,7 @@ mod tests {
             vec![Removal::Restore {
                 files: put.files.clone(),
                 record: Some(put.clone()),
-                over: Some(over),
+                over: Some(Box::new(over)),
                 into: None,
             }],
             Some(bins.clone()),
@@ -1106,7 +1106,7 @@ mod tests {
             vec![Removal::Restore {
                 files: put.files.clone(),
                 record: Some(put.clone()),
-                over,
+                over: over.map(Box::new),
                 into,
             }],
             Some(Bins::new(
@@ -1387,7 +1387,7 @@ mod tests {
             vec![Removal::Restore {
                 files: put.files.clone(),
                 record: Some(put.clone()),
-                over: Some(over),
+                over: Some(Box::new(over)),
                 into: None,
             }],
             Some(bins.clone()),
@@ -1463,7 +1463,7 @@ mod tests {
             items.push(Removal::Restore {
                 files: put.files.clone(),
                 record: Some(put),
-                over: Some(over),
+                over: Some(Box::new(over)),
                 into: None,
             });
         }

@@ -872,6 +872,7 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
             clash,
             seen: Default::default(),
             inside: inside.collect(),
+            folder: None,
         })
     };
     let batch = || {

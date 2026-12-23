@@ -801,6 +801,8 @@ restore-folder-denied = you do not have permission to add files to { $folder }
 restore-folder-read-only = { $folder } is on a read-only drive
 # Why a move, a copy, an Undo or a restore failed, ending a sentence after "Cannot move NAME: " or the like.
 move-other-drive = it is on another drive
+# The same, for an item that was to replace another, when the folder it goes to was reached through a link.
+put-link-changed = a link to its folder was changed since you were asked, so nothing was replaced
 # The same; $path is the full path of the item already holding the name.
 name-taken = { $path } already exists
 # The same, when every name from "NAME (2)" up is taken.

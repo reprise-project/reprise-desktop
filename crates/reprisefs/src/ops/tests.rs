@@ -6225,20 +6225,47 @@ impl Binned {
                 .collect(),
             ..Replacing::default()
         };
+        self.put_over(name, op, &over, stop)
+    }
+
+    /// Puts `src/NAME` into `dest` as `over` says.
+    fn put_over(
+        &self,
+        name: &str,
+        op: DropOp,
+        over: &Replacing,
+        stop: &AtomicBool,
+    ) -> Result<Landing, Unlanded> {
         super::put_in_until(
-            &src,
+            &self.p("src").join(name),
             name,
             false,
             None,
-            &dest,
+            &self.p("dest"),
             op,
             &[],
             &|_| None,
-            Some(&over),
+            Some(over),
             Some(&self.bins),
             None,
             stop,
         )
+    }
+
+    /// A Yes to the question about `src/NAME` put into `dest` over a file.
+    fn yes(&self, name: &str, op: DropOp) -> Replacing {
+        use crate::replace::{Answer, Asker, Clashes, Step, Verdict, clash_at};
+        let (src, dest) = (self.p("src").join(name), self.p("dest"));
+        let found = vec![clash_at(&src, &dest, op, false)];
+        let bins = || Some(self.bins.clone());
+        let c = Clashes::read_in(bins, found, [(src.as_path(), op)], |_| dest.clone());
+        match Asker::new(c.found).losing(c.gone).answer(Answer::Yes) {
+            Step::Done(verdicts) => match &verdicts[..] {
+                [Verdict::Replace(over)] => over.clone(),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
     }
 
     /// The history of `landing`, a put of `src/NAME` by `op`.
@@ -6484,6 +6511,77 @@ fn a_second_undo_after_one_that_did_not_get_through_brings_the_old_file_back() {
         (b.read("src/a.txt"), b.read("dest/a.txt")),
         ("new".into(), "old".into())
     );
+}
+
+/// A stick has a bin at its top; a btrfs subvolume in the home folder is no mount and has none.
+#[test]
+fn a_put_into_a_link_to_another_drive_asks_about_and_uses_the_bin_there() {
+    for (stick, op) in [
+        (true, DropOp::Copy),
+        (true, DropOp::Move),
+        (false, DropOp::Copy),
+        (false, DropOp::Move),
+    ] {
+        let (t, far) = crate::testfs::two_drives();
+        let tops = [t.path(), far.path()].map(Path::to_path_buf);
+        let mounts = if stick { tops.into() } else { Vec::new() };
+        let bins = crate::trash::Bins::new(t.path().join("Trash"), mounts);
+        let b = Binned { t, bins };
+        std::os::unix::fs::symlink(far.path(), b.p("dest")).unwrap();
+        b.write("src/a.txt", "new");
+        b.write("dest/a.txt", "old");
+        let before = b.tree();
+        assert_eq!(b.bins.recyclable(&b.p("dest/a.txt")), stick, "a Delete");
+        let over = b.yes("a.txt", op);
+        assert_eq!(over.gone.is_empty(), stick, "{op:?}: what the box says");
+        let landing = b
+            .put_over("a.txt", op, &over, &AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(b.read("dest/a.txt"), "new", "{op:?}");
+        assert_eq!(landing.over.gone, !stick, "{op:?}");
+        assert_eq!(b.binned(), [""; 0], "{op:?}: nothing crosses drives");
+        if stick {
+            let mut u = b.history("a.txt", op, landing);
+            u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+            let mut after = b.tree();
+            after.retain(|(path, _)| !path.to_string_lossy().contains(".Trash-"));
+            assert_eq!(after, before, "{op:?}");
+        }
+    }
+}
+
+#[test]
+fn a_put_moves_nothing_once_the_link_to_its_folder_was_changed_after_the_question() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        fs::remove_dir(b.p("dest")).unwrap();
+        b.write("src/a.txt", "new");
+        b.write("asked/a.txt", "old");
+        b.write("full/a.txt", "other");
+        fs::create_dir(b.p("empty")).unwrap();
+        let lead = |to: &str| {
+            let _ = fs::remove_file(b.p("dest"));
+            std::os::unix::fs::symlink(b.p(to), b.p("dest")).unwrap();
+        };
+        lead("asked");
+        let over = b.yes("a.txt", op);
+        let go = AtomicBool::new(false);
+        for other in ["full", "empty"] {
+            lead(other);
+            let before = b.tree();
+            let put = b.put_over("a.txt", op, &over, &go).unwrap_err();
+            assert_eq!(
+                put.error.to_string(),
+                "a link to its folder was changed since you were asked, so nothing was replaced"
+            );
+            assert_eq!(b.tree(), before, "{op:?} {other}");
+            assert_eq!(b.read("asked/a.txt"), "old", "{op:?} {other}");
+        }
+        lead("asked");
+        b.put_over("a.txt", op, &over, &go).unwrap();
+        assert_eq!(b.read("asked/a.txt"), "new", "{op:?}: a Retry");
+        assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
+    }
 }
 
 /// Between the old file's way to the bin and the new one's to its name, where a file system has
