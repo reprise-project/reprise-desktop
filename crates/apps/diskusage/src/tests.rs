@@ -1271,6 +1271,26 @@ fn cleanup_before_the_folder_opens_clean_up() {
 }
 
 #[test]
+fn the_menu_key_and_shift_f10_open_the_picked_rows_menu() {
+    let t = tempfile::tempdir().unwrap();
+    files(t.path());
+    let mut d = counted(t.path());
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    d.list.view.selection.set_only(Some(0));
+    let mut opens = |sym, shift| {
+        let Event::Key(mut k) = key(sym) else {
+            unreachable!()
+        };
+        k.mods.shift = shift;
+        d.event(MAIN, Event::Key(k), &mut ctx);
+        d.popup.take().is_some()
+    };
+    assert!(opens(keysym::MENU, false));
+    assert!(opens(keysym::F10, true));
+    assert!(!opens(keysym::F10, false));
+}
+
+#[test]
 fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_the_form() {
     let t = tempfile::tempdir().unwrap();
     files(t.path());

@@ -28,6 +28,7 @@ use reprisefs::usage::{Kind, ROOT, Scan, Sort};
 use reprisekit::access::{ROOT as ACCESS_ROOT, Tree};
 use reprisekit::classic::widgets::BUTTON_H;
 use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
+use reprisekit::controls::editmenu;
 use reprisekit::controls::filedlg::{self, DlgMode, FileDlg};
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::controls::hosted::Hosted;
@@ -850,7 +851,7 @@ impl DiskUsage {
                 }
                 _ => Reply::none(),
             },
-            keysym::MENU => {
+            sym if editmenu::opens(sym, k.mods.shift) => {
                 let (x, y) = self.list.menu_anchor(&self.list.layout(r, ctx));
                 self.open_menu(x, y, ctx, true)
             }
