@@ -361,6 +361,13 @@ rename-replan-bad-character = { $char ->
     [nul] holds a null character
    *[other] cannot contain { $char }
 }
+# Beside a new name that the drive refuses, as FAT and exFAT do. $char is the character, or "control" (a line break or another control character), "space" or "dot", the last two at the end of the name.
+rename-replan-unfit = { $char ->
+    [control] drive refuses a line break
+    [space] drive refuses a last space
+    [dot] drive refuses a last dot
+   *[other] drive refuses { $char }
+}
 rename-replan-name-in-use = name in use
 # Beside an item that keeps its name when photos are named by the date they were taken.
 rename-replan-no-date = no date

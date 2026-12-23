@@ -1,9 +1,11 @@
-//! Renaming several items at once: the new names a find and replace, a numbered base name or the
-//! photos' dates give, which of them cannot be taken, and the order of renames that applies them.
+//! Renaming several items at once: the new names a find and replace, a text put in front, a numbered
+//! base name or the photos' dates give, which of them cannot be taken, and the order of renames that
+//! applies them.
 //! A photo and the files that go along with it ([`crate::bydate`]) keep one name: [`together`]
 //! lists them behind it, picked or not, and [`plan`] gives them its new name.
 
 use crate::bydate::{self, Beside, Date, Part};
+use crate::ops::unfit::{Picky, Unfit, unfit};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -17,8 +19,11 @@ pub enum Scheme {
         with: String,
         ignore_case: bool,
     },
-    /// `base (1)`, `base (2)`... in the order given.
-    Number { base: String },
+    /// This text and the old name.
+    Front(String),
+    /// `base (1)`, `base (2)`... in the order given. With `zeros` the numbers have the digits of the
+    /// last one, at least two: `base (01)`.
+    Number { base: String, zeros: bool },
     /// The date each item was taken ([`crate::bydate::stem`]), in the items' order. An item without
     /// one keeps its name.
     Taken(Vec<Option<Date>>),
@@ -31,10 +36,12 @@ pub struct Options {
     pub keep_ext: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     /// Holding `/` or NUL, the characters no name can have.
     Character(char),
+    /// Not a name for the drive the item is on.
+    Unfit(Unfit),
     /// Empty, `.` or `..`, or over 255 bytes.
     Invalid,
     /// Another item keeps this name, or another new name is the same.
@@ -223,11 +230,14 @@ impl<'a> Shared<'a> {
 
 /// The rows for `items` (path and whether it is a folder) in the order given, `with` the photo each
 /// goes along with ([`Items::with`]). `others` are the paths listed beside them that are not being
-/// renamed. A name is taken only by another in the same folder.
+/// renamed. A name is taken only by another in the same folder, in the `picky` ones
+/// ([`crate::ops::unfit::picky`]) also by one that differs in the case of its letters. What only
+/// some drives of a kind refuse is left to the rename.
 pub fn plan(
     items: &[(&Path, bool)],
     with: &[Option<usize>],
     others: &[&Path],
+    picky: &HashMap<PathBuf, Picky>,
     opts: &Options,
 ) -> Vec<Row> {
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -250,6 +260,11 @@ pub fn plan(
         Scheme::Taken(taken) => dated(&folders, &olds, &split, &photos, taken, others),
         _ => Vec::new(),
     };
+    let last = photos.iter().filter(|photo| photo.is_none()).count();
+    let digits = match opts.scheme {
+        Scheme::Number { zeros: true, .. } => last.to_string().len().max(2),
+        _ => 1,
+    };
     let mut number = 0;
     let mut stems: Vec<String> = Vec::with_capacity(items.len());
     let mut rows: Vec<Row> = (split.iter().zip(&olds).enumerate())
@@ -265,9 +280,10 @@ pub fn plan(
                     with,
                     ignore_case,
                 } => replace_all(stem, find, with, *ignore_case),
-                Scheme::Number { base } => {
+                Scheme::Front(text) => [text, stem].concat(),
+                Scheme::Number { base, .. } => {
                     number += 1;
-                    format!("{base} ({number})")
+                    format!("{base} ({number:0digits$})")
                 }
                 Scheme::Taken(_) => dated[i].clone(),
             };
@@ -279,9 +295,18 @@ pub fn plan(
             }
         })
         .collect();
-    let mut given: HashMap<(Option<&Path>, &str), usize> = HashMap::new();
+    let folds = |f: Option<&Path>| f.is_some_and(|f| picky.contains_key(f));
+    let strict = |f: Option<&Path>| f.and_then(|f| picky.get(f)) == Some(&Picky::Strict);
+    fn told<'a>(folds: bool, name: Cow<'a, str>) -> Cow<'a, str> {
+        match folds {
+            true => name.to_lowercase().into(),
+            false => name,
+        }
+    }
+    let mut given: HashMap<(Option<&Path>, Cow<str>), usize> = HashMap::new();
     for (&f, r) in folders.iter().zip(&rows) {
-        *given.entry((f, &r.new)).or_default() += 1;
+        let name = told(folds(f), r.new.as_str().into());
+        *given.entry((f, name)).or_default() += 1;
     }
     let kept: HashSet<(Option<&Path>, Cow<str>)> = (folders.iter().zip(&rows))
         .filter(|(_, r)| !r.changes())
@@ -291,6 +316,7 @@ pub fn plan(
                 .iter()
                 .filter_map(|p| Some((p.parent(), p.file_name()?.to_string_lossy()))),
         )
+        .map(|(f, name)| (f, told(folds(f), name)))
         .collect();
     let mut shared = Shared::default();
     for ((&f, r), (_, is_dir)) in folders.iter().zip(&rows).zip(items) {
@@ -313,8 +339,10 @@ pub fn plan(
                 Some(Problem::Character(bad))
             } else if !valid(&r.new) {
                 Some(Problem::Invalid)
-            } else if kept.contains(&(f, Cow::Borrowed(r.new.as_str())))
-                || given[&(f, r.new.as_str())] > 1
+            } else if let Some(bad) = strict(f).then(|| unfit(&r.new)).flatten() {
+                Some(Problem::Unfit(bad))
+            } else if let name = (f, told(folds(f), r.new.as_str().into()))
+                && (kept.contains(&name) || given[&name] > 1)
             {
                 Some(Problem::Taken)
             } else if !is_dir && shared.mixes(f, &r.old, &r.new) {
@@ -415,8 +443,9 @@ pub fn ready(rows: &[Row]) -> bool {
 }
 
 /// The renames that apply `rows` to `paths` (parallel to them), in order. When a new name is
-/// another item's old one, every item first moves to a temporary name holding `tag` and as much of
-/// its old name as fits, so no rename lands on a name still in use and one left halfway can be told.
+/// another item's old one, or differs from one only in the case of its letters, every item first
+/// moves to a temporary name holding `tag` and as much of its old name as fits, so no rename lands
+/// on a name still in use and one left halfway can be told.
 pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBuf)> {
     let moves: Vec<(&PathBuf, &Row)> = paths
         .iter()
@@ -424,8 +453,8 @@ pub fn steps(paths: &[PathBuf], rows: &[Row], tag: &str) -> Vec<(PathBuf, PathBu
         .filter(|(_, r)| r.changes())
         .collect();
     let target = |p: &Path, name: &str| p.with_file_name(name);
-    let olds: HashSet<&str> = moves.iter().map(|(_, r)| r.old.as_str()).collect();
-    let crossed = moves.iter().any(|(_, r)| olds.contains(r.new.as_str()));
+    let olds: HashSet<String> = moves.iter().map(|(_, r)| r.old.to_lowercase()).collect();
+    let crossed = (moves.iter()).any(|(_, r)| olds.contains(&r.new.to_lowercase()));
     if !crossed {
         return moves
             .iter()
@@ -471,6 +500,11 @@ pub struct Failed {
 pub fn apply(steps: &[(PathBuf, PathBuf)]) -> Result<(), Failed> {
     for (i, (from, to)) in steps.iter().enumerate() {
         if let Err(error) = crate::hidden::rename(from, to) {
+            let (name, dir) = (to.file_name(), to.parent());
+            let error = match name.zip(dir) {
+                Some((name, dir)) => crate::ops::unfit::met(error, name, dir),
+                None => error,
+            };
             return Err(Failed {
                 from: from.clone(),
                 error,
@@ -554,6 +588,15 @@ mod tests {
     use super::*;
     use crate::orient::Taken;
 
+    fn plan(
+        items: &[(&Path, bool)],
+        with: &[Option<usize>],
+        others: &[&Path],
+        opts: &Options,
+    ) -> Vec<Row> {
+        super::plan(items, with, others, &HashMap::new(), opts)
+    }
+
     fn replace(find: &str, with: &str, ignore_case: bool, keep_ext: bool) -> Options {
         Options {
             scheme: Scheme::Replace {
@@ -567,7 +610,10 @@ mod tests {
 
     fn number(base: &str, keep_ext: bool) -> Options {
         Options {
-            scheme: Scheme::Number { base: base.into() },
+            scheme: Scheme::Number {
+                base: base.into(),
+                zeros: false,
+            },
             keep_ext,
         }
     }
@@ -599,6 +645,106 @@ mod tests {
         assert!(ready(&rows));
         let rows = plan(&at(&items), &[], &[], &number("Photo", false));
         assert_eq!(news(&rows), ["Photo (1)", "Photo (2)", "Photo (3)"]);
+    }
+
+    #[test]
+    fn leading_zeros_give_every_number_the_digits_of_the_last_one_and_at_least_two() {
+        let zeros = Options {
+            scheme: Scheme::Number {
+                base: "Bill".into(),
+                zeros: true,
+            },
+            keep_ext: true,
+        };
+        let ends = |count: usize| {
+            let names: Vec<String> = (0..count).map(|n| format!("{n}.pdf")).collect();
+            let items: Vec<_> = names.iter().map(|n| (Path::new(n), false)).collect();
+            let rows = plan(&items, &[], &[], &zeros);
+            [&rows[0], &rows[count - 1]].map(|r| r.new.clone())
+        };
+        assert_eq!(ends(9), ["Bill (01).pdf", "Bill (09).pdf"]);
+        assert_eq!(ends(100), ["Bill (001).pdf", "Bill (100).pdf"]);
+        let files: Vec<String> = (0..60)
+            .flat_map(|n| [format!("{n}.jpg"), format!("{n}.nef")])
+            .collect();
+        let files: Vec<&str> = files.iter().map(String::as_str).collect();
+        let pictures: Vec<&str> = files.iter().step_by(2).copied().collect();
+        let photos = renamed(&pictures, &files, &files, |_| zeros.clone(), |_| false);
+        assert_eq!(photos.len(), 120);
+        assert_eq!(photos[119].1, "Bill (60).nef", "numbered by the photo");
+    }
+
+    #[test]
+    fn a_text_goes_in_front_of_every_name_and_a_photos_files_get_it_once() {
+        let front = |text: &str, keep_ext| Options {
+            scheme: Scheme::Front(text.into()),
+            keep_ext,
+        };
+        let items = [("a.pdf", false), (".profile", false), ("Bills", true)];
+        for keep_ext in [true, false] {
+            let rows = plan(&at(&items), &[], &[], &front("2024 ", keep_ext));
+            assert_eq!(news(&rows), ["2024 a.pdf", "2024 .profile", "2024 Bills"]);
+        }
+        assert!(!ready(&plan(&at(&items), &[], &[], &front("", true))));
+        let files = ["a.jpg", "a.jpg.xmp", "a.nef"];
+        let photo = renamed(
+            &["a.jpg"],
+            &["a.jpg", "a.nef"],
+            &files,
+            |_| front("a", true),
+            |_| false,
+        );
+        let names = [
+            ("a.jpg", "aa.jpg"),
+            ("a.jpg.xmp", "aa.jpg.xmp"),
+            ("a.nef", "aa.nef"),
+        ];
+        assert_eq!(pairs(&photo), names);
+        let taken = plan(
+            &at(&items[..1]),
+            &[],
+            &[Path::new("2024 a.pdf")],
+            &front("2024 ", true),
+        );
+        assert_eq!(taken[0].problem, Some(Problem::Taken));
+        let long = plan(&at(&items[..1]), &[], &[], &front(&"n".repeat(251), true));
+        assert_eq!(long[0].problem, Some(Problem::Invalid));
+    }
+
+    #[test]
+    fn the_plan_refuses_what_a_drive_surely_does_and_names_alike_but_for_case() {
+        let picky = |how| HashMap::from([(PathBuf::from("/usb"), how)]);
+        let items = [("/usb/a.txt", false), ("/disk/a.txt", false)];
+        let on = |how, text: &str, others: &[&str]| {
+            let opts = Options {
+                scheme: Scheme::Front(text.into()),
+                keep_ext: true,
+            };
+            let others: Vec<_> = others.iter().map(Path::new).collect();
+            let rows = super::plan(&at(&items), &[], &others, &picky(how), &opts);
+            [rows[0].problem.clone(), rows[1].problem.clone()]
+        };
+        let problems = |text: &str, others: &[&str]| on(Picky::Strict, text, others);
+        let unfit = |what| [Some(Problem::Unfit(what)), None];
+        assert_eq!(problems("10:15 ", &[]), unfit(Unfit::Chars(":".into())));
+        assert_eq!(problems("x\n", &[]), unfit(Unfit::Control));
+        assert_eq!(problems("Bill ", &[]), [None, None]);
+        let others = ["/usb/bill A.TXT", "/disk/bill A.TXT"];
+        assert_eq!(problems("Bill ", &others), [Some(Problem::Taken), None]);
+        let share = |text: &str| on(Picky::Lenient, text, &others);
+        assert_eq!(share("What now? "), [None, None], "the drive decides");
+        assert_eq!(share("Bill "), [Some(Problem::Taken), None]);
+        let whole = Options {
+            scheme: Scheme::Replace {
+                find: "a.txt".into(),
+                with: "a.".into(),
+                ignore_case: false,
+            },
+            keep_ext: false,
+        };
+        let rows = super::plan(&at(&items), &[], &[], &picky(Picky::Strict), &whole);
+        assert_eq!(rows[0].problem, Some(Problem::Unfit(Unfit::Dot)));
+        assert_eq!(rows[1].problem, None);
     }
 
     #[test]
@@ -858,7 +1004,9 @@ mod tests {
         let pictures = ["a.jpg", "a.nef", "b.jpg", "x.png", "y.nef"];
         let to = |with: &'static str| {
             let opts = move |_: &[(PathBuf, bool)]| replace("b", with, false, true);
-            renamed(&["b.jpg"], &pictures, &files, opts, |_| false)[0].2
+            renamed(&["b.jpg"], &pictures, &files, opts, |_| false)[0]
+                .2
+                .clone()
         };
         for with in ["v", "y", "Y", "z", "a "] {
             let want = (with != "a ").then_some(Problem::OtherPhoto);
@@ -1079,6 +1227,19 @@ mod tests {
                 (dir.join(".t-1-b"), dir.join("a")),
             ]
         );
+        let case = Row {
+            old: "a".into(),
+            new: "A".into(),
+            problem: None,
+        };
+        assert_eq!(
+            steps(&paths[..1], &[case], "t"),
+            [
+                (dir.join("a"), dir.join(".t-0-a")),
+                (dir.join(".t-0-a"), dir.join("A")),
+            ],
+            "a drive may take both for one name"
+        );
         assert_eq!(temporary(".t-0-", "Bill.pdf"), ".t-0-Bill.pdf");
         let long = temporary(".t-0-", &format!("{}.jpg", "\u{e9}".repeat(125)));
         let kept = "\u{e9}".repeat(123);
@@ -1211,7 +1372,7 @@ mod tests {
             number("y", true),
         ] {
             let rows = plan(&items, &[], &others, &opts);
-            let found: Vec<_> = rows.iter().map(|r| r.problem).collect();
+            let found: Vec<_> = rows.iter().map(|r| r.problem.clone()).collect();
             assert_eq!(found, pairwise(&items, &others, &rows), "{opts:?}");
             seen.extend(found);
         }

@@ -1,5 +1,5 @@
-//! The Rename dialog for several items: find and replace, a numbered base name or the date a photo
-//! was taken, the extensions kept or not, and a preview of every old and new name. The host plans
+//! The Rename dialog for several items: find and replace, a text in front of every name, a numbered
+//! base name or the date a photo was taken, the extensions kept or not, and a preview of every old and new name. The host plans
 //! the names from [`fields`] and hands the rows back through [`set_preview`], or says why there are
 //! none yet through [`set_status`].
 
@@ -12,8 +12,13 @@ pub const REPLACE: &str = "replace";
 pub const FIND: &str = "find";
 pub const WITH: &str = "with";
 pub const IGNORE_CASE: &str = "ignorecase";
+/// The scheme that puts [`FRONT_TEXT`] in front of every name.
+pub const FRONT: &str = "front";
+pub const FRONT_TEXT: &str = "fronttext";
 pub const NUMBER: &str = "number";
 pub const BASE: &str = "base";
+/// Every number as long as the last.
+pub const ZEROS: &str = "zeros";
 pub const DATE: &str = "date";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
@@ -25,18 +30,23 @@ pub const CANCEL: &str = "cancel";
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.
-pub const CLIENT: (i32, i32) = (450, 410);
+pub const CLIENT: (i32, i32) = (450, 458);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
 const FIELD_X: i32 = 108;
 const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const EDIT_H: i32 = 20;
-const LIST_Y: i32 = 216;
+const FRONT_Y: i32 = 104;
+/// The text beside its radio button.
+const FRONT_X: i32 = 172;
+const NUMBER_Y: i32 = 130;
+const DATE_Y: i32 = 198;
+const LIST_Y: i32 = DATE_Y + 66;
 const LIST_H: i32 = 108;
-const STATUS_Y: i32 = 328;
+const STATUS_Y: i32 = LIST_Y + LIST_H + 4;
 const NOTE_ROW: i32 = 16;
-const BUTTONS_Y: i32 = 376;
+const BUTTONS_Y: i32 = CLIENT.1 - 34;
 const BUTTON_GAP: i32 = 6;
 
 const ARROW: &str = "  \u{2192}  ";
@@ -45,6 +55,7 @@ const ARROW: &str = "  \u{2192}  ";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
     Replace,
+    Front,
     Number,
     Date,
 }
@@ -56,7 +67,9 @@ pub struct Fields {
     pub find: String,
     pub with: String,
     pub ignore_case: bool,
+    pub front: String,
     pub base: String,
+    pub zeros: bool,
     pub keep_ext: bool,
 }
 
@@ -103,34 +116,50 @@ pub fn form(f: &Fields) -> Form {
         Item::check(IGNORE_CASE, FIELD_X, 80, &tr!("batchrename-ignore-case"))
             .checked(f.ignore_case),
     );
-    items.push(
-        Item::radio(
+    let radio = |id, y, label: &str, of| {
+        Item::radio(id, MARGIN, y, label, "scheme").checked(f.scheme == of)
+    };
+    let front = tr!("batchrename-front");
+    let front_text = Rect::new(FRONT_X, FRONT_Y - 3, right - FRONT_X, EDIT_H);
+    items.extend([
+        radio(FRONT, FRONT_Y, &front, Scheme::Front),
+        Item::edit(FRONT_TEXT, front_text, &f.front, true)
+            .named(crate::text::split_mnemonic(&front).0),
+        radio(
             NUMBER,
-            MARGIN,
-            104,
+            NUMBER_Y,
             &tr!("batchrename-number-the-names"),
-            "scheme",
-        )
-        .checked(f.scheme == Scheme::Number),
-    );
+            Scheme::Number,
+        ),
+    ]);
     items.extend(field(
         "baselabel",
         &tr!("batchrename-base-name"),
         BASE,
-        122,
+        NUMBER_Y + 18,
         &f.base,
     ));
+    let zeros = Item::check(ZEROS, FIELD_X, NUMBER_Y + 44, &tr!("batchrename-zeros"));
+    items.push(zeros.checked(f.zeros));
+    items.push(radio(
+        DATE,
+        DATE_Y,
+        &tr!("batchrename-date-taken"),
+        Scheme::Date,
+    ));
     items.push(
-        Item::radio(DATE, MARGIN, 150, &tr!("batchrename-date-taken"), "scheme")
-            .checked(f.scheme == Scheme::Date),
-    );
-    items.push(
-        Item::check(KEEP_EXT, MARGIN, 176, &tr!("batchrename-keep-extensions")).checked(f.keep_ext),
+        Item::check(
+            KEEP_EXT,
+            MARGIN,
+            LIST_Y - 40,
+            &tr!("batchrename-keep-extensions"),
+        )
+        .checked(f.keep_ext),
     );
     items.push(Item::label_at(
         "previewlabel",
         MARGIN,
-        200,
+        LIST_Y - 16,
         200,
         &tr!("batchrename-preview"),
     ));
@@ -173,11 +202,12 @@ pub fn form(f: &Fields) -> Form {
 
 fn scheme(form: &Form) -> Scheme {
     let picked = |id| form.checked(id) == Some(true);
-    match (picked(NUMBER), picked(DATE)) {
-        (true, _) => Scheme::Number,
-        (_, true) => Scheme::Date,
-        _ => Scheme::Replace,
-    }
+    let others = [
+        (FRONT, Scheme::Front),
+        (NUMBER, Scheme::Number),
+        (DATE, Scheme::Date),
+    ];
+    (others.into_iter().find(|(id, _)| picked(id))).map_or(Scheme::Replace, |(_, scheme)| scheme)
 }
 
 pub fn fields(form: &Form) -> Fields {
@@ -186,7 +216,9 @@ pub fn fields(form: &Form) -> Fields {
         find: form.edit_text(FIND).to_string(),
         with: form.edit_text(WITH).to_string(),
         ignore_case: form.checked(IGNORE_CASE) == Some(true),
+        front: form.edit_text(FRONT_TEXT).to_string(),
         base: form.edit_text(BASE).to_string(),
+        zeros: form.checked(ZEROS) == Some(true),
         keep_ext: form.checked(KEEP_EXT) == Some(true),
     }
 }
@@ -197,7 +229,8 @@ pub fn follow(form: &mut Form) {
     for id in ["findlabel", FIND, "withlabel", WITH, IGNORE_CASE] {
         form.set_enabled(id, scheme == Scheme::Replace);
     }
-    for id in ["baselabel", BASE] {
+    form.set_enabled(FRONT_TEXT, scheme == Scheme::Front);
+    for id in ["baselabel", BASE, ZEROS] {
         form.set_enabled(id, scheme == Scheme::Number);
     }
     form.set_enabled(KEEP_EXT, scheme != Scheme::Date);
@@ -294,7 +327,9 @@ mod tests {
             find: "IMG_".into(),
             with: "Holiday ".into(),
             ignore_case: true,
+            front: "2024 ".into(),
             base: "Photo".into(),
+            zeros: true,
             keep_ext: true,
         }
     }
@@ -368,8 +403,12 @@ mod tests {
     fn the_form_reads_back_what_it_was_built_from() {
         let f = form(&sample());
         assert_eq!(fields(&f), sample());
-        for scheme in [Scheme::Number, Scheme::Date] {
-            let other = Fields { scheme, ..sample() };
+        for scheme in [Scheme::Front, Scheme::Number, Scheme::Date] {
+            let other = Fields {
+                scheme,
+                zeros: false,
+                ..sample()
+            };
             assert_eq!(fields(&form(&other)), other);
         }
     }
@@ -385,11 +424,16 @@ mod tests {
         let mut f = form(&sample());
         assert!(enabled(&f, FIND) && enabled(&f, WITH) && enabled(&f, IGNORE_CASE));
         assert!(!enabled(&f, BASE) && !enabled(&f, "baselabel"));
+        assert!(!enabled(&f, FRONT_TEXT) && !enabled(&f, ZEROS));
         f.set_check(REPLACE, false);
+        f.set_check(FRONT, true);
+        follow(&mut f);
+        assert!(!enabled(&f, FIND) && enabled(&f, FRONT_TEXT) && !enabled(&f, ZEROS));
+        f.set_check(FRONT, false);
         f.set_check(NUMBER, true);
         follow(&mut f);
         assert!(!enabled(&f, FIND) && !enabled(&f, "withlabel") && !enabled(&f, IGNORE_CASE));
-        assert!(enabled(&f, BASE));
+        assert!(enabled(&f, BASE) && enabled(&f, ZEROS) && !enabled(&f, FRONT_TEXT));
         f.set_check(NUMBER, false);
         f.set_check(DATE, true);
         follow(&mut f);
@@ -570,6 +614,11 @@ mod tests {
             scheme: Scheme::Number,
             ..sample()
         });
+        let mut front = form(&Fields {
+            scheme: Scheme::Front,
+            ..sample()
+        });
+        set_preview(&mut front, &rows()[..1], true);
         let mut date = form(&Fields {
             scheme: Scheme::Date,
             ..sample()
@@ -594,6 +643,7 @@ mod tests {
         for (name, theme) in looks() {
             let states = [
                 ("replace with a clash", &replace),
+                ("front", &front),
                 ("number", &number),
                 ("date", &date),
                 ("long names", &long),

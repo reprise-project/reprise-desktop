@@ -9,6 +9,7 @@ use reprisefs::bydate::{self, Date, Photo, Said};
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::names::{self, Ending, Verdict, ending, failed_text, verdict};
+use reprisefs::ops::unfit::Picky;
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
 use reprisekit::controls::form::{self, Form};
@@ -721,6 +722,11 @@ pub struct BatchRename {
     dates: Dates,
     /// The other items on view.
     others: Vec<PathBuf>,
+    /// The items' folders on drives that take fewer names than Linux
+    /// ([`reprisefs::ops::unfit::picky`]), once the drives have answered.
+    picky: HashMap<PathBuf, Picky>,
+    /// Ends that read, and tells this dialog from a later one.
+    stop: StopReads,
 }
 
 /// The folders of the photos picked, read for the files that go along with them.
@@ -752,7 +758,11 @@ impl BatchRename {
         let f = renamebox::fields(&self.form);
         batchrename::Options {
             scheme: match f.scheme {
-                renamebox::Scheme::Number => batchrename::Scheme::Number { base: f.base },
+                renamebox::Scheme::Front => batchrename::Scheme::Front(f.front),
+                renamebox::Scheme::Number => batchrename::Scheme::Number {
+                    base: f.base,
+                    zeros: f.zeros,
+                },
                 renamebox::Scheme::Replace => batchrename::Scheme::Replace {
                     find: f.find,
                     with: f.with,
@@ -802,7 +812,13 @@ impl BatchRename {
         let others: Vec<&Path> = (others.iter().map(PathBuf::as_path))
             .filter(|path| !renamed.contains(path))
             .collect();
-        let rows = batchrename::plan(&named, &items.with, &others, &self.options(&items));
+        let rows = batchrename::plan(
+            &named,
+            &items.with,
+            &others,
+            &self.picky,
+            &self.options(&items),
+        );
         (items, rows)
     }
 
@@ -847,11 +863,14 @@ impl BatchRename {
                     undated,
                     old: r.old.clone(),
                     new: r.new.clone(),
-                    problem: r.problem.map(|p| match p {
+                    problem: r.problem.as_ref().map(|p| match p {
                         batchrename::Problem::Character(bad) => tr!(
                             "rename-replan-bad-character",
-                            char = if bad == '/' { "/" } else { "nul" }
+                            char = if *bad == '/' { "/" } else { "nul" }
                         ),
+                        batchrename::Problem::Unfit(what) => {
+                            tr!("rename-replan-unfit", char = what.word())
+                        }
                         batchrename::Problem::Invalid => tr!("rename-replan-not-a-valid-name"),
                         batchrename::Problem::Taken => tr!("rename-replan-name-in-use"),
                         batchrename::Problem::OtherPhoto => tr!("rename-replan-other-photo"),
@@ -909,7 +928,9 @@ impl Explorer {
             find: String::new(),
             with: String::new(),
             ignore_case: false,
+            front: String::new(),
             base,
+            zeros: false,
             keep_ext: true,
         });
         let mut form = self.built(form);
@@ -926,9 +947,19 @@ impl Explorer {
             },
             dates: Dates::Unread,
             others,
+            picky: HashMap::new(),
+            stop: StopReads(Arc::new(AtomicBool::new(false))),
         };
+        let all: BTreeSet<PathBuf> = (b.picked.iter())
+            .filter_map(|(path, _)| path.parent().map(Path::to_path_buf))
+            .collect();
+        let drives = b.stop.0.clone();
         b.replan();
         let reply = self.raise(Dialog::BatchRename(Box::new(b)));
+        self.spawn_read_job(ctx, move || {
+            let picky = crate::sortphotos::picky(all, &drives);
+            Box::new(move |ex: &mut Explorer, _: &mut Ctx| ex.rename_drives_read(&drives, picky))
+        });
         if !dirs.is_empty() {
             let globs = self.globs.clone();
             self.spawn_read_job(ctx, move || {
@@ -940,6 +971,22 @@ impl Explorer {
             });
         }
         reply
+    }
+
+    /// The `picky` folders of the dialog `stop` belongs to; one closed meanwhile takes none.
+    fn rename_drives_read(
+        &mut self,
+        stop: &Arc<AtomicBool>,
+        picky: HashMap<PathBuf, Picky>,
+    ) -> Reply {
+        match self.dialogs.up_mut() {
+            Some(Dialog::BatchRename(b)) if Arc::ptr_eq(&b.stop.0, stop) && !picky.is_empty() => {
+                b.picky = picky;
+                b.replan();
+                Reply::redraw_all()
+            }
+            _ => Reply::none(),
+        }
     }
 
     /// What is beside the photos of the dialog `stop` belongs to; one closed meanwhile takes none.
@@ -1531,6 +1578,47 @@ mod tests {
         ex.run(Command::Undo, &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         assert_eq!(listed(dir.path()), before);
+    }
+
+    #[test]
+    fn a_text_in_front_and_leading_zeros_name_every_file_and_one_undo_takes_them_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.selection.set.extend([0, 1]);
+        ex.run(Command::Rename, &mut ctx);
+        let pick = |ex: &mut Explorer, scheme, ctx: &mut Ctx| {
+            for id in [renamebox::REPLACE, renamebox::FRONT, renamebox::NUMBER] {
+                form_of(ex).set_check(id, id == scheme);
+            }
+            ex.dialog_outcome(form::Event::Changed(scheme), ctx);
+        };
+        pick(&mut ex, renamebox::NUMBER, &mut ctx);
+        assert_eq!(preview(&mut ex)[0], "a.txt  \u{2192}  a (1).txt");
+        form_of(&mut ex).set_check(renamebox::ZEROS, true);
+        ex.dialog_outcome(form::Event::Changed(renamebox::ZEROS), &mut ctx);
+        assert_eq!(preview(&mut ex)[0], "a.txt  \u{2192}  a (01).txt");
+        pick(&mut ex, renamebox::FRONT, &mut ctx);
+        type_into(&mut ex, renamebox::FRONT_TEXT, "2024 ", &mut ctx);
+        if let Some(Dialog::BatchRename(b)) = ex.dialogs.up_mut() {
+            assert!(b.picky.is_empty());
+            b.picky.insert(dir.path().to_path_buf(), Picky::Strict);
+        }
+        type_into(&mut ex, renamebox::FRONT_TEXT, "10:15 ", &mut ctx);
+        let why = |ex: &mut Explorer| match &form_of(ex).item(renamebox::PREVIEW).unwrap().control {
+            Control::ListBox { list, .. } => list.detail[0].clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(why(&mut ex), "drive refuses :");
+        type_into(&mut ex, renamebox::FRONT_TEXT, "2024 ", &mut ctx);
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        assert_eq!(names(dir.path()), ["2024 a.txt", "2024 b.txt", "c.txt"]);
+        ex.run(Command::Undo, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        assert_eq!(names(dir.path()), ["a.txt", "b.txt", "c.txt"]);
     }
 
     #[test]
