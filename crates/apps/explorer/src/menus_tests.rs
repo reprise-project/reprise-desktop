@@ -23,7 +23,7 @@ fn bar_rows(state: &MenuState, t: usize) -> Vec<MenuItem> {
 #[test]
 fn every_row_with_no_linux_counterpart_is_greyed() {
     let s = MenuState::default();
-    assert!(!enabled(&bar_rows(&s, 2), 12));
+    assert!(!enabled(&bar_rows(&s, 2), 13));
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn help_rows() {
 fn the_mode_rows_carry_access_keys() {
     let view = bar_rows(&MenuState::default(), 2);
     // "Choose Details..." is another h and "Tiles" another l if a marker slips.
-    for (key, want) in [('h', 4), ('s', 5), ('n', 6), ('l', 7), ('d', 8)] {
+    for (key, want) in [('a', 4), ('h', 5), ('s', 6), ('n', 7), ('l', 8), ('d', 9)] {
         assert_eq!(
             reprisekit::controls::menu::rows_for_key(&view, key).next(),
             Some(want),
@@ -179,11 +179,12 @@ fn the_mode_rows_carry_access_keys() {
 #[test]
 fn the_current_mode_is_the_bulleted_row() {
     for (mode, want) in [
-        (Mode::Thumbnails, 4),
-        (Mode::Tiles, 5),
-        (Mode::Icons, 6),
-        (Mode::List, 7),
-        (Mode::Details, 8),
+        (Mode::LargeThumbnails, 4),
+        (Mode::Thumbnails, 5),
+        (Mode::Tiles, 6),
+        (Mode::Icons, 7),
+        (Mode::List, 8),
+        (Mode::Details, 9),
     ] {
         let view = bar_rows(
             &MenuState {
@@ -192,7 +193,7 @@ fn the_current_mode_is_the_bulleted_row() {
             },
             2,
         );
-        for (i, item) in view.iter().enumerate().take(9).skip(4) {
+        for (i, item) in view.iter().enumerate().take(10).skip(4) {
             let MenuItem::Entry { checked, radio, .. } = item else {
                 panic!("view row {i} is a separator");
             };
@@ -205,9 +206,9 @@ fn the_current_mode_is_the_bulleted_row() {
 #[test]
 fn the_views_drop_bullets_the_same_row() {
     let m = views_menu(Mode::List, &no_glyphs);
-    assert_eq!(m.items().len(), 5);
-    assert_eq!(m.command(&[3]), Command::Mode(Mode::List));
-    let MenuItem::Entry { checked, .. } = &m.items()[3] else {
+    assert_eq!(m.items().len(), 6);
+    assert_eq!(m.command(&[4]), Command::Mode(Mode::List));
+    let MenuItem::Entry { checked, .. } = &m.items()[4] else {
         panic!("not an entry");
     };
     assert!(checked);
@@ -359,7 +360,7 @@ fn hidden_items_is_ticked_with_hidden_items_shown_and_takes_ctrl_h_from_history(
             },
             2,
         );
-        match &rows[11] {
+        match &rows[12] {
             MenuItem::Entry {
                 label,
                 checked,
@@ -393,9 +394,9 @@ fn command_for_maps_the_menu_rows() {
     assert_eq!(command_for(0, &[9], &s), Command::NewWindow);
     assert_eq!(command_for(0, &[10], &s), Command::Close);
     assert_eq!(command_for(2, &[1], &s), Command::ToggleStatusBar);
-    assert_eq!(command_for(2, &[6], &s), Command::Mode(Mode::Icons));
-    assert_eq!(command_for(2, &[11], &s), Command::ToggleHidden);
-    assert_eq!(command_for(2, &[15], &s), Command::Refresh);
+    assert_eq!(command_for(2, &[7], &s), Command::Mode(Mode::Icons));
+    assert_eq!(command_for(2, &[12], &s), Command::ToggleHidden);
+    assert_eq!(command_for(2, &[16], &s), Command::Refresh);
     assert_eq!(command_for(5, &[2], &s), Command::About);
     assert_eq!(command_for(0, &[0], &s), Command::Nothing);
     assert_eq!(command_for(0, &[1], &s), Command::Nothing);
@@ -424,13 +425,13 @@ fn the_bars_submenu_rows_dispatch() {
     assert_eq!(command_for(2, &[0, 1], &s), Command::ToggleToolbar(1));
     assert_eq!(command_for(2, &[2, 2], &s), Command::ToggleFolders);
     for i in 0..4 {
-        assert_eq!(command_for(2, &[10, i], &s), Command::Sort(i));
+        assert_eq!(command_for(2, &[11, i], &s), Command::Sort(i));
     }
     let moved = MenuState {
         sort_cols: vec![Some(0), Some(2), Some(1), Some(3)],
         ..MenuState::default()
     };
-    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[10, i], &moved)).collect();
+    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[11, i], &moved)).collect();
     assert_eq!(
         sorts,
         [0, 2, 1, 3].map(Command::Sort),
@@ -440,7 +441,7 @@ fn the_bars_submenu_rows_dispatch() {
         sort_cols: vec![Some(0), None, Some(1), Some(2)],
         ..MenuState::default()
     };
-    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[10, i], &hidden)).collect();
+    let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[11, i], &hidden)).collect();
     assert_eq!(
         sorts,
         [
@@ -451,17 +452,17 @@ fn the_bars_submenu_rows_dispatch() {
         ],
         "a hidden Size has no column to sort"
     );
-    assert_eq!(command_for(2, &[14, 0], &s), Command::Back);
-    assert_eq!(command_for(2, &[14, 1], &s), Command::Forward);
-    assert_eq!(command_for(2, &[14, 2], &s), Command::Up);
+    assert_eq!(command_for(2, &[15, 0], &s), Command::Back);
+    assert_eq!(command_for(2, &[15, 1], &s), Command::Forward);
+    assert_eq!(command_for(2, &[15, 2], &s), Command::Up);
     assert_eq!(
-        command_for(2, &[14, 6], &s),
+        command_for(2, &[15, 6], &s),
         Command::GoTo(Place::Documents)
     );
-    assert_eq!(command_for(2, &[14, 7], &s), Command::GoTo(Place::Home));
-    assert_eq!(command_for(2, &[14, 8], &s), Command::GoTo(Place::Computer));
+    assert_eq!(command_for(2, &[15, 7], &s), Command::GoTo(Place::Home));
+    assert_eq!(command_for(2, &[15, 8], &s), Command::GoTo(Place::Computer));
     assert_eq!(
-        command_for(2, &[14, 9], &s),
+        command_for(2, &[15, 9], &s),
         Command::GoTo(Place::network())
     );
 }
@@ -492,7 +493,7 @@ fn the_arrange_submenu_bullets_the_sort_column() {
         sort: (2, true),
         ..Default::default()
     };
-    let sub = bar_menus(&s)[2].1.at(&[10]).expect("Arrange").clone();
+    let sub = bar_menus(&s)[2].1.at(&[11]).expect("Arrange").clone();
     for i in 0..4 {
         let MenuItem::Entry { checked, radio, .. } = &sub.items()[i] else {
             panic!("row {i}")
@@ -589,7 +590,7 @@ fn the_context_menus_answer_for_their_submenu_rows() {
     assert!(!enabled(m.items(), 3), "Send To with no targets");
 
     let m = background_menu(&s);
-    assert_eq!(m.command(&[0, 4]), Command::Mode(Mode::Details));
+    assert_eq!(m.command(&[0, 5]), Command::Mode(Mode::Details));
     assert_eq!(m.command(&[2, 1]), Command::Sort(1));
     assert_eq!(m.command(&[12, 0]), Command::NewFolder);
     assert_eq!(m.command(&[12, 3]), Command::NewTextDocument);
@@ -1896,8 +1897,8 @@ fn organize_puts_glyphs_on_the_clipboard_rows_layout_delete_and_the_hidden_panes
 #[test]
 fn every_views_row_wears_its_glyph_and_the_current_one_stays_checked() {
     let m = views_menu(Mode::Details, &some_glyph);
-    assert_eq!(worn(&m).len(), 5);
-    let MenuItem::Entry { checked, .. } = &m.items()[4] else {
+    assert_eq!(worn(&m).len(), 6);
+    let MenuItem::Entry { checked, .. } = &m.items()[5] else {
         panic!("not an entry");
     };
     assert!(checked, "Details is the current mode");

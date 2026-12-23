@@ -1812,6 +1812,7 @@ use crate::access::accesskit;
 
 fn mode_glyph(mode: Mode) -> CmdGlyph {
     match mode {
+        Mode::LargeThumbnails => CmdGlyph::LargeThumbnails,
         Mode::Thumbnails => CmdGlyph::Thumbnails,
         Mode::Tiles => CmdGlyph::Tiles,
         Mode::Icons => CmdGlyph::Icons,
@@ -1823,10 +1824,11 @@ fn mode_glyph(mode: Mode) -> CmdGlyph {
 /// The view the Views icon steps to from `m`.
 fn next_mode(m: Mode) -> Mode {
     match m {
+        Mode::LargeThumbnails => Mode::Thumbnails,
         Mode::Thumbnails => Mode::Tiles,
         Mode::Tiles => Mode::Icons,
         Mode::Icons => Mode::List,
         Mode::List => Mode::Details,
-        Mode::Details => Mode::Thumbnails,
+        Mode::Details => Mode::LargeThumbnails,
     }
 }

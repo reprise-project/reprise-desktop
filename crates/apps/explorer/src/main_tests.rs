@@ -174,7 +174,7 @@ pub(crate) fn rows_over(dir: &Path, ctx: &mut Ctx) -> Explorer {
     let place = Place::Folder(dir.to_path_buf());
     let mut ex = test_explorer(place.clone(), ctx);
     let listed = place::desktop_listing(Some(dir), &reprisefs::apps::MimeDb::empty(), true);
-    let sizes = shellview::listing_px(ctx.theme.text);
+    let sizes = shellview::listing_px(ex.sv.mode, ctx.theme.text);
     let icons = ReadIcons::read(&listed.items, sizes, ctx.icons.scale());
     let read = Read {
         place,

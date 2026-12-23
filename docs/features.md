@@ -144,7 +144,7 @@ Reprise also ships an integrated RDP server for single-user sessions and multi-u
 
 ## Files
 
-[Explorer](programs.md#explorer) offers five views, thumbnails, live folders, background copies, undo, freedesktop trash, Send To and drag-and-drop. Sandboxed apps use Reprise's Open, Save and Open With dialogs, and browser "Show in folder" selects files in Explorer. Unresponsive mounts time out operations after 15 s without freezing the UI.
+[Explorer](programs.md#explorer) offers six views, thumbnails, live folders, background copies, undo, freedesktop trash, Send To and drag-and-drop. Sandboxed apps use Reprise's Open, Save and Open With dialogs, and browser "Show in folder" selects files in Explorer. Unresponsive mounts time out operations after 15 s without freezing the UI.
 
 ## Configuration
 

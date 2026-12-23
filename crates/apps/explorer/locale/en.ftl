@@ -27,6 +27,7 @@ menu-redo-row-redo-kind = { $kind ->
    *[restore] Red&o Restore
 }
 menu-redo-row-redo = Red&o
+menu-modes-large-thumbnails = L&arge Thumbnails
 menu-modes-thumbnails = T&humbnails
 menu-modes-tiles = Tile&s
 menu-modes-icons = Ico&ns

@@ -136,11 +136,12 @@ impl Explorer {
         if self.closing {
             return;
         }
+        self.fit_thumbs();
         let zip = match &self.place {
             Place::Archive(file, _) => Some((file.clone(), self.is_zip(file))),
             _ => None,
         };
-        if !matches!(self.sv.mode, Mode::Thumbnails | Mode::Tiles)
+        if !(self.sv.mode.frames() || self.sv.mode == Mode::Tiles)
             || matches!(zip, Some((_, false)))
         {
             let bare = match self.place {
@@ -158,7 +159,7 @@ impl Explorer {
         }
         let scale = ctx.icons.scale();
         let near = shellview::near_view(&self.view_layout(self.layout(ctx).view, ctx));
-        let thumbnails = self.sv.mode == Mode::Thumbnails;
+        let thumbnails = self.sv.mode.frames();
         let wanted: Vec<PathBuf> = (near.into_iter())
             .filter_map(|i| {
                 let (it, e) = (self.items.get(i)?, self.sv.entries.get(i)?);
@@ -201,6 +202,11 @@ impl Explorer {
         self.thumbs.follow_thumbnailers();
     }
 
+    /// Thumbnails come at the view's size from here on.
+    pub(crate) fn fit_thumbs(&mut self) {
+        self.thumbs.set_side(self.sv.mode.thumb_px());
+    }
+
     /// Asks again for the thumbnails the view got none for, once home's thumbnailers came late.
     fn land_thumbnailers(&mut self, ctx: &Ctx) {
         if self.thumbs.take_thumbnailers_landed() {
@@ -222,7 +228,7 @@ impl Explorer {
             let place = self.place.clone();
             self.tree_follow(&place, ctx);
         }
-        let sizes = shellview::listing_px(ctx.theme.text);
+        let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         self.list_icons.follow(
             scale,
             sizes,
@@ -282,7 +288,7 @@ impl Explorer {
     /// Thumbnails draws thumbnails: another mode keeps only the one the details pane shows.
     pub(crate) fn show_mode(&mut self, m: Mode, ctx: &mut Ctx) {
         self.sv.set_mode(m);
-        if m != Mode::Thumbnails {
+        if !m.frames() {
             // Thumbnails leaves `selected_thumb` alone: point it at the selection first.
             self.sync_details(ctx);
             for (it, e) in self.items.iter().zip(&mut self.sv.entries) {
@@ -418,16 +424,19 @@ impl Explorer {
             | self.land_address_completion(ctx)
             | self.land_crumb_menu(ctx);
         let mut arrived: Vec<PathBuf> = Vec::new();
-        let thumbnails = self.sv.mode == Mode::Thumbnails;
+        let thumbnails = self.sv.mode.frames();
         let mut icon_made = false;
+        self.fit_thumbs();
+        let side = self.sv.mode.thumb_px();
         for done in self.thumbs.drain() {
             let folders = (self.picture_folders.get(&done.path).into_iter().flatten())
                 .filter_map(|f| self.item_index.get(f))
                 .filter(|_| thumbnails);
             for &i in folders {
                 if let Some(e) = self.sv.entries.get_mut(i) {
-                    e.thumb =
-                        Some(shellview::folder_thumb(&done.thumb, done.dims, done.scale).into());
+                    e.thumb = Some(
+                        shellview::folder_thumb(&done.thumb, done.dims, side, done.scale).into(),
+                    );
                     dirty = true;
                 }
             }
@@ -447,7 +456,7 @@ impl Explorer {
                 }
                 if shown {
                     e.thumb =
-                        Some(shellview::frame_thumb(done.thumb, done.dims, done.scale).into());
+                        Some(shellview::fit_thumb(done.thumb, done.dims, side, done.scale).into());
                 }
                 if done.sized {
                     e.detail = shellview::image_detail(done.dims, &kind);
@@ -1697,6 +1706,38 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn large_thumbnails_ask_for_larger_pictures_and_icons_and_the_choice_is_kept() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        let path = dir.path().join("a.png");
+        let run = |ex: &mut Explorer, ctx: &mut Ctx, mode: Mode| {
+            ex.run(crate::commands::Command::Mode(mode), ctx);
+            ex.follow_scale(1, ctx);
+            assert!(ex.thumbs.asked(&path, 1), "{mode:?} asks for its own size");
+            ex.thumbs.deliver(Done {
+                sized: true,
+                path: path.clone(),
+                thumb: Canvas::new(400, 300),
+                dims: (800, 600),
+                generation: ex.generation,
+                scale: 1,
+            });
+            ex.wake(ctx);
+            let at = |n| &ex.sv.entries[index_of(ex, n)];
+            let thumb = at("a.png").thumb.as_ref().expect("a thumbnail");
+            let icon = at("b.txt").thumb_icon.as_ref().map(|c| c.height);
+            (thumb.device_size(), icon)
+        };
+        for (mode, want, icon, name) in [
+            (Mode::LargeThumbnails, (190, 143), 190, "large-thumbnails"),
+            (Mode::Thumbnails, (94, 71), 94, "thumbnails"),
+        ] {
+            assert_eq!(run(&mut ex, &mut ctx, mode), (want, Some(icon)));
+            assert_eq!(ex.settings.view.as_deref(), Some(name));
+        }
+    }
+
+    #[test]
     fn a_new_draw_scale_asks_again_and_keeps_the_old_thumbnail_until_then() {
         let mut ctx = test_ctx();
         let (dir, mut ex) = explorer(&mut ctx);
@@ -1759,7 +1800,7 @@ pub(crate) mod tests {
             let drawn = match mode {
                 Mode::List | Mode::Details => shellview::list_icon(e, 16, 1),
                 Mode::Icons => e.icon32.as_ref(),
-                Mode::Thumbnails => e.thumb_icon.as_ref(),
+                Mode::Thumbnails | Mode::LargeThumbnails => e.thumb_icon.as_ref(),
                 Mode::Tiles => e.icon48.as_ref(),
             };
             assert_eq!(drawn.map(|c| c.width), Some(px), "{mode:?}");

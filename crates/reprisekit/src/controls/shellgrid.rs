@@ -68,10 +68,12 @@ impl Grid {
     /// `mode`'s grid; `List` and `Details` have their own layout and are not asked.
     pub(crate) fn of(mode: Mode, u: TextUnits) -> Grid {
         let (cell, top) = match mode {
-            Mode::Thumbnails => (
+            Mode::Thumbnails | Mode::LargeThumbnails => (
                 (
-                    THUMB_CELL.0 + u.len(THUMB_FRAME) - THUMB_FRAME,
-                    THUMB_CELL.1 + u.len(THUMB_LABEL_H) - THUMB_LABEL_H,
+                    THUMB_CELL.0 - THUMB_FRAME + u.len(mode.frame()),
+                    THUMB_CELL.1 - THUMB_FRAME - THUMB_LABEL_H
+                        + mode.frame()
+                        + u.len(THUMB_LABEL_H),
                 ),
                 GRID_TOP,
             ),
@@ -201,13 +203,15 @@ pub(crate) fn widths(text: &TextRenderer, lines: &[&str], px: u32) -> (i32, Vec<
     (each.iter().copied().max().unwrap_or(0), each)
 }
 
-/// A thumbnail cell's frame, centred in the room a grown cell gains.
-pub(crate) fn thumb_frame(cell: Rect) -> Rect {
+/// A thumbnail cell's frame of side `frame` ([`Mode::frame`]), centred in the room a grown cell
+/// gains.
+pub(crate) fn thumb_frame(cell: Rect, frame: i32) -> Rect {
+    let gained = cell.width - (THUMB_CELL.0 - THUMB_FRAME + frame);
     Rect::new(
-        cell.x + THUMB_FRAME_X + (cell.width - THUMB_CELL.0) / 2,
+        cell.x + THUMB_FRAME_X + gained / 2,
         cell.y + THUMB_FRAME_Y,
-        THUMB_FRAME,
-        THUMB_FRAME,
+        frame,
+        frame,
     )
 }
 
@@ -216,18 +220,19 @@ pub(crate) fn thumb_frame(cell: Rect) -> Rect {
 pub(crate) fn label_room(mode: Mode, cell_w: i32, u: TextUnits) -> i32 {
     match mode {
         Mode::Tiles => (cell_w - TILE_TEXT_X).max(0),
-        _ => u.len(THUMB_FRAME),
+        _ => u.len(mode.frame()),
     }
 }
 
 pub(crate) fn thumb_lines(
     text: &TextRenderer,
     name: &str,
+    frame: i32,
     px: u32,
     u: TextUnits,
     s: i32,
 ) -> Vec<String> {
-    iconview::wrap_file_name(text, name, u.len(THUMB_FRAME) * s, px)
+    iconview::wrap_file_name(text, name, u.len(frame) * s, px)
 }
 
 /// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Tiles
@@ -237,7 +242,7 @@ pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
         Mode::Tiles => e.tile.as_deref().or(e.icon48.as_deref()),
         Mode::Icons => e.icon32.as_deref(),
-        Mode::Thumbnails => (e.thumb.as_deref())
+        Mode::Thumbnails | Mode::LargeThumbnails => (e.thumb.as_deref())
             .or(e.thumb_icon.as_deref())
             .or(e.icon32.as_deref()),
         Mode::List | Mode::Details => e.icon.as_deref(),
@@ -323,7 +328,7 @@ pub(crate) fn draw_tile(
     }
 }
 
-/// One thumbnail: the framed image `img` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` ring and the label's fill in `sel`'s selection fill when selected, and the wrapped label under it unless renaming takes its place (`label` None).
+/// One thumbnail: the image `img` in a frame of `side` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` ring and the label's fill in `sel`'s selection fill when selected, and the wrapped label under it unless renaming takes its place (`label` None).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_thumb(
     c: &mut Canvas,
@@ -331,6 +336,7 @@ pub(crate) fn draw_thumb(
     p: &Paint,
     e: &Entry,
     img: Option<&Canvas>,
+    side: i32,
     cell: Rect,
     label: Option<Rect>,
     sel: (Option<(Color, Color)>, bool),
@@ -339,13 +345,8 @@ pub(crate) fn draw_thumb(
 ) {
     let Paint { cs, s, .. } = *p;
     let (lit, ring) = sel;
-    let at = thumb_frame(Rect::new(0, 0, cell.width / s, cell.height / s));
-    let frame = Rect::new(
-        cell.x + at.x * s,
-        cell.y + at.y * s,
-        THUMB_FRAME * s,
-        THUMB_FRAME * s,
-    );
+    let at = thumb_frame(Rect::new(0, 0, cell.width / s, cell.height / s), side);
+    let frame = Rect::new(cell.x + at.x * s, cell.y + at.y * s, side * s, side * s);
     if let Some((fill, _)) = lit {
         c.fill_rect(frame.inset(-(THUMB_RING * s)), fill);
     }
@@ -370,7 +371,10 @@ pub(crate) fn draw_thumb(
         None => cs.window_text,
     };
     let text = text.lang_of(&e.name);
-    for (k, line) in thumb_lines(text, &e.name, px, u, s).iter().enumerate() {
+    for (k, line) in thumb_lines(text, &e.name, side, px, u, s)
+        .iter()
+        .enumerate()
+    {
         let r = line_rect((label.x, label.y), label.width, k, px, u, s);
         let r = text.ink_box(r, line, false, px, c.scale());
         text.draw(c, r, line, false, fg, Align::Center, px);
@@ -556,7 +560,8 @@ pub(crate) fn draw_grid(
                     text,
                     p,
                     e,
-                    entry_icon(e, Mode::Thumbnails).as_deref(),
+                    entry_icon(e, sv.mode).as_deref(),
+                    sv.mode.frame(),
                     cell,
                     (!editing).then_some(label),
                     (lit, ring),
@@ -564,7 +569,7 @@ pub(crate) fn draw_grid(
                     u,
                 );
                 if editing {
-                    let room = label_room(Mode::Thumbnails, at.width, u);
+                    let room = label_room(sv.mode, at.width, u);
                     draw_wrapped_rename(&mut bc, text, &theme, sv, i, label, room);
                 }
             }
@@ -626,8 +631,8 @@ pub(crate) fn label_of(
             )
         }
         _ => {
-            let frame = thumb_frame(cell).scaled(s);
-            let lines = thumb_lines(text, &e.name, px, u, s);
+            let frame = thumb_frame(cell, mode.frame()).scaled(s);
+            let lines = thumb_lines(text, &e.name, mode.frame(), px, u, s);
             let (widest, _) = widths(
                 text.lang_of(&e.name),
                 &lines.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -678,7 +683,7 @@ mod tests {
         };
         let u = crate::theme::TextUnits::ONE;
         assert_eq!(
-            thumb_lines(&text, &e.name, 11, u, 1),
+            thumb_lines(&text, &e.name, THUMB_FRAME, 11, u, 1),
             ["漢字漢字漢字", "字の"],
             "the premise"
         );
@@ -692,6 +697,7 @@ mod tests {
                 &theme.paint(),
                 &e,
                 None,
+                THUMB_FRAME,
                 cell,
                 Some(label),
                 (None, false),
@@ -830,7 +836,7 @@ mod tests {
             "the fourth wraps to the second row"
         );
         assert_eq!(lay.cells[3].x, lay.cells[0].x);
-        let frame = thumb_frame(lay.cells[0]);
+        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
         assert_eq!(
             (frame.x - lay.cells[0].x, frame.y - lay.cells[0].y),
             EXPECTED_THUMB_OFF
@@ -975,7 +981,7 @@ mod tests {
         sv.selection.set_only(Some(0));
         let (c, lay, theme) = render(&sv, Rect::new(0, 0, 400, 300));
         let cs = &theme.colors;
-        let frame = thumb_frame(lay.cells[0]);
+        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
         let mid = frame.y + frame.height / 2;
         for d in 1..=EXPECTED_THUMB_RING {
             assert_eq!(
@@ -997,7 +1003,7 @@ mod tests {
             c.get(frame.x + frame.width / 2, frame.bottom()),
             cs.hilight.argb()
         );
-        let other = thumb_frame(lay.cells[1]);
+        let other = thumb_frame(lay.cells[1], THUMB_FRAME);
         assert_eq!(c.get(other.x - 1, other.y + 10), cs.window.argb());
     }
 
@@ -1007,7 +1013,7 @@ mod tests {
         sv.entries[0].thumb = None;
         let (c, lay, theme) = render(&sv, Rect::new(0, 0, 300, 300));
         let cs = &theme.colors;
-        let frame = thumb_frame(lay.cells[0]);
+        let frame = thumb_frame(lay.cells[0], THUMB_FRAME);
         assert_eq!(c.get(frame.x, frame.y), cs.button_face.argb(), "the border");
         assert_eq!(c.get(frame.x + 4, frame.y + 4), cs.window.argb());
         let red = Color::rgb(255, 0, 0).argb();
@@ -1346,10 +1352,11 @@ mod tests {
 
     #[test]
     fn the_icon_modes_cells_grow_with_the_text_size() {
-        const EXPECTED: [(Mode, [(i32, i32); 3]); 3] = [
+        const EXPECTED: [(Mode, [(i32, i32); 3]); 4] = [
             (Mode::Icons, [(75, 75), (116, 112), (150, 144)]),
             (Mode::Tiles, [(218, 56), (305, 87), (378, 112)]),
             (Mode::Thumbnails, [(125, 139), (177, 160), (221, 177)]),
+            (Mode::LargeThumbnails, [(221, 235), (326, 256), (413, 273)]),
         ];
         let r = Rect::new(0, 0, 1000, 800);
         for (mode, sizes) in EXPECTED {
@@ -1413,7 +1420,7 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let px = theme.fonts.size_px;
             let cell = lay.cells[0];
-            let frame = thumb_frame(cell);
+            let frame = thumb_frame(cell, THUMB_FRAME);
             assert_eq!(frame.x - cell.x, x, "{pct}%");
             assert_eq!(
                 (frame.width, frame.height),
@@ -1430,7 +1437,7 @@ mod tests {
                 theme.colors.window.argb()
             );
             let u = theme.controls().text;
-            let lines = thumb_lines(&text, &sv.entries[0].name, px, u, 1);
+            let lines = thumb_lines(&text, &sv.entries[0].name, THUMB_FRAME, px, u, 1);
             assert_eq!(lines.len(), 2, "{pct}%: {lines:?}");
             let widest = lines
                 .iter()

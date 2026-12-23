@@ -148,6 +148,7 @@ pub fn render_menus(s: i32) -> Canvas {
         MenuItem::entry("Delete").icon(glyph(CmdGlyph::Delete)),
     ];
     let views = [
+        ("Large Thumbnails", CmdGlyph::LargeThumbnails),
         ("Thumbnails", CmdGlyph::Thumbnails),
         ("Tiles", CmdGlyph::Tiles),
         ("Icons", CmdGlyph::Icons),

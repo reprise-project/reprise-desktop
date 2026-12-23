@@ -50,7 +50,7 @@ pub fn drag_image(
                 Box::new(move |cell: Rect| Rect::new(x, cell.y, w, cell.height)),
             )
         }
-        Mode::Thumbnails | Mode::Tiles => {
+        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             return grid_drag_image(theme, text, sv, lay, rows, pointer);
         }
         Mode::Icons => return None,
@@ -140,23 +140,18 @@ fn grid_drag_image(
     for (row, e, cell) in shown.into_iter().map(|i| placed[i]) {
         let l = shellgrid::label_of(sv.mode, cell, e, text, px, u, s);
         let label = Rect::new(l.x - r.x * s, l.y - r.y * s, l.width, l.height);
-        let draw = match sv.mode {
-            Mode::Tiles => shellgrid::draw_tile,
-            _ => shellgrid::draw_thumb,
-        };
-        let unselected = (None, false);
-        draw(
-            &mut c,
-            text,
-            &p,
-            e,
-            row.icon,
-            at(cell),
-            Some(label),
-            unselected,
-            px,
-            u,
-        );
+        let (cell, label, unselected) = (at(cell), Some(label), (None, false));
+        match sv.mode {
+            Mode::Tiles => shellgrid::draw_tile(
+                &mut c, text, &p, e, row.icon, cell, label, unselected, px, u,
+            ),
+            mode => {
+                let side = mode.frame();
+                shellgrid::draw_thumb(
+                    &mut c, text, &p, e, row.icon, side, cell, label, unselected, px, u,
+                );
+            }
+        }
     }
     c.fade(1, 2);
     Some((c, (pointer.0 - r.x, pointer.1 - r.y)))

@@ -534,14 +534,14 @@ impl Explorer {
         let flat = matches!(self.sv.mode, Mode::List | Mode::Details);
         let px = match self.sv.mode {
             Mode::Tiles => 48,
-            Mode::Thumbnails => shellview::THUMB_INNER as i32,
+            mode @ (Mode::Thumbnails | Mode::LargeThumbnails) => mode.thumb_px() as i32,
             Mode::Icons => iconview::grid_icon_px(sl.controls.text),
             Mode::List | Mode::Details => shellview::list_icon_px(sl.controls.text),
         };
         let (mode, worn_s) = (self.sv.mode, ctx.icons.scale());
         let icon_of = |e: &shellview::Entry| match mode {
             Mode::Tiles => e.icon48.clone(),
-            Mode::Thumbnails => e.thumb_icon.clone(),
+            Mode::Thumbnails | Mode::LargeThumbnails => e.thumb_icon.clone(),
             Mode::Icons => e.icon32.clone(),
             Mode::List | Mode::Details => shellview::list_icon(e, px, worn_s).cloned(),
         };
@@ -559,10 +559,7 @@ impl Explorer {
             .iter()
             .map(|&(i, _)| {
                 let e = self.sv.entries.get(i)?;
-                let thumb = e
-                    .thumb
-                    .as_ref()
-                    .filter(|_| self.sv.mode == Mode::Thumbnails);
+                let thumb = e.thumb.as_ref().filter(|_| self.sv.mode.frames());
                 let mut icon = match thumb {
                     Some(t) => device_px(Canvas::clone(t), s),
                     None => {

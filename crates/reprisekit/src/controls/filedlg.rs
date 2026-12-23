@@ -285,8 +285,9 @@ fn lookin_icon(field: Rect, u: TextUnits) -> Rect {
     Rect::new(field.x + u.len(LOOKIN_ICON_X), y, side, side)
 }
 
-fn views_items() -> [(String, Mode); 5] {
+fn views_items() -> [(String, Mode); 6] {
     [
+        (tr!("filedlg-view-large-thumbnails"), Mode::LargeThumbnails),
         (tr!("filedlg-view-thumbnails"), Mode::Thumbnails),
         (tr!("filedlg-view-tiles"), Mode::Tiles),
         (tr!("filedlg-view-icons"), Mode::Icons),

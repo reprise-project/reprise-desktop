@@ -1366,15 +1366,15 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
     turn(&mut ex, &mut ctx, -120, ctrl);
     assert_eq!(ex.sv.mode, Mode::Tiles, "a turn back drops the half notch");
     turn(&mut ex, &mut ctx, -600, ctrl);
-    assert_eq!(ex.sv.mode, Mode::Thumbnails, "stops at the largest");
-    assert_eq!(ex.settings.view.as_deref(), Some("thumbnails"));
+    assert_eq!(ex.sv.mode, Mode::LargeThumbnails, "stops at the largest");
+    assert_eq!(ex.settings.view.as_deref(), Some("large-thumbnails"));
 
     assert_eq!(
         turn(&mut ex, &mut ctx, 120, Mods::default()),
         Some(true),
         "a plain turn scrolls"
     );
-    assert_eq!(ex.sv.mode, Mode::Thumbnails);
+    assert_eq!(ex.sv.mode, Mode::LargeThumbnails);
 
     assert_eq!(
         turn(&mut ex, &mut ctx, 30, ctrl),
@@ -1393,12 +1393,16 @@ fn ctrl_wheel_over_the_view_steps_the_view_mode_and_eats_its_scroll() {
         Some(true),
         "a held column: the turn scrolls"
     );
-    assert_eq!(ex.sv.mode, Mode::Thumbnails);
+    assert_eq!(ex.sv.mode, Mode::LargeThumbnails);
 
     ex.resizing = None;
     ex.thumb.press(Axis::Vertical, BarHit::Thumb(4));
     turn(&mut ex, &mut ctx, 120, ctrl);
-    assert_eq!(ex.sv.mode, Mode::Thumbnails, "a held thumb: the mode stays");
+    assert_eq!(
+        ex.sv.mode,
+        Mode::LargeThumbnails,
+        "a held thumb: the mode stays"
+    );
 }
 
 #[test]

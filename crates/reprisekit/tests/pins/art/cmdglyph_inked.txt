@@ -14,6 +14,8 @@ DetailsPane 1 26589ae2a4f102a4
 DetailsPane 2 12d18432f9a286d7
 PreviewPane 1 c1292e0c1a173e8c
 PreviewPane 2 51bd41d6985ce857
+LargeThumbnails 1 dc136e5ea10f8cec
+LargeThumbnails 2 20b76029e6089417
 Thumbnails 1 c1b129ce404929cc
 Thumbnails 2 d19c5e2d06a6ac57
 Tiles 1 5fd67f2dfee23ae4

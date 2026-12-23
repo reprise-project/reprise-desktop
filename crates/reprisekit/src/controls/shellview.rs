@@ -97,7 +97,7 @@ pub use crate::controls::shellgrid::{
 /// for List and Details (16 px, or [`list_icon_px`] grown with the text), `icon32` for Icons
 /// (and List and Details when it fits their icon column, [`list_icon`]),
 /// `icon48` for Tiles (`tile` in its place for a file with a thumbnail), `thumb` for Thumbnails,
-/// and `thumb_icon` ([`THUMB_INNER`]) where Thumbnails has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
+/// and `thumb_icon` ([`Mode::thumb_px`]) where Thumbnails has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
 /// it keys its files by otherwise); reprisekit only carries it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
@@ -193,9 +193,32 @@ pub use crate::controls::listview::Group;
 pub enum Mode {
     List,
     Details,
+    /// Thumbnails with pictures twice as large.
+    LargeThumbnails,
     Thumbnails,
     Tiles,
     Icons,
+}
+
+impl Mode {
+    /// Whether each entry shows its picture in a frame.
+    pub fn frames(self) -> bool {
+        matches!(self, Mode::Thumbnails | Mode::LargeThumbnails)
+    }
+
+    /// The side of an entry's frame, its 1 px border included. A view without frames has
+    /// Thumbnails', whose picture a details pane beside it shows.
+    pub fn frame(self) -> i32 {
+        match self {
+            Mode::LargeThumbnails => 2 * THUMB_FRAME,
+            _ => THUMB_FRAME,
+        }
+    }
+
+    /// The square inside the frame's border that a thumbnail fits in.
+    pub fn thumb_px(self) -> u32 {
+        (self.frame() - 2) as u32
+    }
 }
 
 /// The view's state. The host owns selection, scroll position and the entries; `shellview` reads them and reports hits.
@@ -321,8 +344,12 @@ impl ShellView {
     }
 
     /// Switch to `mode`, scrolled to the top-left: `top` and `left` mean different units in each
-    /// mode. A Details title held for a move drops where it was.
+    /// mode. A Details title held for a move drops where it was, and thumbnails of another size
+    /// than `mode`'s go.
     pub fn set_mode(&mut self, mode: Mode) {
+        if mode.thumb_px() != self.mode.thumb_px() {
+            self.entries.iter_mut().for_each(|e| e.thumb = None);
+        }
         self.mode = mode;
         self.top = 0;
         self.left = 0;
@@ -391,21 +418,11 @@ pub fn image_detail(dims: (u32, u32), kind: &str) -> Vec<String> {
     vec![format!("{} x {}", dims.0, dims.1), kind.to_string()]
 }
 
-/// The square inside [`THUMB_FRAME`]'s 1 px border that a thumbnail fits in.
+/// [`Mode::thumb_px`] of Thumbnails.
 pub const THUMB_INNER: u32 = (THUMB_FRAME - 2) as u32;
 
-/// The device pixels [`THUMB_INNER`] covers at `scale`: the size a thumbnail is fetched at.
-pub fn thumb_px(scale: i32) -> u32 {
-    THUMB_INNER * scale.max(1) as u32
-}
-
-/// `thumb` of a `dims` picture as an [`Entry::thumb`]: fitted inside [`THUMB_INNER`], never past
-/// the picture's own size, in device pixels at `scale`.
-pub fn frame_thumb(thumb: Canvas, dims: (u32, u32), scale: i32) -> Canvas {
-    fit_thumb(thumb, dims, THUMB_INNER, scale)
-}
-
-/// [`frame_thumb`] fitted inside a square of `side`.
+/// `thumb` of a `dims` picture as an [`Entry::thumb`]: fitted inside a square of `side`
+/// ([`Mode::thumb_px`]), never past the picture's own size, in device pixels at `scale`.
 pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
     let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
@@ -438,11 +455,12 @@ pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
 }
 
 /// A folder's picture (`thumb` of a `dims` picture) as the folder's [`Entry::thumb`]: the
-/// picture standing in a drawn folder ([`crate::art::folderpic`]) filling [`THUMB_INNER`].
-pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
+/// picture standing in a drawn folder ([`crate::art::folderpic`]) filling a square
+/// of `side`.
+pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let (sw, sh) = thumb.device_size();
     let px = |x, y| thumb.pixels[(y * sw + x) as usize];
-    crate::art::folderpic::draw(THUMB_INNER, scale, dims, (sw, sh), px).at_scale(scale)
+    crate::art::folderpic::draw(side, scale, dims, (sw, sh), px).at_scale(scale)
 }
 
 /// A file's size in Explorer's Size column and under a tile's name: bytes
@@ -458,16 +476,17 @@ pub fn list_icon_px(u: TextUnits) -> i32 {
     u.len(ICON_PX)
 }
 
-/// The sizes a host fetches a listing's icons at for text size `u`
+/// The sizes a host fetches a listing's icons at for a view in `mode` at text size `u`
 /// ([`crate::icontheme::ListingIcons::sizes`]): List and Details' ([`list_icon_px`]), Icons'
-/// ([`crate::controls::iconview::grid_icon_px`]), Tiles' 48 px, then Thumbnails' [`THUMB_INNER`].
-pub fn listing_px(u: TextUnits) -> [i32; 4] {
+/// ([`crate::controls::iconview::grid_icon_px`]), Tiles' 48 px, then Thumbnails'
+/// [`Mode::thumb_px`].
+pub fn listing_px(mode: Mode, u: TextUnits) -> [i32; 4] {
     let tiles = crate::icontheme::LISTING_PX[2];
     [
         list_icon_px(u),
         crate::controls::iconview::grid_icon_px(u),
         tiles,
-        THUMB_INNER as i32,
+        mode.thumb_px() as i32,
     ]
 }
 
@@ -486,7 +505,7 @@ pub fn drawn_sizes(mode: Mode) -> [bool; 4] {
         Mode::List | Mode::Details => [true, false, false, false],
         Mode::Icons => [false, true, false, false],
         Mode::Tiles => [false, false, true, false],
-        Mode::Thumbnails => [false, false, false, true],
+        Mode::Thumbnails | Mode::LargeThumbnails => [false, false, false, true],
     }
 }
 

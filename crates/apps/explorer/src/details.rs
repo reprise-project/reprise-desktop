@@ -7,7 +7,6 @@ use crate::place::Place;
 use reprisefs::listing::Item;
 use reprisefs::props::{short_size, short_size_floor};
 use reprisekit::controls::detailspane::{self, Facts};
-use reprisekit::controls::shellview::Mode;
 use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::TextUnits;
@@ -179,7 +178,8 @@ impl Explorer {
     /// draws no thumbnails (Thumbnails asks for those near the view). A new selection drops the
     /// last one's request and thumbnail, so arrowing down a folder decodes only where it stops.
     fn request_selected_thumb(&mut self, scale: i32) {
-        if self.sv.mode == Mode::Thumbnails {
+        self.fit_thumbs();
+        if self.sv.mode.frames() {
             return;
         }
         let mut chosen = self.sv.selection.set.iter().copied();

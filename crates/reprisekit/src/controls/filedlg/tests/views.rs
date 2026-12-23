@@ -1,6 +1,6 @@
 use super::*;
 
-/// The Views popup is 91 px tall (five 17 px rows and the 3 px border).
+/// The Views popup is 108 px tall (six 17 px rows and the 3 px border).
 #[test]
 fn views_popup_is_a_context_menu_under_its_button() {
     let text = text();
@@ -17,7 +17,7 @@ fn views_popup_is_a_context_menu_under_its_button() {
         .as_ref()
         .expect("the popup is laid out while open");
     let p = *p;
-    assert_eq!(p.height, 5 * 17 + 6);
+    assert_eq!(p.height, 6 * 17 + 6);
     assert_eq!(p.y, lay.toolbar_rects[TOOLBAR_VIEWS].bottom());
     assert_eq!(p.x, lay.toolbar_rects[TOOLBAR_VIEWS].x);
     let third = menu.rows[2];
@@ -41,7 +41,7 @@ fn views_popup_is_a_context_menu_under_its_button() {
         11,
     );
     assert!(matches!(
-        d.click(r, Some(Hit::ViewsItem(4)), Mods::default()),
+        d.click(r, Some(Hit::ViewsItem(5)), Mods::default()),
         Event::Redraw
     ));
     assert_eq!(d.shell.mode, Mode::Details);
@@ -192,7 +192,8 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         let mut own = Canvas::new(a.width as u32, a.height as u32);
         p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
         for y in 0..a.height {
-            for x in 0..a.width {
+            // Past the dialog only the popup of its own shows the menu.
+            for x in 0..a.width.min(R.right() - a.x) {
                 assert_eq!(
                     own.get(x, y),
                     whole.get(a.x + x, a.y + y),
@@ -400,7 +401,7 @@ fn views_pick_resets_the_scroll() {
     d.shell.top = 400;
     d.shell.left = 30;
     d.click(R, Some(Hit::ToolBar(TOOLBAR_VIEWS)), Mods::default());
-    d.click(R, Some(Hit::ViewsItem(4)), Mods::default());
+    d.click(R, Some(Hit::ViewsItem(5)), Mods::default());
     assert_eq!(d.shell.mode, Mode::Details);
     assert_eq!((d.shell.top, d.shell.left), (0, 0), "top and left are 0");
 }

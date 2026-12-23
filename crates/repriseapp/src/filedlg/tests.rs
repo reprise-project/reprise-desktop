@@ -74,7 +74,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
     assert_eq!(dlg.remembered(), Remembered::default(), "no file yet");
     let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::ViewsItem(4)), Mods::default());
+    dlg.click(r, Some(Hit::ViewsItem(5)), Mods::default());
     for _ in 0..2 {
         dlg.click(
             r,
@@ -1123,7 +1123,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
     let (w, h) = dlg.client();
     let r = Rect::new(0, 0, w, h);
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
-    dlg.click(r, Some(Hit::ViewsItem(4)), Mods::default());
+    dlg.click(r, Some(Hit::ViewsItem(5)), Mods::default());
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let (x, y) = (0..h)
         .step_by(4)
@@ -1246,6 +1246,7 @@ fn colour(icon: &Option<std::rc::Rc<Canvas>>) -> Option<(u32, u32)> {
 /// Picks `mode` from Views the way a click does.
 fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
     let i = [
+        Mode::LargeThumbnails,
         Mode::Thumbnails,
         Mode::Tiles,
         Mode::Icons,
@@ -1556,6 +1557,12 @@ fn tiles_show_a_pictures_size_and_thumbnails_its_thumbnail() {
     assert_eq!(thumb.get(20, 15), PIXELS);
     assert_eq!(pic.detail, ["40 x 30".to_string(), pic.kind.clone()]);
     assert!(entry(&dlg, "notes.txt").thumb.is_none());
+
+    view(&mut h, &mut dlg, Mode::LargeThumbnails);
+    assert!(entry(&dlg, "pic.png").thumb.is_none(), "of the other size");
+    assert!(asked(&h), "asked for at the larger size");
+    settle_thumbs(&mut h, &mut dlg, &mut icons);
+    assert!(entry(&dlg, "pic.png").thumb.is_some());
 }
 
 #[test]

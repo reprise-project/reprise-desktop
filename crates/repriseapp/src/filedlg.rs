@@ -373,7 +373,7 @@ impl ReadKey {
             filter: dlg.filter(),
             hidden: dlg.show_hidden(),
             scale,
-            sizes: shellview::listing_px(dlg.text()),
+            sizes: shellview::listing_px(dlg.view(), dlg.text()),
         }
     }
 }
@@ -399,7 +399,7 @@ fn picks(
 /// frame-filling one: a view switch the host has not yet followed ([`Host::follow_view`]) then
 /// draws the 32 px icon in the frame, never a blank cell.
 fn drawn_sizes(mode: Mode) -> [bool; 4] {
-    [true, true, true, mode == Mode::Thumbnails]
+    [true, true, true, mode.frames()]
 }
 
 /// Folder `id`'s `read` as the dialog lists it. Entries wear Explorer's icons at the `drawn`
@@ -1359,8 +1359,9 @@ impl Host {
         };
         let p = &self.pictures;
         let mode = dlg.view();
+        worker.set_side(mode.thumb_px());
         let near = match mode {
-            Mode::Thumbnails | Mode::Tiles => dlg.near_view(),
+            Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => dlg.near_view(),
             _ => Vec::new(),
         };
         let entries = dlg.entries();
@@ -1368,12 +1369,12 @@ impl Host {
             .filter_map(|i| {
                 let e = entries.get(i)?;
                 let path = match e.is_dir {
-                    true => p.wears.get(&e.id).filter(|_| mode == Mode::Thumbnails)?,
+                    true => p.wears.get(&e.id).filter(|_| mode.frames())?,
                     false => p.file(e)?,
                 };
-                let needed = match mode {
-                    Mode::Thumbnails => e.thumb.as_ref().is_none_or(|t| t.scale() != p.scale),
-                    _ => !p.answered.contains(path),
+                let needed = match mode.frames() {
+                    true => e.thumb.as_ref().is_none_or(|t| t.scale() != p.scale),
+                    false => !p.answered.contains(path),
                 };
                 needed.then_some(path)
             })
@@ -1411,7 +1412,7 @@ impl Host {
                 self.restyling = Some(start(path, key.hidden));
             }
         }
-        let sizes = shellview::listing_px(dlg.text());
+        let sizes = shellview::listing_px(dlg.view(), dlg.text());
         self.list_icons
             .follow(scale, sizes, icons, dlg.entries_mut(), wake);
         if std::mem::replace(&mut self.pictures.scale, scale) != scale {
@@ -1544,6 +1545,7 @@ impl Host {
         let Some(worker) = &mut self.thumbs else {
             return icons;
         };
+        worker.set_side(dlg.view().thumb_px());
         let done = worker.drain();
         if done.is_empty() {
             return icons;
@@ -1556,14 +1558,14 @@ impl Host {
             };
         }
         let mut shown = icons;
-        let thumbnails = dlg.view() == Mode::Thumbnails;
+        let (thumbnails, side) = (dlg.view().frames(), dlg.view().thumb_px());
         for d in done {
             let wearing = (self.pictures.worn.get(&d.path).into_iter().flatten())
                 .filter_map(|id| dirs.get(id))
                 .filter(|_| thumbnails);
             for &i in wearing {
                 let e = &mut dlg.entries_mut()[i];
-                e.thumb = Some(shellview::folder_thumb(&d.thumb, d.dims, d.scale).into());
+                e.thumb = Some(shellview::folder_thumb(&d.thumb, d.dims, side, d.scale).into());
                 shown = true;
             }
             let Some(&i) = self.pictures.ids.get(&d.path).and_then(|id| at.get(id)) else {
@@ -1571,7 +1573,7 @@ impl Host {
             };
             let e = &mut dlg.entries_mut()[i];
             if thumbnails {
-                e.thumb = Some(shellview::frame_thumb(d.thumb, d.dims, d.scale).into());
+                e.thumb = Some(shellview::fit_thumb(d.thumb, d.dims, side, d.scale).into());
             }
             if d.sized {
                 e.detail = shellview::image_detail(d.dims, &e.kind);
@@ -2541,7 +2543,7 @@ impl Host {
         query.filter.hidden = dlg.show_hidden();
         let folders_only = dlg.mode() == DlgMode::Folder;
         let keep = picks(folders_only, dlg.wildcard().map(str::to_string), keep);
-        let sizes = shellview::listing_px(dlg.text());
+        let sizes = shellview::listing_px(dlg.view(), dlg.text());
         let cancel = Arc::new(AtomicBool::new(false));
         let (stop, run) = (cancel.clone(), self.search_run.clone());
         let job = Job::spawn(self.wake.as_ref(), move || {

@@ -899,7 +899,7 @@ fn views_cycles_on_its_icon_and_picks_from_its_menu() {
     click(&mut d, &text, mid(drop));
     assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(Menu::Views));
     d.context_pick(0, 0, false);
-    assert_eq!(d.shell.mode, Mode::Thumbnails);
+    assert_eq!(d.shell.mode, Mode::LargeThumbnails);
 }
 
 #[test]

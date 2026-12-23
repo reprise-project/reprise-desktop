@@ -494,7 +494,7 @@ impl Explorer {
         let globs = self.globs.clone();
         let place = self.place.clone();
         let scale = ctx.icons.scale();
-        let sizes = shellview::listing_px(ctx.theme.text);
+        let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let read = move || {
             let Started {
                 serial,

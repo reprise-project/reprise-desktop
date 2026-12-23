@@ -878,6 +878,7 @@ mod tests {
             shellview::Mode::List,
             shellview::Mode::Details,
             shellview::Mode::Thumbnails,
+            shellview::Mode::LargeThumbnails,
         ] {
             ex.sv.set_mode(mode);
             ex.sv.selection.clear();

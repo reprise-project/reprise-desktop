@@ -772,7 +772,8 @@ impl Explorer {
 }
 
 /// The View menu's modes, largest first.
-const SIZES: [Mode; 5] = [
+const SIZES: [Mode; 6] = [
+    Mode::LargeThumbnails,
     Mode::Thumbnails,
     Mode::Tiles,
     Mode::Icons,
@@ -784,7 +785,7 @@ fn size_index(m: Mode) -> usize {
     SIZES.iter().position(|&s| s == m).unwrap_or(0)
 }
 
-/// The Views button: the next of the View menu's modes, Details back to Thumbnails.
+/// The Views button: the next of the View menu's modes, Details back to the first.
 pub fn next_mode(m: Mode) -> Mode {
     SIZES[(size_index(m) + 1) % SIZES.len()]
 }
@@ -797,6 +798,7 @@ pub fn step_mode(m: Mode, by: i32) -> Mode {
 
 pub fn mode_name(m: Mode) -> &'static str {
     match m {
+        Mode::LargeThumbnails => "large-thumbnails",
         Mode::Thumbnails => "thumbnails",
         Mode::Tiles => "tiles",
         Mode::Icons => "icons",
@@ -807,6 +809,7 @@ pub fn mode_name(m: Mode) -> &'static str {
 
 pub fn mode_from_name(s: &str) -> Mode {
     match s {
+        "large-thumbnails" => Mode::LargeThumbnails,
         "thumbnails" => Mode::Thumbnails,
         "icons" => Mode::Icons,
         "list" => Mode::List,
@@ -820,16 +823,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_views_button_cycles_the_five_modes() {
-        let mut m = Mode::Thumbnails;
+    fn the_views_button_cycles_the_modes() {
+        let mut m = Mode::LargeThumbnails;
         let mut seen = vec![m];
-        for _ in 0..4 {
+        for _ in 0..5 {
             m = next_mode(m);
             seen.push(m);
         }
         assert_eq!(
             seen,
             [
+                Mode::LargeThumbnails,
                 Mode::Thumbnails,
                 Mode::Tiles,
                 Mode::Icons,
@@ -837,7 +841,7 @@ mod tests {
                 Mode::Details
             ]
         );
-        assert_eq!(next_mode(Mode::Details), Mode::Thumbnails);
+        assert_eq!(next_mode(Mode::Details), Mode::LargeThumbnails);
     }
 
     #[test]
@@ -845,13 +849,15 @@ mod tests {
         assert_eq!(step_mode(Mode::Details, -1), Mode::List);
         assert_eq!(step_mode(Mode::Thumbnails, 2), Mode::Icons);
         assert_eq!(step_mode(Mode::Details, 1), Mode::Details);
-        assert_eq!(step_mode(Mode::Tiles, -9), Mode::Thumbnails);
+        assert_eq!(step_mode(Mode::Tiles, -1), Mode::Thumbnails);
+        assert_eq!(step_mode(Mode::Tiles, -9), Mode::LargeThumbnails);
         assert_eq!(step_mode(Mode::Icons, 0), Mode::Icons);
     }
 
     #[test]
     fn mode_names_round_trip() {
         for m in [
+            Mode::LargeThumbnails,
             Mode::Thumbnails,
             Mode::Tiles,
             Mode::Icons,
