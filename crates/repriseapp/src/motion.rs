@@ -1,20 +1,21 @@
 //! Moving parts. A window draws with the host's clock only while it is active, and a part that
 //! moves there (a default button's pulse, a running bar's glint) asks for its next frame
 //! ([`Canvas::ask_frame`]); one timer draws each asking window again when its ask is due. A
-//! partial frame (motion alone, a caret blink, a kept canvas) also damages the rects the parts
-//! moved in. A frame for motion alone draws only around those rects, over the last frame's
-//! pixels ([`redraw_in`]), and one for a caret's blink only around the caret ([`SlotBlink`]).
+//! kept canvas also damages the rects the parts moved in. A frame for motion alone, for a caret's
+//! blink ([`SlotBlink`]) or for the rects a reply named ([`crate::changed`]) draws only there,
+//! over the last frame's pixels ([`paint`]).
 
 use std::time::{Duration, Instant};
 
 use reprisekit::anim::Pulse;
 use reprisekit::raster::{Canvas, FrameAsk, Rect};
-use reprisekit::textedit::TextSpot;
+use reprisekit::textedit::{Preedit, TextSpot};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use wayland_client::QueueHandle;
 
-use crate::{Ctx, Host, WinId};
+use crate::changed::areas;
+use crate::{Host, WinId};
 
 pub(crate) struct HostMotion {
     epoch: Instant,
@@ -32,23 +33,22 @@ impl Default for HostMotion {
 }
 
 impl HostMotion {
-    /// The clock a window draws with: none for an inactive one, whose parts keep still.
-    pub(crate) fn clock(&self, active: bool) -> Option<Duration> {
-        active.then(|| self.epoch.elapsed())
+    pub(crate) fn now(&self) -> Duration {
+        self.epoch.elapsed()
     }
 }
 
-/// The one thing that changed since a window's last frame, for a frame that keeps to it.
+/// All that changed since a window's last frame, for a frame that keeps to it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Only {
+pub(crate) enum Only<'a> {
     /// Its moving parts.
     Motion,
-    /// The caret blinking in this rect ([`Canvas::report_caret`]).
-    Blink(Rect),
+    /// The rects a reply named, or the one the caret blinks in ([`Canvas::report_caret`]).
+    Rects(&'a [Rect]),
 }
 
 /// What a frame does with the canvas its window drew last.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FrameStart {
     /// The canvas no longer fits: a new one.
     New,
@@ -56,21 +56,22 @@ pub(crate) enum FrameStart {
     Clear,
     /// The app draws over its last frame.
     Keep,
-    /// A frame for one thing ([`Only`]) clears and draws again this rect alone ([`redraw_in`]).
-    Redraw(Rect),
+    /// A frame for less than the window ([`Only`]) clears and draws again these areas alone, one
+    /// after the other ([`redraw_in`]).
+    Redraw(Vec<Rect>),
 }
 
 impl FrameStart {
-    /// The rect a [`FrameStart::Redraw`] keeps to.
-    pub(crate) fn area(self) -> Option<Rect> {
+    /// The areas a [`FrameStart::Redraw`] keeps to.
+    pub(crate) fn areas(&self) -> Option<&[Rect]> {
         match self {
-            FrameStart::Redraw(r) => Some(r),
+            FrameStart::Redraw(areas) => Some(areas),
             _ => None,
         }
     }
 
     /// Whether pixels of the last frame survive, so the shm copy can keep to the damage.
-    pub(crate) fn keeps_pixels(self) -> bool {
+    pub(crate) fn keeps_pixels(&self) -> bool {
         matches!(self, FrameStart::Keep | FrameStart::Redraw(_))
     }
 }
@@ -112,9 +113,13 @@ impl SlotMotion {
         (!moved.is_empty()).then_some(moved)
     }
 
-    /// Where pulses rested in the frame just drawn.
-    pub(crate) fn rested(&mut self, rests: Vec<Rect>) {
-        self.rests = rests;
+    /// Where pulses rested in the frame just drawn, which kept to `areas` if any: one outside
+    /// them rests on.
+    pub(crate) fn rested(&mut self, rests: Vec<Rect>, areas: Option<&[Rect]>) {
+        let areas = areas.unwrap_or_default();
+        let missed = |r: &Rect| !areas.is_empty() && !areas.iter().any(|a| a.intersects(*r));
+        self.rests.retain(missed);
+        add_new(&mut self.rests, rests);
     }
 
     /// The pulse a frame drawn at host clock `clock` shows; none for an inactive window.
@@ -137,33 +142,34 @@ impl SlotMotion {
         true
     }
 
-    /// Where a motion-only frame redraws: the smallest rect holding where the parts moved in the
-    /// last frame, None when none did.
-    pub(crate) fn redraw_area(&self) -> Option<Rect> {
-        (self.rects.iter().copied())
-            .reduce(|a, b| a.join(&b))
-            .filter(|r| !r.is_empty())
-    }
-
-    /// How a frame begins on the window's canvas: `fresh` when it still fits the window, `keeps`
-    /// when the app draws over its last frame, `only` when one thing changed. A blink draws the
-    /// moving parts too, as the frame has them ask again.
-    pub(crate) fn start(&self, fresh: bool, keeps: bool, only: Option<Only>) -> FrameStart {
-        let moving = self.redraw_area();
-        let area = only.and_then(|only| match only {
-            Only::Motion => moving,
-            Only::Blink(caret) => Some(caret.join(&moving.unwrap_or_default())),
-        });
+    /// How a frame begins on the canvas of a window `size` large: `fresh` when it still fits the
+    /// window, `keeps` when the app draws over its last frame, `only` when not all of it changed.
+    /// The moving parts draw in every frame, as it has them ask again.
+    pub(crate) fn start(
+        &self,
+        fresh: bool,
+        keeps: bool,
+        only: Option<Only>,
+        size: (i32, i32),
+    ) -> FrameStart {
+        let areas = match only {
+            None => Vec::new(),
+            Some(Only::Motion) => areas(self.rects.iter().copied(), size),
+            Some(Only::Rects(rects)) => areas(rects.iter().chain(&self.rects).copied(), size),
+        };
         match (fresh, keeps) {
             (false, _) => FrameStart::New,
             (true, true) => FrameStart::Keep,
-            (true, false) => area.map_or(FrameStart::Clear, FrameStart::Redraw),
+            (true, false) if areas.is_empty() => FrameStart::Clear,
+            (true, false) => FrameStart::Redraw(areas),
         }
     }
 
-    /// Whether a part of the frame just drawn lies outside `area`, which a redraw kept to it missed.
-    pub(crate) fn outside(&self, area: Rect) -> bool {
-        self.rects.iter().any(|r| r.intersect(&area) != *r)
+    /// Whether a part of the frame just drawn lies outside `areas`, which a redraw kept to them
+    /// missed.
+    pub(crate) fn outside(&self, areas: &[Rect]) -> bool {
+        let whole = |r: &Rect| areas.iter().any(|a| r.intersect(a) == *r);
+        !self.rects.iter().all(whole)
     }
 
     /// Whether the frame callback owes the window a motion frame.
@@ -187,9 +193,9 @@ impl SlotBlink {
         self.stale = true;
     }
 
-    /// Whether the last frame drew a caret that blinks.
-    pub(crate) fn shows(&self) -> bool {
-        self.caret.is_some()
+    /// Where the last frame drew a caret that blinks.
+    pub(crate) fn caret(&self) -> Option<Rect> {
+        self.caret
     }
 
     /// Where a blink draws the window again; `None` for all of it.
@@ -204,93 +210,139 @@ impl SlotBlink {
     }
 }
 
-/// What a draw left of the focused field and the label tip.
+/// What a draw told the host, and what it drew with of the host's own: a frame that draws less
+/// than the window finds all of it as the last one left it, but for a caret that moves inside it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Drawn {
     pub spot: Option<TextSpot>,
     pub tip: Option<Rect>,
     pub caret: Option<Rect>,
+    pub sides: Sides,
 }
 
-/// Has `draw` paint a frame onto `c`, begun as `start` says. A blink frame, which has the `last`
-/// one's leavings, draws the whole window after all when its own differ: a label tip came with
-/// the blink, or the field moved. The start it had in the end comes back too.
+impl Drawn {
+    /// Whether a frame that drew `areas` of `window` alone and told `self` shows all that differs
+    /// from the `last` one: at most the caret moved, and the areas hold both its places. A caret
+    /// one of the two did not tell may be anywhere.
+    fn follows(&self, last: &Drawn, areas: &[Rect], window: Rect) -> bool {
+        if self == last {
+            return true;
+        }
+        let drawn = |r: Rect| {
+            let r = r.intersect(&window);
+            r.is_empty() || areas.iter().any(|a| a.intersect(&r) == r)
+        };
+        let caret_drawn = |d: &Drawn| {
+            (d.spot.as_ref().zip(d.caret))
+                .is_some_and(|(spot, caret)| drawn(spot.caret) && drawn(caret))
+        };
+        (self.tip, &self.sides) == (last.tip, &last.sides) && caret_drawn(self) && caret_drawn(last)
+    }
+}
+
+/// The part of [`Drawn`] only the next frame asks about.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Sides {
+    pub glass_top: i32,
+    /// The window's [`layer`](crate::Extended::layer) and the fraction it shows at.
+    pub layer: Option<Rect>,
+    pub fraction: Option<f64>,
+    pub active: bool,
+    pub access_keys: bool,
+    pub maximized: bool,
+    pub preedit: Option<Preedit>,
+}
+
+/// The moving parts a draw reached.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Moving {
+    pub ask: Option<FrameAsk>,
+    pub rests: Vec<Rect>,
+}
+
+impl Moving {
+    /// Takes the asks and rests of a draw onto `c`, cut to the window; a part that lies outside
+    /// it asks for nothing.
+    pub(crate) fn take(c: &mut Canvas) -> Moving {
+        let window = c.bounds();
+        let cut = |rects: Vec<Rect>| -> Vec<Rect> {
+            (rects.iter())
+                .map(|r| r.intersect(&window))
+                .filter(|r| !r.is_empty())
+                .collect()
+        };
+        let ask = c.take_frame_ask().map(|a| FrameAsk {
+            rects: cut(a.rects),
+            ..a
+        });
+        Moving {
+            ask: ask.filter(|a| !a.rects.is_empty()),
+            rests: cut(c.take_rests()),
+        }
+    }
+
+    /// Adds what a pass over another area reached; a part in both counts once.
+    fn join(&mut self, other: Moving) {
+        add_new(&mut self.rests, other.rests);
+        let Some(more) = other.ask else {
+            return;
+        };
+        match &mut self.ask {
+            Some(ask) => {
+                ask.after = ask.after.min(more.after);
+                add_new(&mut ask.rects, more.rects);
+            }
+            None => self.ask = Some(more),
+        }
+    }
+}
+
+fn add_new(rects: &mut Vec<Rect>, more: Vec<Rect>) {
+    for r in more {
+        if !rects.contains(&r) {
+            rects.push(r);
+        }
+    }
+}
+
+/// Has `draw` paint a frame onto `c`, begun as `start` says. A frame kept to some areas draws
+/// the whole window after all when it told something else than the `last` one did ([`Drawn`]) that
+/// lies outside them: a label tip came, the caret left them, the window lost the keyboard. The
+/// start it had in the end comes back too.
 pub(crate) fn paint(
     c: &mut Canvas,
     start: FrameStart,
-    last: Option<&Drawn>,
-    mut draw: impl FnMut(&mut Canvas) -> Drawn,
-) -> (Drawn, FrameStart) {
-    let Some(area) = start.area() else {
-        return (draw(c), start);
+    last: &Drawn,
+    mut draw: impl FnMut(&mut Canvas) -> (Drawn, Moving),
+) -> (Drawn, Moving, FrameStart) {
+    let Some(areas) = start.areas() else {
+        let (drawn, moving) = draw(c);
+        return (drawn, moving, start);
     };
-    let drawn = redraw_in(c, area, &mut draw);
-    if last.is_none_or(|last| *last == drawn) {
-        return (drawn, start);
-    }
-    c.pixels.fill(0);
-    (draw(c), FrameStart::Clear)
-}
-
-/// Blinks the caret of `app`'s window `win`, `ctx.size` large, off and on as the host does, and
-/// panics when a frame differs from the whole window drawn afresh. Returns how many device pixels
-/// a whole frame fills at scale 1, and how many a blink.
-#[doc(hidden)]
-pub fn check_blink_for_tests(app: &mut dyn crate::App, win: WinId, ctx: &mut Ctx) -> (u64, u64) {
-    fn draw(app: &mut dyn crate::App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> Drawn {
-        app.follow_scale(win, c.scale(), ctx);
-        c.set_caret_on(ctx.caret_on);
-        ctx.at_scale(c.scale(), |ctx| app.draw(win, c, ctx));
-        c.take_tip();
-        c.take_damage();
-        Drawn {
-            spot: c.take_spot(),
-            tip: None,
-            caret: c.take_caret(),
+    let mut told: Option<Drawn> = None;
+    let mut moving = Moving::default();
+    for &area in areas {
+        let (drawn, moved) = redraw_in(c, area, &mut draw);
+        let agrees = match &told {
+            Some(told) => drawn == *told,
+            None => drawn.follows(last, areas, c.bounds()),
+        };
+        if !agrees {
+            c.pixels.fill(0);
+            let (drawn, moving) = draw(c);
+            return (drawn, moving, FrameStart::Clear);
         }
+        told = Some(drawn);
+        moving.join(moved);
     }
-    use reprisekit::pins::filled_px;
-    use reprisekit::raster::{Order, Subpixel, Target, Turn};
-    let mut filled = (0, 0);
-    for target in [
-        Target::plain(2),
-        Target::client(Subpixel::Rgb, Order::Rgb, Turn::Normal, 1.0),
-        Target::plain(1),
-    ] {
-        let new = || Canvas::with_target(ctx.size.0 as u32, ctx.size.1 as u32, target);
-        let (mut kept, mut full) = (new(), new());
-        ctx.caret_on = true;
-        let mut last = draw(app, win, &mut kept, ctx);
-        let caret = last.caret.expect("the focused field reports its caret");
-        let shown = kept.pixels.clone();
-        for on in [false, true] {
-            ctx.caret_on = on;
-            let reply = app.event(win, crate::Event::Blink, ctx);
-            assert!(reply.redraw, "the program answers the blink");
-            let start = FrameStart::Redraw(caret);
-            let ((now, start), blink) =
-                filled_px(|| paint(&mut kept, start, Some(&last), |c| draw(app, win, c, ctx)));
-            assert_eq!(start, FrameStart::Redraw(caret), "only the caret changed");
-            last = now;
-            full.pixels.fill(0);
-            let (_, whole) = filled_px(|| draw(app, win, &mut full, ctx));
-            assert!(
-                kept.pixels == full.pixels,
-                "{target:?}, caret {on}: a blink in {caret:?} differs from a whole frame in {:?}",
-                kept.differing_rect(&full)
-            );
-            assert_eq!(kept.pixels == shown, on, "{target:?}: the caret blinks");
-            filled = (whole, blink);
-        }
-    }
-    filled
+    (told.unwrap_or_else(|| last.clone()), moving, start)
 }
 
 impl Host {
     /// Input reached window `id`: its default button breathes again, from a motion frame at
     /// once when it had come to rest.
     pub(crate) fn stir_pulse(&mut self, id: WinId) {
-        let clock = self.motion.epoch.elapsed();
+        let clock = self.motion.now();
         if self
             .slot_mut(id)
             .is_some_and(|s| s.motion.stir(clock, Instant::now()))
@@ -348,14 +400,18 @@ impl Host {
             s.motion.waiting = true;
             return;
         }
-        s.motion.only = !s.dirty;
-        s.dirty = false;
-        self.draw(id, qh);
+        match s.take_due() {
+            Some(due) => self.draw_due(id, qh, due),
+            None => {
+                s.motion.only = true;
+                self.draw(id, qh);
+            }
+        }
     }
 }
 
-/// Has `draw` paint a motion-only frame onto `c`, which holds the last frame: `area` alone is
-/// cleared and drawn again, the rest keeps its pixels.
+/// Has `draw` paint `area` of a frame onto `c`, which holds the last one: it alone is cleared and
+/// drawn again, the rest keeps its pixels.
 pub(crate) fn redraw_in<T>(c: &mut Canvas, area: Rect, draw: impl FnOnce(&mut Canvas) -> T) -> T {
     c.with_clip(area, |c| {
         c.clear_rect(area);
@@ -378,7 +434,7 @@ mod tests {
         theme.active = active;
         let text = TextRenderer::stub(11, |_| 6);
         let mut c = Canvas::new(200, 80);
-        c.set_clock(HostMotion::default().clock(active));
+        c.set_clock(active.then(|| HostMotion::default().now()));
         let p = theme.paint();
         let ok = Rect::new(10, 10, 75, 23);
         draw_button(
@@ -435,6 +491,7 @@ mod tests {
         }
     }
 
+    const SIZE: (i32, i32) = (200, 80);
     const OK: Rect = Rect::new(10, 50, 75, 23);
     const CANCEL: Rect = Rect::new(95, 50, 75, 23);
 
@@ -443,7 +500,7 @@ mod tests {
         let mut m = SlotMotion::default();
         let now = Instant::now();
         assert_eq!(
-            m.start(true, false, Some(Only::Motion)),
+            m.start(true, false, Some(Only::Motion), SIZE),
             FrameStart::Clear,
             "nothing moved"
         );
@@ -454,30 +511,30 @@ mod tests {
         m.drawn(Some(ask(vec![OK, CANCEL])), now);
         let both = OK.join(&CANCEL);
         assert_eq!(
-            m.start(true, false, Some(Only::Motion)),
-            FrameStart::Redraw(both)
+            m.start(true, false, Some(Only::Motion), SIZE),
+            FrameStart::Redraw(vec![both])
         );
         assert_eq!(
-            m.start(true, false, None),
+            m.start(true, false, None, SIZE),
             FrameStart::Clear,
             "not motion alone"
         );
         assert_eq!(
-            m.start(true, true, Some(Only::Motion)),
+            m.start(true, true, Some(Only::Motion), SIZE),
             FrameStart::Keep,
             "a kept canvas"
         );
         assert_eq!(
-            m.start(false, false, Some(Only::Motion)),
+            m.start(false, false, Some(Only::Motion), SIZE),
             FrameStart::New,
             "a stale canvas"
         );
-        assert!(FrameStart::Redraw(both).keeps_pixels() && FrameStart::Keep.keeps_pixels());
+        assert!(FrameStart::Redraw(vec![both]).keeps_pixels() && FrameStart::Keep.keeps_pixels());
         assert!(!FrameStart::Clear.keeps_pixels() && !FrameStart::New.keeps_pixels());
 
-        assert!(!m.outside(both), "both buttons lie inside");
+        assert!(!m.outside(&[both]), "both buttons lie inside");
         m.drawn(Some(ask(vec![OK, Rect::new(150, 60, 40, 10)])), now);
-        assert!(m.outside(both), "a part reaching past the area");
+        assert!(m.outside(&[both]), "a part reaching past the area");
     }
 
     #[test]
@@ -488,14 +545,13 @@ mod tests {
             let mut c = Canvas::with_scale(200, 80, scale);
             dialog(&mut c, Duration::from_millis(200), None);
             m.drawn(c.take_frame_ask(), now);
-            let area = m.redraw_area().expect("the pulse asked");
-            assert_eq!(area, OK, "the motion frame redraws the default button");
+            assert_eq!(m.rects, [OK], "the motion frame redraws the default button");
 
             let later = Duration::from_millis(900);
             let before = c.pixels.clone();
-            redraw_in(&mut c, area, |c| dialog(c, later, None));
-            let moved = m.drawn(c.take_frame_ask(), now);
-            assert!(!m.outside(area), "the button asks where it was");
+            redraw_in(&mut c, OK, |c| dialog(c, later, None));
+            m.drawn(c.take_frame_ask(), now);
+            assert!(!m.outside(&[OK]), "the button asks where it was");
             let mut full = Canvas::with_scale(200, 80, scale);
             dialog(&mut full, later, None);
             full.take_frame_ask();
@@ -504,19 +560,6 @@ mod tests {
                 c.pixels == full.pixels,
                 "scale {scale}: the motion frame equals a full redraw"
             );
-
-            let damage = crate::draw::frame_damage(c.take_damage(), moved, true);
-            let rects = crate::draw::surface_damage(damage, true, scale, || None)
-                .expect("not the whole buffer");
-            let ok = OK.scaled(scale);
-            assert!(!rects.is_empty());
-            for r in rects {
-                assert_eq!(
-                    r,
-                    (ok.x, ok.y, ok.width, ok.height),
-                    "only the button's rect"
-                );
-            }
         }
     }
 
@@ -533,7 +576,7 @@ mod tests {
                 None => dialog(&mut c, clock, pulse),
             }
             m.drawn(c.take_frame_ask(), now);
-            m.rested(c.take_rests());
+            m.rested(c.take_rests(), area.as_ref().map(std::slice::from_ref));
             c.pixels.clone()
         };
         let open = Duration::from_secs(3);
@@ -547,11 +590,11 @@ mod tests {
         let idle = open + Duration::from_secs(60);
         frame(&mut m, idle, None);
         assert_eq!(m.due, None, "a rested pulse asks no frame");
-        assert_eq!(m.redraw_area(), None, "nothing moves");
+        assert!(m.rects.is_empty(), "nothing moves");
         let stirred = idle + ms(300);
         assert!(m.stir(stirred, now), "input wakes it");
         assert_eq!(m.due, Some(now), "with a frame at once");
-        assert_eq!(m.redraw_area(), Some(OK), "over the button");
+        assert_eq!(m.rects, [OK], "over the button");
         let later = stirred + ms(600);
         let motion = frame(&mut m, later, Some(OK));
         assert!(m.due.is_some(), "it breathes again");
@@ -599,7 +642,7 @@ mod tests {
     }
 
     impl Scene {
-        fn draw(self, c: &mut Canvas) -> Drawn {
+        fn draw(self, c: &mut Canvas) -> (Drawn, Moving) {
             let theme = reprisekit::interfaces::theme_for(Interface::Classic);
             let cs = &theme.colors;
             let text = TextRenderer::stub(11, |_| 6);
@@ -615,11 +658,13 @@ mod tests {
             if self.tip {
                 c.fill_rect(TIP, cs.gray_text);
             }
-            Drawn {
+            let drawn = Drawn {
                 spot: c.take_spot(),
                 tip: self.tip.then_some(TIP),
                 caret: c.take_caret(),
-            }
+                sides: Sides::default(),
+            };
+            (drawn, Moving::take(c))
         }
     }
 
@@ -643,8 +688,9 @@ mod tests {
 
         fn frame(&mut self, scene: Scene, blink: Option<Rect>, scale: i32) -> (FrameStart, u64) {
             let fresh = self.canvas.as_ref().is_some_and(|c| c.scale() == scale);
-            let start = self.motion.start(fresh, false, blink.map(Only::Blink));
-            let mut c = match (start, self.canvas.take()) {
+            let only = blink.as_ref().map(|r| Only::Rects(std::slice::from_ref(r)));
+            let start = self.motion.start(fresh, false, only, SIZE);
+            let mut c = match (&start, self.canvas.take()) {
                 (FrameStart::New, _) | (_, None) => Canvas::with_scale(200, 80, scale),
                 (FrameStart::Clear, Some(mut c)) => {
                     c.pixels.fill(0);
@@ -652,8 +698,8 @@ mod tests {
                 }
                 (_, Some(c)) => c,
             };
-            let last = blink.map(|_| &self.last);
-            let ((drawn, start), filled) =
+            let last = &self.last;
+            let ((drawn, _, start), filled) =
                 reprisekit::pins::filled_px(|| paint(&mut c, start, last, |c| scene.draw(c)));
             self.blink.drawn(drawn.caret, true);
             self.last = drawn;
@@ -679,7 +725,7 @@ mod tests {
 
             s.caret = false;
             let (start, filled) = w.blink(s);
-            assert_eq!(start, FrameStart::Redraw(caret));
+            assert_eq!(start, FrameStart::Redraw(vec![caret]));
             assert!(filled * 50 < whole, "{filled} of {whole} px");
 
             w.blink.heard();
@@ -691,14 +737,18 @@ mod tests {
                 "a hover and a job nobody drew yet"
             );
             s.caret = false;
-            assert_eq!(w.blink(s).0, FrameStart::Redraw(caret), "all drawn again");
+            assert_eq!(
+                w.blink(s).0,
+                FrameStart::Redraw(vec![caret]),
+                "all drawn again"
+            );
 
             (s.caret, s.tip) = (true, true);
             assert_eq!(w.blink(s).0, FrameStart::Clear, "a tip came with the blink");
             s.caret = false;
             assert_eq!(
                 w.blink(s).0,
-                FrameStart::Redraw(caret),
+                FrameStart::Redraw(vec![caret]),
                 "under a steady tip"
             );
 
@@ -707,29 +757,135 @@ mod tests {
         }
     }
 
+    /// Two rows far apart, a button that pulses and a field, drawn as controls that skip what
+    /// the clip leaves out.
+    fn skipping(c: &mut Canvas, hot: Option<usize>, forgets: bool) -> (Drawn, Moving) {
+        let theme = reprisekit::interfaces::theme_for(Interface::Classic);
+        let cs = &theme.colors;
+        c.set_clock(Some(Duration::ZERO));
+        c.fill_rect(c.bounds(), cs.button_face);
+        for (i, r) in ROWS.into_iter().enumerate() {
+            let ink = if hot == Some(i) {
+                cs.hilight
+            } else {
+                cs.window
+            };
+            c.fill_rect(r, ink);
+        }
+        if c.reaches(PULSE) {
+            c.fill_rect(PULSE, cs.gray_text);
+            c.ask_frame(Duration::from_millis(100), PULSE);
+        }
+        let drawn = Drawn {
+            caret: (!forgets || c.reaches(FIELD)).then_some(FIELD),
+            ..Drawn::default()
+        };
+        (drawn, Moving::take(c))
+    }
+
+    const WIDE: (i32, i32) = (1000, 800);
+    const ROWS: [Rect; 2] = [Rect::new(100, 60, 600, 18), Rect::new(100, 700, 600, 18)];
+    const PULSE: Rect = Rect::new(850, 760, 75, 23);
+
+    #[test]
+    fn named_rects_and_moving_parts_draw_in_passes_of_their_own() {
+        let mut c = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
+        let (last, moving) = skipping(&mut c, Some(0), false);
+        let mut m = SlotMotion::default();
+        m.drawn(moving.ask, Instant::now());
+
+        let start = m.start(true, false, Some(Only::Rects(&ROWS)), WIDE);
+        let areas = start.areas().expect("less than the window").to_vec();
+        assert_eq!(areas, [ROWS[0], ROWS[1], PULSE]);
+        let (drawn, moving, end) = paint(&mut c, start.clone(), &last, |c| {
+            skipping(c, Some(1), false)
+        });
+        assert_eq!((&drawn, &end), (&last, &start));
+        let ask = moving.ask.expect("the button asks on");
+        assert_eq!(ask.rects, [PULSE], "once, whichever pass drew it");
+        m.drawn(Some(ask), Instant::now());
+        assert!(!m.outside(&areas));
+        let mut whole = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
+        skipping(&mut whole, Some(1), false);
+        assert!(c.pixels == whole.pixels);
+    }
+
+    #[test]
+    fn a_pass_that_leaves_out_the_caret_has_the_whole_window_drawn() {
+        let mut c = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
+        let (last, _) = skipping(&mut c, None, true);
+        let start = FrameStart::Redraw(vec![ROWS[1]]);
+        let (drawn, _, start) = paint(&mut c, start, &last, |c| skipping(c, Some(1), true));
+        assert_eq!((drawn.caret, start), (Some(FIELD), FrameStart::Clear));
+    }
+
+    #[test]
+    fn a_moving_part_past_the_windows_edge_draws_what_shows_of_it() {
+        let now = Instant::now();
+        let at = |x: i32| {
+            let mut c = Canvas::new(SIZE.0 as u32, SIZE.1 as u32);
+            c.set_clock(Some(Duration::ZERO));
+            c.ask_frame(Duration::from_millis(100), Rect::new(x, 50, 75, 23));
+            c.report_rest(Rect::new(x, 50, 75, 23));
+            Moving::take(&mut c)
+        };
+        let mut m = SlotMotion::default();
+        let half = at(150);
+        let shown = Rect::new(150, 50, 50, 23);
+        assert_eq!(half.rests, [shown]);
+        for _ in 0..2 {
+            m.drawn(half.ask.clone(), now);
+            let start = m.start(true, false, Some(Only::Motion), SIZE);
+            assert_eq!(start, FrameStart::Redraw(vec![shown]));
+            assert!(!m.outside(&[shown]), "no whole frame has to follow");
+        }
+
+        let caret = Rect::new(20, 10, 3, 14);
+        let past = at(200);
+        assert!(past.rests.is_empty());
+        m.drawn(past.ask, now);
+        assert_eq!(m.due, None, "a part nobody sees asks for no frames");
+        let blink = m.start(true, false, Some(Only::Rects(&[caret])), SIZE);
+        assert_eq!(blink, FrameStart::Redraw(vec![caret]));
+        assert!(!m.outside(&[caret]));
+    }
+
+    #[test]
+    fn a_pulse_outside_the_areas_rests_on() {
+        let mut m = SlotMotion::default();
+        m.rested(vec![OK, CANCEL], None);
+        m.rested(vec![CANCEL], Some(&[CANCEL]));
+        assert_eq!(m.rests, [OK, CANCEL]);
+        m.rested(Vec::new(), Some(&[CANCEL]));
+        assert_eq!(m.rests, [OK], "one drawn again rests no more");
+        m.rested(vec![CANCEL], None);
+        assert_eq!(m.rests, [CANCEL], "a whole frame says all");
+    }
+
     #[test]
     fn a_blink_keeps_moving_parts_in_step() {
         let caret = Rect::new(40, 10, 3, 14);
         let mut m = SlotMotion::default();
-        let blink = Some(Only::Blink(caret));
-        assert_eq!(m.start(true, false, blink), FrameStart::Redraw(caret));
+        let blink = Some(Only::Rects(std::slice::from_ref(&caret)));
+        let start = |m: &SlotMotion, keeps| m.start(true, keeps, blink, SIZE);
+        assert_eq!(start(&m, false), FrameStart::Redraw(vec![caret]));
         let ask = FrameAsk {
             after: Duration::from_millis(100),
             rects: vec![OK],
         };
         m.drawn(Some(ask), Instant::now());
         let both = caret.join(&OK);
-        assert_eq!(m.start(true, false, blink), FrameStart::Redraw(both));
-        assert_eq!(m.start(true, true, blink), FrameStart::Keep);
+        assert_eq!(start(&m, false), FrameStart::Redraw(vec![both]));
+        assert_eq!(start(&m, true), FrameStart::Keep);
 
         let mut b = SlotBlink::default();
-        assert_eq!((b.area(), b.shows()), (None, false), "nothing drawn yet");
+        assert_eq!((b.area(), b.caret()), (None, None), "nothing drawn yet");
         b.drawn(Some(caret), true);
-        assert_eq!((b.area(), b.shows()), (Some(caret), true));
+        assert_eq!((b.area(), b.caret()), (Some(caret), Some(caret)));
         b.heard();
         b.drawn(Some(caret), false);
         assert_eq!(b.area(), None, "a frame for moving parts drew nothing else");
         b.drawn(None, true);
-        assert_eq!((b.area(), b.shows()), (None, false), "no caret reported");
+        assert_eq!((b.area(), b.caret()), (None, None), "no caret reported");
     }
 }

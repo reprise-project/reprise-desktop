@@ -11,6 +11,7 @@ mod access;
 mod app;
 pub mod asks;
 mod caption;
+mod changed;
 mod clipboard;
 pub mod cmdbar;
 pub mod colordlg;
@@ -31,6 +32,7 @@ mod flyout;
 mod focusreport;
 pub mod fontdlg;
 pub mod formscroll;
+mod framecheck;
 mod grip;
 mod hands;
 mod hangup;
@@ -156,10 +158,10 @@ pub use event::{
 };
 pub use fielddrop::{DropForm, FileDrop};
 pub use flyout::FlyoutPoint;
+#[doc(hidden)]
+pub use framecheck::{Frame, FrameCheck, check_blink_for_tests};
 pub use hangup::{compositor_pid, rescue_wait};
 pub use heap::resident;
-#[doc(hidden)]
-pub use motion::check_blink_for_tests;
 
 /// How long a hidden close waits for writes still out before the program quits without them.
 pub const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -274,7 +276,9 @@ struct Slot {
     suspended: bool,
     fullscreen: bool,
     configured: bool,
+    /// The whole window has to draw again; `changed` holds the parts that do otherwise.
     dirty: bool,
+    changed: changed::SlotChanged,
     /// The outputs the surface is on; its text takes their subpixel order when they agree.
     outputs: Vec<wayland_client::protocol::wl_output::WlOutput>,
     /// The last buffer is not shown yet; `draw` waits for its frame
@@ -309,6 +313,8 @@ struct Slot {
     blink: motion::SlotBlink,
     /// Where the runtime drew a form's label tip on the last frame, for the frame it goes away.
     tip: Option<reprisekit::raster::Rect>,
+    /// What else the last frame told, for one that draws less than the window.
+    sides: motion::Sides,
     /// A form in the window waits to show a label tip, which counts caret blinks.
     tip_waits: bool,
     /// The tip a list view's cut cell offered on the last frame, which counts caret blinks too.
@@ -326,7 +332,7 @@ impl Slot {
     /// ([`deliver::takes_blinks`]).
     fn blinks(&self, focus: Option<WinId>) -> bool {
         let offer = self.offered.as_ref().is_some_and(|o| o.waiting());
-        let caret = self.spot.is_some() || self.blink.shows();
+        let caret = self.spot.is_some() || self.blink.caret().is_some();
         deliver::takes_blinks(self.id, caret, self.tip_waits || offer, focus)
     }
 
@@ -356,6 +362,26 @@ impl Slot {
         self.text = fit.text;
         self.held = fit.held;
         self.stated = fit.stated;
+    }
+
+    /// Whether something waits for the window's next frame.
+    fn owes_frame(&self) -> bool {
+        self.dirty || !self.changed.is_empty()
+    }
+
+    fn last_drawn(&self) -> motion::Drawn {
+        motion::Drawn {
+            spot: self.spot.clone(),
+            tip: self.tip,
+            caret: self.blink.caret(),
+            sides: self.sides.clone(),
+        }
+    }
+
+    /// Takes what the window's next frame has to show; none while it owes no frame or cannot
+    /// draw one yet.
+    fn take_due(&mut self) -> Option<changed::Due> {
+        (self.configured && self.owes_frame()).then(|| self.changed.due(&mut self.dirty))
     }
 
     /// The look or its fonts changed: the window and its layer draw anew.

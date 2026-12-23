@@ -120,15 +120,15 @@ impl Layer {
     /// Show at logical rect `at` of the window, from the parent's next commit on, what `draw`
     /// puts on a clear canvas of `at`'s [`Rect::scaled_by`] at `fraction`, so the compositor maps
     /// it pixel for pixel. A `key` the shown buffer was drawn for at the same rect and scale keeps
-    /// it: nothing is drawn or committed. A caret's blink in rect `blinked` of the window draws
-    /// that part alone over the last draw's pixels.
+    /// it: nothing is drawn or committed. When only rect `changed` of the window did, that part
+    /// alone is drawn over the last draw's pixels.
     pub(crate) fn show(
         &mut self,
         shm: &Shm,
         at: Rect,
         fraction: f64,
         key: Option<u64>,
-        blinked: Option<Rect>,
+        changed: Option<Rect>,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<(), String> {
         let drawn = key.map(|key| Drawn {
@@ -148,7 +148,7 @@ impl Layer {
             self.size = size;
         }
         let (k, _) = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
-        let part = blinked
+        let part = changed
             .filter(|_| self.shown && continues(self.drawn, drawn))
             .map(|r| part_of(r, at, fraction));
         let damage = paint(&mut self.canvas, size, part, draw);

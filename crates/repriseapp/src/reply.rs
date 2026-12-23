@@ -5,6 +5,7 @@ use reprisebus::instance::Handoff;
 use reprisefs::apps::AppId;
 use reprisefs::deadline::ACTION_DEADLINE;
 use reprisekit::pointer::Shape;
+use reprisekit::raster::Rect;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -232,6 +233,11 @@ pub(crate) fn spawn_then(
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
     pub redraw: bool,
+    /// The parts of the window (logical px) this event changed, when the rest of it still shows
+    /// as in its last frame: the next frame may draw them alone. A caret that moved needs both its
+    /// places in them, or that frame is whole. `redraw` from this reply or another one before that
+    /// frame draws the whole window.
+    pub changed: Vec<Rect>,
     pub redraw_all: bool,
     pub quit: bool,
     pub copy: Option<String>,
@@ -336,6 +342,17 @@ impl Reply {
     pub fn none() -> Reply {
         Reply::default()
     }
+    /// Draws `rects` of the window again ([`Reply::changed`]).
+    pub fn changed(rects: Vec<Rect>) -> Reply {
+        Reply {
+            changed: rects,
+            ..Default::default()
+        }
+    }
+    /// Whether the event's window draws again, all of it or parts.
+    pub fn draws(&self) -> bool {
+        self.redraw || !self.changed.is_empty()
+    }
     pub fn redraw_all() -> Reply {
         Reply {
             redraw_all: true,
@@ -403,6 +420,7 @@ impl Reply {
     pub fn and(self, then: Reply) -> Reply {
         let Reply {
             redraw,
+            changed: then_changed,
             redraw_all,
             quit,
             copy,
@@ -436,6 +454,8 @@ impl Reply {
             bell,
             pointer,
         } = then;
+        let mut changed = self.changed;
+        changed.extend(then_changed);
         let mut spawn_each = self.spawn_each;
         spawn_each.extend(then_each);
         let (spawn, spawn_app, spawn_dir) = if spawn.is_empty() {
@@ -455,6 +475,7 @@ impl Reply {
         };
         Reply {
             redraw: self.redraw || redraw,
+            changed,
             redraw_all: self.redraw_all || redraw_all,
             quit: self.quit || quit,
             copy: self.copy.or(copy),

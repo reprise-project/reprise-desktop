@@ -1,8 +1,9 @@
 //! Drawing a window into its shm buffers at the output scale, and the surface and output events.
 
+use crate::changed::Due;
 use crate::layer::Layer;
 use crate::look::CAPTION_FIT;
-use crate::motion::{Drawn, FrameStart, Only};
+use crate::motion::{Drawn, FrameStart, Moving, Only, Sides};
 use crate::runloop::NoEvents;
 use crate::sizing::draw_scale;
 use crate::{Event, Host, MAIN, Scaling, Shell, WinId, filedlg, motion, shmpool};
@@ -21,6 +22,7 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
     },
 };
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use wayland_client::{
     Connection, QueueHandle,
@@ -187,14 +189,28 @@ impl Host {
         self.draw_frame(id, qh, None);
     }
 
-    /// Draws window `id`; with `blink` the frame answers a caret blink in that rect and nothing
-    /// else.
-    pub(crate) fn draw_frame(&mut self, id: WinId, qh: &QueueHandle<Host>, blink: Option<Rect>) {
+    pub(crate) fn draw_due(&mut self, id: WinId, qh: &QueueHandle<Host>, due: Due) {
+        match due {
+            Due::Whole => self.draw_frame(id, qh, None),
+            Due::Rects(rects) => self.draw_frame(id, qh, Some(&rects)),
+        }
+    }
+
+    /// Draws window `id`; with `changed` nothing outside those rects differs from the last frame.
+    pub(crate) fn draw_frame(
+        &mut self,
+        id: WinId,
+        qh: &QueueHandle<Host>,
+        changed: Option<&[Rect]>,
+    ) {
         let Some(i) = self.slots.iter().position(|s| s.id == id) else {
             return;
         };
         if self.slots[i].frame_pending {
-            self.slots[i].dirty = true;
+            match changed {
+                Some(rects) => self.slots[i].changed.add(rects.iter().copied()),
+                None => self.slots[i].dirty = true,
+            }
             return;
         }
         let motion_only = self.slots[i].motion.only();
@@ -229,9 +245,9 @@ impl Host {
             (canvas.width, canvas.height, canvas.target()) == (w as u32, h as u32, target);
         let only = match motion_only {
             true => Some(Only::Motion),
-            false => blink.map(Only::Blink),
+            false => changed.map(Only::Rects),
         };
-        let start = self.slots[i].motion.start(fresh, keeps, only);
+        let start = (self.slots[i].motion).start(fresh, keeps, only, (w, h));
         match start {
             FrameStart::New => canvas = Canvas::with_target(w as u32, h as u32, target),
             FrameStart::Clear => canvas.pixels.fill(0),
@@ -258,33 +274,44 @@ impl Host {
         };
         canvas.set_preedit(preedit.clone());
         let kept_motion = motion_only && fresh && keeps;
-        let last = blink.map(|caret| Drawn {
-            spot: self.slots[i].spot.clone(),
-            tip: self.slots[i].tip,
-            caret: Some(caret),
+        // One time for each pass over the window, so its moving parts stay in step.
+        let at = self.motion.now();
+        let last = self.slots[i].last_drawn();
+        let part_only = start.areas().is_some();
+        let (mut drawn, mut moving, start) = motion::paint(&mut canvas, start, &last, |c| {
+            self.draw_app(i, c, scale, fraction, kept_motion, at)
         });
-        let (mut drawn, start) = motion::paint(&mut canvas, start, last.as_ref(), |c| {
-            let spot = self.draw_app(i, c, scale, fraction, kept_motion);
-            Drawn {
-                spot,
-                tip: self.slots[i].tip,
-                caret: c.take_caret(),
-            }
-        });
-        let area = start.area();
-        let blinked = blink.filter(|_| area.is_some());
+        // A frame for moving parts alone leaves out what the program changed and did not say, and
+        // a whole one would show it.
+        let mut whole = None;
+        if frame_checks()
+            && start.areas().is_some()
+            && !(motion_only && self.slots[i].changed.doubts())
+        {
+            let mut c = Canvas::with_target(w as u32, h as u32, target);
+            c.set_preedit(preedit.clone());
+            self.draw_app(i, &mut c, scale, fraction, kept_motion, at);
+            whole = Some(c);
+        }
+        // The one area a frame for named rects keeps to is all of the layer that changed.
+        let part = match start.areas() {
+            Some(&[area]) if !motion_only => Some(area),
+            _ => None,
+        };
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
-        if let Err(e) = self.draw_layer(i, fraction, blinked, qh) {
+        if let Err(e) = self.draw_layer(i, fraction, part, qh) {
             log::warn!("layer: {e}");
             self.slots[i].layer_failed = Some((w, h));
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
             canvas.set_preedit(preedit);
-            fresh = false;
-            drawn.spot = self.draw_app(i, &mut canvas, scale, None, false);
-            drawn.caret = canvas.take_caret();
+            (fresh, whole) = (false, None);
+            (drawn, moving) = self.draw_app(i, &mut canvas, scale, None, false, at);
         }
-        let Drawn { spot, caret, .. } = drawn;
+        let areas = start.areas().filter(|_| fresh);
+        let Drawn {
+            spot, caret, sides, ..
+        } = drawn;
         if self.focus == Some(id) && caret_moved(self.slots[i].spot.as_ref(), spot.as_ref()) {
             self.xkb.end_sequence();
         }
@@ -297,18 +324,28 @@ impl Host {
         if !motion_only {
             self.menu_changed(id);
         }
-        let blur = self.blur_region(i, canvas.take_glass_top());
+        let blur = self.blur_region(i, sides.glass_top);
+        self.slots[i].sides = sides;
         let glass_moved = self.set_glass(i, blur, qh);
-        let moved = (self.slots[i].motion).drawn(canvas.take_frame_ask(), Instant::now());
-        self.slots[i].motion.rested(canvas.take_rests());
-        if fresh && area.is_some_and(|r| self.slots[i].motion.outside(r)) {
+        let motion = &mut self.slots[i].motion;
+        let moved = motion.drawn(moving.ask, Instant::now());
+        motion.rested(moving.rests, areas);
+        let missed = areas.is_some_and(|a| self.slots[i].motion.outside(a));
+        if missed {
             self.slots[i].dirty = true;
         }
         self.arm_motion();
-        let damage = canvas.take_damage().or(blinked.map(|r| vec![r]));
-        let damage = frame_damage(damage, moved, motion_only && !keeps);
-        let whole = !fresh || area.is_none() || blinked.is_some();
-        self.slots[i].blink.drawn(caret, whole);
+        let told = canvas.take_damage();
+        let damage = match areas {
+            Some(areas) => (!glass_moved).then(|| areas.to_vec()),
+            None => frame_damage(told, moved),
+        };
+        // A frame for moving parts alone leaves out what the program changed and did not say.
+        let all = areas.is_none() || !motion_only;
+        self.slots[i].blink.drawn(caret, all);
+        if all {
+            self.slots[i].changed.drawn();
+        }
         self.arm_blink();
         if (self.text_input.as_mut()).is_some_and(|t| t.sync(id, spot)) {
             self.slots[i].dirty = true;
@@ -331,6 +368,10 @@ impl Host {
         let copy = stale_copy(&mut slot.stale, k, made, damage.clone());
         let target = pool.canvas(buffer).expect("a released buffer");
         copy_rects(target, &canvas.pixels, bw as usize, copy.as_deref());
+        if part_only && frame_checks() {
+            let off = whole.map(|whole| differs_in(target, &whole));
+            count_frame(id, areas, off, missed);
+        }
         let rects = damage.unwrap_or_else(|| vec![(0, 0, bw, bh)]);
         let s = &mut self.slots[i];
         s.attached = k;
@@ -366,7 +407,7 @@ impl Host {
 impl Host {
     /// Has the program draw slot `i` into `canvas` at `scale`, laid out for a layer at `fraction`
     /// ([`Extended::follow_fraction`](crate::Extended::follow_fraction)), with the edit menu and
-    /// a form's or a list cell's tip over it. Returns the text spot the draw left.
+    /// a form's or a list cell's tip over it, its moving parts as they are at host clock `at`.
     fn draw_app(
         &mut self,
         i: usize,
@@ -374,7 +415,8 @@ impl Host {
         scale: i32,
         fraction: Option<f64>,
         motion_only: bool,
-    ) -> Option<TextSpot> {
+        at: Duration,
+    ) -> (Drawn, Moving) {
         let id = self.slots[i].id;
         // Only the active window draws as active (a dialog's default
         // button): a toplevel as the compositor
@@ -383,7 +425,8 @@ impl Host {
             Shell::Toplevel(_) => self.slots[i].activation.shows(),
             Shell::Layer(_) => self.focus == Some(id),
         };
-        let clock = self.motion.clock(self.ctx.theme.active);
+        // A window that is not active has no clock: its parts keep still.
+        let clock = self.ctx.theme.active.then_some(at);
         canvas.set_clock(clock);
         if let Some(p) = self.slots[i].motion.pulse(clock) {
             canvas.set_pulse(p);
@@ -435,20 +478,31 @@ impl Host {
             spot
         });
         self.arm_blink();
-        self.ctx.theme.active = true;
-        self.ctx.theme.access_keys = false;
-        self.ctx.theme.maximized = false;
-        spot
+        let drawn = Drawn {
+            spot,
+            tip: self.slots[i].tip,
+            caret: canvas.take_caret(),
+            sides: Sides {
+                glass_top: canvas.take_glass_top(),
+                layer: fraction.and_then(|_| self.app.layer(id)),
+                fraction,
+                active: std::mem::replace(&mut self.ctx.theme.active, true),
+                access_keys: std::mem::take(&mut self.ctx.theme.access_keys),
+                maximized: std::mem::take(&mut self.ctx.theme.maximized),
+                preedit: canvas.preedit().cloned(),
+            },
+        };
+        (drawn, Moving::take(canvas))
     }
 
     /// Slot `i`'s [`Extended::layer`](crate::Extended::layer) at `fraction`, for the window's
-    /// commit that follows; hidden while it has none, or after an error. A frame for a caret's
-    /// blink says where in the window: nothing else changed since the last one.
+    /// commit that follows; hidden while it has none, or after an error. With `part` nothing
+    /// outside that rect of the window changed since the last frame.
     fn draw_layer(
         &mut self,
         i: usize,
         fraction: Option<f64>,
-        blinked: Option<Rect>,
+        part: Option<Rect>,
         qh: &QueueHandle<Host>,
     ) -> Result<(), String> {
         let id = self.slots[i].id;
@@ -468,9 +522,7 @@ impl Host {
             Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
         });
         let (app, ctx) = (&mut self.app, &self.ctx);
-        let shown = layer.show(&self.shm, at, f, key, blinked, |c| {
-            app.draw_layer(id, c, ctx)
-        });
+        let shown = layer.show(&self.shm, at, f, key, part, |c| app.draw_layer(id, c, ctx));
         if shown.is_err() {
             layer.hide();
         }
@@ -497,6 +549,7 @@ impl Host {
             self.shm_retry = armed.is_ok();
         }
         if tell {
+            self.heard(false);
             let reply = self.app.draw_failed(e);
             self.apply(MAIN, reply);
         }
@@ -694,19 +747,68 @@ pub(crate) fn buffer_damage(rects: &[Rect], scale: i32) -> Vec<(i32, i32, i32, i
         .collect()
 }
 
-/// A frame's damage: what the canvas reported (None: all of it) and where moving parts moved. A
-/// `redrawn` canvas (motion alone, cleared and drawn again) reporting nothing changed only there.
+/// The damage of a frame drawn whole or over a kept canvas: what the canvas reported (None: all
+/// of it) and where moving parts moved.
 pub(crate) fn frame_damage(
     canvas: Option<Vec<Rect>>,
     moved: Option<Vec<Rect>>,
-    redrawn: bool,
 ) -> Option<Vec<Rect>> {
-    let Some(moved) = moved else {
-        return canvas;
+    let mut rects = canvas?;
+    rects.extend(moved.into_iter().flatten());
+    Some(rects)
+}
+
+/// Whether `REPRISE_CHECK_FRAMES` is set: each frame that draws less than its window is drawn a
+/// second time whole, and one that differs is logged.
+fn frame_checks() -> bool {
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("REPRISE_CHECK_FRAMES").is_some());
+    *ON
+}
+
+/// Where a buffer's bytes `shown` differ from the canvas `whole`, in logical px; empty when they
+/// do not.
+pub(crate) fn differs_in(shown: &[u8], whole: &Canvas) -> Rect {
+    let mut c = Canvas::with_target(whole.width, whole.height, whole.target());
+    for (px, b) in c.pixels.iter_mut().zip(shown.as_chunks::<4>().0) {
+        *px = u32::from_le_bytes(*b);
+    }
+    c.differing_rect(whole)
+}
+
+/// The frames begun for a part of a window, for `REPRISE_CHECK_FRAMES`.
+#[derive(Clone, Copy)]
+struct FrameCount {
+    all: u32,
+    wrong: u32,
+    /// Those that drew the whole window after all, or have a whole frame follow.
+    whole: u32,
+}
+
+/// Counts a frame of window `id` begun for a part of it that drew `areas` alone, or all of it when
+/// `None`: `off` is where its buffer differs from a whole frame, if that was compared, and `missed`
+/// says that a whole frame follows. Logs one that differs, and the count every 50 frames.
+fn count_frame(id: WinId, areas: Option<&[Rect]>, off: Option<Rect>, missed: bool) {
+    static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount {
+        all: 0,
+        wrong: 0,
+        whole: 0,
+    });
+    let off = off.filter(|r| !r.is_empty());
+    let FrameCount { all, wrong, whole } = {
+        let mut count = COUNT.lock().unwrap_or_else(|e| e.into_inner());
+        count.all += 1;
+        count.wrong += u32::from(off.is_some());
+        count.whole += u32::from(missed || areas.is_none());
+        *count
     };
-    match (canvas, redrawn) {
-        (None, false) => None,
-        (canvas, _) => Some(canvas.into_iter().flatten().chain(moved).collect()),
+    if let Some(off) = off {
+        log::error!("frame check: window {id:?} drew {areas:?} and is wrong in {off:?}");
+    }
+    if all % 50 == 0 {
+        log::info!(
+            "frame check: {all} frames for a part of a window, {wrong} wrong, {whole} made whole"
+        );
     }
 }
 
@@ -837,9 +939,8 @@ impl CompositorHandler for Host {
             return;
         };
         s.frame_pending = false;
-        if s.dirty && s.configured {
-            s.dirty = false;
-            self.draw(id, qh);
+        if let Some(due) = s.take_due() {
+            self.draw_due(id, qh, due);
         } else if s.motion.waiting() {
             self.draw_motion(id, qh);
         }
