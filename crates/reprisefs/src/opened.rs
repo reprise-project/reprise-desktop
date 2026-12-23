@@ -157,15 +157,15 @@ pub fn by_others(late: &Arc<Late>) -> Vec<Opened> {
     of(&String::from_utf8_lossy(&passwd), me, read)
 }
 
-struct Person {
-    uid: u32,
+pub(crate) struct Person {
+    pub(crate) uid: u32,
     login: String,
     name: String,
     home: PathBuf,
 }
 
 /// The people of `passwd`: the accounts useradd gives a person that may log on.
-fn people(passwd: &str) -> Vec<Person> {
+pub(crate) fn people(passwd: &str) -> Vec<Person> {
     let person = |line: &str| {
         let f: Vec<&str> = line.split(':').collect();
         let [login, _, uid, _, gecos, home, shell] = f[..] else {

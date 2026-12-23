@@ -70,6 +70,7 @@ pub mod newshortcut;
 pub mod opened;
 pub mod ops;
 pub mod orient;
+pub mod owners;
 pub mod phototext;
 pub mod pictures;
 pub mod pins;

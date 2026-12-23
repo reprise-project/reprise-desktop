@@ -487,15 +487,29 @@ pub(crate) fn delete_title() -> String {
     tr!("fileops-delete-title-error-deleting-file-or-folder")
 }
 
-/// Each of `paths`' fate in the session's Recycle Bins, and whether a delete asks first. Reads
-/// the paths and their mounts, so it runs off the loop.
-fn read_fates(paths: &[PathBuf]) -> (Vec<reprisefs::bincap::Fate>, bool) {
+/// What a Delete's question is put together from.
+struct Fates {
+    /// Each path's fate in the session's Recycle Bins.
+    fates: Vec<reprisefs::bincap::Fate>,
+    /// Whether a delete asks first: it does when files of others go with it.
+    confirm: bool,
+    others: reprisefs::owners::Others,
+}
+
+/// Reads the paths, everything in them and their mounts, so it runs off the loop.
+fn read_fates(paths: &[PathBuf]) -> Fates {
     use reprisefs::bincap::Fate;
+    let others = reprisefs::owners::others(paths);
     let bins = reprisefs::trash::Bins::system();
     let fates = (paths.iter())
         .map(|p| bins.as_ref().map_or(Fate::NoBin, |b| b.fate(p)))
         .collect();
-    (fates, bins.as_ref().is_none_or(|b| b.policy.confirm))
+    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm) || others.ask();
+    Fates {
+        fates,
+        confirm,
+        others,
+    }
 }
 
 /// A Delete's work on its job: each path trashed into `bins` or erased, stopping at the first
@@ -2340,8 +2354,8 @@ impl Explorer {
         let read = paths.clone();
         let work = move |_: &Gate| read_fates(&read);
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
-            let mode = delete_mode(confirm, &fates, erase);
+        self.act(ctx, action, work, move |ex, read, ctx| {
+            let mode = delete_mode(read.confirm, &read.fates, erase);
             if !in_bin && !mode.ask {
                 return ex.delete_now(&paths, &mode.erase, ctx);
             }
@@ -2351,6 +2365,7 @@ impl Explorer {
             let names: Vec<&str> = own.into_iter().chain(TRASH_ICON.iter().copied()).collect();
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
             let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, bin);
+            c.text = read.others.lead(kind, c.text);
             if !in_bin {
                 c.erase_each = mode.erase;
             }
@@ -2372,12 +2387,15 @@ impl Explorer {
         let read = vec![path.clone()];
         let work = move |_: &Gate| read_fates(&read);
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, (fates, confirm), ctx| {
-            let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
+        self.act(ctx, action, work, move |ex, read, ctx| {
+            let mode = reprisefs::bincap::delete_mode(read.confirm, &read.fates, erase);
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
             let erase = mode.erases();
             let (kind, no_bin) = (ConfirmKind::Folder, mode.no_bin);
-            ex.confirm_box(kind, &name, vec![path], erase, no_bin, icon, None, None)
+            let paths = vec![path];
+            let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, None);
+            c.text = read.others.lead(kind, c.text);
+            ex.raise(Dialog::Confirm(c))
         })
     }
 
@@ -2531,8 +2549,8 @@ impl Explorer {
             Action::reads(delete_title()),
             work,
             move |ex, read, ctx| {
-                let ((fates, confirm), one) = read;
-                let mode = reprisefs::bincap::delete_mode(confirm, &fates, erase);
+                let (read, one) = read;
+                let mode = reprisefs::bincap::delete_mode(read.confirm, &read.fates, erase);
                 match (mode.ask, undo) {
                     (false, Some(entry)) => {
                         return ex.reverse_entry(entry, mode.erases(), false, ctx);
@@ -2569,6 +2587,7 @@ impl Explorer {
                 if let Some(text) = shortcuts {
                     c.text = text;
                 }
+                c.text = read.others.lead(kind, c.text);
                 c.erase_each = mode.erase;
                 c.undo = undo.map(|entry| (entry, erase));
                 ex.raise(Dialog::Confirm(c))
