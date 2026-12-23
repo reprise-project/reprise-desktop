@@ -8,6 +8,7 @@ use crate::props_dialog::{ADV_CANCEL, ADV_OK, ATTR_CANCEL, ATTR_OK, ATTR_SIZE, A
 use crate::zipkey::Unlocks;
 use crate::{BTN_LEFT, Explorer};
 use repriseapp::filedlg::Host;
+use repriseapp::formscroll;
 use repriseapp::oneshot::Step;
 use repriseapp::unlock::Unlock;
 use repriseapp::{Caption, Child, Ctx, Event, KeyInput, PointerInput, Reply, WARNING_ICON, WinId};
@@ -18,6 +19,7 @@ use reprisekit::controls::dlgtemplate::{self, FOLDER_TEXT_H, Template};
 use reprisekit::controls::favorites;
 use reprisekit::controls::filedlg::FileDlg;
 use reprisekit::controls::form::{self, Form};
+use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::replacebox;
@@ -1483,6 +1485,13 @@ impl Explorer {
             None => return,
         };
         self.draw_form(c, form);
+        if let Some(Dialog::BatchRename(b)) = self.dialogs.up() {
+            let p = Paint {
+                s: 1,
+                ..self.forms.paint()
+            };
+            b.fit.draw(c, &p, &b.form);
+        }
     }
 
     pub(crate) fn draw_form(&self, c: &mut Canvas, f: &Form) {
@@ -1534,12 +1543,18 @@ impl Explorer {
             return;
         }
         let px = self.forms.fonts.size_px;
+        if let Some(Dialog::BatchRename(b)) = self.dialogs.up() {
+            let root = reprisekit::access::ROOT;
+            if let Some(focus) = b.fit.access(&b.form, tree, root, &self.dialog_text, px) {
+                tree.set_focus(focus);
+            }
+            return;
+        }
         let form = match self.dialogs.up() {
             Some(Dialog::AttrConfirm(a)) => &a.form,
             Some(Dialog::Advanced { form, .. }) => form,
             Some(Dialog::ChangeIcon { form, .. }) => form,
             Some(Dialog::About(f, _)) => f,
-            Some(Dialog::BatchRename(b)) => &b.form,
             Some(Dialog::SortPhotos(b)) => &b.form,
             Some(Dialog::AddFavorite(a)) => &a.name.form,
             Some(Dialog::ChooseDetails(p)) => &p.form,
@@ -1563,10 +1578,39 @@ impl Explorer {
     /// The dialog's own event loop. Every box closes on its cancel
     /// button, and on Escape and the frame's close box through [`Explorer::dismiss`].
     pub fn dialog_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        if matches!(self.dialogs.up(), Some(Dialog::NewShortcut(_))) {
-            return self.shortcut_event(ev, ctx);
+        let Some((fit, form)) = self.tall_box(ctx) else {
+            return self.dialog_input(ev, ctx);
+        };
+        if let Some(r) = formscroll::bar_input(fit, form, &ev) {
+            return r;
         }
-        self.dialog_input(ev, ctx)
+        let before = formscroll::focus(form);
+        let reply = self.dialog_input(ev.clone(), ctx);
+        let Some((fit, form)) = self.tall_box(ctx) else {
+            return reply;
+        };
+        formscroll::after_input(fit, form, &ev, before, reply)
+    }
+
+    /// The box up when it is one that scrolls in a client cut short, laid out for its window
+    /// ([`formscroll::follow`]).
+    pub(crate) fn tall_box(&mut self, ctx: &Ctx) -> Option<(&mut FormScroll, &mut Form)> {
+        let (fit, form) = match self.dialogs.up_mut()? {
+            Dialog::NewShortcut(w) => {
+                let page = &mut w.wizard.wizard;
+                (&mut page.fit, &mut page.form)
+            }
+            Dialog::BatchRename(b) => (&mut b.fit, &mut b.form),
+            _ => return None,
+        };
+        formscroll::follow(fit, form, ctx);
+        Some((fit, form))
+    }
+
+    /// A reader's Focus or ScrollIntoView in the box up, which scrolls to the node.
+    pub(crate) fn tall_box_reader(&mut self, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        self.tall_box(ctx)
+            .is_some_and(|(fit, form)| formscroll::reader(Some(fit), form, act, ctx))
     }
 
     pub(crate) fn dialog_input(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {

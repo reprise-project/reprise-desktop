@@ -5051,7 +5051,7 @@ impl App for Lazy {
             return;
         }
         if is_dialog(win) {
-            ex.shortcut_page(ctx);
+            ex.tall_box(ctx);
             ex.fit_chooser(ctx);
             ex.show_caps_lock(repriseapp::caps_lock());
             ex.draw_dialog(c, ctx);
@@ -5237,7 +5237,7 @@ impl repriseapp::Extended for Lazy {
         match (win, &mut self.inner) {
             (MAIN, Some(ex)) => window::reader(ex, act, ctx),
             (w, Some(ex)) if is_dialog(w) => {
-                ex.shortcut_reader(act, ctx) || ex.chooser_reader(act, ctx)
+                ex.tall_box_reader(act, ctx) || ex.chooser_reader(act, ctx)
             }
             _ => repriseapp::reader_forms(self, win, act, ctx),
         }
@@ -5284,7 +5284,7 @@ impl repriseapp::Extended for Lazy {
         match win {
             w if ex.printing.owns(w) => ex.printing.access(w, tree, ctx),
             w if is_dialog(w) => {
-                ex.shortcut_page(ctx);
+                ex.tall_box(ctx);
                 ex.fit_chooser(ctx);
                 ex.access_dialog(tree, ctx)
             }
