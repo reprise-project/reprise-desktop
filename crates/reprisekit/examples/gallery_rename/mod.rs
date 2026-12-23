@@ -118,7 +118,9 @@ fn forms() -> Vec<form::Form> {
         by_name: vec![("2024-08".into(), vec!["IMG-20240801-WA0001.jpg".into()])],
         along: 5,
         companions: 1,
-        undated: 3,
+        undated: ["IMG_0001.jpg", "scan.png", "clip.avi"]
+            .map(String::from)
+            .into(),
         placed: 0,
     };
     sortphotos::set_plan(&mut sort, &plan);

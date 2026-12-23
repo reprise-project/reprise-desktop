@@ -32,8 +32,8 @@ const BUTTONS_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const BUTTON_GAP: i32 = 6;
 
 /// What a sort would do: each folder by name with its photos, the names a file has with the photos
-/// that stay for it, how many files go along with a photo, and how many photos and files named
-/// after a photo stay.
+/// that stay for it, how many files go along with a photo, the photos without a date by name, and how
+/// many photos and files named after a photo stay.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub folders: Vec<(String, usize)>,
@@ -42,7 +42,7 @@ pub struct Plan {
     pub by_name: Vec<(String, Vec<String>)>,
     pub along: usize,
     pub companions: usize,
-    pub undated: usize,
+    pub undated: Vec<String>,
     pub placed: usize,
 }
 
@@ -100,15 +100,20 @@ pub fn along(form: &Form) -> bool {
     form.checked(ALONG) == Some(true)
 }
 
-/// Lists `plan`'s folders, those that cannot be made greyed, and says what stays. Sort is live only while a photo moves.
+/// Lists `plan`'s folders, those that cannot be made and the photos without a date greyed, and says what stays. Sort is live only while a photo moves.
 pub fn set_plan(form: &mut Form, plan: &Plan) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(FOLDERS).map(|i| &mut i.control) {
         let rows = || plan.folders.iter().chain(&plan.blocked);
-        list.items = rows().map(|(name, _)| name.clone()).collect();
+        list.items = rows()
+            .map(|(name, _)| name)
+            .chain(&plan.undated)
+            .cloned()
+            .collect();
         let goes = (plan.folders.iter()).map(|(_, n)| tr!("sortphotos-photos", count = *n as i64));
         let stays =
             (plan.blocked.iter()).map(|(_, n)| tr!("sortphotos-blocked", count = *n as i64));
-        list.detail = goes.chain(stays).collect();
+        let undated = plan.undated.iter().map(|_| tr!("sortphotos-no-date"));
+        list.detail = goes.chain(stays).chain(undated).collect();
         let tips =
             (plan.blocked.iter()).map(|(n, _)| tr!("sortphotos-blocked-tip", name = n.clone()));
         let named = |folder: &String| {
@@ -123,6 +128,7 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
             .iter()
             .map(|(f, _)| named(f).unwrap_or_default()))
         .chain(tips)
+        .chain(plan.undated.iter().map(|_| String::new()))
         .collect();
         list.greyed = (0..list.items.len())
             .map(|i| i >= plan.folders.len())
@@ -138,8 +144,8 @@ pub fn set_plan(form: &mut Form, plan: &Plan) {
     if by_name > 0 {
         notes.push(tr!("sortphotos-by-name", count = by_name as i64));
     }
-    if plan.undated > 0 {
-        notes.push(tr!("sortphotos-undated", count = plan.undated as i64));
+    if !plan.undated.is_empty() {
+        notes.push(tr!("sortphotos-undated", count = plan.undated.len() as i64));
     }
     if plan.placed > 0 {
         notes.push(tr!("sortphotos-placed", count = plan.placed as i64));
@@ -174,7 +180,7 @@ mod tests {
             )],
             along: 256,
             companions: 4,
-            undated: 3,
+            undated: ["a.jpg", "b.png", "c.mp4"].map(String::from).into(),
             placed: 1,
         }
     }
@@ -219,6 +225,19 @@ mod tests {
         assert_eq!(tip(&mut f, &names[..2]), "2024\nDate from the name: 1, 2");
         let all = "2024\nDate from the name: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more";
         assert_eq!(tip(&mut f, &names), all);
+    }
+
+    #[test]
+    fn the_photos_without_a_date_are_named_under_the_folders() {
+        let mut f = form(false, true);
+        set_plan(&mut f, &plan());
+        let Some(Control::ListBox { list, .. }) = f.item(FOLDERS).map(|i| &i.control) else {
+            panic!("the list");
+        };
+        let first = list.items.len() - 3;
+        assert_eq!(list.items[first..], ["a.jpg", "b.png", "c.mp4"]);
+        assert_eq!(list.detail[first..], ["no date, stays"; 3]);
+        assert_eq!((list.greyed[first], list.tips.len()), (true, first + 3));
     }
 
     #[test]
