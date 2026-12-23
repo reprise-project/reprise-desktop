@@ -1,8 +1,8 @@
 use reprisekit::tr;
-use std::path::Path;
 
 use repriseconf::search::word_starts;
 use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
+use reprisefs::places::UserDirs;
 use reprisekit::startpanel::{ResultGroup, ResultRow, SMALL_ICON};
 use std::collections::HashMap;
 
@@ -54,14 +54,14 @@ pub(super) enum ResultKind {
 /// The search's groups and what each holds: the answer, programs, settings (above the programs
 /// with `settings_first`), then each found section under its heading, every group but the answer
 /// counted. A setting is (name, detail), the detail [`crate::search::Setting::detail`]'s or empty.
-/// A found row's detail is its folder (`~` for `home`) or its search provider's description.
+/// A found row's detail is its folder ([`UserDirs::shown`]) or its search provider's description.
 pub(super) fn result_groups<'a>(
     calc: Option<&str>,
     apps: &[String],
     settings: &[(String, String)],
     settings_first: bool,
     found: impl Iterator<Item = (&'a str, &'a [Found])>,
-    home: Option<&Path>,
+    dirs: &UserDirs,
 ) -> (Vec<ResultGroup>, Vec<ResultKind>) {
     let mut groups = Vec::new();
     let mut kinds = Vec::new();
@@ -115,7 +115,7 @@ pub(super) fn result_groups<'a>(
             .map(|f| ResultRow {
                 name: f.name(),
                 icon: None,
-                detail: f.detail(home),
+                detail: f.detail(dirs),
             })
             .collect();
         group(
@@ -172,6 +172,7 @@ impl State {
             app_index,
             icons,
             desktop,
+            recent,
             ..
         } = self;
         let Some(v) = start_panel.as_mut() else {
@@ -195,14 +196,13 @@ impl State {
         let found = (headings.iter())
             .zip(&sections)
             .map(|(heading, (_, rows))| (&**heading, *rows));
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let (mut groups, kinds) = result_groups(
             calc.as_deref(),
             &names,
             &settings,
             v.settings_first,
             found,
-            home.as_deref(),
+            recent.user_dirs(),
         );
         v.result_kinds = kinds;
         let mut icon_rows: Vec<Option<Canvas>> = Vec::new();

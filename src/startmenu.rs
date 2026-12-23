@@ -1322,7 +1322,7 @@ mod tests {
     fn every_place_has_a_tip_and_a_picture() {
         for e in places(
             true,
-            &reprisefs::places::document_dir_paths(),
+            &reprisefs::places::UserDirs::default().document_dirs(),
             &StartPlace::ALL,
         ) {
             if let MenuEntry::Item {

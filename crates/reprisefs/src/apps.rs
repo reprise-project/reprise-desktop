@@ -1877,8 +1877,9 @@ fn listable(a: &AppEntry) -> bool {
 
 /// What tells `app` from `peers` (the other programs of its name it is listed against), when one
 /// exists: its [`maker`], else its [`AppEntry::origin`], else the file name of an AppImage, else
-/// the folder, then the file an added entry came from, else its id's stem. Each but the last tells only when no peer has it too. The origin goes before the
-/// maker where one of them has no maker to name: "(Snap)" stands beside "(Flatpak)".
+/// the folder, then the file an added entry came from, else its id's stem. Each but the last tells
+/// only when no peer has it too. The origin goes before the maker where one of them has no maker to
+/// name: "(Snap)" stands beside "(Flatpak)". Reads no file, as the compositor asks on its loop.
 fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
     if peers.is_empty() {
@@ -1888,8 +1889,12 @@ fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> 
         |a| maker(&a.id),
         |a| a.origin.map(Origin::tell),
         appimage_file,
-        |a| shown_path(a.added_from.as_deref()?.parent()?),
-        |a| shown_path(a.added_from.as_deref()?),
+        |a| {
+            Some(crate::netshare::shown_path(
+                a.added_from.as_deref()?.parent()?,
+            ))
+        },
+        |a| Some(crate::netshare::shown_path(a.added_from.as_deref()?)),
     ];
     if (peers.iter().chain([&app])).any(|a| maker(&a.id).is_none()) {
         tells.swap(0, 1);
@@ -1898,11 +1903,6 @@ fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> 
         tell(app).filter(|t| !peers.iter().any(|p| tell(p).as_ref() == Some(t)))
     };
     Some((tells.iter().find_map(own)).unwrap_or_else(|| app.id.stem().to_owned()))
-}
-
-fn shown_path(path: &Path) -> Option<String> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    Some(crate::names::tilde(path, home.as_deref()))
 }
 
 /// The file name of the AppImage `app` opens.

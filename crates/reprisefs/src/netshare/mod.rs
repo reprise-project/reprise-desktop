@@ -506,7 +506,7 @@ pub fn note_names(shares: &[Share]) {
     lock(&NAMES).extend(shares.iter().map(|s| (s.path.clone(), s.name.clone())));
 }
 
-/// `path` as the address bar writes it: on a share or phone its name and the path below it
+/// `path` as a message writes it: on a share or phone its name and the path below it
 /// ("public on nas/Letters"), else the path itself.
 pub fn shown_path(path: &Path) -> String {
     let on_share =
@@ -519,7 +519,8 @@ pub fn shown_path(path: &Path) -> String {
 }
 
 /// The folder holding `path` as Properties names it: [`shown_path`], and Computer for a share or
-/// phone, which is listed there.
+/// phone, which is listed there. Without the user's folders by name, as a read of them would hold
+/// Properties on a home that does not answer.
 pub fn shown_location(path: &Path) -> String {
     match path.parent() {
         Some(_) if gvfs_mount(path) == Some(path) && mount_name(path).is_some() => {

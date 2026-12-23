@@ -6,7 +6,7 @@
 //! `Action::Launcher` (Super+Space by default) opens it and its own bind closes it; `KeyRoute::Launcher` hands it every other press. Locking closes it.
 
 use reprisekit::tr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use reprisekit::controls::launcher::{self, Event, Hit, Key, Launcher, Pick, Row, Section};
 use reprisekit::look::panel;
@@ -553,11 +553,11 @@ impl State {
     /// Hands the model the search's sections as they stand.
     pub(crate) fn show_launcher_found(&mut self) {
         let px = self.launcher_row_icon_px();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
         let State {
             launcher,
             icons,
             desktop,
+            recent,
             ..
         } = self;
         let Some(v) = launcher.as_mut() else {
@@ -575,7 +575,7 @@ impl State {
             .map(|(source, rows)| Section {
                 heading: source.heading().to_string(),
                 rows: (rows.iter())
-                    .map(|f| v.search.row(source, f, home.as_deref(), mime, icons, px))
+                    .map(|f| v.search.row(source, f, recent.user_dirs(), mime, icons, px))
                     .collect(),
             })
             .collect();

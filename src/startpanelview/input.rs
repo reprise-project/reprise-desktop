@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use reprisekit::startpanel::layout;
@@ -284,9 +284,8 @@ impl State {
         match s {
             Spot::Place(i) => return v.places.get(i)?.tip().map(String::from),
             Spot::Jump(k) => {
-                let home = std::env::var_os("HOME").map(PathBuf::from);
                 let path = jump_file(&v.jumps, v.model.mode(), k)?;
-                return Some(crate::search::tilde(path, home.as_deref()));
+                return Some(self.recent.user_dirs().shown(path));
             }
             _ => {}
         }

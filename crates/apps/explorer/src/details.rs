@@ -118,7 +118,7 @@ impl Explorer {
             if let Some(dir) = t.original.parent() {
                 rows.push((
                     tr!("details-pane-original-location"),
-                    dir.display().to_string(),
+                    crate::place::shown(dir),
                 ));
             }
             if let Some(secs) = t.deleted {

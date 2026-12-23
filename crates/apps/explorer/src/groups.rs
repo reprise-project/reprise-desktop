@@ -297,7 +297,7 @@ fn title(heading: &Heading, members: &[&Item], field: Field, media: &MediaProbes
             }
         ),
         Heading::Age(a) => age_title(*a),
-        Heading::Folder(dir) => dir.display().to_string(),
+        Heading::Folder(dir) => crate::place::shown(dir),
         Heading::Song { file: false, .. } => tr!("group-song-folders"),
         Heading::Song {
             by: SongGroup::Unread,

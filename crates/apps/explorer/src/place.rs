@@ -122,6 +122,11 @@ pub(crate) fn user_dirs() -> &'static reprisefs::places::UserDirs {
         .map_or(&FALLBACK_DIRS, |(d, _)| d)
 }
 
+/// Folder `dir` as the address bar writes it, for every other text that names one.
+pub(crate) fn shown(dir: &Path) -> String {
+    user_dirs().shown(dir)
+}
+
 /// The Pictures and Music folders as listed and as resolved ([`crate::pane::Roots`]), read
 /// with [`user_dirs`]; until that read lands, the fallback's, unresolved.
 pub(crate) fn roots() -> crate::pane::Roots {
@@ -1697,6 +1702,18 @@ mod tests {
             ..at
         };
         assert_eq!(Place::from_path_in(&h, &same), Place::Home);
+    }
+
+    /// A text that names a folder writes it as the address bar does.
+    #[test]
+    fn a_folder_is_written_as_in_the_address_bar() {
+        let dirs = user_dirs();
+        let user = [("DOCUMENTS", "Documents"), ("DESKTOP", "Desktop")];
+        let user = user.map(|(key, name)| dirs.dir(key, name).expect("a home folder"));
+        let letters = user[0].join("Letters");
+        for dir in [home(), letters, "/srv".into()].iter().chain(&user) {
+            assert_eq!(shown(dir), Place::from_path(dir).address_in(&[]));
+        }
     }
 
     /// The shell places' names, as the title bar and the address bar

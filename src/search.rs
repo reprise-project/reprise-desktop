@@ -17,6 +17,7 @@ use reprisebus::searchprovider::Meta;
 use repriseconf::pages::{Hit, PROGRAMS, Page};
 use repriseconf::search::word_starts;
 use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
+use reprisefs::places::UserDirs;
 use reprisekit::controls::launcher::FoundRow;
 use reprisekit::powerpanel::Choice;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -677,10 +678,11 @@ impl Found {
         }
     }
 
-    /// What its row says after the name: a file's folder (`~` for `home`), a result's description.
-    pub fn detail(&self, home: Option<&Path>) -> String {
+    /// What its row says after the name: a file's folder ([`UserDirs::shown`]), a result's
+    /// description.
+    pub fn detail(&self, dirs: &UserDirs) -> String {
         match self {
-            Found::Path(p) => p.parent().map(|d| tilde(d, home)).unwrap_or_default(),
+            Found::Path(p) => p.parent().map(|d| dirs.shown(d)).unwrap_or_default(),
             Found::Result(m) => m.description.clone(),
             Found::Note(_) => String::new(),
         }
@@ -911,8 +913,6 @@ fn search_root() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-pub(crate) use reprisefs::names::tilde;
-
 fn file_icon_name(
     p: &Path,
     is_dir: bool,
@@ -971,14 +971,14 @@ impl FileSearch {
         &self,
         source: &Source,
         f: &Found,
-        home: Option<&Path>,
+        dirs: &UserDirs,
         mime: &reprisefs::apps::MimeDb,
         icons: &mut crate::icontheme::IconCache,
         px: i32,
     ) -> FoundRow {
         FoundRow {
             name: self.name(f),
-            detail: f.detail(home),
+            detail: f.detail(dirs),
             icon: self.icon(source, f, mime, icons, px),
         }
     }
@@ -2159,14 +2159,5 @@ mod tests {
         );
         assert_eq!(file_path("https://example.com/a"), None);
         assert_eq!(file_path("file://host/a"), None);
-    }
-
-    #[test]
-    fn a_file_row_writes_its_home_folder_as_a_tilde() {
-        let home = Path::new("/home/u");
-        assert_eq!(tilde(Path::new("/home/u"), Some(home)), "~");
-        assert_eq!(tilde(Path::new("/home/u/Docs/a"), Some(home)), "~/Docs/a");
-        assert_eq!(tilde(Path::new("/home/user2"), Some(home)), "/home/user2");
-        assert_eq!(tilde(Path::new("/srv"), None), "/srv");
     }
 }

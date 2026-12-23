@@ -1135,7 +1135,7 @@ pub fn bin_status_text(it: &Item, is_12h: bool) -> String {
     if let Some(dir) = it.trashed.as_ref().and_then(|t| t.original.parent()) {
         facts.push(tr!(
             "status-bin-original-location",
-            dir = dir.display().to_string()
+            dir = crate::place::shown(dir)
         ));
     }
     facts.push(tr!("status-bin-type", kind = it.kind.as_str()));
@@ -1155,7 +1155,7 @@ pub fn shortcut_status_text(l: &Launcher, path: &std::path::Path) -> Option<Stri
         reprisefs::launcher::Kind::Web => Some(l.target.clone()).filter(|t| !t.is_empty()),
         _ => l
             .folder(path)
-            .map(|dir| tr!("status-shortcut-location", dir = dir.display().to_string())),
+            .map(|dir| tr!("status-shortcut-location", dir = crate::place::shown(&dir))),
     }
 }
 

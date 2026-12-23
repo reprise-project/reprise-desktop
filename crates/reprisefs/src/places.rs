@@ -103,7 +103,24 @@ impl UserDirs {
         Some(parse_user_dir(&self.text, home, key).unwrap_or_else(|| home.join(fallback)))
     }
 
-    /// [`document_dir_paths`] in this read.
+    /// Folder `dir` as every window writes it, the address bar among them: home, Documents and the
+    /// desktop folder by name, one on a share or phone by that one's name and the path below it
+    /// ([`crate::netshare::shown_path`]), any other by its path.
+    pub fn shown(&self, dir: &Path) -> String {
+        let is = |key, fallback| self.dir(key, fallback).as_deref() == Some(dir);
+        if self.home.as_deref() == Some(dir) {
+            home_label()
+        } else if is("DOCUMENTS", "Documents") {
+            tr!("places-documents")
+        } else if is("DESKTOP", "Desktop") {
+            tr!("places-desktop")
+        } else {
+            crate::netshare::shown_path(dir)
+        }
+    }
+
+    /// The user directories with their icon names, whether or not they exist, without a stat: the
+    /// Start menus' document folders, and what a listing matches its folders against.
     pub fn document_dirs(&self) -> Vec<(PathBuf, &'static str)> {
         const DIRS: [(&str, &str, &str); 5] = [
             ("DOCUMENTS", "Documents", "folder-documents"),
@@ -190,16 +207,10 @@ pub fn parse_user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
 }
 
 /// The folders a listing gives their own icon, home (`user-home`) first: every XDG user folder,
-/// [`document_dir_paths`] among them.
+/// [`UserDirs::document_dirs`] among them.
 /// Reads `user-dirs.dirs`, which blocks on a dead mount, so a host calls it off its loop.
 pub fn special_folders() -> Vec<(PathBuf, &'static str)> {
     UserDirs::read().special_folders()
-}
-
-/// The user directories with their icon names, whether or not they exist, from one read and no
-/// stat: the Start menus' document folders, and what a listing matches its folders against.
-pub fn document_dir_paths() -> Vec<(PathBuf, &'static str)> {
-    UserDirs::read().document_dirs()
 }
 
 /// The name of the recently used files' place, in the places bar as in Start.
@@ -1285,6 +1296,23 @@ mod tests {
         std::fs::create_dir(&pictures).expect("mkdir");
         assert_eq!(start(), pictures);
         assert_eq!(start_in(None, None), PathBuf::from("/"));
+    }
+
+    #[test]
+    fn a_folder_is_written_by_its_name_or_its_path() {
+        let dirs = UserDirs {
+            home: Some("/home/u".into()),
+            text: "XDG_DOCUMENTS_DIR=\"$HOME/Papers\"\n".into(),
+        };
+        let shown = |dir: &str| dirs.shown(Path::new(dir));
+        assert_eq!(shown("/home/u"), home_label());
+        assert_eq!(shown("/home/u/Papers"), "Documents");
+        assert_eq!(shown("/home/u/Desktop"), "Desktop");
+        for path in ["/home/u/Documents", "/home/u/Papers/Letters", "/srv"] {
+            assert_eq!(shown(path), path);
+        }
+        let share = "/run/user/1000/gvfs/smb-share:server=nas,share=public";
+        assert_eq!(shown(&format!("{share}/Letters")), "public on nas/Letters");
     }
 
     #[test]

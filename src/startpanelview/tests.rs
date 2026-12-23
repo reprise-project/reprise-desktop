@@ -3,6 +3,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use reprisefs::apps::{AppEntry, one_per_name};
+use reprisefs::places::UserDirs;
 use reprisekit::startpanel::{Key, Mode, ProgramRow, TreeRow, layout};
 use reprisekit::taskbar::{Edge, StartMenuDock};
 use reprisekit::textedit::EditKey;
@@ -197,9 +198,11 @@ fn only_programs_tree_apps_and_program_results_get_a_program_menu() {
 
 #[test]
 fn search_groups_the_answer_programs_settings_then_each_found_section_with_counts() {
+    let dirs = UserDirs::default();
+    let documents = dirs.dir("DOCUMENTS", "Documents").expect("a home folder");
     let notes = [
-        Found::Path("/home/u/notes.txt".into()),
-        Found::Path("/home/u/Documents/notes.txt".into()),
+        Found::Path(documents.join("notes.txt")),
+        Found::Path(documents.join("Letters/notes.txt")),
         Found::Path("/srv/notes.txt".into()),
     ];
     let minutes = [Found::Path("/home/u/minutes.pdf".into())];
@@ -225,7 +228,7 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
             ("Calculator", &sum[..]),
         ]
         .into_iter(),
-        Some(std::path::Path::new("/home/u")),
+        &dirs,
     );
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(
@@ -265,8 +268,11 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
     assert_eq!(
         files,
         [
-            ("notes.txt", "~"),
-            ("notes.txt", "~/Documents"),
+            ("notes.txt", "Documents"),
+            (
+                "notes.txt",
+                &documents.join("Letters").display().to_string()
+            ),
             ("notes.txt", "/srv")
         ],
         "same-named files say their folders"
@@ -280,7 +286,7 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         [("Advanced", "low disk space"), ("Mouse", "")],
         "a setting says the keyword it was found by"
     );
-    let (groups, kinds) = result_groups(None, &[], &[], false, found.into_iter(), None);
+    let (groups, kinds) = result_groups(None, &[], &[], false, found.into_iter(), &dirs);
     assert_eq!(
         (groups.len(), kinds),
         (1, vec![ResultKind::Found(1)]),
@@ -292,11 +298,11 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
         &[("Mouse".into(), String::new())],
         false,
         std::iter::empty(),
-        None,
+        &dirs,
     );
     assert_eq!((groups.len(), kinds), (1, vec![ResultKind::Settings]));
     assert!(
-        result_groups(None, &[], &[], false, std::iter::empty(), None)
+        result_groups(None, &[], &[], false, std::iter::empty(), &dirs)
             .0
             .is_empty()
     );
@@ -305,7 +311,14 @@ fn search_groups_the_answer_programs_settings_then_each_found_section_with_count
 #[test]
 fn a_group_shows_at_most_eight_rows_and_counts_them() {
     let names: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
-    let (groups, _) = result_groups(None, &names, &[], false, std::iter::empty(), None);
+    let (groups, _) = result_groups(
+        None,
+        &names,
+        &[],
+        false,
+        std::iter::empty(),
+        &UserDirs::default(),
+    );
     assert_eq!(groups[0].title, "Programs (8)");
     assert_eq!(groups[0].rows.len(), 8);
 }
@@ -692,12 +705,12 @@ fn a_jump_rows_tip_is_its_files_path_and_the_rows_past_the_files_are_tasks() {
             1,
         ),
     ];
-    let home = Some(Path::new("/home/u"));
-    let tip = |mode, k| jump_file(&jumps, mode, k).map(|p| crate::search::tilde(p, home));
-    assert_eq!(tip(Mode::Jump(1), 0).as_deref(), Some("~/Docs/notes.txt"));
+    let tip = |mode, k| jump_file(&jumps, mode, k);
+    let notes = Path::new("/home/u/Docs/notes.txt");
+    assert_eq!(tip(Mode::Jump(1), 0), Some(notes));
     assert_eq!(
-        tip(Mode::Jump(1), 1).as_deref(),
-        Some("/srv/share/plan.odt")
+        tip(Mode::Jump(1), 1),
+        Some(Path::new("/srv/share/plan.odt"))
     );
     assert_eq!(tip(Mode::Jump(1), 2), None, "past the rows");
     assert_eq!(tip(Mode::Jump(0), 0), None);
@@ -2067,8 +2080,7 @@ fn recent_items_name_the_folder_only_of_files_sharing_a_name() {
     let twice = xbel_of(&[&a, &b, &c]).replace("<xbel>", &respelled.replace("</xbel>", ""));
     std::fs::write(&xbel, twice).unwrap();
     let mut h = recent_items_open(&xbel);
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let folder = |d: &Path| Some(crate::search::tilde(d, home.as_deref()));
+    let folder = |d: &Path| Some(d.display().to_string());
     let want = [
         ("notes.txt".to_string(), folder(&one)),
         ("notes.txt".to_string(), folder(&two)),
@@ -3222,6 +3234,123 @@ fn program_rows_never_wait_on_a_stopped_applications_folder() {
         "each row found the program's file"
     );
     drop(stopped);
+}
+
+/// `user-dirs.dirs` turns into a FIFO, which blocks its reader as a file on a stopped home does:
+/// Start, its search, the launcher and Documents write folders by what the last check read of it.
+#[test]
+fn lists_name_folders_without_waiting_on_a_stopped_home() {
+    if !crate::harness::in_child(
+        "startpanelview::tests::lists_name_folders_without_waiting_on_a_stopped_home",
+    ) {
+        return;
+    }
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a test home"));
+    let (papers, other) = (home.join("Papers"), home.join("Other"));
+    for dir in [&papers, &other] {
+        std::fs::create_dir_all(dir).expect("mkdir");
+        std::fs::write(dir.join("notes.txt"), "x").expect("write");
+    }
+    let found = || [&papers, &other].map(|d| Found::Path(d.join("notes.txt")));
+    let named = ["Documents".to_string(), other.display().to_string()];
+    let user_dirs = reprisefs::places::user_dirs_file();
+    std::fs::create_dir_all(user_dirs.parent().expect("a config home")).expect("mkdir");
+    std::fs::write(&user_dirs, "XDG_DOCUMENTS_DIR=\"$HOME/Papers\"\n").expect("write");
+    let xbel = home.join("recently-used.xbel");
+    let files = [papers.join("notes.txt"), other.join("notes.txt")];
+    let mail_opened = "<bookmark:application name=\"Mail\" exec=\"'mail %u'\" \
+                       modified=\"2026-01-01T00:00:00Z\" count=\"1\"/>";
+    let marks = xbel_of(&[&files[0], &files[1]]).replace(
+        "></bookmark>",
+        &format!(
+            " modified=\"2026-01-01T00:00:00Z\"><info><metadata><bookmark:applications>\
+             {mail_opened}</bookmark:applications></metadata></info></bookmark>"
+        ),
+    );
+    std::fs::write(&xbel, marks).expect("write");
+
+    let mut config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
+    config.launcher_files = false;
+    let mut h = crate::harness::Harness::with_config(config);
+    h.output("TEST-1", 1920, 1080);
+    h.state.mime_lists.wait = std::time::Duration::from_millis(50);
+    let mail = reprisefs::apps::parse_desktop(MAIL, &"mail.desktop".parse().unwrap()).unwrap();
+    let added = |id: &str, dir: &Path| {
+        let mut a = app("Notes", "Utility");
+        a.id = format!("notes-{id}.desktop").parse().expect("an id");
+        a.added_from = Some(dir.join("notes.sh"));
+        a
+    };
+    h.state.app_index = vec![mail.clone(), added("one", &papers), added("two", &other)];
+    h.state.launches.pin(&mail.id);
+    h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
+    crate::fsjobs::setup(&mut h.state);
+    h.state.refresh_recent();
+    h.until("the check read the folders", |s| {
+        s.recent.is_document_dir(&papers) && s.recent.current(10).len() == 2
+    });
+
+    std::fs::remove_file(&user_dirs).expect("remove");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&user_dirs)
+        .status();
+    assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+
+    h.state.toggle_start(h.state.bars[0].tree);
+    for sym in [keys::KEY_Down, keys::KEY_Right] {
+        h.state.start_panel_key(&press(sym, 0));
+    }
+    assert_eq!(
+        h.state.start_panel_tip(Spot::Jump(0)),
+        Some(files[0].display().to_string()),
+        "a jump row's tip"
+    );
+    h.state.close_start_panel();
+
+    h.state.toggle_start(h.state.bars[0].tree);
+    h.state.start_panel_paste("notes");
+    let v = h.state.start_panel.as_mut().expect("Start opened");
+    v.search.set(0, found().to_vec());
+    h.state.start_panel_found();
+    let v = h.state.start_panel.as_ref().expect("Start opened");
+    let details = |kind: ResultKind| -> Vec<String> {
+        let g = (v.result_kinds.iter()).position(|k| *k == kind);
+        let rows = &v.model.results[g.expect("the group")].rows;
+        rows.iter().map(|r| r.detail.clone()).collect()
+    };
+    assert_eq!(details(ResultKind::Found(0)), named, "Start's search");
+    let g = (v.result_kinds.iter()).position(|k| *k == ResultKind::Programs);
+    let programs = &v.model.results[g.expect("the programs")].rows;
+    let programs: Vec<&str> = programs.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        programs,
+        [&papers, &other].map(|d| format!("Notes ({})", d.display())),
+        "programs of one name"
+    );
+    h.state.close_start_panel();
+
+    h.state.toggle_launcher();
+    let v = h.state.launcher.as_mut().expect("the launcher opened");
+    v.search.set(0, found().to_vec());
+    h.state.show_launcher_found();
+    let v = h.state.launcher.as_ref().expect("the launcher opened");
+    let model = format!("{:?}", v.model);
+    for folder in &named {
+        assert!(
+            model.contains(&format!("detail: {folder:?}")),
+            "the launcher"
+        );
+    }
+    h.state.toggle_launcher();
+
+    let (items, ..) = h.state.documents_rows(16, true);
+    let details: Vec<_> = (items.iter())
+        .filter_map(|it| match it {
+            MenuItem::Entry { detail, .. } => detail.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(details, named, "Documents");
 }
 
 /// Unpin from Taskbar removes the button's file and reads the Quick Launch folder on a file job:
