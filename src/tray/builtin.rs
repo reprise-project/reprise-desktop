@@ -205,7 +205,7 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
         until
             .map(|t| tr!("bar-bell-until", time = t))
             .unwrap_or_default()
-    } else if quiet.fullscreen_focus {
+    } else if quiet.fullscreen {
         tr!("bar-bell-fullscreen")
     } else if quiet.sharing {
         tr!("bar-bell-sharing")
@@ -379,13 +379,13 @@ mod tests {
                 .to_string()
         };
         let full = Suppress {
-            fullscreen_focus: true,
+            fullscreen: true,
             sharing: true,
             ..none
         };
         assert_eq!(
             tip(full),
-            "Do not disturb is on while a full-screen window has focus"
+            "Do not disturb is on while a window is full screen"
         );
         let shared = Suppress {
             sharing: true,

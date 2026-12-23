@@ -10,6 +10,9 @@ use crate::upower::{Battery, Power, State};
 
 pub const BUS_NAME: &str = "reprise.power";
 
+/// The tag of the low and the critical battery balloon: one is up at a time.
+pub const ALARM_BALLOON: u32 = 0;
+
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
     OpenMeter,
@@ -23,7 +26,9 @@ pub enum TrayMsg {
 /// What `msg` means while the menu shows `p`'s profiles.
 pub fn translate(msg: Msg, p: &Profiles) -> Option<TrayMsg> {
     match msg {
-        Msg::Activate(..) | Msg::SecondaryActivate => Some(TrayMsg::OpenMeter),
+        Msg::Activate(..) | Msg::SecondaryActivate | Msg::BalloonClicked(ALARM_BALLOON) => {
+            Some(TrayMsg::OpenMeter)
+        }
         msg => menu(p, false).translate(msg),
     }
 }
@@ -319,6 +324,10 @@ mod tests {
     fn clicks_map_to_the_rows() {
         let translate = |msg| translate(msg, &Profiles::default());
         assert_eq!(translate(Msg::Activate(0, 0)), Some(TrayMsg::OpenMeter));
+        assert_eq!(
+            translate(Msg::BalloonClicked(ALARM_BALLOON)),
+            Some(TrayMsg::OpenMeter)
+        );
         assert_eq!(
             translate(Rows::clicked(&TrayMsg::OpenMeter)),
             Some(TrayMsg::OpenMeter)

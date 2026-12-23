@@ -60,6 +60,13 @@ pub struct Power {
     pub available: bool,
 }
 
+impl Power {
+    /// The battery while it loses charge.
+    pub fn discharging(&self) -> Option<&Battery> {
+        (self.battery.as_ref()).filter(|b| b.state == State::Discharging)
+    }
+}
+
 /// UPower's `State` while a charger is connected and not charging.
 const PENDING_CHARGE: u32 = 5;
 

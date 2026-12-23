@@ -143,6 +143,8 @@ The tray icon comes with a Bluetooth adapter: at login, or when one is plugged i
 
 Configure power profiles, AC/battery timeouts, battery alarms, charge limits, lid/button actions and `Keep Awake` (blocks screen saver, lock, screen off and idle suspend while checked). The battery tray menu switches profiles and toggles `Keep Awake`.
 
+The low and the critical battery balloon are critical notifications: they show over a fullscreen window, under Do Not Disturb and with the balloons of Power Options turned off. One stays until you close it, the other replaces it or the computer is plugged in. A click opens the Power Meter.
+
 The tray icon comes with a battery of the computer (one in a mouse or headset does not count). Without one, `Always show icon on the taskbar` (`[power] always_show_icon`) brings it, at once and at every login, and Power Options opens from Start and Settings either way, with the profiles and `Keep Awake` in it.
 
 ## Printers

@@ -343,7 +343,7 @@ bar-bell-unseen =
     }
 # time is the end of a timed Do Not Disturb.
 bar-bell-until = { " " }until { $time }
-bar-bell-fullscreen = { " " }while a full-screen window has focus
+bar-bell-fullscreen = { " " }while a window is full screen
 bar-bell-sharing = { " " }while the screen is shared
 bar-bell-scheduled = { " " }during quiet hours
 # why is one of the bar-bell- reasons above, with its leading space.

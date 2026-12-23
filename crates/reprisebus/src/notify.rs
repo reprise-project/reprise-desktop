@@ -18,6 +18,28 @@ pub const DEFAULT_ACTION: &str = "default";
 /// balloon is about.
 pub const ART_HINT: &str = "x-reprise-art";
 
+/// The hints of a balloon from the tray program with desktop entry `id`, about the tray picture
+/// `art`. `resident`: a click leaves it open in the server's list. `urgent`: it is critical, which
+/// Do Not Disturb and a full-screen window do not hold back.
+pub fn tray_hints(
+    id: &'static str,
+    art: Option<String>,
+    resident: bool,
+    urgent: bool,
+) -> HashMap<&'static str, Variant<'static>> {
+    let mut hints = HashMap::from([("desktop-entry", Variant::from(id))]);
+    if let Some(art) = art {
+        hints.insert(ART_HINT, Variant::from(art));
+    }
+    if resident {
+        hints.insert("resident", Variant::from(true));
+    }
+    if urgent {
+        hints.insert("urgency", Variant::U8(2));
+    }
+    hints
+}
+
 /// A balloon: `summary` and `body` (plain text, escaped when sent) as `app` with `icon`, a themed
 /// icon's name, and its actions as `(key, label)` pairs.
 pub struct Balloon<'a> {
@@ -186,6 +208,19 @@ mod tests {
             self.0.lock().unwrap().push((summary, actions));
             41
         }
+    }
+
+    #[test]
+    fn a_tray_balloons_hints_carry_its_desktop_entry_art_and_flags() {
+        let plain = tray_hints("reprise-printers", None, false, false);
+        assert_eq!(
+            plain,
+            HashMap::from([("desktop-entry", Variant::from("reprise-printers"))])
+        );
+        let full = tray_hints("reprise-printers", Some("printer+error".into()), true, true);
+        assert_eq!(full.get(ART_HINT), Some(&Variant::from("printer+error")));
+        assert_eq!(full.get("resident"), Some(&Variant::from(true)));
+        assert_eq!(full.get("urgency"), Some(&Variant::U8(2)));
     }
 
     #[test]

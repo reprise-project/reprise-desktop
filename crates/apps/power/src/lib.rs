@@ -126,7 +126,6 @@ fn toggle(device: &str, on: bool) -> Charged {
     }
 }
 
-/// The low battery balloon; `saving` adds that power saver is on.
 /// How long a balloon waits for the power saver hold's answer; past it the low balloon goes out
 /// without power saver.
 const HOLD_WAIT: Duration = Duration::from_secs(3);
@@ -137,14 +136,27 @@ struct Waiting {
     until: Instant,
 }
 
-fn low_balloon(pct: u8, saving: bool) -> (String, String) {
+/// A balloon about the battery. An `alarm` is critical: it shows over a full-screen window too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct News {
+    title: String,
+    body: String,
+    alarm: bool,
+}
+
+/// The low battery balloon; `saving` adds that power saver is on.
+fn low_balloon(pct: u8, saving: bool) -> News {
     let pct = pct.to_string();
     let body = if saving {
         tr!("low-battery-saver", pct = pct)
     } else {
         tr!("low-battery-text", pct = pct)
     };
-    (tr!("low-battery-title"), body)
+    News {
+        title: tr!("low-battery-title"),
+        body,
+        alarm: true,
+    }
 }
 
 /// The icon for a snapshot under these alarm thresholds, for the tray and the Power Meter alike; an alarm at 0 is off, never "low".
@@ -181,11 +193,17 @@ impl PowerApp {
     /// Feed the alarms; a balloon goes out at once, and the critical action comes back as the command
     /// for the caller's `Reply::spawn`. A critical sleep logind cannot do shuts down instead. A shutdown
     /// goes to the compositor, which closes the programs first; the command runs here only when it does not answer.
+    /// An alarm's balloon comes down once the battery no longer discharges.
     /// `saving` says this snapshot asked for the power saver hold; the low balloon, or a balloon of
     /// its own, then waits for the answer ([`PowerApp::hold_answered`]).
     fn check_alarms(&mut self, saving: bool) -> Option<String> {
         let low = self.settings.battery_low.max(0) as u32;
         let critical = self.settings.battery_critical.max(0) as u32;
+        if self.power.discharging().is_none()
+            && let Some(t) = &self.tray
+        {
+            t.withdraw(tray::ALARM_BALLOON);
+        }
         match self.alarms.feed(&self.power, low, critical) {
             None => {
                 if saving {
@@ -209,14 +227,17 @@ impl PowerApp {
                     log::warn!("logind cannot {chosen}; shutting down instead");
                 }
                 log::info!("critical battery: {pct}%");
-                self.notify((
-                    tr!("critical-battery-title"),
-                    tr!(
+                // A low balloon still waiting would take the critical one's place.
+                self.waiting = None;
+                self.notify(News {
+                    title: tr!("critical-battery-title"),
+                    body: tr!(
                         "critical-battery-text",
                         pct = pct.to_string(),
                         action = action
                     ),
-                ));
+                    alarm: true,
+                });
                 if action == "turnoff" {
                     match reprisebus::tray::critical_turn_off() {
                         Ok(()) => return None,
@@ -253,13 +274,17 @@ impl PowerApp {
 
     /// The hold thread answered a take. A refused hold is asked for again on the next snapshot; the
     /// balloon that waited goes out, naming power saver only when the hold took.
-    fn hold_answered(&mut self, held: bool) -> Option<(String, String)> {
+    fn hold_answered(&mut self, held: bool) -> Option<News> {
         if !held {
             self.saver = alarms::Saver::default();
         }
         match self.waiting.take()?.low {
             Some(pct) => Some(low_balloon(pct, held)),
-            None => held.then(|| (tr!("saver-on-title"), tr!("saver-on-text"))),
+            None => held.then(|| News {
+                title: tr!("saver-on-title"),
+                body: tr!("saver-on-text"),
+                alarm: false,
+            }),
         }
     }
 
@@ -284,17 +309,22 @@ impl PowerApp {
 
     /// The hold did not answer by `now`: the low balloon goes out without power saver, and the
     /// late answer shows nothing.
-    fn hold_overdue(&mut self, now: Instant) -> Option<(String, String)> {
+    fn hold_overdue(&mut self, now: Instant) -> Option<News> {
         let low = self.waiting.as_ref().filter(|w| now >= w.until)?.low;
         self.waiting = None;
         low.map(|pct| low_balloon(pct, false))
     }
 
-    /// A balloon about the battery, wearing the tray's picture of it.
-    fn notify(&self, (title, body): (String, String)) {
+    /// Shows `n` with the tray's picture of the battery, an alarm in place of the one before.
+    fn notify(&self, n: News) {
         if let Some(t) = &self.tray {
-            let art = TrayArt::Power(icon_for(&self.power, &self.settings));
-            t.notify_art(&title, &body, None, art.id());
+            let art = TrayArt::Power(icon_for(&self.power, &self.settings)).id();
+            if n.alarm {
+                t.withdraw(tray::ALARM_BALLOON);
+                t.notify_urgent(&n.title, &n.body, tray::ALARM_BALLOON, art);
+            } else {
+                t.notify_art(&n.title, &n.body, None, art);
+            }
         }
     }
 
@@ -1129,6 +1159,86 @@ mod tests {
         assert_ne!(app.saver, alarms::Saver::default(), "and keeps power saver");
     }
 
+    /// On battery at 8%, the alarms at 10 and 3, with what goes to the tray.
+    fn low_on_battery() -> (PowerApp, reprisetray::Sent) {
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = PowerApp {
+            power: Power {
+                available: true,
+                on_battery: true,
+                battery: Some(Battery {
+                    state: State::Discharging,
+                    percent: 8,
+                    ..Battery::default()
+                }),
+                ..Power::default()
+            },
+            tray: Some(tray),
+            ..PowerApp::default()
+        };
+        app.settings.battery_low = 10;
+        app.settings.battery_critical = 3;
+        // Neither the compositor nor logind is asked for this one.
+        app.settings.critical_action = "nothing".into();
+        (app, sent)
+    }
+
+    #[test]
+    fn one_battery_alarm_is_up_at_a_time_and_none_once_the_computer_is_plugged_in() {
+        let (mut app, sent) = low_on_battery();
+        let mut up = Vec::new();
+        for (state, percent, want) in [
+            (State::Discharging, 8, Some("Low battery")),
+            (State::Discharging, 2, Some("Critical battery")),
+            (State::Charging, 2, None),
+            (State::Discharging, 8, Some("Low battery")),
+            (State::Charging, 8, None),
+            (State::Discharging, 8, Some("Low battery")),
+            (State::Full, 8, None),
+        ] {
+            let b = app.power.battery.as_mut().unwrap();
+            (b.state, b.percent) = (state, percent);
+            app.check_alarms(false);
+            for seen in sent.stream() {
+                match seen {
+                    reprisetray::Seen::Resident(title) => up.push(title),
+                    reprisetray::Seen::Withdrawn(tray::ALARM_BALLOON) => up.clear(),
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert_eq!(up, Vec::from_iter(want), "{state:?} at {percent}%");
+        }
+    }
+
+    #[test]
+    fn a_low_balloon_that_waits_for_power_saver_does_not_replace_the_critical_one() {
+        let (mut app, _sent) = low_on_battery();
+        app.check_alarms(true);
+        assert!(app.waiting.is_some());
+        app.power.battery.as_mut().unwrap().percent = 2;
+        app.check_alarms(false);
+        assert_eq!(app.hold_answered(true), None);
+    }
+
+    #[test]
+    fn both_battery_alarms_go_out_critical_and_the_power_saver_balloon_does_not() {
+        let (mut app, sent) = low_on_battery();
+        app.check_alarms(false);
+        app.power.battery.as_mut().unwrap().percent = 2;
+        app.check_alarms(false);
+        app.check_alarms(true);
+        let saver = app.hold_answered(true).expect("the power saver balloon");
+        app.notify(saver);
+        assert_eq!(
+            sent.urgencies(),
+            [
+                ("Low battery".to_string(), true),
+                ("Critical battery".to_string(), true),
+                ("Power saver on".to_string(), false),
+            ]
+        );
+    }
+
     #[test]
     fn a_refused_hold_is_asked_again_and_its_balloon_leaves_power_saver_out() {
         let mut app = PowerApp {
@@ -1171,8 +1281,8 @@ mod tests {
         assert_eq!(app.hold_answered(false), None, "no saver balloon");
         assert!(app.check_saver());
         app.check_alarms(true);
-        let (title, _) = app.hold_answered(true).expect("a balloon");
-        assert_eq!(title, "Power saver on");
+        let news = app.hold_answered(true).expect("a balloon");
+        assert_eq!(news.title, "Power saver on");
         assert_ne!(app.saver, alarms::Saver::default(), "held");
     }
 
