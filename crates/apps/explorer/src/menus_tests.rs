@@ -233,8 +233,18 @@ fn edits_first_row_is_undo_and_names_the_action() {
 
 #[test]
 fn the_undo_and_redo_rows_name_each_kind_of_action() {
-    let names = [
-        "Move", "Rename", "Delete", "Copy", "Extract", "New", "Restore",
+    let names: [&str; reprisefs::undo::Label::ALL.len()] = [
+        "Move",
+        "Rename",
+        "Delete",
+        "Copy",
+        "Extract",
+        "New",
+        "Restore",
+        "Rotate",
+        "Permissions",
+        "Create Shortcut",
+        "Sort",
     ];
     for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
         let state = MenuState {
