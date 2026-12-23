@@ -670,6 +670,32 @@ fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
 }
 
 #[test]
+fn a_name_typed_on_a_tree_picks_its_row_and_fires_no_access_key() {
+    use crate::controls::treeview::{self, Node, TreeView};
+    let roots = ["Accessories", "Control Panel", "Control Room"]
+        .map(|n| Node::new(n, false))
+        .to_vec();
+    let mut f = Form::new(vec![
+        Item::new(
+            "tree",
+            Rect::new(10, 10, 120, 60),
+            Control::Tree(TreeView::new(roots, treeview::Style::Plain)),
+        ),
+        Item::button("ok", Rect::new(10, 80, 75, 23), "&OK", true, false),
+    ]);
+    f.set_focus(Some(0));
+    let evs: Vec<Event> = ("control r".chars())
+        .map(|ch| f.key(Key::Edit(EditKey::Insert(ch.to_string()))))
+        .collect();
+    assert!(!evs.contains(&Event::Pressed("ok")), "{evs:?}");
+    assert_eq!(evs.last(), Some(&Event::Changed("tree")));
+    match &f.items[0].control {
+        Control::Tree(tv) => assert_eq!(tv.selected, Some(vec![2])),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
 fn a_tree_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     use crate::controls::treeview::{self, Node, TreeView};
     use crate::interface::Interface;

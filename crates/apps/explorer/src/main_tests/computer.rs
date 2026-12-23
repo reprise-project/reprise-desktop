@@ -655,6 +655,29 @@ fn enter_in_the_tree_opens_the_selected_node() {
     assert_eq!(ex.place, a);
 }
 
+#[test]
+fn a_name_typed_in_the_tree_opens_the_folder_it_starts() {
+    let dir = (tempfile::Builder::new().prefix("tree"))
+        .tempdir()
+        .expect("a temp dir");
+    for name in ["Archive", "Forr\u{e1}s 2", "Forr\u{e1}s MIX"] {
+        std::fs::create_dir(dir.path().join(name)).expect("mkdir");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let shown = ex.tree_path_of(&ex.place).expect("the folder's node");
+    ex.tree.node_mut(&shown).unwrap().expanded = true;
+    ex.focus = Focus::Tree;
+    for c in "forras m".chars() {
+        ex.key(super::listing::typed(c, false), &mut ctx);
+    }
+    let mix = Place::Folder(dir.path().join("Forr\u{e1}s MIX"));
+    assert_eq!(ex.place, mix);
+    assert_eq!(ex.focus, Focus::Tree);
+    ex.key(super::listing::typed('a', true), &mut ctx);
+    assert_eq!(ex.place, mix, "Ctrl+A is no letter");
+}
+
 /// Home picked under Computer stays picked there, though the tree walks to Home through the
 /// Desktop.
 #[test]

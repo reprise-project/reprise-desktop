@@ -3,7 +3,6 @@
 use super::{COLUMNS, PERMISSION_COLUMNS, SHORTCUT_COLUMNS};
 use crate::model::{Label, Settings, Shortcut};
 use reprisefs::autostart::Entry;
-use reprisekit::controls::form;
 use reprisekit::controls::hotkey::Chord;
 use reprisekit::controls::listview::{self, Column, IconRows, ListView, Row, Rows};
 use reprisekit::look::Paint;
@@ -207,25 +206,4 @@ pub fn draw_list<R: Rows>(
         None,
         px,
     );
-}
-
-/// The key the Startup list takes from a press, or `None` when it is not the
-/// list's own. An editing key is degraded first: the space bar reaches a host
-/// as an insert, and the list is not a form control.
-pub fn list_key(key: &form::Key) -> Option<form::Key> {
-    let flat = match key {
-        form::Key::Edit(e) => form::flat_key(e)?,
-        other => other.clone(),
-    };
-    matches!(
-        flat,
-        form::Key::Up
-            | form::Key::Down
-            | form::Key::Home
-            | form::Key::End
-            | form::Key::PageUp
-            | form::Key::PageDown
-            | form::Key::Space
-    )
-    .then_some(flat)
 }

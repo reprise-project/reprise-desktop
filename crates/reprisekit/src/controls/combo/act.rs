@@ -111,7 +111,7 @@ impl Combo {
             Key::Right => self.step(true),
             Key::Home | Key::PageUp => self.jump(false),
             Key::End | Key::PageDown => self.jump(true),
-            Key::Char(ch) if ch.is_alphanumeric() && self.enabled => {
+            Key::Char(ch) if self.typed.takes(ch) && self.enabled => {
                 let later = self.typed.under_way();
                 let names = live_names(&self.items);
                 let Some(i) = self.typed.find_any(names, Some(self.selected), ch) else {

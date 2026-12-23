@@ -589,6 +589,9 @@ impl Form {
                             Key::PageDown => tv.step(lay.rows as i64, &lay),
                             Key::Home => tv.step(i64::MIN / 2, &lay),
                             Key::End => tv.step(i64::MAX / 2, &lay),
+                            Key::Space if tv.typed.takes(' ') => {
+                                tv.jump(' ', &lay).unwrap_or(false)
+                            }
                             Key::Right => {
                                 tv.expand_selected(&lay);
                                 return Event::Redraw;
@@ -695,7 +698,7 @@ impl Form {
         }
     }
 
-    /// A typed character: a digit into a spinner, a letter into a combo or list box
+    /// A typed character: a digit into a spinner, a letter into a combo, list box or tree
     /// (type-ahead), else an access key, except on a consent form, which takes those with Alt only.
     fn char_key(&mut self, ch: char) -> Event {
         if let Some(i) = self.focus {
@@ -738,12 +741,22 @@ impl Form {
                     Act::Redraw => return Event::Redraw,
                     Act::None => {}
                 },
-                Control::ListBox { list, .. } if ch.is_alphanumeric() || list.typed.under_way() => {
+                Control::ListBox { list, .. } if list.typed.takes(ch) => {
                     let visible =
                         listbox::layout(list, rect, &self.rendered.controls.get()).visible;
                     match list.jump(ch, visible) {
                         Some(true) => return Event::Changed(id),
                         // The letter belongs to a row's name: it is no access key.
+                        Some(false) => return Event::Redraw,
+                        None => {}
+                    }
+                }
+                // A letter meant for another window must not move the pick of a consent prompt.
+                Control::Tree(tv) if !self.consent && tv.typed.takes(ch) => {
+                    let cm = self.rendered.controls.get();
+                    let lay = treeview::layout_without_text(tv, rect, &cm);
+                    match tv.jump(ch, &lay) {
+                        Some(true) => return Event::Changed(id),
                         Some(false) => return Event::Redraw,
                         None => {}
                     }

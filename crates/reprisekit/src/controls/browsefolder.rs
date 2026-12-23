@@ -502,6 +502,10 @@ impl BrowseFolder {
             },
             k => k,
         };
+        let key = match key {
+            Key::Space if self.focus == Focus::Tree && self.tree.typed.takes(' ') => Key::Char(' '),
+            k => k,
+        };
         match key {
             Key::Tab { back } => {
                 let n = TAB_ORDER.len();
@@ -536,7 +540,16 @@ impl BrowseFolder {
         let rows = tl.rows as i64;
         let before = self.tree.selected.clone();
         let moved = |d: &BrowseFolder| d.tree.selected != before;
+        let typed = &self.tree.typed;
         match key {
+            // A sign that opens or closes a folder is part of a name in the middle of one.
+            Key::Char(ch) if typed.takes(ch) && (typed.under_way() || !matches!(ch, '+' | '-')) => {
+                match self.tree.jump(ch, tl) {
+                    Some(_) if moved(self) => self.picked(),
+                    Some(_) => Event::Redraw,
+                    None => Event::None,
+                }
+            }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
                 let step = match key {
                     Key::Up => -1,
@@ -1260,6 +1273,27 @@ mod tests {
             Event::Rename(vec![0, 1], "Pix".into())
         );
         assert_eq!(d.release(), Event::None, "the click held no button");
+    }
+
+    #[test]
+    fn a_name_typed_on_the_tree_picks_its_folder_and_a_sign_in_it_folds_nothing() {
+        use crate::textedit::EditKey;
+        let mut d = sample();
+        d.focus = Focus::Tree;
+        d.tree.roots[0].children.push(Node::new("my-photos", true));
+        let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
+        let mut typed = |text: &str| -> (Vec<Event>, Option<Vec<usize>>) {
+            d.tree.typed = Default::default();
+            let key = |c: char| form::Key::Edit(EditKey::Insert(c.into()));
+            let evs = text.chars().map(|c| d.key(&lay, key(c))).collect();
+            (evs, d.tree.selected.clone())
+        };
+        let (evs, at) = typed("my-");
+        assert_eq!(evs[0], Event::Selected(vec![0, 2]), "the next row in M");
+        assert_eq!((&evs[2], at), (&Event::Redraw, Some(vec![0, 2])));
+        assert_eq!(typed("my d").1, Some(vec![0, 0]), "a space in a name");
+        typed("s");
+        assert_eq!(typed("-").1, Some(vec![0]), "alone it steps out");
     }
 
     #[test]

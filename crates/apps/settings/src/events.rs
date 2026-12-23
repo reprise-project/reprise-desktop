@@ -422,13 +422,6 @@ impl SettingsApp {
                 return self.side_tab(back);
             }
             if held {
-                // A plain letter would reach the page as an access key (R presses Remove).
-                if let form::Key::Edit(EditKey::Insert(s)) = &key
-                    && s.chars().count() == 1
-                    && s != " "
-                {
-                    return Reply::none();
-                }
                 // On the Startup and permissions lists Enter stays the
                 // sheet's OK.
                 if key == form::Key::Enter
@@ -441,8 +434,13 @@ impl SettingsApp {
                 {
                     return self.remove_shortcut();
                 }
-                if let Some(key) = pages::list_key(&key) {
-                    return self.list_key(&key, cm);
+                if let Some(r) = self.list_key(&key, cm) {
+                    return r;
+                }
+                // A letter no row starts with would reach the page as an access key (R presses
+                // Remove).
+                if matches!(key, form::Key::Edit(EditKey::Insert(_))) {
+                    return Reply::none();
                 }
             }
         }

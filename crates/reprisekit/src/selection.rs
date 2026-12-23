@@ -310,9 +310,29 @@ impl TypeAhead {
         sel: &Selection,
         ch: char,
     ) -> Option<usize> {
-        let at = sel.focus.unwrap_or(0);
-        let single = sel.focus.map_or(0, |f| f + usize::from(sel.is(f)));
-        self.find_from(names, (single, at), ch, Instant::now())
+        self.find_from(names, starts_in(sel), ch, Instant::now())
+    }
+
+    /// [`TypeAhead::find_in`] on names that start with a dot, which the letters typed may leave
+    /// out: "odt" finds ".odt".
+    pub fn find_dotted_in<S: AsRef<str>>(
+        &mut self,
+        names: impl IntoIterator<Item = S>,
+        sel: &Selection,
+        ch: char,
+    ) -> Option<usize> {
+        let names: Vec<S> = names.into_iter().collect();
+        self.find_by(
+            names.len(),
+            starts_in(sel),
+            ch,
+            Instant::now(),
+            |k, prefix| {
+                let name = names[k].as_ref();
+                let bare = name.strip_prefix('.').unwrap_or(name);
+                starts_with_folded(name, prefix) || starts_with_folded(bare, prefix)
+            },
+        )
     }
 
     /// [`TypeAhead::find_any_at`] for a letter typed now.
@@ -327,7 +347,7 @@ impl TypeAhead {
 
     /// [`TypeAhead::find_at`] on rows that answer to several names: a row matches when any of
     /// its names starts with the letters typed. Spaces, `/` and `_` count on neither side, as a
-    /// closed combo takes letters and digits alone ("europelon" finds "Europe/London").
+    /// combo takes no Space ("europelon" finds "Europe/London").
     fn find_any_at<'a, R: IntoIterator<Item = &'a str>>(
         &mut self,
         rows: impl IntoIterator<Item = R>,
@@ -398,6 +418,12 @@ impl TypeAhead {
             .map(|k| (start + k) % n)
             .find(|&k| matches(k, prefix))
     }
+}
+
+/// Where a search on a multi-selection list starts, as [`TypeAhead::find_by`] takes it.
+fn starts_in(sel: &Selection) -> (usize, usize) {
+    let single = sel.focus.map_or(0, |f| f + usize::from(sel.is(f)));
+    (single, sel.focus.unwrap_or(0))
 }
 
 /// Whether `c` starts a type-ahead: any printing character but a space, which works the focused
@@ -649,6 +675,19 @@ mod tests {
         let rows = [["Ａ＿Ｂ"], ["ab"]];
         assert_eq!(t.find_any_at(rows, None, 'a', ms(0)), Some(0));
         assert_eq!(t.find_any_at(rows, Some(0), 'b', ms(100)), Some(0));
+    }
+
+    #[test]
+    fn a_name_with_a_dot_in_front_is_found_with_and_without_the_dot() {
+        let names = ["audio", ".doc", ".odt", ".ods"];
+        let sel = Selection::default();
+        for (text, row) in [("odt", 2), (".odt", 2), (".ods", 3), ("d", 1), ("au", 0)] {
+            let mut t = TypeAhead::default();
+            let found = text.chars().map(|c| t.find_dotted_in(names, &sel, c));
+            assert_eq!(found.last(), Some(Some(row)), "{text}");
+        }
+        let mut t = TypeAhead::default();
+        assert_eq!(t.find_in(names, &sel, 'o'), None, "in any other list");
     }
 
     #[test]

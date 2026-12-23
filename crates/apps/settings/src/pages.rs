@@ -51,8 +51,8 @@ pub use input::{
 };
 pub use lists::{
     draw_list, fill_list, fill_permissions, fill_shortcuts, fit_list_columns,
-    fit_permission_columns, fit_shortcut_columns, list_key, new_list, new_permission_list,
-    new_shortcut_list, show_permissions_loading,
+    fit_permission_columns, fit_shortcut_columns, new_list, new_permission_list, new_shortcut_list,
+    show_permissions_loading,
 };
 #[cfg(test)]
 pub use login::LOGIN_OTHER_MANAGER;
