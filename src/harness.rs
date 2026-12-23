@@ -2119,6 +2119,7 @@ impl TestClient {
             grab: None,
             grab_keys: Vec::new(),
             grab_mods: Vec::new(),
+            grab_group: 0,
         });
         i
     }
@@ -2382,6 +2383,7 @@ pub struct InputMethod {
     pub grab_keys: Vec<(u32, bool)>,
     /// The depressed modifiers of each modifiers event its keyboard grab heard.
     pub grab_mods: Vec<u32>,
+    pub grab_group: u32,
 }
 
 impl InputMethod {
@@ -2852,8 +2854,13 @@ impl wc::Dispatch<ZwpInputMethodKeyboardGrabV2, usize> for ClientSide {
                 let down = state == wc::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 st.ims[i].grab_keys.push((key, down));
             }
-            im_grab::Event::Modifiers { mods_depressed, .. } => {
+            im_grab::Event::Modifiers {
+                mods_depressed,
+                group,
+                ..
+            } => {
                 st.ims[i].grab_mods.push(mods_depressed);
+                st.ims[i].grab_group = group;
             }
             _ => {}
         }
