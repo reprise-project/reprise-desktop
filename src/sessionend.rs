@@ -2326,6 +2326,9 @@ fn failure(e: &zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Refused>
         Some(reprisebus::polkit::Refusal::TimedOut) => {
             Some(Refused::Failed(reprisekit::kit_tr!("polkit-timed-out")))
         }
+        Some(reprisebus::polkit::Refusal::GaveUp) => {
+            Some(Refused::Failed(reprisekit::kit_tr!("polkit-gave-up")))
+        }
         None => Some(match reprisebus::error::name(e).as_deref() {
             Some("org.freedesktop.login1.BlockedByInhibitorLock") => Refused::Held(Vec::new()),
             Some("org.freedesktop.DBus.Error.Timeout") => {
@@ -7693,13 +7696,18 @@ mod tests {
         let other = reprisebus::error::reply("org.freedesktop.login1.OperationInProgress", "Busy");
         let got = failure(&other, || panic!("only a refusal asks about the prompt"));
         assert_eq!(got, Some(Refused::Failed("Busy".into())));
-        let late = reprisebus::error::reply(
-            "org.freedesktop.DBus.Error.NoReply",
-            "Method call timed out",
-        );
+        let late = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut));
         assert_eq!(
             failure(&late, || false),
-            Some(Refused::Failed(reprisekit::kit_tr!("polkit-timed-out")))
+            Some(Refused::Failed(reprisekit::kit_tr!("polkit-gave-up")))
+        );
+        let quit = reprisebus::error::reply(
+            "org.freedesktop.DBus.Error.NoReply",
+            "Remote peer disconnected",
+        );
+        assert_eq!(
+            failure(&quit, || false),
+            Some(Refused::Failed("Remote peer disconnected".into()))
         );
         let timeout =
             reprisebus::error::reply("org.freedesktop.DBus.Error.Timeout", "Connection timed out");

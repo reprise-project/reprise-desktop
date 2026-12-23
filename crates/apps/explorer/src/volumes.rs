@@ -281,7 +281,7 @@ impl Explorer {
             Err(e) if e.kind != ErrorKind::Cancelled => {
                 log::info!("unlocking {volume}: {e}");
                 if let Some(Dialog::Unlock(u, _)) = self.dialogs.up_mut().filter(|_| open) {
-                    u.fail(&unlock::failure(&e.message));
+                    u.fail(&unlock::failure(&e));
                 }
                 Reply::redraw_all()
             }
@@ -844,7 +844,7 @@ fn too_long_text(limit: Option<usize>) -> String {
 pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> String {
     match e.kind {
         ErrorKind::Changed => drive_changed(),
-        ErrorKind::GaveUp => e.message.clone(),
+        ErrorKind::TimedOut | ErrorKind::GaveUp => e.message.clone(),
         ErrorKind::NotAuthorized => tr!(
             "volumes-relabel-failed-text-you-do-not-have-permission-to",
             name = name

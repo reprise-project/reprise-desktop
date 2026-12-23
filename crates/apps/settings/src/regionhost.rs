@@ -127,6 +127,7 @@ fn set_system(pairs: Vec<(String, String)>) -> Set {
         match polkit::refusal(&e, denied, polkit::dismissed) {
             Some(Refusal::Dismissed) => None,
             Some(Refusal::TimedOut) => Some(reprisekit::kit_tr!("polkit-timed-out")),
+            Some(Refusal::GaveUp) => Some(reprisekit::kit_tr!("polkit-gave-up")),
             Some(Refusal::Denied) => Some(reprisekit::kit_tr!("polkit-not-allowed")),
             None => {
                 log::warn!("SetLocale: {e}");

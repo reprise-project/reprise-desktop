@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reprisebus::polkit::Refusal;
+use reprisebus::polkit::{self, Refusal};
 use reprisekit::textedit::Limit;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -32,8 +32,10 @@ const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 const CAN_OBTAIN: &str = "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain";
 
 /// How long a call waits: a mount or an unlock can hold on a polkit
-/// prompt the user is still reading.
+/// prompt the user is still reading. Past it the prompt is withdrawn.
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
+/// The connection's own limit, which no call under [`polkit::asking`] may meet first.
+const BUS_TIMEOUT: Duration = CALL_TIMEOUT.saturating_add(polkit::LAST_ANSWER.saturating_mul(2));
 
 /// How long a new loop device's file systems take to be probed and announced. The tests' fake
 /// UDisks2 announces them with the setup's reply.
@@ -590,7 +592,9 @@ pub enum ErrorKind {
     Cancelled,
     /// The volume asked about was swapped for another while polkit asked for a password.
     Changed,
-    /// The call stopped waiting for its password prompt; the change may have been made.
+    /// The call's password prompt was open too long and was withdrawn: it changed nothing.
+    TimedOut,
+    /// The call ended with no answer; the change may have been made.
     GaveUp,
     Other,
 }
@@ -630,15 +634,19 @@ pub fn classify(name: &str, message: &str) -> Error {
 
 impl From<zbus::Error> for Error {
     fn from(e: zbus::Error) -> Error {
-        let timed_out = reprisebus::polkit::refusal(&e, |_| false, || false)
-            == Some(reprisebus::polkit::Refusal::TimedOut);
-        if timed_out {
-            return Error {
-                kind: ErrorKind::Other,
-                message: reprisekit::kit_tr!("polkit-timed-out"),
-                came_off: Vec::new(),
-                stuck: None,
-            };
+        let late = |kind, message| Error {
+            message,
+            ..bare(kind)
+        };
+        match polkit::refusal(&e, |_| false, || false) {
+            Some(Refusal::TimedOut) => {
+                return late(ErrorKind::TimedOut, reprisekit::kit_tr!("polkit-timed-out"));
+            }
+            // UDisks2 quitting under the call says as little of the change as a timeout.
+            _ if reprisebus::error::timed_out(&e) => {
+                return late(ErrorKind::GaveUp, tr!("no-answer"));
+            }
+            _ => {}
         }
         match reprisebus::error::name(&e) {
             Some(name) => classify(&name, reprisebus::error::message(&e).unwrap_or("")),
@@ -648,6 +656,24 @@ impl From<zbus::Error> for Error {
                 came_off: Vec::new(),
                 stuck: None,
             },
+        }
+    }
+}
+
+impl Error {
+    /// This error of a call whose prompt was open too long in the call's own words: `nothing` for
+    /// one that changed nothing, `unsure` for one that may have.
+    fn late(self, nothing: String, unsure: String) -> Error {
+        match self.kind {
+            ErrorKind::TimedOut => Error {
+                message: nothing,
+                ..self
+            },
+            ErrorKind::GaveUp => Error {
+                message: unsure,
+                ..self
+            },
+            _ => self,
         }
     }
 }
@@ -666,6 +692,12 @@ fn bare(kind: ErrorKind) -> Error {
         came_off: Vec::new(),
         stuck: None,
     }
+}
+
+/// What Unlock Drive says of a drive still locked as its administrator prompt was open too long,
+/// and of one that no answer came about.
+pub fn unlock_late() -> [String; 2] {
+    [tr!("unlock-late"), tr!("unlock-unsure")]
 }
 
 /// The polkit action UDisks2 checks to relabel `v`, by its rule. A cleartext volume is assumed
@@ -689,9 +721,11 @@ fn on_user_seat(disk: Option<&Disk>, user_record: &str) -> bool {
     user_record.is_empty() || disk.is_some_and(|d| seats.contains(&d.seat.as_str()))
 }
 
+type Options = HashMap<&'static str, Variant<'static>>;
+
 /// The empty `a{sv}` every call takes: UDisks2 picks the mount point and
 /// options itself.
-fn no_options() -> HashMap<&'static str, Variant<'static>> {
+fn no_options() -> Options {
     HashMap::new()
 }
 
@@ -775,13 +809,16 @@ pub struct Udisks {
     conn: zbus::Connection,
     /// Where sysfs is: `/sys`, or a test's stand-in.
     sys: PathBuf,
+    /// How long a call waits, and what takes its prompt back then.
+    limit: Duration,
+    withdraw: fn() -> Option<u32>,
 }
 
 impl Udisks {
     /// Connect to the system bus. None without one.
     pub fn system() -> Option<Udisks> {
         let conn =
-            reprisebus::connect(zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT));
+            reprisebus::connect(zbus::connection::Builder::system().method_timeout(BUS_TIMEOUT));
         match conn {
             Ok(conn) => Some(Udisks::on(conn)),
             Err(e) => {
@@ -795,6 +832,8 @@ impl Udisks {
         Udisks {
             conn,
             sys: PathBuf::from("/sys"),
+            limit: CALL_TIMEOUT,
+            withdraw: polkit::withdraw,
         }
     }
 
@@ -833,26 +872,27 @@ impl Udisks {
         B: serde::ser::Serialize + zbus::DynamicType,
     {
         let path = ObjectPath::try_from(path)?;
-        Ok(reprisebus::wait(self.conn.call_method(
-            Some(NAME),
-            &path,
-            Some(iface),
-            method,
-            body,
+        let call = (self.conn).call_method(Some(NAME), &path, Some(iface), method, body);
+        Ok(reprisebus::wait(polkit::asking_by(
+            self.limit,
+            self.withdraw,
+            call,
         ))?)
     }
 
     /// Mount the file system on `volume`; where it went.
     pub fn mount(&self, volume: &str) -> Result<PathBuf, Error> {
-        let reply = self.call(volume, FILESYSTEM_IFACE, "Mount", &(no_options(),))?;
-        let at: String = reply.body().deserialize()?;
-        Ok(PathBuf::from(at))
+        self.mount_with(volume, no_options())
     }
 
     /// [`Udisks::mount`] read-only.
     fn mount_read_only(&self, volume: &str) -> Result<PathBuf, Error> {
-        let options = HashMap::from([("options", Variant::from("ro"))]);
-        let reply = self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,))?;
+        self.mount_with(volume, HashMap::from([("options", Variant::from("ro"))]))
+    }
+
+    fn mount_with(&self, volume: &str, options: Options) -> Result<PathBuf, Error> {
+        let reply = (self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,)))
+            .map_err(|e| e.late(tr!("mount-late"), tr!("mount-unsure")))?;
         let at: String = reply.body().deserialize()?;
         Ok(PathBuf::from(at))
     }
@@ -864,12 +904,11 @@ impl Udisks {
 
     /// Unlock the encrypted `volume`; its cleartext volume.
     pub fn unlock(&self, volume: &str, passphrase: &str) -> Result<String, Error> {
-        let reply = self.call(
-            volume,
-            ENCRYPTED_IFACE,
-            "Unlock",
-            &(passphrase, no_options()),
-        )?;
+        let body = (passphrase, no_options());
+        let reply = (self.call(volume, ENCRYPTED_IFACE, "Unlock", &body)).map_err(|e| {
+            let [locked, unsure] = unlock_late();
+            e.late(locked, unsure)
+        })?;
         let o: OwnedObjectPath = reply.body().deserialize()?;
         Ok(o.as_str().to_string())
     }
@@ -885,18 +924,8 @@ impl Udisks {
             let call =
                 self.conn
                     .call_method(Some(NAME), &path, Some(FILESYSTEM_IFACE), "SetLabel", body);
-            let call = reprisebus::polkit::asking(reprisebus::polkit::PROMPT_TIMEOUT, prompt, call);
+            let call = polkit::asking(polkit::PROMPT_TIMEOUT, prompt, call);
             reprisebus::wait(call).map(|_| ())
-        };
-        // UDisks2's own prompt is withdrawn when the write gives up on it, which may have made it.
-        let prompted = || {
-            write(true).map_err(|e| match reprisebus::polkit::gave_up(&e) {
-                true => Error {
-                    message: reprisekit::kit_tr!("polkit-gave-up"),
-                    ..bare(ErrorKind::GaveUp)
-                },
-                false => e.into(),
-            })
         };
         let can_obtain =
             |e: &zbus::Error| reprisebus::error::name(e).is_some_and(|n| n == CAN_OBTAIN);
@@ -909,15 +938,20 @@ impl Udisks {
         let action = modify_action(picked, on_user_seat(disk.as_ref(), &own));
         // A password polkit does not keep leaves no gap between the prompt and the write to check
         // the volume in: UDisks2 prompts and writes in one call, and a swap during it goes unseen.
-        if !reprisebus::wait(reprisebus::polkit::keeps_password(&self.conn, action)) {
+        if !reprisebus::wait(polkit::keeps_password(&self.conn, action)) {
             self.still(picked)?;
-            return prompted();
+            return Ok(write(true)?);
         }
-        match reprisebus::wait(reprisebus::polkit::authorize(&self.conn, action)) {
+        match reprisebus::wait(polkit::authorize(&self.conn, action)) {
             Ok(None) => {}
             Ok(Some(Refusal::Dismissed)) => return Err(bare(ErrorKind::Cancelled)),
-            Ok(Some(_)) => return Err(refused.into()),
-            Err(e) if reprisebus::polkit::gave_up(&e) => return Err(e.into()),
+            Ok(Some(Refusal::TimedOut | Refusal::GaveUp)) => {
+                return Err(Error {
+                    message: reprisekit::kit_tr!("polkit-timed-out"),
+                    ..bare(ErrorKind::TimedOut)
+                });
+            }
+            Ok(Some(Refusal::Denied)) => return Err(refused.into()),
             Err(e) => {
                 log::info!("polkit did not answer for relabelling {}: {e}", picked.path);
                 return Err(refused.into());
@@ -926,7 +960,7 @@ impl Udisks {
         self.still(picked)?;
         match write(false) {
             // The kept password was for another action than the one UDisks2 checks.
-            Err(e) if can_obtain(&e) => prompted(),
+            Err(e) if can_obtain(&e) => Ok(write(true)?),
             done => Ok(done?),
         }
     }
@@ -1107,6 +1141,14 @@ impl Udisks {
                     came_off: Vec::new(),
                     stuck: None,
                 },
+                ErrorKind::TimedOut => Error {
+                    message: tr!("eject-not-stopped-late"),
+                    ..bare(ErrorKind::Other)
+                },
+                ErrorKind::GaveUp => Error {
+                    message: tr!("eject-not-stopped-unsure"),
+                    ..bare(ErrorKind::Other)
+                },
                 _ => e,
             }
         })
@@ -1140,7 +1182,9 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
         ErrorKind::Other | ErrorKind::Changed if e.message.is_empty() => {
             tr!("eject-failed", volume = volume)
         }
-        ErrorKind::Other | ErrorKind::Changed | ErrorKind::GaveUp => e.message.clone(),
+        ErrorKind::TimedOut => tr!("eject-late", volume = volume),
+        ErrorKind::GaveUp => tr!("eject-unsure", volume = volume),
+        ErrorKind::Other | ErrorKind::Changed => e.message.clone(),
     };
     Some(why + &already_off(&e.came_off))
 }
@@ -1416,20 +1460,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_prompt_left_open_past_the_call_timeout_says_to_try_again() {
+    fn a_call_with_no_answer_says_the_change_may_not_have_been_made() {
         let io = zbus::Error::from(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
             "timed out",
         ));
+        let late = Error::from(io);
+        assert_eq!(late.kind, ErrorKind::GaveUp);
         assert_eq!(
-            Error::from(io).message,
-            reprisekit::kit_tr!("polkit-timed-out")
+            late.message,
+            "No answer came, so the change may not have been made. Check it and try again."
         );
+        let quit = Error::from(reprisebus::error::reply(
+            "org.freedesktop.DBus.Error.NoReply",
+            "Message recipient disconnected from message bus without replying",
+        ));
+        assert_eq!(quit, late, "UDisks2 quit under the call");
         let other = zbus::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
-        assert_ne!(
-            Error::from(other).message,
-            reprisekit::kit_tr!("polkit-timed-out")
-        );
+        assert_eq!(Error::from(other).kind, ErrorKind::Other);
     }
 
     fn u(v: u32) -> OwnedVariant {
@@ -1823,6 +1871,16 @@ pub(crate) mod tests {
             Some("You do not have permission to eject 'STICK'.")
         );
         assert_eq!(text(ErrorKind::Cancelled, ""), None, "a dismissed prompt");
+        let nothing = reprisekit::kit_tr!("polkit-timed-out");
+        assert_eq!(
+            text(ErrorKind::TimedOut, &nothing).as_deref(),
+            Some("The password prompt was open too long, so 'STICK' was not ejected. Try again."),
+            "another volume may have come off before"
+        );
+        assert_eq!(
+            text(ErrorKind::GaveUp, "").as_deref(),
+            Some("No answer came, so 'STICK' may still be in use. Check it and try again.")
+        );
         assert_eq!(
             text(ErrorKind::Other, "Error ejecting: no medium").as_deref(),
             Some("Error ejecting: no medium"),
@@ -1997,6 +2055,8 @@ pub(crate) mod tests {
             /// Another file system takes loop0's place while polkit's prompt is up.
             swap_on_prompt: bool,
             swapped: bool,
+            /// How the prompt a container's Unlock waits on ended: whether its password was typed.
+            unlock_prompt: Option<bool>,
             calls: Vec<String>,
         }
 
@@ -2152,6 +2212,78 @@ pub(crate) mod tests {
             Failed(String),
             NotAuthorized(String),
             NotAuthorizedCanObtain(String),
+            NotAuthorizedDismissed(String),
+        }
+
+        /// A locked container whose Unlock waits on polkit's prompt until [`take_back`] ends it.
+        struct Encrypted(Shared);
+
+        #[zbus::interface(name = "org.freedesktop.UDisks2.Encrypted")]
+        impl Encrypted {
+            fn unlock(
+                &self,
+                _passphrase: String,
+                _options: HashMap<String, OwnedVariant>,
+            ) -> Result<OwnedObjectPath, FakeError> {
+                let typed = loop {
+                    if let Some(typed) = self.0.lock().unwrap().unlock_prompt.take() {
+                        break typed;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                };
+                if !typed {
+                    return Err(FakeError::NotAuthorizedDismissed("dismissed".into()));
+                }
+                self.0.lock().unwrap().calls.push("Unlock vault".into());
+                Ok(OwnedObjectPath::try_from(format!("{BD}/clear")).unwrap())
+            }
+        }
+
+        thread_local! {
+            /// What [`take_back`] finds: the fake, whether the password was typed just before,
+            /// and the prompts still up.
+            static PROMPT_UP: std::cell::RefCell<Option<(Shared, bool, Option<u32>)>> =
+                const { std::cell::RefCell::new(None) };
+        }
+
+        /// Withdraws the prompt, as reprise-polkit does; with none there it stays up.
+        fn take_back() -> Option<u32> {
+            PROMPT_UP.with_borrow(|p| {
+                let (state, typed, up) = p.as_ref().expect("a prompt");
+                if up.is_some() {
+                    state.lock().unwrap().unlock_prompt = Some(*typed);
+                }
+                *up
+            })
+        }
+
+        #[test]
+        fn an_unlock_that_waited_too_long_says_what_became_of_the_drive() {
+            let Some(mut f) = fake(Image::Iso, true) else {
+                return;
+            };
+            f.udisks.limit = Duration::from_millis(20);
+            f.udisks.withdraw = take_back;
+            let unlock = |typed, up| {
+                PROMPT_UP.set(Some((f.state.clone(), typed, up)));
+                f.udisks.unlock(&format!("{BD}/vault"), "secret")
+            };
+            let e = unlock(false, Some(1)).expect_err("the prompt was withdrawn");
+            assert_eq!(e.kind, ErrorKind::TimedOut);
+            assert_eq!(
+                e.message,
+                "The prompt was open too long. The drive is still locked."
+            );
+            assert!(calls(&f).is_empty());
+
+            let clear = unlock(true, Some(0)).expect("typed as the box gave up");
+            assert_eq!(clear, format!("{BD}/clear"));
+            assert_eq!(calls(&f), ["Unlock vault"]);
+
+            let e = unlock(false, None).expect_err("the prompt is not Reprise's");
+            assert_eq!(e.kind, ErrorKind::GaveUp);
+            assert_eq!(e.message, "No answer came. Check the drive.");
+            f.state.lock().unwrap().unlock_prompt = Some(false);
         }
 
         struct Loop(Shared);
@@ -2245,6 +2377,7 @@ pub(crate) mod tests {
                 prompt: Prompt::Kept,
                 swap_on_prompt: false,
                 swapped: false,
+                unlock_prompt: None,
                 calls: Vec::new(),
             }));
             let service = zbus::block_on(async {
@@ -2257,6 +2390,7 @@ pub(crate) mod tests {
                     )
                     .serve_at(ROOT, ObjectManager(state.clone()))
                     .serve_at(MANAGER, Manager(state.clone()))
+                    .serve_at(format!("{BD}/vault"), Encrypted(state.clone()))
                     .serve_at(format!("{BD}/loop0"), Loop(state.clone()));
                 for name in ["loop0", "loop0p1", "loop0p2"] {
                     b = b.serve_at(format!("{BD}/{name}"), Filesystem(state.clone(), name));

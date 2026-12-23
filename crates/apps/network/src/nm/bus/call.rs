@@ -107,7 +107,7 @@ pub(super) fn auth_failure(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> 
     let refused = |n: &str| n.ends_with(".PermissionDenied");
     match reprisebus::polkit::refusal(&e, refused, dismissed) {
         Some(reprisebus::polkit::Refusal::Dismissed) => Failure::Dismissed,
-        Some(reprisebus::polkit::Refusal::TimedOut) if reprisebus::polkit::gave_up(&e) => {
+        _ if reprisebus::polkit::gave_up(&e) => {
             Failure::Text(reprisekit::kit_tr!("polkit-gave-up"))
         }
         _ => clean(e),
