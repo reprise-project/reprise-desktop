@@ -1275,6 +1275,33 @@ fn typing_marks_the_document_dirty() {
 }
 
 #[test]
+fn the_title_marks_unsaved_text() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("notes.txt");
+    std::fs::write(&path, "one").expect("write");
+    let mut ctx = test_ctx();
+    let mut np = Notepad::new(Some(path));
+    assert_eq!(np.title(), "notes.txt - Notepad");
+    np.event(MAIN, insert('a'), &mut ctx);
+    assert_eq!(np.title(), "*notes.txt - Notepad");
+    assert!(np.save());
+    assert_eq!(np.title(), "notes.txt - Notepad");
+    np.event(MAIN, insert('b'), &mut ctx);
+    np.edit
+        .key(MultiKey::Edit(EditKey::Undo), np.mono.get(), &np.metrics);
+    assert_eq!(
+        np.title(),
+        "notes.txt - Notepad",
+        "undone to the saved text"
+    );
+
+    let mut np = Notepad::new(None);
+    assert_eq!(np.title(), "Untitled - Notepad");
+    np.event(MAIN, insert('a'), &mut ctx);
+    assert_eq!(np.title(), "*Untitled - Notepad");
+}
+
+#[test]
 fn moving_the_caret_or_selection_leaves_a_saved_document_clean() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dir = tmp.path().join("recovery");
@@ -3833,7 +3860,7 @@ fn a_recovery_file_too_large_to_open_opens_a_page_at_a_time_and_closing_asks_fir
     sparse.set_len(MAX_RECOVERED_BYTES + 1).expect("grow");
     np.open_recovered(kept.clone(), None);
     assert_eq!(box_text(&np), None);
-    assert_eq!(np.title(), "Untitled (Read-only) - Notepad");
+    assert_eq!(np.title(), "*Untitled (Read-only) - Notepad");
     assert!(np.edit.is_read_only());
     assert_eq!(np.edit.lines()[0], "first");
     assert_eq!(np.rescued, Some(Claim::unlocked(&kept)));

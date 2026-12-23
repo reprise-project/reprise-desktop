@@ -349,6 +349,10 @@ impl Notepad {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
+        let name = match self.dirty() {
+            true => tr!("unsaved-name", name = name),
+            false => name,
+        };
         match self.paged {
             Some(_) => tr!("window-title-read-only", name = name),
             None => tr!("window-title", name = name),

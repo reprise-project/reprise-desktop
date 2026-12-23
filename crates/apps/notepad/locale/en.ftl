@@ -6,6 +6,9 @@ untitled = Untitled
 window-title = { $name } - Notepad
 # The title of a file over the open limit, shown a page at a time and never edited.
 window-title-read-only = { $name } (Read-only) - Notepad
+# The file's name in both titles while its text is not saved: the mark comes first, where a narrow
+# task button still shows it.
+unsaved-name = *{ $name }
 # What a screen reader calls the text area.
 edit-name = Text editor
 # The status bar; line and column are plain digits.
