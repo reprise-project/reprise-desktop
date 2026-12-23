@@ -265,7 +265,13 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
         Some(Dialog::ChooseProgram(c)) => c,
         _ => panic!("expected the chooser"),
     };
-    let reply = ex.choose_program_ok(*c, "/usr/bin/nano".into(), true, &mut ctx);
+    let mut reply = ex.choose_program_ok(*c, "/usr/bin/nano".into(), true, &mut ctx);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while reply.spawn.is_empty() {
+        assert!(std::time::Instant::now() < until, "the program never ran");
+        std::thread::yield_now();
+        reply = ex.wake(&mut ctx);
+    }
     let argv = reply.spawn.first().expect("one command");
     assert_eq!(argv[0], std::ffi::OsString::from("/usr/bin/nano"));
     assert_eq!(argv[1], dir.path().join("b.txt").into_os_string());
@@ -279,6 +285,36 @@ fn ok_on_a_browsed_program_runs_it_on_the_file() {
         );
         std::thread::yield_now();
     }
+}
+
+#[test]
+fn a_program_that_cannot_be_kept_says_so_before_the_file_opens() {
+    let _guard = lock(&TRASH_ENV);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(dir.path());
+    let file = dir.path().join("b.txt");
+    std::fs::write(&file, "").unwrap();
+    std::fs::create_dir_all(dir.path().join("config/mimeapps.list")).unwrap();
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![app("Editor", "editor", &["text/plain"])].into();
+    ex.choose_program_for(&file, None, &mut ctx);
+    let Some(Dialog::ChooseProgram(mut c)) = ex.take_up() else {
+        panic!("expected the chooser");
+    };
+    c.mime = Some("text/plain".into());
+    let reply = ex.choose_program_ok(*c, "editor.desktop".into(), true, &mut ctx);
+    assert!(reply.spawn.is_empty(), "its window would cover the box");
+    ex.answer_ends();
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("the box about the choice");
+    };
+    assert!(text.starts_with("Editor could not be kept"), "{text}");
+    let reply = ex.dialog_outcome(reprisekit::controls::form::Event::Cancel, &mut ctx);
+    let argv = reply.spawn.first().expect("the file opens all the same");
+    assert_eq!(argv.last(), Some(&file.into_os_string()));
+    assert!(ex.dialog().is_none());
 }
 
 #[test]

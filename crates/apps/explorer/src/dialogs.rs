@@ -263,6 +263,8 @@ pub enum Dialog {
         read: bool,
         /// Wears the warning icon ([`Explorer::warning_over`]) in place of the error icon.
         warning: bool,
+        /// Opens once the box is closed ([`Explorer::warning_before`]).
+        next: Option<Box<crate::fileops::FileIn>>,
     },
     Confirm(Confirm),
     /// Confirm File or Folder Replace; its form is built again for each draw and key.
@@ -672,7 +674,7 @@ impl Explorer {
     ) -> Reply {
         self.wear_error_icon(ctx);
         repriseapp::sound::event(repriseapp::sound::Event::Error);
-        self.raise_message(sheet, title, text.into(), false)
+        self.raise_message(sheet, title, text.into(), false, None)
     }
 
     /// [`Explorer::message_over`] with the warning icon, for a request refused as asked.
@@ -683,11 +685,28 @@ impl Explorer {
         text: impl Into<Message>,
         ctx: &mut Ctx,
     ) -> Reply {
+        self.wear_warning_icon(ctx);
+        self.raise_message(sheet, title, text.into(), true, None)
+    }
+
+    /// [`Explorer::warning_over`] for the folder window, `next` opening only once the box is closed,
+    /// so no program's window covers it.
+    pub(crate) fn warning_before(
+        &mut self,
+        next: Option<crate::fileops::FileIn>,
+        title: &str,
+        text: impl Into<Message>,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.wear_warning_icon(ctx);
+        self.raise_message(None, title, text.into(), true, next.map(Box::new))
+    }
+
+    fn wear_warning_icon(&mut self, ctx: &mut Ctx) {
         if self.warning_icon.is_none() {
             self.warning_icon = Some(IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32));
         }
         repriseapp::sound::event(repriseapp::sound::Event::Warning);
-        self.raise_message(sheet, title, text.into(), true)
     }
 
     fn raise_message(
@@ -696,6 +715,7 @@ impl Explorer {
         title: &str,
         text: Message,
         warning: bool,
+        next: Option<Box<crate::fileops::FileIn>>,
     ) -> Reply {
         self.raise(Dialog::Message {
             title: title.to_string(),
@@ -703,6 +723,7 @@ impl Explorer {
             sheet: sheet.filter(|&s| self.sheet_up(s)),
             read: false,
             warning,
+            next,
         })
     }
 
@@ -1925,6 +1946,9 @@ impl Explorer {
                 about: crate::shares::Asking::Connection,
                 ..
             } => self.cancel_connection(),
+            Dialog::Message {
+                next: Some(next), ..
+            } => self.open_file_in(*next, ctx),
             Dialog::Message { .. }
             | Dialog::About(..)
             | Dialog::ChooseProgram(_)
