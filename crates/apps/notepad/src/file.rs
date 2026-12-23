@@ -105,10 +105,10 @@ impl Notepad {
                 self.ask(b, Ask::Changed(seen));
                 false
             }
-            Found::ReadOnly => {
+            Found::ReadOnly(why) => {
                 let b = match &self.locked_zip {
                     Some(zip) => self.locked_box(&p, zip),
-                    None => self.read_only_box(&p),
+                    None => self.read_only_box(&p, why),
                 };
                 self.ask(b, Ask::ReadOnly);
                 false
@@ -281,10 +281,13 @@ impl Notepad {
         }
     }
 
-    pub(crate) fn read_only_box(&self, path: &Path) -> MsgBox {
+    pub(crate) fn read_only_box(&self, path: &Path, why: std::io::ErrorKind) -> MsgBox {
         let name = file_label(path);
-        ok_box(tr!("read-only", name = name), self.warn_icon.clone())
-            .sounding(repriseapp::sound::Event::Warning)
+        let text = match why {
+            std::io::ErrorKind::ReadOnlyFilesystem => tr!("read-only-drive", name = name),
+            _ => tr!("read-only", name = name),
+        };
+        ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
     /// The read-only box of a copy out of the password-protected zip `zip`.
@@ -368,9 +371,12 @@ impl Notepad {
     pub(crate) fn save_failed(&mut self, path: &Path, e: &std::io::Error) {
         log::warn!("save {}: {e}", path.display());
         self.fail(&match e.kind() {
-            std::io::ErrorKind::NotConnected => {
+            std::io::ErrorKind::NotConnected
+            | std::io::ErrorKind::ReadOnlyFilesystem
+            | std::io::ErrorKind::StorageFull
+            | std::io::ErrorKind::QuotaExceeded => {
                 tr!(
-                    "save-no-server",
+                    "save-failed-why",
                     name = file_label(path),
                     why = reprisekit::ioerr::why(e)
                 )
