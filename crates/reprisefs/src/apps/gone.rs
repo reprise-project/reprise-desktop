@@ -54,6 +54,26 @@ pub(crate) fn is_below(file: &EntryFile, dir: &str) -> bool {
         && reprisexdg::data_home().is_some_and(|data| file.path.starts_with(data.join(dir)))
 }
 
+/// The text of the user's own Start menu entry at `path`, a file in their applications folder. The
+/// menu starts it unasked, so its place says what Allow Launching says of a launcher elsewhere.
+/// None through a link in there, below which others may write.
+pub(crate) fn own_entry_text(path: &Path) -> Option<String> {
+    let id = DesktopId::from_file_name(path.file_name()?.to_str()?)?;
+    let own = reprisexdg::data_home()?.join("applications");
+    // By name first: a file elsewhere waits on no home that stopped answering.
+    if !path.starts_with(&own) {
+        return None;
+    }
+    let dir = std::fs::canonicalize(path.parent()?).ok()?;
+    if !dir.starts_with(std::fs::canonicalize(own).ok()?)
+        || !std::fs::symlink_metadata(path).ok()?.is_file()
+    {
+        return None;
+    }
+    let text = super::read_desktop_file(path).ok()?;
+    super::parse_desktop(&text, &id).map(|_| text)
+}
+
 /// [`gone`] for the command line `argv` run in the folder `dir`.
 pub(crate) fn command_gone(
     argv: &[OsString],

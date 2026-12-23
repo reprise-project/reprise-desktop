@@ -145,7 +145,8 @@ impl Launcher {
         Some(l)
     }
 
-    /// The trusted launcher (by the text the trust check read) or symlink at `path`.
+    /// The trusted launcher (by the text the trust check read), Start menu entry of the user's own
+    /// ([`crate::apps::own_entry_text`]) or symlink at `path`.
     pub fn at(path: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
         Launcher::at_typed(path, db, |to, is_dir, mime| {
             crate::listing::kind_text_in(db, to, is_dir, mime)
@@ -162,7 +163,8 @@ impl Launcher {
         let listed = std::fs::metadata(path)
             .ok()
             .and_then(|m| crate::apps::shortcut_text(path, &m));
-        let Some(mut l) = listed.and_then(|(_, text)| Launcher::from_text(&text)) else {
+        let text = (listed.map(|(_, text)| text)).or_else(|| crate::apps::own_entry_text(path));
+        let Some(mut l) = text.and_then(|text| Launcher::from_text(&text)) else {
             return Launcher::symlink_typed(path, db, kind);
         };
         if let Some(file) = l.document(&l.target) {
@@ -675,6 +677,40 @@ Exec=firefox --new-window %u
         assert_eq!(l.find(&l.target, &path), None);
         let said = format!("Reprise cannot find '{}'.", file.display());
         assert_eq!(l.not_found_text(&l.target), said);
+    }
+
+    #[test]
+    fn a_start_menu_entry_of_ones_own_is_a_launcher_by_its_place_alone() {
+        use std::os::unix::fs::symlink;
+        let at = |p: &Path| Launcher::at(p, &crate::apps::MimeDb::empty()).map(|l| l.kind);
+        let entry = "[Desktop Entry]\nType=Application\nName=Shell\nExec=/bin/sh\n";
+        let own = reprisexdg::data_home().unwrap().join("applications");
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(own.join("wine")).unwrap();
+        for file in ["own-entry.desktop", "wine/own-entry.desktop"] {
+            std::fs::write(own.join(file), entry).unwrap();
+            assert_eq!(at(&own.join(file)), Some(Kind::Program), "{file}");
+        }
+
+        let elsewhere = dir.path().join("own-entry.desktop");
+        std::fs::write(&elsewhere, entry).unwrap();
+        assert_eq!(at(&elsewhere), None, "in another folder");
+        symlink(dir.path(), own.join("shared")).unwrap();
+        assert_eq!(at(&own.join("shared/own-entry.desktop")), None, "linked in");
+        symlink(&elsewhere, own.join("one-link.desktop")).unwrap();
+        assert_eq!(at(&own.join("one-link.desktop")), Some(Kind::Symlink));
+        let hidden = own.join("own-hidden.desktop");
+        std::fs::write(&hidden, format!("{entry}NoDisplay=true\n")).unwrap();
+        assert_eq!(at(&hidden), None, "the menu does not show it");
+        for file in [
+            "own-entry.desktop",
+            "wine/own-entry.desktop",
+            "shared",
+            "one-link.desktop",
+            "own-hidden.desktop",
+        ] {
+            std::fs::remove_file(own.join(file)).unwrap();
+        }
     }
 
     #[test]

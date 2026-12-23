@@ -1104,6 +1104,9 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
     std::fs::create_dir_all(&local).unwrap();
     let file = local.join("song.rtest");
     std::fs::write(&file, "x").unwrap();
+    let entry = local.join("tool.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
+    std::fs::write(&entry, text).unwrap();
     let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
         return;
     };
@@ -1111,9 +1114,13 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
     let player = vec![app("player.desktop", &["application/x-reprise-test"])];
     let read = crate::testfs::within(move || {
         let d = Defaults::default();
-        glance_in(&file, "song", &player, &db, Some(&d)).map(|f| f.opens_with)
+        let glance = |p: &Path, name| glance_in(p, name, &player, &db, Some(&d)).unwrap();
+        (
+            glance(&file, "song").opens_with,
+            glance(&entry, "tool.desktop").launcher,
+        )
     });
-    assert_eq!(read.unwrap().as_deref(), Some("player.desktop"));
+    assert_eq!(read, (Some("player.desktop".into()), None));
     drop(stopped);
 }
 

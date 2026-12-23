@@ -247,8 +247,8 @@ pub fn glance_in(
     let broken = symlink && matches!(&followed, Err(e) if crate::listing::is_gone(e));
     let meta = followed.unwrap_or_else(|_| link.clone());
     let is_dir = meta.is_dir() && !symlink;
-    // A `.desktop` file is a shortcut where it lists as one: an untrusted
-    // one is a plain file here as in a listing and on the desktop.
+    // An untrusted `.desktop` file is a plain file here as in a listing and on the desktop, but for
+    // the user's own Start menu entries ([`apps::own_entry_text`]).
     let mut describing = None;
     let mut outside_home = |to: &Path, is_dir: bool, mime: Option<&str>| {
         let text = crate::listing::kind_text_outside_home(db, to, is_dir, mime);

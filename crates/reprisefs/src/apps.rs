@@ -3070,6 +3070,7 @@ mod trust;
 pub use appid::{AppId, entry_for_app_id};
 pub use busstart::{BusStart, bus_entry, bus_start};
 pub use desktopid::DesktopId;
+pub(crate) use gone::own_entry_text;
 pub use gone::{Copies, Gone, file_gone, gone, is_users_entry};
 pub(crate) use gone::{Installed, command_gone, is_below};
 pub use linked::when_linked_folder_answers;
