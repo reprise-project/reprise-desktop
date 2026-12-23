@@ -275,6 +275,7 @@ installer-in-start = { $count ->
     [one] { $name } is in Start under { $folders }.
    *[other] Its programs are in Start under { $folders }.
 }
+installer-run-gone = { $name } did not start because it is no longer installed.
 installer-waiting-flatpak = Waiting for Flatpak to stop
 installer-undoing = Removing what it installed before the cancel
 installer-no-bus = There is no system bus.
