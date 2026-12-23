@@ -319,6 +319,8 @@ pub enum DesktopCommand {
     BinProperties,
     Edit,
     EditText,
+    /// Add to Start Menu (true) or Remove from Start Menu.
+    StartMenu(bool),
     /// Set as Desktop Background on a lone picture.
     SetBackground,
     OpenWithApp(reprisefs::apps::DesktopId),

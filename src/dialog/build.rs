@@ -718,6 +718,12 @@ impl Dialog {
         message(title, Some("dialog-error"), t, vec![Outcome::Close])
     }
 
+    /// Message box with the information icon and OK.
+    pub fn notice(title: &str, text: String) -> Dialog {
+        let t = TemplateBox::new(Template::MessageBox, text, vec![kit_tr!("ok")], 0);
+        message(title, Some("dialog-information"), t, vec![Outcome::Close])
+    }
+
     /// Run's answer to a line whose program `word` is not there; the Run box stays open under it.
     pub fn run_not_found(word: &str) -> Dialog {
         Dialog::error(word, tr!("dlg-run-not-found", word = word))

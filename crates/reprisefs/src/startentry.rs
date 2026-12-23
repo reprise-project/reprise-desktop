@@ -27,6 +27,13 @@ pub fn present(file: &Path) -> bool {
     appimage::in_start_menu(file) || data().is_ok_and(|d| entry_path(&d, file).exists())
 }
 
+/// [`present`] from the program index `apps`. Reads no file.
+pub fn listed(apps: &[apps::AppEntry], file: &Path) -> bool {
+    let image =
+        |a: &apps::AppEntry| !a.is_browsed() && appimage::of_entry(a).as_deref() == Some(file);
+    (apps.iter()).any(|a| a.added_from.as_deref() == Some(file) || image(a))
+}
+
 /// Puts `file` in the Start menu. A program file's entry opens the file as its own icon does, so it
 /// asks what that asks. A shortcut's is a copy, which outlives it and opens no file type.
 pub fn add(file: &Path) -> io::Result<Added> {
@@ -134,6 +141,11 @@ mod tests {
         assert!(entry.mime_types.is_empty(), "it opens no file type");
         assert_eq!(entry.origin, None, "nor says a key of the file's");
         assert_eq!(entry.added_from.as_ref(), Some(&allowed));
+        assert!(listed(std::slice::from_ref(&entry), &allowed));
+        assert!(!listed(
+            std::slice::from_ref(&entry),
+            Path::new("/usr/bin/report")
+        ));
         assert_eq!(entry.path.as_deref(), Some(Path::new("/srv")));
 
         let forged = dir.path().join("forged.desktop");
