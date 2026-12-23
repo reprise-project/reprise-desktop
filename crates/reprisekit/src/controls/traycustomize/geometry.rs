@@ -1,6 +1,7 @@
 //! Where the parts go at the text size, and fitting the page to its room.
 
 use crate::classic::widgets::LINE_H;
+use crate::controls::combo;
 use crate::controls::scrollbar::PageScroll;
 use crate::controls::shellview::list_icon_px;
 use crate::raster::Rect;
@@ -404,9 +405,9 @@ pub(super) fn rows_in(h: i32, line_h: i32) -> i32 {
 }
 
 impl TrayCustomize {
-    /// Where the parts go, grown by `metrics.text`: Classic's after its intro's lines and
-    /// Restore Defaults' and System Icons...' labels as [`TrayCustomize::fit`] wrapped and sized
-    /// them.
+    /// Where the parts go, grown by `metrics.text`: Classic's after its intro's lines, its
+    /// behaviours and Restore Defaults' and System Icons...' labels as [`TrayCustomize::fit`]
+    /// wrapped and sized them.
     pub(super) fn geometry(&self) -> Geometry {
         let mut g = *self.wording.geometry();
         if !self.is_page() {
@@ -418,6 +419,9 @@ impl TrayCustomize {
             }
             if let Some(w) = self.system_w {
                 g.system.width = w;
+            }
+            if let Some(w) = self.behaviour_w {
+                g.columns = [g.columns[0] + g.columns[1] - w, w];
             }
             if let Some((_, h)) = self.room {
                 let over = g.client.1 - self.metrics.text.within(h);
@@ -449,7 +453,8 @@ impl TrayCustomize {
     }
 
     /// Lay the parts out around their text at `px`. Classic's intro takes the lines it wraps
-    /// onto, and Restore Defaults and System Icons... the widths their labels need. The page fits
+    /// onto, Restore Defaults and System Icons... the widths their labels need, and the Behavior
+    /// column what the widest behaviour needs, from Name's. The page fits
     /// [`TrayCustomize::room`]: a narrower page wraps its heading and intro onto more lines, and
     /// one taller than the room keeps its band at the client's foot and scrolls the rest.
     /// Idempotent.
@@ -458,6 +463,7 @@ impl TrayCustomize {
         self.heading.clear();
         self.restore_w = None;
         self.system_w = None;
+        self.behaviour_w = None;
         let w = self.words();
         if !self.is_page() {
             let u = self.metrics.text;
@@ -469,6 +475,14 @@ impl TrayCustomize {
             };
             self.restore_w = Some(need(&w.restore()).max(CLASSIC.restore.width));
             self.system_w = Some(need(&w.system()).max(CLASSIC.system.width));
+            let own = u.len(CLASSIC.columns[1]);
+            let field = Rect::new(0, 0, own, u.len(combo::COMBO_H));
+            let chrome = own - combo::layout(&self.combo, field, &self.metrics).text.width;
+            let widest = (w.choices().iter())
+                .map(|&b| text.measure(&w.label(b), false, px))
+                .max();
+            let need = u.design(widest.unwrap_or(0) + chrome);
+            self.behaviour_w = Some(need.clamp(CLASSIC.columns[1], CLASSIC.columns[0]));
             return;
         }
         let g = self.page_geo();
