@@ -156,6 +156,8 @@ struct DeleteAsk(String);
 struct SchedTasks {
     bus: Option<Bus>,
     tasks: Vec<Task>,
+    /// The manager has listed the timers, once at least.
+    listed: bool,
     /// Why the manager could not list the timers.
     unanswered: Option<String>,
     list: List<Lines>,
@@ -243,6 +245,7 @@ impl SchedTasks {
         SchedTasks {
             bus: None,
             tasks: Vec::new(),
+            listed: false,
             unanswered: None,
             list,
             sort: None,
@@ -357,6 +360,7 @@ impl SchedTasks {
         self.list.view.rows.cells = self.tasks.iter().map(|t| cells(t, is_12h)).collect();
         let status = match &self.unanswered {
             Some(why) => tr!("status-unanswered", why = why.as_str()),
+            None if !self.listed => String::new(),
             None if self.tasks.is_empty() => tr!("status-none"),
             None => tr!("status-count", count = self.tasks.len() as i64),
         };
@@ -587,6 +591,7 @@ impl SchedTasks {
         for u in updates {
             match u {
                 Update::Tasks(Ok(tasks)) => {
+                    self.listed = true;
                     self.unanswered = None;
                     self.show(tasks);
                 }

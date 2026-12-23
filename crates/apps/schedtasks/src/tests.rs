@@ -161,6 +161,8 @@ fn label(app: &SchedTasks, id: &str) -> String {
 #[test]
 fn the_tasks_fill_the_rows_and_the_status_line() {
     let mut w = window();
+    assert_eq!(label(&w.app, STATUS), "", "not listed yet");
+    w.list(vec![]);
     assert_eq!(label(&w.app, STATUS), "No scheduled tasks.");
     w.list(vec![backup(), cleanup()]);
     assert_eq!(
