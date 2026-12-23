@@ -57,6 +57,13 @@ impl<B> Queue<B> {
         self.boxes.insert(at, (b, true, id));
     }
 
+    /// Up ahead of every box, for the question an answer leads to: right after [`Queue::close`],
+    /// before the box that came up behind the closed one has shown.
+    pub fn raise_first(&mut self, b: B) {
+        let id = self.number();
+        self.boxes.push_front((b, false, id));
+    }
+
     fn number(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -205,6 +212,11 @@ impl<K> Asks<K> {
         self.queue.raise((b, k, Some(parent)));
     }
 
+    /// [`Asks::ask_over`] ahead of the boxes waiting ([`Queue::raise_first`]).
+    pub fn ask_first_over(&mut self, parent: WinId, b: MsgBox, k: K) {
+        self.queue.raise_first((b, k, Some(parent)));
+    }
+
     /// Raises `b` for an owner that blocks on its answer ([`Queue::raise_held`]).
     pub fn ask_held(&mut self, b: MsgBox, k: K) {
         self.queue.raise_held((b, k, None));
@@ -351,6 +363,18 @@ mod tests {
         let mut q = Queue::new();
         q.raise_held("a");
         assert_eq!(q.up(), Some(&"a"));
+    }
+
+    #[test]
+    fn a_first_raise_after_a_close_is_up_in_the_other_window_and_the_next_box_waits() {
+        let mut q = Queue::new();
+        q.raise("asked");
+        q.raise("next");
+        let turn = q.turn();
+        q.close();
+        q.raise_first("follow-up");
+        assert_eq!(names(&q), ["follow-up", "next"]);
+        assert_ne!(q.turn(), turn, "not the window just answered in");
     }
 
     #[test]
