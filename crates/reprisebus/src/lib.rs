@@ -59,6 +59,7 @@ pub mod a11y;
 pub mod airplane;
 pub mod appearance;
 pub mod application;
+pub mod appslice;
 pub mod avahi;
 pub mod bluez;
 pub mod bolt;

@@ -171,15 +171,37 @@ impl Drop for Cleanup {
     }
 }
 
+/// What is checked as Clean Up opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum First {
+    /// The parts of [`Part::checked_first`].
+    Usual,
+    /// Only the unused Flatpak runtimes, which an uninstall left.
+    Runtimes,
+}
+
+impl First {
+    fn checks(self, part: Part) -> bool {
+        match self {
+            First::Usual => part.checked_first(),
+            First::Runtimes => part == Part::Flatpak,
+        }
+    }
+}
+
 impl Cleanup {
-    pub fn new(places: Places, generation: u64, banded: bool) -> Cleanup {
+    pub fn new(places: Places, first: First, generation: u64, banded: bool) -> Cleanup {
         let parts: Vec<(Part, Option<Found>)> =
             places.parts().into_iter().map(|p| (p, None)).collect();
         let (w, h) = client(parts.len(), banded);
         let inner = CLIENT_W - 2 * MARGIN;
         let n = parts.len();
-        let mut list = ListBox::new(parts.iter().map(|(p, _)| name(*p)).collect(), Some(0));
-        list.checks = parts.iter().map(|(p, _)| p.checked_first()).collect();
+        let on = match first {
+            First::Usual => 0,
+            First::Runtimes => (parts.iter().position(|(p, _)| *p == Part::Flatpak)).unwrap_or(0),
+        };
+        let mut list = ListBox::new(parts.iter().map(|(p, _)| name(*p)).collect(), Some(on));
+        list.checks = parts.iter().map(|(p, _)| first.checks(*p)).collect();
         list.detail = vec![tr!("cleanup-counting"); n];
         list.greyed = vec![false; n];
         list.greyed_unavailable = true;
@@ -235,7 +257,7 @@ impl Cleanup {
             true,
             false,
         ));
-        let described = parts.first().map_or(Part::RecycleBin, |(p, _)| *p);
+        let described = parts.get(on).map_or(Part::RecycleBin, |(p, _)| *p);
         let mut form = Form::new(items);
         let band_y = by - BAND_ABOVE;
         form.band = Some(Rect::new(0, band_y, w, h - band_y));

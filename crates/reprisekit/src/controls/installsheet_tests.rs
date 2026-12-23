@@ -31,6 +31,8 @@ fn sheet(stage: Stage) -> Sheet {
         shield: false,
         only_me: None,
         run: false,
+        clean_up: false,
+        open: None,
     }
 }
 
@@ -433,6 +435,67 @@ fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default(
 }
 
 #[test]
+fn clean_up_stands_beside_close_once_a_program_is_uninstalled_and_is_never_the_default() {
+    let (text, px) = rend();
+    let s = |stage| Sheet {
+        clean_up: true,
+        ..sheet(stage)
+    };
+    let done = s(Stage::Done);
+    let f = form(&done, &text, px, TextUnits::ONE);
+    assert_eq!(buttons(&f), [(CLEAN_UP, true), (CLOSE, true)]);
+    let rect = |id: &str| f.item(id).unwrap().rect;
+    assert_eq!(rect(CLEAN_UP).right() + BUTTON_GAP, rect(CLOSE).x);
+    assert_eq!(f.focus().map(|i| f.items[i].id), Some(CLOSE));
+    let pressed = done.choice(&Event::Pressed(CLEAN_UP));
+    assert_eq!(pressed, Some(Choice::CleanUp));
+    let f = form(&s(running(true)), &text, px, TextUnits::ONE);
+    assert!(f.item(CLEAN_UP).is_none());
+}
+
+#[test]
+fn the_question_says_when_the_program_to_uninstall_is_open() {
+    let (text, px) = rend();
+    let s = |stage| Sheet {
+        open: Some("Foot Server".into()),
+        ..sheet(stage)
+    };
+    let asking = s(Stage::Asking { ready: true });
+    let f = form(&asking, &text, px, TextUnits::ONE);
+    assert_eq!(lines(&f, HEAD), ["Do you want to uninstall Foot?"]);
+    assert_eq!(lines(&f, OPEN), ["Still open, and stays open: Foot Server"]);
+    let closed = Sheet {
+        open: None,
+        ..asking.clone()
+    };
+    assert_ne!(asking.question(), closed.question());
+    for stage in [Stage::Asking { ready: false }, Stage::Done] {
+        let f = form(&s(stage), &text, px, TextUnits::ONE);
+        assert!(f.item(OPEN).is_none());
+    }
+}
+
+#[test]
+fn a_long_name_does_not_hide_that_the_program_is_open() {
+    let (text, px) = rend();
+    let long = "A Program With a Name of Many Words ".repeat(5);
+    let s = Sheet {
+        name: long.clone(),
+        open: Some(long),
+        ..sheet(Stage::Asking { ready: true })
+    };
+    let f = form(&s, &text, px, TextUnits::ONE);
+    assert_eq!(lines(&f, HEAD).len(), 1);
+    let [open] = &lines(&f, OPEN)[..] else {
+        panic!("one line")
+    };
+    assert!(open.starts_with("Still open, and stays open: A Program"));
+    let head = f.item(HEAD).unwrap().rect;
+    let open = f.item(OPEN).unwrap().rect;
+    assert!(head.bottom() <= open.y && open.bottom() <= FACTS_Y);
+}
+
+#[test]
 fn the_page_with_run_pins_its_pixels_in_every_look() {
     crate::pins::fonts();
     let s = Sheet {
@@ -448,6 +511,31 @@ fn the_page_with_run_pins_its_pixels_in_every_look() {
         }
     }
     crate::pins::check("installsheet_run", &got);
+}
+
+#[test]
+fn an_open_programs_question_and_the_page_with_clean_up_pin_their_pixels_in_every_look() {
+    crate::pins::fonts();
+    let open = Sheet {
+        open: Some("Foot Server".into()),
+        ..sheet(Stage::Asking { ready: true })
+    };
+    let clean_up = Sheet {
+        clean_up: true,
+        ..sheet(Stage::Done)
+    };
+    let mut got = Vec::new();
+    for (look, base) in interfaces::every_look() {
+        for scale in [1, 2] {
+            for (state, s) in [("open", &open), ("clean up", &clean_up)] {
+                got.push((
+                    format!("{look} {state} {scale}"),
+                    fnv(&drawn(s, &base, scale)),
+                ));
+            }
+        }
+    }
+    crate::pins::check("installsheet_uninstall", &got);
 }
 
 #[test]

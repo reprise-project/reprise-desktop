@@ -9,7 +9,7 @@ reprisekit::strings!("diskusage");
 mod cleanup;
 mod model;
 
-use cleanup::{Cleanup, Msg};
+use cleanup::{Cleanup, First, Msg};
 use model::{Line, SHARE};
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::cmdbar::{self, Bar};
@@ -210,8 +210,8 @@ struct DiskUsage {
     cleaned: Option<(Poster<Msg>, Receiver<Msg>)>,
     /// The box saying what a removal freed and what it could not remove.
     cleaned_box: Asks<()>,
-    /// Clean Up opens as the window does (`--cleanup`).
-    cleanup_at_start: bool,
+    /// Clean Up opens as the window does (`--cleanup`), with these checked.
+    cleanup_at_start: Option<First>,
     /// Counts the Clean Up boxes opened, so a count posted for a closed one is dropped.
     cleanups: u64,
     /// A removal is running: Clean Up stays grey until it ends.
@@ -283,7 +283,7 @@ impl DiskUsage {
             clean_ask: Asks::new(CLEAN_CONFIRM).over(CLEANUP),
             cleaned: None,
             cleaned_box: Asks::new(CLEANED),
-            cleanup_at_start: false,
+            cleanup_at_start: None,
             cleanups: 0,
             cleaning: false,
         }
@@ -608,8 +608,8 @@ impl DiskUsage {
         }
     }
 
-    /// Opens Clean Up on `places`, counting its parts on a thread.
-    fn open_cleanup(&mut self, places: Places) -> Reply {
+    /// Opens Clean Up on `places` with `first` checked, counting its parts on a thread.
+    fn open_cleanup(&mut self, places: Places, first: First) -> Reply {
         let Some((poster, _)) = &self.cleaned else {
             return Reply::none();
         };
@@ -619,7 +619,7 @@ impl DiskUsage {
         self.cleanups += 1;
         let post = poster.clone();
         let banded = reprisekit::look::widgets::dialog_banded(&repriseapp::start_forms().paint());
-        let c = Cleanup::new(places.clone(), self.cleanups, banded);
+        let c = Cleanup::new(places.clone(), first, self.cleanups, banded);
         cleanup::count(places, self.cleanups, c.stop.clone(), move |m| post.post(m));
         self.cleanup = Some(c);
         Reply::redraw_all()
@@ -882,7 +882,7 @@ impl DiskUsage {
                 self.at = at;
             }
             "explore" => return explore(&self.at),
-            "cleanup" => return self.open_cleanup(Places::system()),
+            "cleanup" => return self.open_cleanup(Places::system(), First::Usual),
             _ => return Reply::none(),
         }
         self.sync();
@@ -1111,8 +1111,8 @@ impl App for DiskUsage {
         self.waker = Some(waker);
         let root = self.root.clone();
         self.rescan(root);
-        if self.cleanup_at_start {
-            self.open_cleanup(Places::system());
+        if let Some(first) = self.cleanup_at_start {
+            self.open_cleanup(Places::system(), first);
         }
         self.sync();
         repriseapp::Start::Continue
@@ -1255,11 +1255,18 @@ impl repriseapp::Extended for DiskUsage {
     }
 }
 
-/// `reprise-diskusage [--cleanup] [FOLDER]`: whether Clean Up opens over the count, and the
-/// folder when it is absolute.
-fn parse_args(args: Vec<OsString>) -> (bool, Option<PathBuf>) {
+/// `reprise-diskusage [--cleanup[=runtimes]] [FOLDER]`: what is checked in the Clean Up that opens
+/// over the count, if one does, and the folder when it is absolute.
+fn parse_args(args: Vec<OsString>) -> (Option<First>, Option<PathBuf>) {
     let mut args = args.into_iter().peekable();
-    let cleanup = args.next_if(|a| a == "--cleanup").is_some();
+    let cleanup = match args.peek().and_then(|a| a.to_str()) {
+        Some("--cleanup") => Some(First::Usual),
+        Some("--cleanup=runtimes") => Some(First::Runtimes),
+        _ => None,
+    };
+    if cleanup.is_some() {
+        args.next();
+    }
     let root = args.next().map(PathBuf::from).filter(|p| p.is_absolute());
     (cleanup, root)
 }
