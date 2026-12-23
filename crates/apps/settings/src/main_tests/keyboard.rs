@@ -186,6 +186,34 @@ fn a_name_typed_on_a_side_list_picks_its_row_and_presses_no_button() {
 }
 
 #[test]
+fn the_on_screen_keyboard_note_names_the_next_step() {
+    let mut a = app("osk-note");
+    sample_startup(&mut a);
+    a.osk_installed = false;
+    a.show_osk_note();
+    let note = |a: &SettingsApp| {
+        let page = &a.sheet.pages[Page::Keyboard.index()];
+        match &page.item("osk_note").expect("the note").control {
+            reprisekit::controls::form::Control::Lines(l) => l.concat(),
+            _ => unreachable!("a note"),
+        }
+    };
+    assert!(note(&a).starts_with("Install squeekboard"), "{}", note(&a));
+    let there = crate::homeread::Themes {
+        squeekboard: true,
+        ..Default::default()
+    };
+    a.themes_read(&there);
+    assert!(note(&a).starts_with("Add squeekboard"), "{}", note(&a));
+    a.entries[1].exec_line = "/usr/bin/squeekboard".into();
+    a.show_startup(&[]);
+    assert!(note(&a).starts_with("squeekboard starts"), "{}", note(&a));
+    a.entries[1].hidden = true;
+    a.show_startup(&[]);
+    assert!(note(&a).starts_with("Add squeekboard"), "{}", note(&a));
+}
+
+#[test]
 fn the_file_types_list_takes_its_tab_stop_after_the_filter() {
     let mut a = app("types-tab");
     let ctx = test_ctx();

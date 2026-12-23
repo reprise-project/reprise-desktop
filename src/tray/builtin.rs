@@ -220,7 +220,9 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
 /// A pointer button on cell `b`, which sits at `cell` (layout coordinates) on `output`'s taskbar.
 pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button: u32) {
     match b {
-        Builtin::Layout if button == BTN_LEFT => state.open_layout_menu(output, cell),
+        Builtin::Layout if button == BTN_LEFT || button == BTN_RIGHT => {
+            state.open_layout_menu(output, cell)
+        }
         Builtin::Displays if button == BTN_LEFT => crate::displaysview::toggle(state, output, cell),
         Builtin::Displays if button == BTN_RIGHT => {
             crate::displaysview::close(state);
@@ -282,7 +284,7 @@ pub fn menu_open(state: &State, b: Builtin) -> bool {
     use crate::menuview::MenuKind;
     matches!(
         (b, state.menus.first().map(|m| &m.kind)),
-        (Builtin::Layout, Some(MenuKind::Layouts))
+        (Builtin::Layout, Some(MenuKind::Layouts(_)))
             | (Builtin::Displays, Some(MenuKind::NightLight(_)))
             | (Builtin::Notifications, Some(MenuKind::Dnd(_)))
             | (Builtin::Sharing, Some(MenuKind::Sharing(_)))

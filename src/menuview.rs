@@ -160,7 +160,7 @@ pub enum MenuKind {
     },
     /// A program's group in the notification history: its key.
     NotifyProgram(String),
-    Layouts,
+    Layouts(Vec<Option<crate::kblayout::Row>>),
     NightLight(Vec<Option<crate::nightlight::Row>>),
     /// The sharing indicator's menu: a row per share, as `Captures::sharers` listed them.
     Sharing(Vec<crate::capture::Share>),
@@ -210,7 +210,7 @@ impl MenuKind {
             MenuKind::JumpList { .. } => "JumpList",
             MenuKind::NotifyActions { .. } => "NotifyActions",
             MenuKind::NotifyProgram(_) => "NotifyProgram",
-            MenuKind::Layouts => "Layouts",
+            MenuKind::Layouts(_) => "Layouts",
             MenuKind::NightLight(_) => "NightLight",
             MenuKind::Sharing(_) => "Sharing",
             MenuKind::GreeterPower(_) => "GreeterPower",
@@ -269,7 +269,7 @@ pub enum MenuPick {
         key: String,
         row: crate::notifycenter::ProgramRow,
     },
-    Layout(u32),
+    Layout(crate::kblayout::Row),
     NightLight(crate::nightlight::Row),
     Sharing(crate::capture::Sharer),
     GreeterPower(repriselogin::greeter::PowerAction),
@@ -389,7 +389,11 @@ impl MenuKind {
                 },
                 None => MenuPick::Nothing,
             },
-            MenuKind::Layouts => MenuPick::Layout(idx as u32),
+            MenuKind::Layouts(rows) => rows
+                .get(idx)
+                .copied()
+                .flatten()
+                .map_or(MenuPick::Nothing, MenuPick::Layout),
             MenuKind::NightLight(rows) => rows
                 .get(idx)
                 .copied()

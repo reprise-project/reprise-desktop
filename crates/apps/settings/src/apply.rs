@@ -101,6 +101,9 @@ impl SettingsApp {
     /// Lists `entries`, as [`SettingsApp::rescan`] read them, with the marks known so far.
     pub(crate) fn scanned(&mut self, entries: Vec<reprisefs::autostart::Entry>) {
         let pending = self.pending_checks();
+        let picked = (self.list.selection.picked())
+            .and_then(|i| self.entries.get(i))
+            .map(|e| e.id.clone());
         self.entries = entries;
         // Checked means it starts here: a system entry fenced off by
         // `OnlyShowIn` is listed unchecked, the way the compositor skips it.
@@ -109,6 +112,18 @@ impl SettingsApp {
             .iter()
             .map(|e| e.runs_on(&self.desktops))
             .collect();
+        let row = |id: &String| self.entries.iter().position(|e| e.id == *id);
+        if let Some(i) = self.startup_new.as_ref().and_then(row) {
+            self.startup_new = None;
+            self.list.selection.set_only(Some(i));
+            self.found_row_due = registry::open(&self.sheet) == Page::Startup;
+        } else if let Some(id) = picked {
+            // Another entry may stand in its row, where Delete would remove that one.
+            match row(&id) {
+                Some(i) => self.list.selection.set_only(Some(i)),
+                None => self.list.selection.set.clear(),
+            }
+        }
         self.show_startup(&pending);
         self.find_gone();
     }
@@ -172,6 +187,7 @@ impl SettingsApp {
         }
         pages::fill_list(&mut self.list, &self.entries, &self.startup_gone, &checks);
         self.sync_startup_buttons();
+        self.show_osk_note();
     }
 
     /// Startup row `row`'s check just flipped. Password Prompt going off flips back on until the question's OK.
@@ -211,16 +227,29 @@ impl SettingsApp {
             || self.region.as_ref().is_some_and(|r| r.dirty())
     }
 
-    /// Remove works on the user's own entries only; a system entry, or a user file standing in
-    /// for one, is unchecked instead.
+    /// Whether Remove works on the picked entry: the user's own only; a system entry, or a user
+    /// file standing in for one, is unchecked instead.
+    fn removable(&self) -> bool {
+        (self.list.selection.picked())
+            .and_then(|i| self.entries.get(i))
+            .is_some_and(|e| e.user && !e.stand_in)
+    }
+
+    /// Delete on the Startup list: Remove, while it is live. No row is picked after it, so a held
+    /// key removes one entry.
+    pub(crate) fn delete_startup(&mut self) -> Reply {
+        if !self.removable() {
+            return Reply::none();
+        }
+        let r = self.remove_selected();
+        self.list.selection.set.clear();
+        self.sync_startup_buttons();
+        r
+    }
+
     /// Remove wants a user entry; Add... waits for the installed programs it asked for.
     pub(crate) fn sync_startup_buttons(&mut self) {
-        let on = self
-            .list
-            .selection
-            .picked()
-            .and_then(|i| self.entries.get(i))
-            .is_some_and(|e| e.user && !e.stand_in);
+        let on = self.removable();
         let page = &mut self.sheet.pages[Page::Startup.index()];
         page.set_enabled(pages::REMOVE, on);
         page.set_enabled(pages::ADD, !self.startup_reading);

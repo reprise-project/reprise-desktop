@@ -462,6 +462,10 @@ pages-input-show-layout = Show the keyboard layou&t when it is switched
 pages-input-on-screen-keyboard = On-screen keyboard
 # "squeekboard" is a program's name, docs/install.md a file in Reprise's GitHub repository. It has one line.
 pages-input-osk-note = Install squeekboard; see docs/install.md on GitHub.
+# In the same place once squeekboard is installed. "Startup" is the page with the same name.
+pages-input-osk-add = Add squeekboard in Startup; see docs/install.md on GitHub.
+# In the same place once squeekboard is installed and on the Startup page.
+pages-input-osk-starts = squeekboard starts at log on; see docs/install.md on GitHub.
 pages-input-select-a-pointer-speed = Select a &pointer speed:
 pages-input-slow = Slow
 pages-input-fast = Fast

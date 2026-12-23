@@ -6,6 +6,7 @@
 //! option) shows up in that state after the key, and `follow_layout` picks it up.
 
 use reprisefs::xkb::Described;
+use reprisekit::tr;
 use smithay::output::Output;
 
 use crate::compositor::State;
@@ -13,6 +14,15 @@ use crate::menuview::{MenuFrom, MenuKind};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 use crate::window::WindowId;
+
+const SETTINGS: [&str; 3] = ["reprise-settings", "--page", "keyboard"];
+
+/// A row of the tray indicator's menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Layout(u32),
+    Settings,
+}
 
 #[derive(Debug, Default)]
 pub struct Layouts {
@@ -213,23 +223,28 @@ impl State {
         self.pick_layout((layouts.current + 1) % n);
     }
 
-    /// The indicator's menu: every layout by its description, the active one bulleted, opening from
-    /// the cell at `cell` (layout coordinates) on `output`, on the screen side of the bar.
+    /// The indicator's menu: every layout by its description, the active one bulleted, then
+    /// Settings... for the Keyboard page. It opens from the cell at `cell` (layout coordinates) on
+    /// `output`, on the screen side of the bar.
     pub fn open_layout_menu(&mut self, output: &Output, cell: Rect) {
         let layouts = &self.key_input.layouts;
         if !layouts.switchable() || self.layout_box(Some(output)).width <= 0 {
             return;
         }
-        let items: Vec<MenuItem> = layouts
-            .labels
-            .iter()
-            .enumerate()
+        let (mut items, mut rows): (Vec<_>, Vec<_>) = (0..)
+            .zip(&layouts.labels)
             .map(|(i, d)| {
-                MenuItem::entry(&d.description)
+                let item = MenuItem::entry(&d.description)
                     .radio(true)
-                    .checked(i as u32 == layouts.current)
+                    .checked(i == layouts.current);
+                (item, Some(Row::Layout(i)))
             })
-            .collect();
+            .unzip();
+        items.extend([
+            MenuItem::Separator,
+            MenuItem::item(&tr!("layout-menu-settings")),
+        ]);
+        rows.extend([None, Some(Row::Settings)]);
         let usable = self.usable_area(Some(output));
         let layout = MenuStyle::context_for(&self.config.theme, &items)
             .at_scale(self.draw_scale_at(Some(output)))
@@ -246,10 +261,17 @@ impl State {
             layout,
             items,
             output.clone(),
-            MenuKind::Layouts,
+            MenuKind::Layouts(rows),
             MenuFrom::Bar,
         );
         self.redraw_menu(0);
+    }
+
+    pub fn pick_layout_row(&mut self, row: Row) {
+        match row {
+            Row::Layout(i) => self.pick_layout(i),
+            Row::Settings => self.spawn_argv_activated(&SETTINGS),
+        }
     }
 }
 
@@ -376,13 +398,34 @@ mod tests {
             assert_eq!(h.state.osd.layout(), Some("English (US)"));
         }
         let mut h = desk("layout = \"us,de\"");
-        let menu = crate::menuview::MenuKind::Layouts;
         h.state.pick_layout(0);
         assert_eq!(h.state.osd.layout(), None, "the layout already active");
-        assert_eq!(menu.pick(1), crate::menuview::MenuPick::Layout(1));
-        h.state.pick_layout(1);
+        h.state.pick_layout_row(Row::Layout(1));
         assert_eq!(h.state.osd.layout(), Some("German"));
         h.until("the panel goes", |s| s.osd.layout().is_none());
+    }
+
+    #[test]
+    fn either_button_on_the_tray_cell_opens_the_layouts_and_the_way_to_their_settings() {
+        use crate::input::{BTN_LEFT, BTN_RIGHT};
+        use crate::menuview::MenuPick;
+        use crate::tray::builtin::{self, Builtin};
+        assert_eq!(repriseconf::pages::Page::Keyboard.slug(), SETTINGS[2]);
+        for button in [BTN_LEFT, BTN_RIGHT] {
+            let mut h = desk("layout = \"us,de\"");
+            let output = h.state.scene.outputs()[0].clone();
+            let cell = Rect::new(900, 740, 24, 24);
+            builtin::click(&mut h.state, &output, Builtin::Layout, cell, button);
+            assert!(builtin::menu_open(&h.state, Builtin::Layout), "{button:#x}");
+            let kind = &h.state.menus[0].kind;
+            let picks = [0, 1, 2, 3].map(|i| kind.pick(i));
+            let [us, de, settings] =
+                [Row::Layout(0), Row::Layout(1), Row::Settings].map(MenuPick::Layout);
+            assert_eq!(picks, [us, de, MenuPick::Nothing, settings]);
+            crate::spawn::record();
+            h.state.pick_layout_row(Row::Settings);
+            assert_eq!(crate::spawn::recorded(), ["reprise-settings"]);
+        }
     }
 
     #[test]

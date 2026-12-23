@@ -1138,11 +1138,18 @@ fn at_200_percent_the_keyboard_columns_keep_their_gap() {
 
 #[test]
 fn at_200_percent_the_on_screen_keyboard_note_fits_its_line() {
-    let (app, ctx) = narrowest_at_200("osk-200", Page::Keyboard);
-    let page = &app.sheet.pages[Page::Keyboard.index()];
-    let width = page.rect("osk_note").unwrap().width;
-    let px = ctx.forms().fonts.size_px;
-    assert_eq!(page.note_rows("osk_note", &ctx.text, width, px), Some(1));
+    let (mut app, ctx) = narrowest_at_200("osk-200", Page::Keyboard);
+    sample_startup(&mut app);
+    for (installed, exec) in [(false, "sh"), (true, "sh"), (true, "squeekboard")] {
+        app.osk_installed = installed;
+        app.entries[0].exec_line = exec.into();
+        app.show_osk_note();
+        let page = &app.sheet.pages[Page::Keyboard.index()];
+        let width = page.rect("osk_note").unwrap().width;
+        let px = ctx.forms().fonts.size_px;
+        let rows = page.note_rows("osk_note", &ctx.text, width, px);
+        assert_eq!(rows, Some(1), "installed {installed}, starts {exec}");
+    }
 }
 
 /// At 200% the Region and Language page's add-a-language note holds every row it wraps to and

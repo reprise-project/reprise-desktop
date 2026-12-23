@@ -2517,6 +2517,94 @@ fn startup_browse_adds_an_entry_from_an_applications_subfolder_under_its_desktop
     assert!(!dir.join("autostart/foo.desktop").exists());
 }
 
+/// A user autostart entry `id` in `dir`'s folder.
+fn startup_entry(dir: &Path, id: &str) {
+    let text = format!("[Desktop Entry]\nType=Application\nName={id}\nExec=sh\n");
+    std::fs::create_dir_all(dir.join("autostart")).expect("mkdir");
+    std::fs::write(dir.join(format!("autostart/{id}.desktop")), text).expect("write");
+}
+
+#[test]
+fn startup_add_picks_the_new_entry_and_scrolls_to_it() {
+    let (mut a, mut ctx) = (app("startup-add-shows"), test_ctx());
+    ctx.size = (900, 700);
+    let dir = tmp("startup-add-shows-files");
+    let apps = startup_files(&mut a, &dir);
+    for i in 0..40 {
+        startup_entry(&dir, &format!("a{i:02}"));
+    }
+    a.rescan();
+    a.open_page(Page::Startup, None);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    let mut canvas = Canvas::new(900, 700);
+    a.draw(MAIN, &mut canvas, &ctx);
+    a.browsed_startup(&apps.join("games/foo.desktop"));
+    a.draw(MAIN, &mut canvas, &ctx);
+    let row = a.list.selection.picked().expect("a picked row");
+    assert_eq!(a.entries[row].id, "games-foo");
+    let cm = ctx.forms().controls();
+    let (list, rect, _) = a.side_list().expect("the Startup list");
+    let lay = reprisekit::controls::listview::layout(list, rect, &cm);
+    let shown = list.row_rect(&lay, row);
+    assert!(
+        shown.y >= rect.y && shown.bottom() <= rect.bottom(),
+        "{shown:?} in {rect:?}"
+    );
+}
+
+#[test]
+fn delete_on_the_startup_list_removes_one_entry_of_the_users_and_no_system_one() {
+    let (mut a, ctx) = (app("startup-delete"), test_ctx());
+    let dir = tmp("startup-delete-files");
+    startup_files(&mut a, &dir);
+    for id in ["one", "two"] {
+        startup_entry(&dir, id);
+    }
+    startup_entry(&dir.join("xdg"), "system");
+    a.rescan();
+    a.open_page(Page::Startup, None);
+    let ids = |a: &SettingsApp| -> Vec<String> { a.entries.iter().map(|e| e.id.clone()).collect() };
+    let pick = |a: &mut SettingsApp, id: &str| {
+        let row = a.entries.iter().position(|e| e.id == id);
+        a.list.selection.set_only(row);
+    };
+    pick(&mut a, "one");
+    for _ in 0..2 {
+        plain_key(&mut a, &ctx, keysym::DELETE);
+    }
+    assert_eq!(ids(&a), ["system", "two"], "a held key removes one");
+    assert!(!dir.join("autostart/one.desktop").exists());
+    pick(&mut a, "system");
+    plain_key(&mut a, &ctx, keysym::DELETE);
+    assert_eq!(ids(&a), ["system", "two"]);
+}
+
+#[test]
+fn a_rescan_keeps_the_pick_on_its_entry_and_picks_no_other_when_it_is_gone() {
+    let (mut a, ctx) = (app("startup-rescan-pick"), test_ctx());
+    let dir = tmp("startup-rescan-pick-files");
+    startup_files(&mut a, &dir);
+    for id in ["b", "c"] {
+        startup_entry(&dir, id);
+    }
+    a.rescan();
+    a.open_page(Page::Startup, None);
+    a.list.selection.set_only(Some(0));
+    let picked = |a: &SettingsApp| {
+        let row = a.list.selection.picked();
+        row.map(|i| a.entries[i].id.clone())
+    };
+    startup_entry(&dir, "a");
+    a.rescan();
+    assert_eq!(a.entries.len(), 3);
+    assert_eq!(picked(&a).as_deref(), Some("b"), "one came before it");
+    std::fs::remove_file(dir.join("autostart/b.desktop")).expect("remove");
+    a.rescan();
+    assert_eq!(picked(&a), None);
+    plain_key(&mut a, &ctx, keysym::DELETE);
+    assert!(dir.join("autostart/c.desktop").exists());
+}
+
 /// Wakes `a` until `done`, failing with `what` past 30 s.
 fn startup_wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);

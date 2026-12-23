@@ -114,6 +114,7 @@ impl SettingsApp {
     pub(crate) fn add_startup(&mut self, path: &Path, id: Option<&DesktopId>) {
         let user = self.user_autostart();
         let config_dirs = self.autostart_config_dirs.clone();
+        self.startup_new = autostart::entry_id(path, id).ok();
         let (file, id) = (path.to_path_buf(), id.cloned());
         let add = move || autostart::add(&user, &file, id.as_ref(), &config_dirs).map(drop);
         let what = format!("the autostart entry for {}", path.display());
@@ -127,6 +128,7 @@ impl SettingsApp {
     pub(crate) fn startup_added(&mut self, path: &Path, added: std::io::Result<()>) {
         if let Err(e) = added {
             log::warn!("add {}: {e}", path.display());
+            self.startup_new = None;
             // A close held for the write shows the sheet again, under its box.
             self.closing = false;
             self.close_by = None;

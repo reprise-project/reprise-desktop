@@ -121,6 +121,19 @@ impl SettingsApp {
         row
     }
 
+    /// The On-screen keyboard note names the next step: install squeekboard, then start it at log
+    /// on.
+    pub(crate) fn show_osk_note(&mut self) {
+        let note = if !self.osk_installed {
+            tr!("pages-input-osk-note")
+        } else if !crate::autostart::osk_at_logon(&self.entries, &self.desktops) {
+            tr!("pages-input-osk-add")
+        } else {
+            tr!("pages-input-osk-starts")
+        };
+        self.sheet.pages[Page::Keyboard.index()].set_text("osk_note", &note);
+    }
+
     /// Edit and Delete act on the picked shortcut, so they grey without one.
     pub(crate) fn sync_shortcut_buttons(&mut self) {
         let on = (self.shortcuts.selection.picked())
