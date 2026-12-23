@@ -9,7 +9,6 @@ use smithay::{
         wayland_server::protocol::wl_surface::WlSurface,
     },
     wayland::shell::xdg::ToplevelSurface,
-    xwayland::xwm::WmWindowType,
 };
 
 use crate::compositor::{SceneOwner, State};
@@ -859,11 +858,6 @@ impl State {
             // `geometry()` is the buffer size at (0, 0); use where the client last put it.
             let at = x.last_configure().loc;
             (win.x, win.y) = (at.x, at.y);
-        }
-        let icon = win.x11().and_then(|x| x.window_type()) == Some(WmWindowType::Dnd);
-        let surface = win.surface;
-        if icon {
-            self.scene.set_input(surface, Input::Passthrough);
         }
         self.relayout(w);
         let Some(tree) = self.win(w).map(|x| x.tree) else {

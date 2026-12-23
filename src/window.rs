@@ -32,7 +32,7 @@ use smithay::{
         compositor::with_states,
         shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
     },
-    xwayland::X11Surface,
+    xwayland::{X11Surface, xwm::WmWindowType},
 };
 
 use crate::compositor::State;
@@ -736,8 +736,13 @@ impl Window {
 
     /// An xdg toplevel's surface takes the pointer only inside its window geometry on its `tiled`
     /// sides, subsurfaces included, so a shadow margin there leaves a neighbour's border alone.
+    /// The picture of an X11 program's drag takes none: it lies under the pointer, over the target.
     pub(crate) fn surface_input(&self, tiled: Edges) -> reprisescene::Input {
         const FAR: i32 = 1 << 20;
+        let kind = (self.x11().filter(|_| self.override_redirect)).and_then(|x| x.window_type());
+        if kind == Some(WmWindowType::Dnd) {
+            return reprisescene::Input::Passthrough;
+        }
         if tiled == Edges::NONE || self.xdg().is_none() {
             return reprisescene::Input::All;
         }
