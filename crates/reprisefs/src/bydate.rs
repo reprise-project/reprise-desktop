@@ -3,14 +3,15 @@
 //! gives ([`stem`]). A date is the camera's own clock, so a folder or name never depends on where
 //! the computer stands.
 //!
-//! A sort and a rename take a photo's raw files and `.xmp` edits along: the files beside it with its
-//! name up to the extension (`a.nef`, `a.xmp` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the
-//! edits of such a raw file (`a.nef.xmp`). Each goes with one photo, of several with its name the one
-//! the camera made ([`rank`]), else the first of the list that moves. But edits named after a whole
-//! file of the folder are that file's alone and stay when it stays. While another picture of the name
-//! stays, not picked, the files that nobody picked stay with it, unless the picked one is the
-//! camera's. A raw file is never sorted by itself; one no photo has the name of leads its edits in a
-//! rename.
+//! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`) and the short film of a Live
+//! Photo along: the files beside it with its name up to the extension (`a.nef`, `a.xmp`, `a.mov` for
+//! `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of such a raw file (`a.nef.xmp`). Each
+//! goes with one photo, of several with its name the one the camera made ([`rank`]), else the first
+//! of the list that moves. But edits named after a whole file of the folder are that file's alone and
+//! stay when it stays, and a film that is not known to run at most [`LIVE_MOST`] seconds is one of
+//! its own. While another picture of the name stays, not picked, the files that nobody picked stay
+//! with it, unless the picked one is the camera's. A raw file is never sorted by itself; one no photo
+//! has the name of leads its files in a rename.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -68,6 +69,8 @@ pub(crate) enum Part {
     Photo,
     /// A raw file or edits, which a photo of its name takes along.
     Along,
+    /// A film, which a photo of its name takes along, but which may be one of its own.
+    Film,
 }
 
 /// The name a file of a photo shares with the rest of them, `a` for `a.jpg`, `a.nef` and
@@ -79,6 +82,9 @@ pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
     let whole = Path::new(own);
     if is_edits(path) && (is_raw(whole) || has_ext(whole, &PICTURE)) {
         return Some((&own[..stem(whole)?], Part::Along));
+    }
+    if is_film(path) {
+        return Some((own, Part::Film));
     }
     match goes_along(path) {
         true => Some((own, Part::Along)),
@@ -109,17 +115,41 @@ fn is_export(photo: &Path) -> bool {
 }
 
 fn is_edits(name: &Path) -> bool {
-    has_ext(name, &["xmp"])
+    has_ext(name, &["xmp", "aae"])
 }
 
-/// Whether a photo takes a file of this name along when it belongs to one.
+/// The most seconds the film of a Live Photo runs.
+const LIVE_MOST: u64 = 10;
+
+/// Whether a film that says it runs `seconds` ([`crate::film::Film::seconds`]) can be a Live Photo's.
+/// One that does not say is a longer one written in parts.
+pub fn is_live(seconds: Option<u64>) -> bool {
+    seconds.is_some_and(|s| (1..=LIVE_MOST).contains(&s))
+}
+
+fn is_film(name: &Path) -> bool {
+    has_ext(name, &["mov", "mp4"])
+}
+
+/// The files of `beside` that would be a Live Photo's film by their names, for [`Beside::live`]
+/// when their length says so ([`is_live`]).
+pub fn films<'a>(pictures: &[PathBuf], beside: &'a Beside) -> Vec<&'a OsStr> {
+    let named: HashSet<&OsStr> = pictures.iter().filter_map(|p| p.file_stem()).collect();
+    (beside.files.iter().map(OsString::as_os_str))
+        .filter(|f| is_film(Path::new(f)) && !beside.links.contains(*f))
+        .filter(|f| (Path::new(f).file_stem()).is_some_and(|s| named.contains(s)))
+        .collect()
+}
+
+/// Whether a photo takes a file of this name along when it belongs to one, whatever is in it.
 fn goes_along(name: &Path) -> bool {
     is_raw(name) || is_edits(name)
 }
 
-/// Whether `name` is a raw file's or edits', which can belong to a photo beside it.
+/// Whether `name` is a raw file's, edits' or a film's, which can belong to a photo beside it.
 pub fn may_belong(name: &str) -> bool {
-    goes_along(Path::new(name))
+    let name = Path::new(name);
+    goes_along(name) || is_film(name)
 }
 
 /// What else the photos' folder holds.
@@ -129,6 +159,8 @@ pub struct Beside {
     pub files: Vec<OsString>,
     /// Those of `files` that are links or no plain files, which go along with no photo.
     pub links: HashSet<OsString>,
+    /// Those of `files` that are the film of a Live Photo ([`films`]).
+    pub live: HashSet<OsString>,
     /// Those of `files` that a sort of some picked photos leaves out.
     pub unpicked: HashSet<OsString>,
     /// Those of [`folder_names`] that something other than a folder has.
@@ -138,7 +170,7 @@ pub struct Beside {
 impl Beside {
     /// Whether `name` is a file a photo takes along when it belongs to one.
     fn goes_along(&self, name: &OsStr) -> bool {
-        goes_along(Path::new(name)) && !self.links.contains(name)
+        (goes_along(Path::new(name)) || self.live.contains(name)) && !self.links.contains(name)
     }
 }
 
@@ -439,13 +471,13 @@ mod tests {
         let by_year = plan(&photos, By::Year, false, &beside);
         assert_eq!(moved(&by_year), [("/p/a.jpg", "2024", None)]);
         assert_eq!(by_year.blocked, [("2023".to_string(), 1)].into());
-        assert_eq!(by_year.companions, 3, "a's two .xmp and its .mov");
+        assert_eq!(by_year.companions, 3, "a's two .xmp and its .mov, left");
         let by_month = plan(&photos, By::Month, false, &beside);
         assert_eq!((by_month.moves.len(), by_month.companions), (2, 4));
     }
 
     #[test]
-    fn a_photos_raw_files_and_edits_go_along_after_it_and_no_other_kind_does() {
+    fn a_photos_raw_files_edits_and_film_go_along_after_it_and_no_other_kind_does() {
         let photos = [
             photo("/p/a.NEF", at(2020, 1)),
             photo("/p/a.jpg", at(2024, 7)),
@@ -459,7 +491,9 @@ mod tests {
                 "a.XMP",
                 "a.jpg.xmp",
                 "a.NEF.xmp",
-                "a.mov",
+                "a.AAE",
+                "a.MOV",
+                "a.mp4",
                 "a.txt",
                 "a.dng",
                 "ab.xmp",
@@ -472,6 +506,7 @@ mod tests {
             .map(OsString::from)
             .into(),
             links: [OsString::from("a.dng")].into(),
+            live: [OsString::from("a.MOV")].into(),
             ..Beside::default()
         };
         let sorted = plan(&photos, By::Year, true, &beside);
@@ -480,6 +515,8 @@ mod tests {
             moved(&sorted),
             [
                 ("/p/a.jpg", "2024", None),
+                ("/p/a.AAE", "2024", with),
+                ("/p/a.MOV", "2024", with),
                 ("/p/a.NEF", "2024", with),
                 ("/p/a.NEF.xmp", "2024", Some("/p/a.NEF")),
                 ("/p/a.XMP", "2024", with),
@@ -487,11 +524,28 @@ mod tests {
             ]
         );
         assert_eq!(sorted.folders, [("2024".to_string(), 1)].into());
-        assert_eq!((sorted.along, sorted.companions), (4, 3), "a link stays");
+        assert_eq!(
+            (sorted.along, sorted.companions),
+            (6, 3),
+            "a link and a long film stay"
+        );
         assert_eq!(sorted.undated, 2, "b.jpg and the raw file without a photo");
         let left = plan(&photos, By::Year, false, &beside);
         assert_eq!(moved(&left), [("/p/a.jpg", "2024", None)]);
-        assert_eq!((left.along, left.companions, left.undated), (0, 7, 2));
+        assert_eq!((left.along, left.companions, left.undated), (0, 9, 2));
+    }
+
+    #[test]
+    fn only_a_film_with_a_pictures_name_may_be_a_live_photos() {
+        let beside = Beside {
+            files: ["a.heic", "a.mov", "a.xmp", "b.mp4", "c.mov", "c.heic"]
+                .map(OsString::from)
+                .into(),
+            links: [OsString::from("c.mov")].into(),
+            ..Beside::default()
+        };
+        let pictures = ["/p/a.heic", "/p/c.heic"].map(PathBuf::from);
+        assert_eq!(films(&pictures, &beside), ["a.mov"]);
     }
 
     #[test]
@@ -534,6 +588,12 @@ mod tests {
     }
 
     #[test]
+    fn only_a_film_that_says_it_is_short_is_a_live_photos() {
+        let live = [None, Some(0), Some(1), Some(10), Some(11)].map(is_live);
+        assert_eq!(live, [false, false, true, true, false]);
+    }
+
+    #[test]
     fn a_picked_picture_leaves_the_files_it_shares_with_one_that_is_not_picked() {
         let files = ["a.jpg", "a.nef", "a.nef.xmp", "a.tif", "a.tif.xmp", "a.xmp"];
         let sorted = |unpicked: &[&str]| {
@@ -570,6 +630,7 @@ mod tests {
             let names = |of: &[&str]| of.iter().map(OsString::from).collect::<Vec<_>>();
             let beside = Beside {
                 files: names(files),
+                live: [OsString::from("a.mov")].into(),
                 unpicked: names(unpicked).into_iter().collect(),
                 ..Beside::default()
             };
@@ -580,22 +641,22 @@ mod tests {
             let names = moves.map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned());
             names.collect::<Vec<_>>()
         };
-        let heic = ["a.heic", "a.png", "a.xmp"];
-        let rest = ["a.png", "a.xmp"];
+        let heic = ["a.aae", "a.heic", "a.mov", "a.png"];
+        let rest = ["a.aae", "a.mov", "a.png"];
         assert_eq!(
             sorted(&heic, &["a.heic"], &rest),
-            ["a.heic", "a.xmp"],
+            ["a.heic", "a.aae", "a.mov"],
             "the export stays"
         );
         assert_eq!(
-            sorted(&heic, &["a.png"], &["a.heic", "a.xmp"]),
+            sorted(&heic, &["a.png"], &["a.aae", "a.heic", "a.mov"]),
             ["a.png"],
             "the photo stays with its files"
         );
         for export in ["a.avif", "a.gif", "a.jpg", "a.webp"] {
             assert_eq!(
-                sorted(&["a.xmp", export, "a.heic"], &[export, "a.heic"], &[]),
-                [export, "a.heic", "a.xmp"]
+                sorted(&["a.aae", export, "a.heic"], &[export, "a.heic"], &[]),
+                [export, "a.heic", "a.aae"]
             );
         }
         assert_eq!(

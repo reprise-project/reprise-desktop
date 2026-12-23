@@ -689,6 +689,39 @@ pub struct Taken {
     pub second: i32,
 }
 
+impl Taken {
+    /// None for a date or time that no calendar or clock shows.
+    pub fn real([year, month, day]: [i32; 3], [hour, minute, second]: [i32; 3]) -> Option<Taken> {
+        let days = match month {
+            2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        let real = (1..=9999).contains(&year)
+            && (1..=12).contains(&month)
+            && (1..=days).contains(&day)
+            && (0..24).contains(&hour)
+            && (0..60).contains(&minute)
+            && (0..=60).contains(&second);
+        real.then_some(Taken {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+        })
+    }
+
+    /// The time `secs` since the epoch in the computer's time zone; None for one before 1970.
+    pub fn local(secs: i64) -> Option<Taken> {
+        let tm = (secs >= 0).then(|| crate::locale::localtime(secs))?;
+        let date = [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday];
+        Taken::real(date, [tm.tm_hour, tm.tm_min, tm.tm_sec])
+    }
+}
+
 /// When Exif `tiff` says its picture was taken (DateTimeOriginal). None for a date that is
 /// missing, blank or no calendar date.
 pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
@@ -703,27 +736,7 @@ pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
             .collect::<Option<_>>()?;
         n.try_into().ok()
     };
-    let ([year, month, day], [hour, minute, second]) = (three(date)?, three(time)?);
-    let days = match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    let real = (1..=9999).contains(&year)
-        && (1..=12).contains(&month)
-        && (1..=days).contains(&day)
-        && (0..24).contains(&hour)
-        && (0..60).contains(&minute)
-        && (0..=60).contains(&second);
-    real.then_some(Taken {
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-    })
+    Taken::real(three(date)?, three(time)?)
 }
 
 /// [`exif_taken_at`] as a local time, in seconds since the epoch.

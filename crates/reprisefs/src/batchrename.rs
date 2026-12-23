@@ -151,11 +151,40 @@ fn photo_of(
 #[derive(Default)]
 struct Shared<'a>(HashMap<(Option<&'a Path>, String), Owners>);
 
-/// The files of one name: the names they had before, and those the ones that go along with a photo
-/// had. None once there were two.
+/// The names the files of one name had before.
+#[derive(Default)]
 struct Owners {
-    all: Option<String>,
-    along: Option<Option<String>>,
+    photos: From,
+    along: From,
+    films: From,
+}
+
+/// The one name some files had, or that they had several.
+#[derive(Default, PartialEq, Eq)]
+enum From {
+    #[default]
+    None,
+    One(String),
+    Several,
+}
+
+impl From {
+    fn add(&mut self, name: &str) {
+        *self = match self {
+            From::None => From::One(name.to_owned()),
+            From::One(had) if had == name => return,
+            _ => From::Several,
+        };
+    }
+
+    /// Whether one of them had another name than `name`.
+    fn other(&self, name: &str) -> bool {
+        match self {
+            From::None => false,
+            From::One(had) => had != name,
+            From::Several => true,
+        }
+    }
 }
 
 impl<'a> Shared<'a> {
@@ -165,19 +194,13 @@ impl<'a> Shared<'a> {
             return;
         };
         let from = bydate::part(old).map_or(old, |(n, _)| n).to_lowercase();
-        let one = |had: &mut Option<String>| {
-            if had.as_ref().is_some_and(|h| *h != from) {
-                *had = None;
-            }
+        let owners = self.0.entry((folder, name.to_lowercase())).or_default();
+        let had = match part {
+            Part::Photo => &mut owners.photos,
+            Part::Along => &mut owners.along,
+            Part::Film => &mut owners.films,
         };
-        let owners = (self.0.entry((folder, name.to_lowercase()))).or_insert_with(|| Owners {
-            all: Some(from.clone()),
-            along: None,
-        });
-        one(&mut owners.all);
-        if part == Part::Along {
-            one(owners.along.get_or_insert_with(|| Some(from.clone())));
-        }
+        had.add(&from);
     }
 
     /// Whether `old` as `new` would mix files of two photos.
@@ -189,10 +212,12 @@ impl<'a> Shared<'a> {
             return false;
         };
         let from = bydate::part(old).map_or(old, |(n, _)| n).to_lowercase();
-        let other = |had: &Option<String>| had.as_ref() != Some(&from);
+        let (photos, along) = (owners.photos.other(&from), owners.along.other(&from));
+        let films = owners.films.other(&from);
         match part {
-            Part::Along => other(&owners.all),
-            Part::Photo => owners.along.as_ref().is_some_and(other),
+            Part::Photo => along || films,
+            Part::Along => photos || along || films,
+            Part::Film => photos || along,
         }
     }
 }
@@ -628,13 +653,19 @@ mod tests {
     }
 
     fn folder(pictures: &[&str], files: &[&str]) -> Folder {
+        let at = |n: &&str| Path::new("/p").join(n);
+        let pictures: Vec<PathBuf> = pictures.iter().map(at).collect();
+        let mut beside = Beside {
+            files: files.iter().map(|n| n.into()).collect(),
+            ..Beside::default()
+        };
+        beside.live = (bydate::films(&pictures, &beside).into_iter())
+            .map(Into::into)
+            .collect();
         Folder {
             dir: "/p".into(),
-            pictures: pictures.iter().map(|n| Path::new("/p").join(n)).collect(),
-            beside: Beside {
-                files: files.iter().map(|n| n.into()).collect(),
-                ..Beside::default()
-            },
+            pictures,
+            beside,
         }
     }
 
@@ -679,6 +710,7 @@ mod tests {
             "a.nef.xmp",
             "a.txt",
             "b.jpg",
+            "b.mov",
             "c.nef",
             "c.xmp",
         ];
@@ -689,6 +721,7 @@ mod tests {
         };
         let want = [
             ("b.jpg", "P (1).jpg"),
+            ("b.mov", "P (1).mov"),
             ("a.jpg", "P (2).jpg"),
             ("a.jpg.xmp", "P (2).jpg.xmp"),
             ("a.nef", "P (2).nef"),
@@ -705,7 +738,7 @@ mod tests {
 
     #[test]
     fn a_picked_picture_leaves_the_files_of_one_of_its_name_that_is_not_picked() {
-        let files = ["a.jpg", "a.nef", "a.tif", "a.tif.xmp", "a.xmp"];
+        let files = ["a.jpg", "a.mov", "a.nef", "a.tif", "a.tif.xmp", "a.xmp"];
         let rows = |picked: &[&str]| {
             let opts = |_: &[(PathBuf, bool)]| number("P", true);
             let pictures = ["a.jpg", "a.nef", "a.tif"];
@@ -716,9 +749,9 @@ mod tests {
         let with_raw = rows(&["a.tif", "a.nef"]);
         let olds: Vec<_> = with_raw.iter().map(|r| r.0.as_str()).collect();
         assert_eq!(olds, ["a.tif", "a.nef", "a.tif.xmp"]);
-        assert_eq!(rows(&["a.tif", "a.jpg"]).len(), 5, "none stays behind");
+        assert_eq!(rows(&["a.tif", "a.jpg"]).len(), 6, "none stays behind");
         let olds = |picked| rows(&[picked]).into_iter().map(|r| r.0);
-        let of_the_photo = ["a.jpg", "a.nef", "a.xmp"];
+        let of_the_photo = ["a.jpg", "a.mov", "a.nef", "a.xmp"];
         assert!(
             olds("a.nef").eq(of_the_photo),
             "a raw file brings its photo"
@@ -727,13 +760,13 @@ mod tests {
 
     #[test]
     fn a_camera_photo_has_its_files_and_an_export_of_it_none() {
-        let files = ["a.heic", "a.png", "a.xmp", "b.nef", "b.png", "b.xmp"];
+        let files = ["a.aae", "a.heic", "a.png", "b.nef", "b.png", "b.xmp"];
         let pictures = ["a.heic", "a.png", "b.nef", "b.png"];
         let rows = |picked: &[&str]| {
             let opts = |_: &[(PathBuf, bool)]| number("P", true);
             renamed(picked, &pictures, &files, opts, |_| false)
         };
-        let photo = [("a.heic", "P (1).heic"), ("a.xmp", "P (1).xmp")];
+        let photo = [("a.heic", "P (1).heic"), ("a.aae", "P (1).aae")];
         assert_eq!(pairs(&rows(&["a.heic"])), photo);
         assert_eq!(pairs(&rows(&["a.png"])), [("a.png", "P (1).png")]);
         let both = rows(&["a.png", "a.heic"]);
@@ -742,7 +775,7 @@ mod tests {
             [
                 ("a.png", "P (1).png"),
                 ("a.heic", "P (2).heic"),
-                ("a.xmp", "P (2).xmp"),
+                ("a.aae", "P (2).aae"),
             ]
         );
         let raw = [("b.nef", "P (1).nef"), ("b.xmp", "P (1).xmp")];
@@ -803,13 +836,21 @@ mod tests {
 
     #[test]
     fn a_photo_never_takes_a_name_other_photos_files_have() {
-        let files = ["a.jpg", "a.nef", "b.jpg", "x.png", "y.nef", "z.jpg.xmp"];
+        let files = [
+            "a.jpg",
+            "a.nef",
+            "b.jpg",
+            "v.mov",
+            "x.png",
+            "y.nef",
+            "z.jpg.xmp",
+        ];
         let pictures = ["a.jpg", "a.nef", "b.jpg", "x.png", "y.nef"];
         let to = |with: &'static str| {
             let opts = move |_: &[(PathBuf, bool)]| replace("b", with, false, true);
             renamed(&["b.jpg"], &pictures, &files, opts, |_| false)[0].2
         };
-        for with in ["y", "Y", "z", "a "] {
+        for with in ["v", "y", "Y", "z", "a "] {
             let want = (with != "a ").then_some(Problem::OtherPhoto);
             assert_eq!(to(with), want, "{with}");
         }
@@ -817,6 +858,9 @@ mod tests {
         let opts = |_: &[(PathBuf, bool)]| replace("a", "x", false, true);
         let rows = renamed(&["a.jpg"], &pictures, &files, opts, |_| false);
         assert_eq!(rows[1].2, Some(Problem::OtherPhoto), "x.nef beside x.png");
+        let opts = |_: &[(PathBuf, bool)]| replace("w", "v", false, true);
+        let rows = renamed(&["w.mp4"], &[], &["v.mov", "w.mp4"], opts, |_| false);
+        assert_eq!(rows[0].2, None, "two films of their own may share a name");
     }
 
     #[test]

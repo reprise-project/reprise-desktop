@@ -12,6 +12,7 @@ use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
 use reprisefs::batchrename::Folder;
 use reprisefs::bydate::{self, Beside, By, Move, Photo};
+use reprisefs::film;
 use reprisefs::jobs::{PutItem, With};
 use reprisefs::ops::DropOp;
 use reprisefs::replace::{self, Asker, Clashes, Found};
@@ -19,7 +20,7 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,10 +127,90 @@ pub(crate) fn dates(paths: Vec<PathBuf>, stop: &Arc<AtomicBool>) -> Option<io::R
     })
 }
 
-/// `dirs` with the pictures right in each and what is beside them, each read under a deadline of its
-/// own. None once `stop` is set.
+/// The names the photos of `picked` may have up to the extension: a photo's own, and its raw file's
+/// or edits' without one or two of theirs.
+pub(crate) fn stems<'a>(picked: impl Iterator<Item = &'a Path>) -> HashSet<OsString> {
+    let stem = |p: &'a Path| p.file_stem().map(Path::new);
+    (picked.filter_map(stem))
+        .flat_map(|s| [Some(s), stem(s)])
+        .flatten()
+        .map(|s| s.as_os_str().to_owned())
+        .collect()
+}
+
+/// What a film whose length cannot be read in time is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unread {
+    /// The end of all the reads.
+    Fails,
+    /// A film of its own.
+    Alone,
+}
+
+/// Those of `films` that are a Live Photo's, by the length `read` gives. None once `stop` is set.
+fn live(
+    films: impl Iterator<Item = OsString>,
+    unread: Unread,
+    stop: &AtomicBool,
+    read: impl Fn(&OsStr) -> io::Result<Option<u64>>,
+) -> Option<io::Result<HashSet<OsString>>> {
+    let (mut live, mut failed) = (HashSet::new(), 0);
+    for film in films {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        match read(&film) {
+            Ok(seconds) => {
+                failed = 0;
+                if bydate::is_live(seconds) {
+                    live.insert(film);
+                }
+            }
+            Err(e) if unread == Unread::Fails => return Some(Err(e)),
+            // A drive that is gone holds up no more than two reads.
+            Err(_) if failed > 0 => break,
+            Err(_) => failed += 1,
+        }
+    }
+    Some(Ok(live))
+}
+
+/// [`list`], with the films of Live Photos told from longer ones. Only films with one of the names
+/// `of` are looked at, or all. Each read has a deadline of its own. None once `stop` is set.
+fn listed(
+    dir: &Path,
+    of: Option<&HashSet<OsString>>,
+    unread: Unread,
+    globs: &Arc<MimeDb>,
+    stop: &Arc<AtomicBool>,
+) -> Option<io::Result<(Vec<PathBuf>, Beside)>> {
+    let (at, globs) = (dir.to_path_buf(), globs.clone());
+    let (pictures, mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
+        Ok(listed) => listed,
+        Err(e) => return Some(Err(e)),
+    };
+    let films_of = (bydate::films(&pictures, &beside).into_iter())
+        .filter(|film| {
+            let stem = Path::new(film).file_stem();
+            of.is_none_or(|of| stem.is_some_and(|s| of.contains(s)))
+        })
+        .map(OsStr::to_owned);
+    let length = |film: &OsStr| {
+        let path = dir.join(film);
+        read_in_turn(dir, move || Ok(film::read(&path).and_then(|f| f.seconds)))
+    };
+    beside.live = match live(films_of, unread, stop, length)? {
+        Ok(live) => live,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(Ok((pictures, beside)))
+}
+
+/// `dirs` with the pictures right in each and what is beside them, for a rename of files with the
+/// names `of`. A film that cannot be read stays behind there. None once `stop` is set.
 pub(crate) fn folders(
     dirs: BTreeSet<PathBuf>,
+    of: &HashSet<OsString>,
     globs: &Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<Vec<Folder>>> {
@@ -138,8 +219,7 @@ pub(crate) fn folders(
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        let (at, globs) = (dir.clone(), globs.clone());
-        match read_in_turn(&dir, move || list(&at, &globs)) {
+        match listed(&dir, Some(of), Unread::Alone, globs, stop)? {
             Ok((pictures, beside)) => out.push(Folder {
                 dir,
                 pictures,
@@ -159,8 +239,8 @@ fn read(
     globs: Arc<MimeDb>,
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<Photo>, Beside)>> {
-    let at = dir.to_path_buf();
-    let (pictures, mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
+    let of = (picked.as_ref()).map(|picked| stems(picked.iter().map(PathBuf::as_path)));
+    let (pictures, mut beside) = match listed(dir, of.as_ref(), Unread::Fails, &globs, stop)? {
         Ok(listed) => listed,
         Err(e) => return Some(Err(e)),
     };
@@ -421,6 +501,17 @@ pub(crate) mod tests {
         reprisefs::orient::with_segment(&[0xff, 0xd8, 0xff, 0xda, 0, 2], &seg).unwrap()
     }
 
+    /// A film of no pictures, `seconds` long, taken at `unix`.
+    pub(crate) fn film(unix: i64, seconds: u32) -> Vec<u8> {
+        let boxed = |kind: &[u8], body: &[u8]| {
+            [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat()
+        };
+        let at = ((unix + 2_082_844_800) as u32).to_be_bytes();
+        let numbers = [at, at, 1u32.to_be_bytes(), seconds.to_be_bytes()].concat();
+        let mvhd = boxed(b"mvhd", &[&[0; 4][..], &numbers, &[0; 80]].concat());
+        [boxed(b"ftyp", b"qt  "), boxed(b"moov", &mvhd)].concat()
+    }
+
     /// Two photos of 2024, one of 2023, one without a date, a link to a photo and a text file.
     pub(crate) fn folder(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
         let t = tempfile::tempdir().unwrap();
@@ -538,6 +629,60 @@ pub(crate) mod tests {
         assert_eq!(listed(t.path()), after, "a folder used since stays");
         assert_eq!(listed(&t.path().join("2024-07")), ["kept.txt"]);
         assert!(ex.dialog().is_none(), "and says nothing");
+    }
+
+    #[test]
+    fn a_rename_reads_only_the_films_of_the_picked_and_one_it_cannot_read_stays_behind() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        for n in ["a.jpg", "b.jpg", "c.jpg"] {
+            std::fs::write(at(n), "").unwrap();
+            std::fs::write(at(n).with_extension("mov"), film(1_600_000_000, 3)).unwrap();
+        }
+        let globs = Arc::new(MimeDb::parse([
+            "50:image/jpeg:*.jpg\n50:video/quicktime:*.mov\n",
+        ]));
+        let picked = [at("a.jpg"), at("b.jpg.xmp")];
+        let of = stems(picked.iter().map(PathBuf::as_path));
+        let stop = Arc::new(AtomicBool::new(false));
+        let read = folders([t.path().to_path_buf()].into(), &of, &globs, &stop);
+        let live = &read.unwrap().unwrap()[0].beside.live;
+        let of_picked = ["a.mov", "b.mov"].map(OsString::from);
+        assert_eq!(*live, of_picked.into());
+
+        let films = || (0..5).map(|n| OsString::from(format!("{n}.mov")));
+        let read = |bad: &'static [&str]| {
+            move |film: &OsStr| match bad.iter().any(|b| film == *b) {
+                true => Err(io::ErrorKind::TimedOut.into()),
+                false => Ok(Some(3)),
+            }
+        };
+        let of = |unread, bad| live_of(films(), unread, &stop, read(bad));
+        let once = &["1.mov", "3.mov"];
+        assert_eq!(of(Unread::Alone, once), Some(3));
+        assert_eq!(of(Unread::Alone, &["1.mov", "2.mov"]), Some(1));
+        assert_eq!(of(Unread::Fails, once), None);
+    }
+
+    fn live_of(
+        films: impl Iterator<Item = OsString>,
+        unread: Unread,
+        stop: &AtomicBool,
+        read: impl Fn(&OsStr) -> io::Result<Option<u64>>,
+    ) -> Option<usize> {
+        let live = super::live(films, unread, stop, read).unwrap();
+        live.ok().map(|l| l.len())
+    }
+
+    #[test]
+    fn a_picked_copy_of_a_photo_leaves_the_raw_file_with_the_photo() {
+        let mut ctx = test_ctx();
+        let files = ["a.jpg", "a.nef", "a.png", "b.nef", "b.png"];
+        let (t, mut ex) = sorted((&files, &[], &["a.png", "b.png"]), &mut ctx);
+        ends(&mut ex, &mut ctx);
+        assert_eq!(listed(t.path()), ["2024", "a.jpg", "a.nef"]);
+        let sorted = ["a.png", "b.nef", "b.png"];
+        assert_eq!(listed(&t.path().join("2024")), sorted);
     }
 
     #[test]
@@ -1006,6 +1151,33 @@ pub(crate) mod tests {
         }
         assert_eq!(held(t.path()), after);
         undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
+    }
+
+    #[test]
+    fn a_live_photos_film_goes_along_and_a_longer_one_stays() {
+        let mut ctx = test_ctx();
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        for n in ["a.jpg", "b.jpg"] {
+            std::fs::write(at(n), photo("2024:07:15 20:05:00")).unwrap();
+        }
+        std::fs::write(at("a.AAE"), "edits").unwrap();
+        std::fs::write(at("a.MOV"), film(1_600_000_000, 3)).unwrap();
+        std::fs::write(at("b.MOV"), film(1_600_000_000, 300)).unwrap();
+        let before = listed(t.path());
+        let mut ex = opened(t.path(), &mut ctx);
+        ex.run(Command::SortPhotosHere, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            shown(ex).is_some_and(|r| !r.is_empty())
+        });
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some() && !ex.busy());
+        assert_eq!(listed(t.path()), ["2024", "b.MOV"]);
+        let went = ["a.AAE", "a.MOV", "a.jpg", "b.jpg"];
+        assert_eq!(listed(&at("2024")), went);
+        ex.run(Command::Undo, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        assert_eq!(listed(t.path()), before);
     }
 
     #[test]

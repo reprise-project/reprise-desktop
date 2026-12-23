@@ -39,6 +39,7 @@ pub mod exif;
 pub mod extract;
 pub mod filechild;
 pub mod fileclip;
+pub mod film;
 pub mod flatpak;
 mod flock;
 pub mod folders;
