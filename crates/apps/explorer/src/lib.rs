@@ -681,6 +681,9 @@ pub struct Explorer {
     /// When a drop's put started, until it asks nothing more: a box it raises within
     /// [`dialogs::DROP_RAISE`] asks for the keyboard, which the compositor grants a drop target.
     pub(crate) dropped_at: Option<std::time::Instant>,
+    /// What the last drag took from the list, until a key or a press on the window: once it is
+    /// gone nothing takes its selection ([`Explorer::fill_gap`]).
+    pub(crate) dragged: Vec<PathBuf>,
     /// What the drag's files are to each folder it rested on ([`drag::Facts`]).
     pub(crate) drop_facts: Vec<drag::FactsRead>,
     /// The status bar's text for a selected shortcut, read late or still being read.
@@ -1642,6 +1645,7 @@ impl Explorer {
             landed: HashMap::new(),
             pending_drop: None,
             dropped_at: None,
+            dragged: Vec::new(),
             drop_facts: Vec::new(),
             link_status: None,
             put: None,
@@ -2587,12 +2591,15 @@ impl Explorer {
     /// After a re-listing that dropped every selected entry, selects and shows the entry that took
     /// the first one's place. `listed` is the listing before and `first` that entry's index in it:
     /// the next entry still listed takes it, else the last one before. An entry the Search field
-    /// only narrows out of view leaves the selection empty.
+    /// only narrows out of view leaves the selection empty, as does one a drag took away.
     fn fill_gap(&mut self, first: usize, listed: &[PathBuf], ctx: &Ctx) {
         let Some(lost) = listed.get(first) else {
             return;
         };
-        if !self.sv.selection.set.is_empty() || self.all_items().iter().any(|it| it.path == *lost) {
+        if !self.sv.selection.set.is_empty()
+            || self.dragged.contains(lost)
+            || self.all_items().iter().any(|it| it.path == *lost)
+        {
             return;
         }
         let (before, after) = listed.split_at(first);
@@ -4596,6 +4603,14 @@ impl Explorer {
     /// paste whose turn came asks its clash, and a progress window held still on a box takes a
     /// tick once its job moved.
     pub(crate) fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        if win == MAIN
+            && matches!(
+                ev,
+                Event::Key(_) | Event::Pointer(PointerInput::Press { .. })
+            )
+        {
+            self.dragged.clear();
+        }
         let mut reply = route(self, win, ev, ctx);
         reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);

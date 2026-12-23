@@ -418,6 +418,7 @@ impl Explorer {
         let d = self.drag.as_mut().expect("still armed");
         d.started = true;
         d.paths = paths.clone();
+        self.dragged = paths.clone();
         Reply::start_drag(DragOut {
             paths,
             image,
@@ -1208,6 +1209,10 @@ impl Explorer {
             return reply;
         }
         self.dropped_at = Some(std::time::Instant::now());
+        // The drop menu's pick was a press, which ends the drag's hold on the selection.
+        if op == DropOp::Move {
+            self.dragged = paths.clone();
+        }
         let put = self.drop_into(&paths, dir, op, ctx);
         Reply {
             redraw: reply.redraw || put.redraw,
