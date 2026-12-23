@@ -1,12 +1,18 @@
 //! A drag over a program's form ([`crate::Extended::drop_form`]): its single-line edit fields take
 //! text, and files as their paths on one line. The host shows the drop caret, scrolls a field
 //! while the drag rests at its edge, puts a drop in at the drop caret, and tells the program
-//! with `Event::FieldDropped`. A file dialog's File name field ([`crate::Extended::drop_file_dialog`])
-//! takes text the same way, and files as their names. The field and its caret are picked where the
-//! drop lands and kept until the data arrives, which a second drag can come before.
+//! with `Event::FieldDropped`. A field that names one file takes the first file dropped in place of
+//! its text. A file dialog's File name field ([`crate::Extended::drop_file_dialog`])
+//! takes text the same way, and files as their names; its file list goes to a dropped folder or
+//! file, whose name it fills in. Neither the dialog nor a field that names one file takes a file out
+//! of a compressed folder: its path is a scratch copy's, which is deleted later and must not run.
+//! The field and its caret are picked where the drop lands and kept until the data arrives, which a
+//! second drag can come before.
 
 use std::collections::HashMap;
 use std::path::Path;
+
+use reprisefs::archive::is_copy;
 
 use crate::{Accept, Actions, DragAction, DropId, DropKind, Dropped, Event, Reply};
 use reprisekit::controls::filedlg::{FileDlg, NameLanding};
@@ -29,10 +35,19 @@ pub struct FileDrop<'a> {
     pub host: &'a mut crate::filedlg::Host,
 }
 
+/// What a drag over a [`Target`] holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    Text,
+    Files,
+    /// Files out of a compressed folder ([`is_copy`]).
+    Copies,
+}
+
 /// What takes a drag: a form's fields or a file dialog's File name.
 pub(crate) trait Target {
-    /// Shows the drop caret at (`x`, `y`) when a field there takes the drag.
-    fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool;
+    /// Shows the drop caret at (`x`, `y`) when a field there takes the drag of `held`.
+    fn drag_over(&mut self, held: Held, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool;
     fn drag_leave(&mut self) -> bool;
     /// The drag rests in a field's edge band with text hidden past it.
     fn scrolls(&self, text: &TextRenderer, px: u32) -> bool;
@@ -51,8 +66,13 @@ pub(crate) enum Landing {
 }
 
 impl Target for Form {
-    fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
-        Form::drag_over(self, x, y, text, px)
+    fn drag_over(&mut self, held: Held, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+        let takes = Form::drag_over(self, x, y, text, px);
+        if takes && held == Held::Copies && self.drag_names_a_file() {
+            Form::drag_leave(self);
+            return false;
+        }
+        takes
     }
     fn drag_leave(&mut self) -> bool {
         Form::drag_leave(self)
@@ -68,7 +88,17 @@ impl Target for Form {
     }
     fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event {
         match at {
-            Landing::Field(at) => self.drop_landed(at, &line(data)),
+            Landing::Field(at) => {
+                let file = match data {
+                    Dropped::Files(paths) => paths.first(),
+                    _ => None,
+                };
+                if file.is_some_and(|p| is_copy(p)) && self.lands_on_file_field(at) {
+                    return form::Event::None;
+                }
+                file.and_then(|p| self.drop_file(at, p))
+                    .unwrap_or_else(|| self.drop_landed(at, &line(data)))
+            }
             Landing::Name(_) => form::Event::None,
         }
     }
@@ -85,9 +115,16 @@ impl FileDrop<'_> {
 }
 
 impl Target for FileDrop<'_> {
-    fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
+    fn drag_over(&mut self, held: Held, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
         let r = self.client();
-        self.dlg.drag_over(text, px, r, x, y)
+        match held {
+            Held::Files => self.dlg.drag_files_over(text, px, r, x, y),
+            Held::Text => self.dlg.drag_over(text, px, r, x, y),
+            Held::Copies => {
+                self.dlg.drag_leave();
+                false
+            }
+        }
     }
     fn drag_leave(&mut self) -> bool {
         self.dlg.drag_leave()
@@ -105,8 +142,13 @@ impl Target for FileDrop<'_> {
     }
     fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event {
         let took = match (at, data) {
+            (_, Dropped::Files(paths)) if paths.iter().any(|p| is_copy(p)) => false,
             (Landing::Name(NameLanding::Pane), Dropped::Files(paths)) => {
                 self.host.pin_dropped(paths);
+                false
+            }
+            (Landing::Name(NameLanding::List), Dropped::Files(paths)) => {
+                self.host.go_to_dropped(paths);
                 false
             }
             (Landing::Name(NameLanding::Name(at)), Dropped::Text(t)) => {
@@ -141,6 +183,8 @@ pub fn file_names(paths: &[std::path::PathBuf], dir: Option<&Path>) -> Vec<Strin
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Hover {
     kind: Option<DropKind>,
+    /// Its files come out of a compressed folder, known once [`Event::DragFiles`] names them.
+    copies: bool,
     /// It also offers text, read when its URI list names no files.
     text: bool,
     source: Actions,
@@ -191,7 +235,12 @@ pub fn line(data: &Dropped) -> DropLine {
 /// The answer to a drag at `h.at`: taken where a field lies under it, a tick asked for while
 /// it rests in a field's edge band.
 fn over(form: &mut dyn Target, h: &Hover, text: &TextRenderer, px: u32) -> Reply {
-    let takes = h.kind.is_some() && form.drag_over(h.at.0, h.at.1, text, px);
+    let held = match h.kind {
+        Some(DropKind::Files) if h.copies => Held::Copies,
+        Some(DropKind::Files) => Held::Files,
+        _ => Held::Text,
+    };
+    let takes = h.kind.is_some() && form.drag_over(held, h.at.0, h.at.1, text, px);
     Reply {
         redraw: true,
         tick: takes && form.scrolls(text, px),
@@ -220,6 +269,7 @@ pub(crate) fn event(
         } => {
             let h = Hover {
                 kind: kind_for(*offered),
+                copies: false,
                 text: offered.text,
                 source: *source,
                 at: (*x, *y),
@@ -237,6 +287,12 @@ pub(crate) fn event(
         Event::DragFiles { paths } if paths.is_empty() => {
             let h = hover.as_mut()?;
             h.kind = h.text.then_some(DropKind::Text);
+            let h = *h;
+            over(form, &h, text, px)
+        }
+        Event::DragFiles { paths } if paths.iter().any(|p| is_copy(p)) => {
+            let h = hover.as_mut()?;
+            h.copies = true;
             let h = *h;
             over(form, &h, text, px)
         }
@@ -653,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_dropped_on_a_file_dialogs_name_field_replaces_it() {
+    fn a_file_dropped_on_a_file_dialogs_name_field_replaces_it_and_its_list_takes_files_alone() {
         use reprisekit::controls::filedlg::{CLIENT, DlgMode, FIELD_X, Fields, Hit};
         let t = tr();
         let px = reprisekit::theme::Theme::default().fonts.size_px;
@@ -671,10 +727,10 @@ mod tests {
             reprisekit::theme::TextUnits::ONE,
         );
         dlg.set_file_name("old.txt");
-        let r = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+        let r_all = Rect::new(0, 0, CLIENT.0, CLIENT.1);
         let x = FIELD_X + 20;
         let y = (0..CLIENT.1)
-            .find(|&y| dlg.hit(&t, px, r, x, y) == Some(Hit::FileName))
+            .find(|&y| dlg.hit(&t, px, r_all, x, y) == Some(Hit::FileName))
             .unwrap();
         let mut file = FileDrop {
             dlg: &mut dlg,
@@ -706,5 +762,173 @@ mod tests {
         .unwrap();
         assert_eq!(changed, form::Event::Changed(FILE_NAME));
         assert_eq!(dlg.file_name(), "new.txt");
+
+        let y = (0..CLIENT.1)
+            .find(|&y| matches!(dlg.hit(&t, px, r_all, x, y), Some(Hit::Shell(_))))
+            .expect("the file list");
+        let mut file = FileDrop {
+            dlg: &mut dlg,
+            host: &mut host,
+        };
+        for (offered, taken) in [(TEXT, None), (FILES, Some(DropKind::Files))] {
+            let enter = Event::DragEnter {
+                x,
+                y,
+                offered,
+                source: Actions::ALL,
+                action: None,
+                own: false,
+            };
+            let (r, _) = event(&mut file, &mut h, &mut l, &enter, &t, px).unwrap();
+            assert_eq!(r.drag_accept.flatten().map(|a| a.kind), taken);
+        }
+        let data = Dropped::Files(vec![tmp.clone()]);
+        let ev = drop(data, DragAction::Copy);
+        let (_, changed) = landed_event(&mut file, &mut h, &mut l, &ev, &t, px).unwrap();
+        assert_eq!(changed, form::Event::None);
+        assert!(host.goes_to_dropped(), "the list goes to the folder");
+    }
+
+    /// A file a compressed folder copies out for a drag.
+    fn zip_copy() -> PathBuf {
+        let cache = reprisexdg::cache_home().expect("a cache folder");
+        cache.join("reprise/archives/copy-x/setup.sh")
+    }
+
+    /// What a drag of `files` at (`x`, `y`) hears once they are named, and once it moves on there.
+    fn named_over(
+        form: &mut dyn Target,
+        (x, y): (i32, i32),
+        files: Vec<PathBuf>,
+        t: &TextRenderer,
+        px: u32,
+    ) -> [Option<DropKind>; 2] {
+        let (mut h, mut l) = (None, HashMap::new());
+        let enter = Event::DragEnter {
+            x,
+            y,
+            offered: FILES,
+            source: Actions::ALL,
+            action: None,
+            own: true,
+        };
+        let taken = |r: Reply| r.drag_accept.map(|a| a.map(|a| a.kind));
+        let (r, _) = event(form, &mut h, &mut l, &enter, t, px).unwrap();
+        let mut last = taken(r).flatten();
+        assert_eq!(last, Some(DropKind::Files), "before its files are named");
+        let over = Event::DragMotion { x, y, action: None };
+        [Event::DragFiles { paths: files }, over].map(|ev| {
+            let (r, _) = event(form, &mut h, &mut l, &ev, t, px).unwrap();
+            last = taken(r).unwrap_or(last);
+            last
+        })
+    }
+
+    #[test]
+    fn a_field_that_names_a_file_takes_none_out_of_a_compressed_folder() {
+        let t = tr();
+        for (names_one, taken) in [(true, None), (false, Some(DropKind::Files))] {
+            let mut f = field_form("old");
+            if names_one {
+                f.names_a_file("cmd");
+            }
+            let at = (90, 15);
+            let copy = vec![zip_copy()];
+            assert_eq!(named_over(&mut f, at, copy.clone(), &t, PX), [taken; 2]);
+            assert_eq!(f.drag_leave(), taken.is_some(), "the drop caret");
+            let other = vec![PathBuf::from("/a/setup.sh")];
+            assert_eq!(
+                named_over(&mut f, at, other, &t, PX),
+                [Some(DropKind::Files); 2]
+            );
+            // Dropped before its files were named.
+            let (mut h, mut l) = (None, HashMap::new());
+            event(&mut f, &mut h, &mut l, &enter(90, FILES), &t, PX).unwrap();
+            let ev = drop(Dropped::Files(copy), DragAction::Copy);
+            landed_event(&mut f, &mut h, &mut l, &ev, &t, PX).unwrap();
+            assert_eq!(field(&f).text() == "old", names_one);
+        }
+    }
+
+    #[test]
+    fn a_file_dialog_takes_no_file_out_of_a_compressed_folder() {
+        use reprisekit::controls::filedlg::{CLIENT, DlgMode, FIELD_X, Fields, Hit};
+        let t = tr();
+        let px = reprisekit::theme::Theme::default().fonts.size_px;
+        let mut host = crate::filedlg::Host::default();
+        let mut dlg = host.open(
+            &std::env::temp_dir(),
+            Fields {
+                title: "Save As".into(),
+                accept_label: "Save".into(),
+                filters: vec![],
+                mode: DlgMode::Save,
+                multiple: false,
+            },
+            reprisekit::theme::TextUnits::ONE,
+        );
+        dlg.set_file_name("old.txt");
+        let all = Rect::new(0, 0, CLIENT.0, CLIENT.1);
+        let at = (0..CLIENT.1)
+            .map(|y| (CLIENT.0 / 2, y))
+            .find(|&(x, y)| matches!(dlg.hit(&t, px, all, x, y), Some(Hit::Shell(_))))
+            .expect("the file list");
+        let x = FIELD_X + 20;
+        let y = (0..CLIENT.1)
+            .find(|&y| dlg.hit(&t, px, all, x, y) == Some(Hit::FileName))
+            .expect("File name");
+        let mut file = FileDrop {
+            dlg: &mut dlg,
+            host: &mut host,
+        };
+        let copy = vec![zip_copy()];
+        assert_eq!(named_over(&mut file, at, copy.clone(), &t, px), [None; 2]);
+        file.drop(
+            Landing::Name(NameLanding::List),
+            &Dropped::Files(copy.clone()),
+        );
+        assert_eq!(
+            named_over(&mut file, (x, y), copy.clone(), &t, px),
+            [None; 2]
+        );
+        assert!(!Target::drag_leave(&mut file), "no drop caret is left");
+        let (mut h, mut l) = (None, HashMap::new());
+        let over = Event::DragEnter {
+            x,
+            y,
+            offered: FILES,
+            source: Actions::ALL,
+            action: None,
+            own: true,
+        };
+        event(&mut file, &mut h, &mut l, &over, &t, px).unwrap();
+        let ev = drop(Dropped::Files(copy), DragAction::Copy);
+        let (_, changed) = landed_event(&mut file, &mut h, &mut l, &ev, &t, px).unwrap();
+        assert_eq!(changed, form::Event::None);
+        assert_eq!(dlg.file_name(), "old.txt");
+        assert!(!host.goes_to_dropped(), "dropped before it was named");
+    }
+
+    #[test]
+    fn a_field_that_names_a_file_takes_the_first_file_in_place_of_its_text() {
+        let (t, mut f) = (
+            tr(),
+            Form::new(vec![Item::edit(
+                "path",
+                Rect::new(0, 0, 200, 30),
+                "old text",
+                true,
+            )]),
+        );
+        f.names_a_file("path");
+        let (mut h, mut l) = (None, HashMap::new());
+        event(&mut f, &mut h, &mut l, &enter(20, FILES), &t, PX).unwrap();
+        let files = ["/a/one two.txt", "/a/three.txt"]
+            .map(PathBuf::from)
+            .to_vec();
+        let ev = drop(Dropped::Files(files), DragAction::Copy);
+        let (_, changed) = landed_event(&mut f, &mut h, &mut l, &ev, &t, PX).unwrap();
+        assert_eq!(changed, form::Event::Changed("path"));
+        assert_eq!(f.edit_text("path"), "'/a/one two.txt'");
     }
 }

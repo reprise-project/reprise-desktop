@@ -123,6 +123,8 @@ pub(super) struct Chrome {
     trail: Vec<FolderId>,
     /// A drag rests on the navigation pane.
     pub(super) pane_drop: bool,
+    /// A drag of files rests on the file list.
+    pub(super) list_drop: bool,
 }
 
 /// The address field has no equality: its icon and typed text stand in for it. Hot and pressed
@@ -179,6 +181,7 @@ impl Chrome {
             place_text: String::new(),
             trail: Vec::new(),
             pane_drop: false,
+            list_drop: false,
         }
     }
 }

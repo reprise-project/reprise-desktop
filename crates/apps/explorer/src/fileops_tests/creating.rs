@@ -265,6 +265,58 @@ fn new_shortcut_to_a_command_that_is_not_there_says_so_and_stays_on_its_page() {
 }
 
 #[test]
+fn a_file_dropped_on_new_shortcuts_location_takes_the_place_of_its_text() {
+    use repriseapp::Extended;
+    use reprisekit::controls::newshortcut::{Page, Picked};
+    use reprisekit::controls::{form, wizard};
+    use reprisekit::textedit::paths_line;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let script = dir.path().join("moon lamp.txt");
+    std::fs::write(&script, "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.run(Command::NewShortcut, &mut ctx);
+    let win = ex.dialog_win();
+    let mut app = crate::Lazy {
+        start: crate::parse_args([dir.path().as_os_str().to_os_string()]),
+        inner: Some(ex),
+        units: reprisekit::theme::TextUnits::ONE,
+    };
+    let px = ctx.theme.fonts.size_px;
+    let mut drop = |file: &std::path::Path| {
+        let drops = app.drop_form(win).expect("the wizard takes drops");
+        let at = drops.form.rect("location").expect("the location field");
+        assert!(drops.form.drag_over(at.x + 6, at.y + 6, &ctx.text, px));
+        let landed = drops.form.land_drop(&ctx.text, px).expect("on the field");
+        let out = drops.form.drop_file(landed, file).expect("it names a file");
+        let ex = app.inner.as_mut().expect("the window");
+        ex.new_shortcut_answered(out, &mut ctx);
+        let Some(Dialog::NewShortcut(w)) = ex.dialogs.up() else {
+            panic!("the wizard is up")
+        };
+        let typed = match w.wizard.picked() {
+            Some(Picked::Typed(text)) => text.to_string(),
+            other => panic!("{other:?}"),
+        };
+        ex.new_shortcut_answered(form::Event::Pressed(wizard::NEXT), &mut ctx);
+        let Some(Dialog::NewShortcut(w)) = ex.dialogs.up_mut() else {
+            panic!("the wizard stays up")
+        };
+        let page = w.wizard.page;
+        if page == Page::Name {
+            w.wizard.refuse("", &ex.forms);
+        }
+        (typed, page)
+    };
+    // One word: another program's list can name a path that reads as a command line.
+    let line = std::path::Path::new("/bin/sh -c x");
+    assert_eq!(drop(line), ("'/bin/sh -c x'".to_string(), Page::Target));
+    assert_eq!(drop(&script), (paths_line(&[&script]), Page::Name));
+    let cut = std::path::Path::new("/bin/sh\nx");
+    assert_eq!(drop(cut).0, paths_line(&[&script]), "no part of a path");
+}
+
+#[test]
 fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_body() {
     use reprisekit::controls::wizard;
     let dir = tempfile::tempdir().expect("a temp dir");

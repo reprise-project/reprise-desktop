@@ -335,6 +335,8 @@ pub struct Form {
     pub labels_at_ink: bool,
     /// A drag of text resting on an edit field, from [`Form::drag_over`].
     field_drop: Option<FieldDrop>,
+    /// The field that names one file ([`Form::names_a_file`]).
+    file_field: Option<&'static str>,
     /// Where the form's (0, 0) sits on the surface it is drawn on. The items' rects are laid out
     /// for 100% text from here; this offset does not grow with the text.
     pub origin: (i32, i32),
@@ -685,6 +687,7 @@ impl Form {
             font: DialogFont::Ui,
             labels_at_ink: false,
             field_drop: None,
+            file_field: None,
             origin: (0, 0),
             view: None,
             band: None,

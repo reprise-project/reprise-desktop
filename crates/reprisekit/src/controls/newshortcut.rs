@@ -207,6 +207,7 @@ impl NewShortcut {
             Page::Target => LOCATION,
             Page::Name => NAME,
         };
+        wizard.form.names_a_file(LOCATION);
         wizard.form.focus_id(focus);
         if page == Page::Name {
             wizard.form.select_edit_text(NAME);

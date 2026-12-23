@@ -10,6 +10,8 @@ use crate::text::TextRenderer;
 pub enum NameLanding {
     /// The navigation pane, which pins the folders dropped.
     Pane,
+    /// The file list, which goes to the folder of what is dropped.
+    List,
     /// File name, at this byte of its text.
     Name(usize),
 }
@@ -20,6 +22,7 @@ impl FileDlg {
     /// ([`FileDlg::drops_on_pane`]); anywhere else the drop caret goes.
     pub fn drag_over(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> bool {
         let hit = self.hit(text, px, r, x, y);
+        self.chrome.list_drop = false;
         self.chrome.pane_drop = !self.views_open && matches!(hit, Some(Hit::NavPane(_)));
         if self.chrome.pane_drop {
             self.name_drop = None;
@@ -37,9 +40,26 @@ impl FileDlg {
         true
     }
 
+    /// [`FileDlg::drag_over`] for a drag of files, which the file list takes as well.
+    pub fn drag_files_over(
+        &mut self,
+        text: &TextRenderer,
+        px: u32,
+        r: Rect,
+        x: i32,
+        y: i32,
+    ) -> bool {
+        if self.drag_over(text, px, r, x, y) {
+            return true;
+        }
+        let hit = self.hit(text, px, r, x, y);
+        self.chrome.list_drop = !self.views_open && matches!(hit, Some(Hit::Shell(_)));
+        self.chrome.list_drop
+    }
+
     /// The drag left or ended: `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
-        self.chrome.pane_drop = false;
+        (self.chrome.pane_drop, self.chrome.list_drop) = (false, false);
         self.name_drop.take().is_some()
     }
 
@@ -125,6 +145,8 @@ impl FileDlg {
     pub fn land_drop(&mut self, text: &TextRenderer, px: u32, r: Rect) -> Option<NameLanding> {
         let landed = if self.chrome.pane_drop {
             Some(NameLanding::Pane)
+        } else if self.chrome.list_drop {
+            Some(NameLanding::List)
         } else if let Some((x, first)) = self.name_drop {
             let inner = self.name_inner(text, px, r);
             let first = first.min(self.filename.text().len());

@@ -3373,6 +3373,131 @@ fn folders_dropped_on_the_pane_are_pinned() {
 }
 
 #[test]
+fn a_drop_on_the_list_goes_to_the_folder_or_names_the_file_there() {
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    for dir in ["docs", "other"] {
+        std::fs::create_dir(at(dir)).unwrap();
+    }
+    for file in ["other/one.txt", "other/two.txt", "docs/here.txt"] {
+        std::fs::write(at(file), "mine").unwrap();
+    }
+    for mode in [DlgMode::Save, DlgMode::Open] {
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut h = host_in(&at("docs"));
+        let mut dlg = h.open(
+            &at("docs"),
+            Fields {
+                mode,
+                ..open_fields()
+            },
+            TextUnits::ONE,
+        );
+        let id = h.folder.expect("a folder");
+        h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+        dlg.set_file_name("typed.txt");
+        let mut drop = |h: &mut Host, dlg: &mut FileDlg, paths: &[PathBuf]| {
+            h.go_to_dropped(paths);
+            settle(h, dlg, &mut icons, |h| {
+                h.went.is_none() && h.reading.is_none()
+            });
+            let shown = dlg
+                .folder()
+                .and_then(|id| h.folders.path(id))
+                .expect("a folder");
+            let shown = shown.strip_prefix(t.path()).expect("below").to_path_buf();
+            (shown, dlg.file_name().to_string())
+        };
+        let said = |dir: &str, name: &str| (PathBuf::from(dir), name.to_string());
+        assert_eq!(
+            drop(&mut h, &mut dlg, &[at("docs/here.txt")]),
+            said("docs", "here.txt")
+        );
+        let two = [at("other/one.txt"), at("other/two.txt")];
+        assert_eq!(drop(&mut h, &mut dlg, &two), said("other", "one.txt"));
+        assert_eq!(
+            drop(&mut h, &mut dlg, &[at("docs")]),
+            said("docs", "one.txt")
+        );
+        assert!(h.asking().is_none(), "the drop accepts nothing");
+        assert_eq!(
+            std::fs::read_to_string(at("other/one.txt")).unwrap(),
+            "mine"
+        );
+    }
+}
+
+#[test]
+fn a_drop_on_the_list_that_leads_nowhere_says_so_and_stays() {
+    let t = tempfile::tempdir().unwrap();
+    let dead = t.path().join("dead link.txt");
+    std::os::unix::fs::symlink(t.path().join("gone.txt"), &dead).unwrap();
+    for dropped in [dead, t.path().join("gone/x.txt")] {
+        let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+        let mut h = host_in(t.path());
+        let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+        let id = h.folder.expect("a folder");
+        h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+        dlg.set_file_name("typed.txt");
+        h.go_to_dropped(std::slice::from_ref(&dropped));
+        let said = reprisefs::dialogops::not_found_text(&dropped);
+        assert_eq!(
+            asked(&mut h, &mut dlg, &mut icons),
+            ("Open".to_string(), said)
+        );
+        assert_eq!((dlg.folder(), dlg.file_name()), (Some(id), "typed.txt"));
+    }
+}
+
+#[test]
+fn a_drop_on_the_list_is_forgotten_once_another_folder_or_dialog_opens() {
+    let t = tempfile::tempdir().unwrap();
+    for dir in ["docs", "other"] {
+        std::fs::create_dir(t.path().join(dir)).unwrap();
+    }
+    let file = t.path().join("docs/a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(t.path());
+    let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+    let id = h.folder.expect("a folder");
+    let keep = |_: &Item| true;
+    h.list(&mut dlg, id, &mut icons, &keep);
+    h.go_to_dropped(std::slice::from_ref(&file));
+    h.list(&mut dlg, id, &mut icons, &keep);
+    assert!(h.went.is_some(), "the same folder listed again");
+    let other = h.folders.id(&t.path().join("other"));
+    h.list(&mut dlg, other, &mut icons, &keep);
+    assert!(h.went.is_none(), "the user went elsewhere");
+    h.go_to_dropped(&[file]);
+    h.dropped_names = Some((id, vec!["a.txt".into()]));
+    h.open(t.path(), open_fields(), TextUnits::ONE);
+    assert!(h.went.is_none(), "a new dialog stays where it opened");
+    assert!(h.dropped_names.is_none(), "and names nothing");
+}
+
+#[test]
+fn a_dropped_files_name_is_left_out_when_its_folder_does_not_list_or_another_is_opened() {
+    let t = tempfile::tempdir().unwrap();
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut h = host_in(t.path());
+    let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
+    let id = h.folder.expect("a folder");
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    dlg.set_file_name("typed.txt");
+    let gone = t.path().join("gone");
+    let gone_id = h.folders.id(&gone);
+    h.dropped_names = Some((gone_id, vec!["x.txt".into()]));
+    h.read_instead(gone);
+    settle(&mut h, &mut dlg, &mut icons, |h| h.reading.is_none());
+    assert_eq!((dlg.folder(), dlg.file_name()), (Some(id), "typed.txt"));
+    assert!(h.dropped_names.is_none());
+    h.dropped_names = Some((gone_id, vec!["x.txt".into()]));
+    h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
+    assert!(h.dropped_names.is_none(), "the user went elsewhere");
+}
+
+#[test]
 fn a_first_view_opens_the_dialog_until_a_view_is_kept() {
     let t = tempfile::tempdir().unwrap();
     let mut h = host_of(&t.path().join("filedialog.toml"), "org.example.Faces");

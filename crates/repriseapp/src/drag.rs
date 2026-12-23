@@ -666,6 +666,13 @@ impl DataDeviceHandler for Host {
         if let Some(mime) = peek.filter(|_| !own) {
             self.peek_files(offer.inner().clone(), mime);
         }
+        // The program knows its own drag's files, the field or file dialog under the drag does not.
+        if own
+            && self.field_drag.is_some_and(|(over, _)| over == win)
+            && let Some(paths) = self.drag_out.as_ref().map(|o| o.paths.clone())
+        {
+            self.send(win, Event::DragFiles { paths });
+        }
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
