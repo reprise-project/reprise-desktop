@@ -99,6 +99,9 @@ pub struct Settings {
     /// Sort into Folders by Date Taken makes a folder per month, else per year.
     #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub sort_photos_by_month: bool,
+    /// Sort into Folders by Date Taken leaves the files that belong to a photo where they are.
+    #[serde(deserialize_with = "repriseconf::statefile::or_default")]
+    pub sort_photos_alone: bool,
     /// Which task pane sections the user has collapsed, by title. A
     /// title that is not here is open, so a new section needs no entry.
     pub pane_open: BTreeMap<String, bool>,
@@ -134,6 +137,7 @@ impl Default for Settings {
             plays: None,
             pictures: false,
             sort_photos_by_month: false,
+            sort_photos_alone: false,
             pane_open: BTreeMap::new(),
         }
     }
@@ -871,12 +875,14 @@ mod tests {
     #[test]
     fn a_photo_sort_choice_that_is_no_boolean_drops_only_itself() {
         let read = |v: &str| {
-            let text = format!("sort_photos_by_month = {v}\nwindow = [800, 500]\n");
+            let text = format!(
+                "sort_photos_by_month = {v}\nsort_photos_alone = {v}\nwindow = [800, 500]\n"
+            );
             let s = toml::from_str::<Settings>(&text).unwrap();
-            (s.sort_photos_by_month, s.window)
+            (s.sort_photos_by_month, s.sort_photos_alone, s.window)
         };
-        assert_eq!(read("\"yes\""), (false, (800, 500)));
-        assert_eq!(read("true"), (true, (800, 500)));
+        assert_eq!(read("\"yes\""), (false, false, (800, 500)));
+        assert_eq!(read("true"), (true, true, (800, 500)));
     }
 
     #[test]

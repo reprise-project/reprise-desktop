@@ -584,6 +584,7 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
                 shortcut: Box::new(|_| None),
                 replace: None,
                 sub: None,
+                with: None,
             }],
             folders: vec![true],
             dir: dest,

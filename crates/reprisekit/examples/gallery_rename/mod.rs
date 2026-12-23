@@ -107,10 +107,11 @@ fn forms() -> Vec<form::Form> {
         })
         .collect();
     batchrename::set_preview(&mut long, &rows, false);
-    let mut sort = sortphotos::form(true);
+    let mut sort = sortphotos::form(true, true);
     let plan = sortphotos::Plan {
         folders: vec![("2024-07".into(), 128), ("2024-08".into(), 1)],
         blocked: vec![("2023-12".into(), 2)],
+        along: 5,
         companions: 1,
         undated: 3,
         placed: 0,

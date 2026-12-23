@@ -1,7 +1,7 @@
 //! Sort into Folders by Date Taken: the picked photos, or the photos in a folder, move into a
-//! folder per year or month beside them. A dialog says which folders and how many photos before
-//! anything moves; the move is a paste's ([`Explorer::ask_replace`]), with its progress, replace
-//! questions and one Undo.
+//! folder per year or month beside them, with the files that belong to them ([`bydate`]). A dialog
+//! says which folders and how many photos before anything moves; the move is a paste's
+//! ([`Explorer::ask_replace`]), with its progress, replace questions and one Undo.
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
@@ -10,15 +10,14 @@ use crate::place::Place;
 use repriseapp::thumbs::{WITHIN, budget_full, named_read};
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
-use reprisefs::bydate::{self, Beside, By, Photo};
-use reprisefs::jobs::PutItem;
+use reprisefs::bydate::{self, Beside, By, Move, Photo};
+use reprisefs::jobs::{PutItem, With};
 use reprisefs::ops::DropOp;
 use reprisefs::replace::{self, Asker, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,7 +47,7 @@ impl SortPhotos {
             true => By::Month,
             false => By::Year,
         };
-        bydate::plan(&self.photos, by, &self.beside)
+        bydate::plan(&self.photos, by, sortbox::along(&self.form), &self.beside)
     }
 
     fn replan(&mut self) {
@@ -56,6 +55,7 @@ impl SortPhotos {
         let shown = sortbox::Plan {
             folders: plan.folders.into_iter().collect(),
             blocked: plan.blocked.into_iter().collect(),
+            along: plan.along,
             companions: plan.companions,
             undated: plan.undated,
             placed: plan.placed,
@@ -72,10 +72,10 @@ pub(crate) enum Photos {
     In(PathBuf),
 }
 
-/// The pictures right in `dir`, by name, and the names of all it holds but folders. Links and
-/// hidden files are no pictures.
-fn list(dir: &Path, globs: &MimeDb) -> io::Result<(Vec<PathBuf>, Vec<OsString>)> {
-    let (mut pictures, mut files) = (Vec::new(), Vec::new());
+/// The pictures right in `dir`, by name, and what it holds but folders. Links and hidden files are
+/// no pictures.
+fn list(dir: &Path, globs: &MimeDb) -> io::Result<(Vec<PathBuf>, Beside)> {
+    let (mut pictures, mut beside) = (Vec::new(), Beside::default());
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let kind = e.file_type()?;
@@ -89,10 +89,13 @@ fn list(dir: &Path, globs: &MimeDb) -> io::Result<(Vec<PathBuf>, Vec<OsString>)>
         if picture && kind.is_file() {
             pictures.push(e.path());
         }
-        files.push(name);
+        if !kind.is_file() {
+            beside.links.insert(name.clone());
+        }
+        beside.files.push(name);
     }
     pictures.sort();
-    Ok((pictures, files))
+    Ok((pictures, beside))
 }
 
 /// [`named_read`], waiting up to its deadline for a place while the window's other reads (its
@@ -130,7 +133,7 @@ fn read(
     stop: &Arc<AtomicBool>,
 ) -> Option<io::Result<(Vec<Photo>, Beside)>> {
     let at = dir.to_path_buf();
-    let (pictures, files) = match read_in_turn(dir, move || list(&at, &globs)) {
+    let (pictures, mut beside) = match read_in_turn(dir, move || list(&at, &globs)) {
         Ok(listed) => listed,
         Err(e) => return Some(Err(e)),
     };
@@ -138,31 +141,32 @@ fn read(
         Ok(photos) => photos,
         Err(e) => return Some(Err(e)),
     };
-    let mut in_way = BTreeSet::new();
     for name in bydate::folder_names(&photos) {
         let at = dir.join(&name);
         match read_in_turn(dir, move || Ok(bydate::in_way(&at))) {
-            Ok(true) => in_way.insert(name),
+            Ok(true) => beside.in_way.insert(name),
             Ok(false) => continue,
             Err(e) => return Some(Err(e)),
         };
     }
-    Some(Ok((photos, Beside { files, in_way })))
+    Some(Ok((photos, beside)))
 }
 
 /// What each of `moves` would put over in its folder of `dir`.
-fn clashes(dir: &Path, moves: &[(PathBuf, String)]) -> Vec<Option<Found>> {
+fn clashes(dir: &Path, moves: &[Move]) -> Vec<Option<Found>> {
     let mut out = vec![None; moves.len()];
-    let subs: BTreeSet<&str> = moves.iter().map(|(_, s)| s.as_str()).collect();
+    let subs: BTreeSet<&str> = moves.iter().map(|m| m.folder.as_str()).collect();
     for sub in subs {
         // A folder yet to be made holds nothing to ask about.
         if std::fs::symlink_metadata(dir.join(sub)).is_err() {
             continue;
         }
-        let at: Vec<usize> = (0..moves.len()).filter(|&i| moves[i].1 == sub).collect();
+        let at: Vec<usize> = (0..moves.len())
+            .filter(|&i| moves[i].folder == sub)
+            .collect();
         let items = at
             .iter()
-            .map(|&i| (moves[i].0.as_path(), DropOp::Move, false));
+            .map(|&i| (moves[i].path.as_path(), DropOp::Move, false));
         for (&i, found) in at.iter().zip(replace::clashes(items, &dir.join(sub))) {
             out[i] = found;
         }
@@ -239,7 +243,10 @@ impl Explorer {
             Photos::In(dir) => (dir, None),
         };
         let stop = Arc::new(AtomicBool::new(false));
-        let form = self.built(sortbox::form(self.settings.sort_photos_by_month));
+        let form = self.built(sortbox::form(
+            self.settings.sort_photos_by_month,
+            !self.settings.sort_photos_alone,
+        ));
         let reply = self.raise(Dialog::SortPhotos(Box::new(SortPhotos {
             form,
             dir: dir.clone(),
@@ -290,7 +297,7 @@ impl Explorer {
             return Reply::none();
         };
         match out {
-            form::Event::Changed(sortbox::YEAR | sortbox::MONTH) => {
+            form::Event::Changed(sortbox::YEAR | sortbox::MONTH | sortbox::ALONG) => {
                 if !s.photos.is_empty() {
                     s.replan();
                 }
@@ -302,9 +309,11 @@ impl Explorer {
                 if moves.is_empty() {
                     return Reply::none();
                 }
-                let by_month = sortbox::by_month(&s.form);
-                self.settings_dirty |= self.settings.sort_photos_by_month != by_month;
-                self.settings.sort_photos_by_month = by_month;
+                let choice = (sortbox::by_month(&s.form), !sortbox::along(&s.form));
+                let kept = &mut self.settings;
+                let last = (kept.sort_photos_by_month, kept.sort_photos_alone);
+                self.settings_dirty |= choice != last;
+                (kept.sort_photos_by_month, kept.sort_photos_alone) = choice;
                 self.take_up();
                 let at = dir.clone();
                 let check = move || -> JobDone {
@@ -322,25 +331,28 @@ impl Explorer {
     fn sort_photos(
         &mut self,
         dir: PathBuf,
-        moves: Vec<(PathBuf, String)>,
+        moves: Vec<Move>,
         found: Vec<Option<Found>>,
         ctx: &mut Ctx,
     ) -> Reply {
+        let along = moves.iter().map(|m| m.with.is_some()).collect();
+        let asker = Asker::new(found).together(along);
         let items = moves
             .into_iter()
-            .map(|(src, sub)| PutItem {
-                display_name: crate::fileops::file_label(&src),
-                src,
+            .map(|m| PutItem {
+                display_name: crate::fileops::file_label(&m.path),
+                src: m.path,
                 is_app: false,
                 tell: None,
                 op: DropOp::Move,
                 shortcut: Box::new(|_| None),
                 replace: None,
-                sub: Some(sub),
+                sub: Some(m.folder),
+                with: m.with.map(With::Photo),
             })
             .collect();
         let pending = Pending::Put(PendingPut::sorting(items, dir));
-        self.ask_replace(pending, Asker::new(found), ctx)
+        self.ask_replace(pending, asker, ctx)
     }
 }
 
@@ -354,9 +366,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::tests::{test_ctx, test_explorer, wake_until};
-    use reprisefs::jobs::{PutEvent, PutJob};
+    use reprisefs::jobs::{Apart, PutEvent, PutJob};
     use reprisekit::controls::form::Control;
     use reprisekit::controls::replacebox;
+    use std::collections::BTreeMap;
 
     /// A JPEG of no picture whose Exif says it was taken at `date`.
     fn photo(date: &str) -> Vec<u8> {
@@ -456,7 +469,7 @@ pub(crate) mod tests {
         });
         assert_eq!(shown(&ex).unwrap(), ["2023: 1 photo", "2024: 2 photos"]);
         if let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() {
-            s.form = sortbox::form(true);
+            s.form = sortbox::form(true, true);
         }
         ex.dialog_outcome(form::Event::Changed(sortbox::MONTH), &mut ctx);
         assert_eq!(
@@ -625,21 +638,21 @@ pub(crate) mod tests {
             let Some(Dialog::SortPhotos(s)) = ex.dialogs.up_mut() else {
                 panic!("the dialog is up");
             };
-            let opened = sortbox::by_month(&s.form);
-            s.form = sortbox::form(true);
+            let opened = (sortbox::by_month(&s.form), sortbox::along(&s.form));
+            s.form = sortbox::form(true, false);
             ex.dialog_outcome(out, &mut ctx);
             wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
             (opened, ex.settings_dirty)
         };
-        assert_eq!(by_month_then(form::Event::Cancel), (false, false));
-        assert_eq!(by_month_then(form::Event::Default), (false, true));
+        assert_eq!(by_month_then(form::Event::Cancel), ((false, true), false));
+        assert_eq!(by_month_then(form::Event::Default), ((false, true), true));
         ex.run(Command::Undo, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
         ex.run(Command::SortPhotosHere, &mut ctx);
         let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
             panic!("the dialog is up");
         };
-        assert!(sortbox::by_month(&s.form));
+        assert!(sortbox::by_month(&s.form) && !sortbox::along(&s.form));
     }
 
     #[test]
@@ -647,7 +660,9 @@ pub(crate) mod tests {
         let mut ctx = test_ctx();
         let (t, mut ex) = folder(&mut ctx);
         std::fs::write(t.path().join("2024"), "a file").unwrap();
-        std::fs::write(t.path().join("c.xmp"), "edits").unwrap();
+        for edits in ["a.xmp", "c.xmp"] {
+            std::fs::write(t.path().join(edits), "edits").unwrap();
+        }
         ex.run(Command::SortPhotosHere, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             shown(ex).is_some_and(|r| !r.is_empty())
@@ -656,16 +671,385 @@ pub(crate) mod tests {
             shown(&ex).unwrap(),
             ["2023: 1 photo", "2024: 2 stay, name in use"]
         );
-        let Some(Dialog::SortPhotos(s)) = ex.dialog() else {
-            panic!("the dialog is up");
-        };
-        assert_eq!(s.plan().companions, 1, "c.xmp");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
             ex.undo == Some(reprisefs::undo::Label::Move)
         });
-        assert_eq!(listed(&t.path().join("2023")), ["c.jpg"]);
-        assert!(t.path().join("a.jpg").exists() && t.path().join("c.xmp").exists());
+        assert_eq!(listed(&t.path().join("2023")), ["c.jpg", "c.xmp"]);
+        assert!(t.path().join("a.jpg").exists() && t.path().join("a.xmp").exists());
+    }
+
+    /// Sorts a folder of `files`, photos of 2024 and others holding their own name, into one whose
+    /// `2024` holds `taken`, up to the first question or the end: all of them, or those `picked`.
+    fn sorted(
+        (files, taken, picked): (&[&str], &[&str], &[&str]),
+        ctx: &mut Ctx,
+    ) -> (tempfile::TempDir, Explorer) {
+        let t = tempfile::tempdir().unwrap();
+        for n in files {
+            let photo = photo("2024:07:15 20:05:00");
+            let is_photo = [".jpg", ".JPG", ".png"].iter().any(|e| n.ends_with(e));
+            let held = if is_photo { photo } else { n.as_bytes().into() };
+            std::fs::write(t.path().join(n), held).unwrap();
+        }
+        std::fs::create_dir(t.path().join("2024")).unwrap();
+        for n in taken {
+            std::fs::write(t.path().join("2024").join(n), "other").unwrap();
+        }
+        let mut ex = opened(t.path(), ctx);
+        ex.globs = Arc::new(MimeDb::parse([
+            "50:image/jpeg:*.jpg\n50:image/png:*.png\n50:image/x-nikon-nef:*.nef\n",
+        ]));
+        for it in &mut ex.items {
+            it.mime = Some("image/jpeg".into());
+        }
+        pick(&mut ex, picked);
+        ex.run(Command::SortPhotosHere, ctx);
+        wake_until(&mut ex, ctx, |ex| shown(ex).is_some_and(|r| !r.is_empty()));
+        ex.dialog_outcome(form::Event::Default, ctx);
+        wake_until(&mut ex, ctx, |ex| match ex.dialog() {
+            Some(Dialog::SortPhotos(_)) => false,
+            dialog => dialog.is_some() || !ex.busy(),
+        });
+        (t, ex)
+    }
+
+    /// What each file of `dir` and of its `2024` holds.
+    fn held(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        for (at, prefix) in [(dir.to_path_buf(), ""), (dir.join("2024"), "2024/")] {
+            let names = listed(&at).into_iter().filter(|n| n != "2024");
+            out.extend(names.map(|n| {
+                let bytes = std::fs::read(at.join(&n)).unwrap();
+                (format!("{prefix}{n}"), bytes)
+            }));
+        }
+        out
+    }
+
+    /// The replace question's name, how many other files it is for and how many of those are there.
+    fn question(ex: &Explorer) -> Option<(String, (usize, usize))> {
+        match ex.dialog() {
+            Some(Dialog::Replace(r)) => {
+                let others = &r.fields.others;
+                Some((r.fields.name.clone(), (others.count, others.taken)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The other files the replace question says it would put over different ones.
+    fn differing(ex: &Explorer) -> &[String] {
+        match ex.dialog() {
+            Some(Dialog::Replace(r)) => &r.fields.others.differ,
+            _ => &[],
+        }
+    }
+
+    fn ends(ex: &mut Explorer, ctx: &mut Ctx) {
+        ex.finish_puts(ctx);
+        wake_until(ex, ctx, |ex| !ex.busy());
+    }
+
+    /// Undo and Redo of the sort in `ex`: the first gives `before` back, the second `after`.
+    fn undone_and_redone(
+        ex: &mut Explorer,
+        dir: &Path,
+        [before, after]: [&BTreeMap<String, Vec<u8>>; 2],
+        ctx: &mut Ctx,
+    ) {
+        for (cmd, want) in [
+            (Command::Undo, before),
+            (Command::Redo, after),
+            (Command::Undo, before),
+        ] {
+            ex.run(cmd.clone(), ctx);
+            wake_until(ex, ctx, |ex| !ex.busy());
+            assert!(ex.dialog().is_none(), "{cmd:?}");
+            assert_eq!(&held(dir), want, "{cmd:?}");
+        }
+    }
+
+    #[test]
+    fn keep_both_gives_a_photo_and_its_files_one_number_and_undo_their_own_names() {
+        let raw = ["DSC_1.JPG", "DSC_1.NEF"];
+        let edited = ["a.jpg", "a.jpg.xmp", "a.nef", "a.nef.xmp"];
+        for (files, taken, asks, number, alone) in [
+            // Only the raw file's name is taken: `DSC_1.jpg` is another.
+            (
+                &raw[..],
+                &["DSC_1.jpg", "DSC_1.NEF"][..],
+                ("DSC_1.NEF", (1, 0)),
+                ("DSC_1", 2),
+                None,
+            ),
+            // 2 is free for the photo alone.
+            (
+                &edited,
+                &["a.jpg", "a (2).nef"],
+                ("a.jpg", (3, 0)),
+                ("a", 3),
+                None,
+            ),
+            // Two photos with one raw file: it goes with the first.
+            (
+                &["a.jpg", "a.nef", "a.png"],
+                &["a.jpg", "a.nef"],
+                ("a.jpg", (1, 1)),
+                ("a", 2),
+                Some("a.png"),
+            ),
+        ] {
+            let mut ctx = test_ctx();
+            let (t, mut ex) = sorted((files, taken, &[]), &mut ctx);
+            assert_eq!(question(&ex), Some((asks.0.into(), asks.1)));
+            let before = held(t.path());
+            ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
+            ends(&mut ex, &mut ctx);
+            assert!(ex.dialog().is_none(), "asked once");
+            let mut after = before.clone();
+            for n in files {
+                let bytes = after.remove(*n).unwrap();
+                let end = n.strip_prefix(number.0).unwrap();
+                let name = match Some(*n) == alone {
+                    true => format!("2024/{n}"),
+                    false => format!("2024/{} ({}){end}", number.0, number.1),
+                };
+                after.insert(name, bytes);
+            }
+            assert_eq!(held(t.path()), after);
+            undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
+        }
+    }
+
+    #[test]
+    fn skip_and_yes_are_for_a_photo_and_its_files_alike() {
+        let files = ["DSC_1.JPG", "DSC_1.NEF", "b.jpg", "b.xmp"];
+        for (button, moved) in [
+            (replacebox::NO, &["b.jpg", "b.xmp"][..]),
+            (replacebox::YES, &files),
+        ] {
+            let mut ctx = test_ctx();
+            let (t, mut ex) = sorted((&files, &["DSC_1.jpg", "DSC_1.NEF"], &[]), &mut ctx);
+            assert_eq!(question(&ex), Some(("DSC_1.NEF".into(), (1, 0))));
+            let before = held(t.path());
+            ex.dialog_outcome(form::Event::Pressed(button), &mut ctx);
+            ends(&mut ex, &mut ctx);
+            assert!(ex.dialog().is_none(), "asked once");
+            let mut after = before.clone();
+            for n in moved {
+                let bytes = after.remove(*n).unwrap();
+                after.insert(format!("2024/{n}"), bytes);
+            }
+            assert_eq!(held(t.path()), after);
+            match button {
+                replacebox::NO => undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx),
+                _ => assert_eq!(ex.undo, None, "a file was replaced"),
+            }
+        }
+    }
+
+    /// `2024` holds a file of each name of `b`, and those of `same` with the same contents. Asked
+    /// with and without the check for the same contents, which finds that not all of them are.
+    #[test]
+    fn a_photo_there_already_is_asked_about_by_the_file_that_differs() {
+        let files = ["a.jpg", "b.jpg", "b.nef", "b.xmp"];
+        for (same, name, differ) in [
+            (&["b.jpg", "b.xmp"][..], "b.nef", &[][..]),
+            (&["b.jpg"], "b.nef", &["b.xmp"]),
+            (&["b.nef"], "b.jpg", &["b.xmp"]),
+            (&[], "b.jpg", &["b.nef", "b.xmp"]),
+        ] {
+            for skips in [false, true] {
+                let mut ctx = test_ctx();
+                let (t, mut ex) = sorted((&files, &files, &[]), &mut ctx);
+                for n in same {
+                    std::fs::copy(t.path().join(n), t.path().join("2024").join(n)).unwrap();
+                }
+                let before = held(t.path());
+                assert_eq!(question(&ex), Some(("a.jpg".into(), (0, 0))));
+                if skips {
+                    ex.dialog_outcome(form::Event::Changed(replacebox::SAME), &mut ctx);
+                }
+                ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
+                let b = Some((name.to_string(), (2, 2)));
+                wake_until(&mut ex, &mut ctx, |ex| question(ex) == b);
+                assert_eq!(differing(&ex), differ);
+                ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
+                ends(&mut ex, &mut ctx);
+                let mut after = before.clone();
+                for n in files {
+                    let bytes = after.remove(n).unwrap();
+                    after.insert(format!("2024/{}", n.replace('.', " (2).")), bytes);
+                }
+                assert_eq!(held(t.path()), after);
+                undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
+            }
+        }
+    }
+
+    /// The box for a photo with files comes up by itself once they are compared, and an Enter typed
+    /// just then cancels; a box that is up at once, or one about a lone file, has its Yes.
+    #[test]
+    fn a_question_about_a_photo_that_took_a_while_has_the_focus_on_cancel() {
+        let files = ["a.jpg", "b.jpg", "b.nef", "c.jpg"];
+        for (late, focus) in [(true, Some(replacebox::CANCEL)), (false, None)] {
+            let mut ctx = test_ctx();
+            let (t, mut ex) = sorted((&files, &files, &[]), &mut ctx);
+            let before = held(t.path());
+            let gate = Arc::new(std::sync::RwLock::new(()));
+            let mut focused = Vec::new();
+            for next in ["b.jpg", "c.jpg"] {
+                let shut = gate.write().unwrap();
+                ex.held = late.then(|| gate.clone());
+                ex.dialog_outcome(form::Event::Pressed(replacebox::YES), &mut ctx);
+                assert_eq!(question(&ex).is_none(), late, "{next}");
+                drop(shut);
+                wake_until(&mut ex, &mut ctx, |ex| {
+                    question(ex).is_some_and(|q| q.0 == next)
+                });
+                focused.push(match ex.dialog() {
+                    Some(Dialog::Replace(r)) => r.focus,
+                    _ => None,
+                });
+            }
+            assert_eq!(focused, [focus, None]);
+            ex.held = None;
+            ex.dialog_outcome(form::Event::Pressed(replacebox::CANCEL), &mut ctx);
+            ends(&mut ex, &mut ctx);
+            assert_eq!(held(t.path()), before);
+        }
+    }
+
+    /// The files of a photo that are not there go beside the same photo, and the box at the end
+    /// names what stays. A photo that is there with each of its files stays without a word.
+    #[test]
+    fn a_photo_skipped_as_the_same_has_its_missing_files_put_beside_the_one_there() {
+        let files = [
+            "a.jpg",
+            "b.jpg",
+            "b.nef",
+            "b.nef.xmp",
+            "c.jpg",
+            "c.nef",
+            "d.jpg",
+            "d.nef",
+            "d.xmp",
+        ];
+        let there = ["b.jpg", "c.jpg", "c.nef", "d.nef"];
+        let mut ctx = test_ctx();
+        let taken = [&["a.jpg"][..], &there].concat();
+        let (t, mut ex) = sorted((&files, &taken, &[]), &mut ctx);
+        for n in there {
+            std::fs::copy(t.path().join(n), t.path().join("2024").join(n)).unwrap();
+        }
+        let before = held(t.path());
+        ex.dialog_outcome(form::Event::Changed(replacebox::SAME), &mut ctx);
+        ex.dialog_outcome(form::Event::Pressed(replacebox::NO), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            matches!(ex.dialog(), Some(Dialog::Message { .. }))
+        });
+        let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+            panic!("a box");
+        };
+        assert_eq!(title, "Some Items Stay Where They Were");
+        let dir = reprisefs::netshare::shown_path(t.path());
+        assert_eq!(
+            text.text,
+            format!(
+                "2 files stay where they were, because the folder held files with the same \
+                 contents when they were compared. Other files of the photos were moved there\n{dir}/b.jpg\n{dir}/d.nef"
+            )
+        );
+        ex.take_up();
+        ends(&mut ex, &mut ctx);
+        assert!(ex.dialog().is_none(), "asked once and told once");
+        let mut after = before.clone();
+        for n in ["b.nef", "b.nef.xmp", "d.jpg", "d.xmp"] {
+            let bytes = after.remove(n).unwrap();
+            after.insert(format!("2024/{n}"), bytes);
+        }
+        assert_eq!(held(t.path()), after);
+        undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
+    }
+
+    #[test]
+    fn a_raw_file_picked_with_its_photo_moves_once() {
+        let mut ctx = test_ctx();
+        let files = ["a.jpg", "a.nef", "a.nef.xmp", "b.jpg"];
+        let (t, mut ex) = sorted((&files, &[], &["a.jpg", "a.nef"]), &mut ctx);
+        ends(&mut ex, &mut ctx);
+        assert!(ex.dialog().is_none());
+        let after = held(t.path());
+        let names: Vec<_> = after.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            ["2024/a.jpg", "2024/a.nef", "2024/a.nef.xmp", "b.jpg"]
+        );
+        let mut before = after.clone();
+        for n in &files[..3] {
+            let bytes = before.remove(&format!("2024/{n}")).unwrap();
+            before.insert(n.to_string(), bytes);
+        }
+        undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
+    }
+
+    /// Files that a job, or a late end of it, left without their photo are named with the reason.
+    #[test]
+    fn the_box_at_the_end_names_the_files_that_are_not_with_their_photo() {
+        let apart = |index, how| PutEvent::Apart { index, how };
+        let full = |i| apart(i, Apart::Stays("The disk is full.".into()));
+        let renamed = |i, n: &str| apart(i, Apart::Renamed(format!("2024/{n}").into()));
+        for (events, says) in [
+            (
+                vec![full(1), full(2), PutEvent::Finished],
+                "2 files could not go with their photos, so they stay where they were: The disk is \
+                 full.\n{dir}/a.nef\n{dir}/a.nef.xmp",
+            ),
+            (
+                vec![PutEvent::Finished, full(1), full(2), full(3)],
+                "3 files could not go with their photos, so they stay where they were: The disk is \
+                 full.\n{dir}/a.nef\n{dir}/a.nef.xmp\n{dir}/a.xmp",
+            ),
+            (
+                vec![renamed(3, "a (2).xmp"), PutEvent::Finished],
+                "{dir}/a.xmp was moved, but its name is now {dir}/2024/a (2).xmp, not that of the \
+                 files it belongs with, because a name was taken in the meantime.",
+            ),
+            (
+                vec![renamed(0, "a (2).jpg"), PutEvent::Finished],
+                "{dir}/a.jpg was moved, but its name is now {dir}/2024/a (2).jpg, not that of the \
+                 files it belongs with, because a name was taken in the meantime.",
+            ),
+            (
+                vec![
+                    renamed(1, "a (2).nef"),
+                    renamed(2, "a (2).nef.xmp"),
+                    PutEvent::Finished,
+                ],
+                "2 files were moved, but their names are no longer those of the files they belong \
+                 with, because names were taken in the meantime\n{dir}/2024/a (2).nef\n{dir}/2024/a (2).nef.xmp",
+            ),
+        ] {
+            let mut ctx = test_ctx();
+            let (t, mut ex) = folder(&mut ctx);
+            let moves = ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"].map(|n| Move {
+                path: t.path().join(n),
+                folder: "2024".into(),
+                with: (n != "a.jpg").then(|| t.path().join("a.jpg")),
+            });
+            ex.sort_photos(t.path().into(), moves.into(), vec![None; 4], &mut ctx);
+            ex.put.as_mut().unwrap().job = PutJob::replaying(4, events);
+            wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+            let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
+                panic!("a box");
+            };
+            assert_eq!(title, "Some Files Are Not With Their Photo");
+            let dir = reprisefs::netshare::shown_path(t.path());
+            assert_eq!(text.text, says.replace("{dir}", &dir));
+            ex.take_up();
+            assert!(ex.dialog().is_none(), "one box for all");
+        }
     }
 
     #[test]
@@ -737,6 +1121,7 @@ pub(crate) mod tests {
             shortcut: Box::new(|_| None),
             replace: None,
             sub: Some("elsewhere".into()),
+            with: None,
         };
         let pending = PendingPut::sorting(vec![item], t.path().into());
         let ops = pending.ops();

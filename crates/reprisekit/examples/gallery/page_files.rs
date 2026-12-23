@@ -1019,6 +1019,7 @@ pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: b
                 incoming: side("3.41 MB", (4000, 3000)),
             },
             icon: None,
+            others: Default::default(),
             for_all: Some(false),
             skip_same: Some(replacebox::SkipSame {
                 ticked: true,

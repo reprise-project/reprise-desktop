@@ -1,6 +1,10 @@
 //! File operations off the caller's thread. A [`PutJob`] runs a batch of [`ops::put_in`] calls on
 //! its own thread, reports each item as it lands and counts its progress ([`crate::progress`]);
 //! cancel stops it inside a file; one stuck for [`ACTION_DEADLINE`] fails as not responding.
+//! A photo and the files that go with it ([`PutItem::with`]) are one unit: planned under one stem
+//! before the photo moves, and once it has moved each of them lands too or is told of
+//! ([`PutEvent::Apart`]), also past a cancel. Of a photo whose folder holds the same one already
+//! only the files not there move ([`With::There`]), the first of them in the photo's place.
 //! The host polls from its loop, and quits only once the job [`PutJob::settled`]. A stuck call
 //! that returns after the give-up takes back what it did where it can; an item that landed
 //! anyway comes through [`PutJob::late`].
@@ -9,7 +13,8 @@ use crate::deadline::ACTION_DEADLINE;
 use crate::ops::{self, DropOp};
 use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Totals, drive_of};
 use crate::replace::Same;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -29,9 +34,28 @@ pub struct PutItem {
     pub replace: Option<crate::replace::Replacing>,
     /// The folder of the put's folder the item goes into in its place, made when it is missing.
     pub sub: Option<String>,
+    /// What this moved file goes with. The files of a photo go into the same folder, one right
+    /// after the other.
+    pub with: Option<With>,
+}
+
+/// How the files of a photo go together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum With {
+    /// It goes with the photo that has this `src`, or with that photo's raw file, and comes after
+    /// it. Its name starts with the photo's up to the extension.
+    Photo(PathBuf),
+    /// The first file that moves of a photo some files of which, these, were left out as the ones
+    /// there hold the same contents. The files that move go beside those, under their own names.
+    There(Vec<PathBuf>),
 }
 
 impl PutItem {
+    /// Whether it goes with an item before it.
+    pub fn goes_along(&self) -> bool {
+        matches!(self.with, Some(With::Photo(_)))
+    }
+
     /// The folder it goes into in a put into `dir`.
     pub fn folder(&self, dir: &Path) -> PathBuf {
         self.sub
@@ -81,8 +105,9 @@ pub enum PutEvent {
         relinked: Option<PathBuf>,
     },
     /// `merged`: a folder merge had merged part of the item before the error. That part stays, and
-    /// like a landing that `replaced` it has nothing to undo. `inside`: the question is about an
-    /// entry in the item, which the item's [`ops::LeftOut`] names once it lands without it.
+    /// like a landing that `replaced` it has nothing to undo. `inside`: a later event names what the
+    /// question is about if it stays: an entry in the item in the item's [`ops::LeftOut`], a file of
+    /// a photo that moved in its [`PutEvent::Apart`].
     Failed {
         index: usize,
         error: ops::PutError,
@@ -90,10 +115,24 @@ pub enum PutEvent {
         inside: bool,
     },
     /// The item at `path` changed after its Yes at the replace prompt, so it stays and the one
-    /// coming in is beside it as `name`. Comes after that one's [`PutEvent::Landed`].
+    /// coming in is beside it as `name`. Comes after that one's [`PutEvent::Landed`]. Not
+    /// `changed`: it stays as another file of its photo found its own name held by something new or
+    /// changed, and they all share a number.
     Beside {
         path: PathBuf,
         name: OsString,
+        changed: bool,
+    },
+    /// The file `index` goes with a photo that moved or is there already ([`PutItem::with`]) but is
+    /// not beside it under the photo's name.
+    Apart {
+        index: usize,
+        how: Apart,
+    },
+    /// `src`, of a [`With::There`], stays where it was, and the first of the files that go beside
+    /// the one there landed.
+    StaysSame {
+        src: PathBuf,
     },
     /// `src` of [`Batch::same`] and the file holding its name no longer have the same contents, or
     /// that could not be found out.
@@ -114,6 +153,15 @@ pub enum PutEvent {
         paths: Vec<PathBuf>,
     },
     Finished,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Apart {
+    /// It stays where it was, for this reason.
+    Stays(String),
+    /// It landed as this path under the put's folder, as something took its name, or that of the raw
+    /// file it holds the edits of, once the photo had moved. Comes after its [`PutEvent::Landed`].
+    Renamed(OsString),
 }
 
 pub struct PutJob {
@@ -283,6 +331,9 @@ impl PutJob {
         // Whether what runs is the closing look at `same`.
         let checking = Arc::new(AtomicBool::new(false));
         let watch_checking = checking.clone();
+        // The files still to follow a photo that landed.
+        let following: Arc<Mutex<Vec<usize>>> = Arc::default();
+        let watch_following = following.clone();
         progress::watch(&meter, &ended, deadline, clock, "put", move |m| {
             let mut give_up = give_up.lock().unwrap_or_else(PoisonError::into_inner);
             let error = ops::PutError::NotResponding;
@@ -296,6 +347,11 @@ impl PutJob {
                     inside: false,
                 },
             });
+            for index in taken_out(&watch_following) {
+                if index != m.at() {
+                    let _ = watch_tx.send(stays_unanswered(index));
+                }
+            }
             let _ = watch_tx.send(PutEvent::Finished);
             give_up.sent = true;
             (*watch_wake)();
@@ -338,6 +394,16 @@ impl PutJob {
                         (*wake)();
                     }
                 };
+                // Another hard link of a file moved by this job gives it a new ctime: only the
+                // bytes tell.
+                let is_same = |s: &Same| {
+                    let read = |_: &Path, read: crate::replace::PartRead| {
+                        m.stir();
+                        read()
+                    };
+                    m.stir();
+                    s.still() || Same::of(&s.src, &s.dest, stop, read).is_some()
+                };
                 let tell_changed = || {
                     if same.is_empty() || m.cancelled() {
                         return;
@@ -345,17 +411,11 @@ impl PutJob {
                     // A hang here is no item's.
                     m.set_phase(Phase::Finishing);
                     checking.store(true, Ordering::Release);
-                    let read = |_: &Path, read: crate::replace::PartRead| {
-                        m.stir();
-                        read()
-                    };
                     for s in &same {
                         m.stir();
                         #[cfg(test)]
                         crate::testfs::dead::at("same", &s.src);
-                        // Another hard link of the file moved by this job gives it a new ctime:
-                        // only the bytes tell.
-                        let is_same = s.still() || Same::of(&s.src, &s.dest, stop, read).is_some();
+                        let is_same = is_same(s);
                         if m.cancelled() {
                             break;
                         }
@@ -395,16 +455,73 @@ impl PutJob {
                 let mut wrote = false;
                 let turns = ops::links::turns(&items);
                 let _ = turn_order.set(turns.iter().map(|t| t.index).collect());
-                let mut landed_as = std::collections::HashMap::new();
+                let mut landed_as: std::collections::HashMap<usize, (OsString, _)> =
+                    Default::default();
+                let same_by: std::collections::HashMap<&Path, &Same> =
+                    same.iter().map(|s| (s.src.as_path(), s)).collect();
+                // The photo that landed, while its files follow.
+                let mut photo: Option<Photo> = None;
+                let stays = |photo: &mut Photo, index: usize, why: String| {
+                    (following.lock().unwrap_or_else(PoisonError::into_inner))
+                        .retain(|&i| i != index);
+                    photo.stayed.push((items[index].src.clone(), why.clone()));
+                    let how = Apart::Stays(why);
+                    let _ = tx.send(PutEvent::Apart { index, how });
+                };
                 let mut at = 0;
                 while let Some(turn) = turns.get(at) {
+                    if let Some(whole) = photo.take_if(|p| at == p.end) {
+                        m.put_off_cancel(false);
+                        if whole.cancelled {
+                            break;
+                        }
+                    }
                     if m.hold().is_err() {
                         break;
                     }
                     let index = turn.index;
                     let it = &items[index];
+                    if let Some(p) = &mut photo
+                        && let Some(why) = p.keeps(it)
+                    {
+                        stays(p, index, why);
+                        done = done + sizes[index];
+                        m.settle(done);
+                        at += 1;
+                        continue;
+                    }
+                    // The files that go with `it`, when it is a photo that has some.
+                    let files: Vec<usize> = match photo {
+                        Some(_) => Vec::new(),
+                        None => (turns[at + 1..].iter().map(|t| t.index))
+                            .take_while(|&i| items[i].goes_along())
+                            .collect(),
+                    };
+                    // Set for the first of a photo's files that go beside the photo there.
+                    let there = match (&photo, &it.with) {
+                        (None, Some(With::There(there))) => Some(there),
+                        _ => None,
+                    };
+                    let own = it.src.file_name().unwrap_or_default();
                     m.set_at(index);
                     m.set_current(it.src.file_name().unwrap_or(it.display_name.as_ref()));
+                    if let Some(there) = there {
+                        let mut same = there.iter().filter_map(|src| same_by.get(src.as_path()));
+                        let changed = same.any(|s| !is_same(s));
+                        if m.cancelled() {
+                            break;
+                        }
+                        if changed {
+                            for index in std::iter::once(index).chain(files.iter().copied()) {
+                                let how = Apart::Stays(reprisekit::tr!("photo-file-changed"));
+                                let _ = tx.send(PutEvent::Apart { index, how });
+                                done = done + sizes[index];
+                            }
+                            m.settle(done);
+                            at += 1 + files.len();
+                            continue;
+                        }
+                    }
                     let into = it.folder(&dir);
                     let made = progress::metered(&m, || make_folder(it, &into));
                     wrote |= writes(it, &into);
@@ -418,39 +535,107 @@ impl PutJob {
                             ..Folder::default()
                         }
                     });
-                    let over = (it.replace.as_ref()).filter(|_| {
-                        !folder
-                            .ours
-                            .contains(&it.src.file_name().map(OsString::from))
-                    });
+                    let yes = |it: &'_ PutItem| {
+                        let name = it.src.file_name().map(OsString::from);
+                        !folder.ours.contains(&name)
+                    };
+                    let over = it.replace.as_ref().filter(|_| yes(it));
+                    let unit: Vec<_> = (std::iter::once(index).chain(files.iter().copied()))
+                        .map(|i| &items[i])
+                        .map(|it| (it.src.as_path(), it.replace.as_ref().filter(|_| yes(it))))
+                        .collect();
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
                     let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
                         progress::metered(&m, || {
                             made.as_ref().map_err(again)?;
-                            ops::put_in_until(
-                                &it.src,
-                                &it.display_name,
-                                it.is_app,
-                                it.tell.as_deref(),
-                                &into,
-                                it.op,
-                                &folder.existing,
-                                &*it.shortcut,
-                                over,
-                                turn.target(&into, &landed_as).as_deref(),
-                                stop,
-                            )
+                            let put = || {
+                                ops::put_in_until(
+                                    &it.src,
+                                    &it.display_name,
+                                    it.is_app,
+                                    it.tell.as_deref(),
+                                    &into,
+                                    it.op,
+                                    &folder.existing,
+                                    &*it.shortcut,
+                                    over,
+                                    turn.target(&into, &landed_as).as_deref(),
+                                    stop,
+                                )
+                            };
+                            match &photo {
+                                Some(p) if p.name(it) != own => {
+                                    ops::move_as(&it.src, &into, &p.name(it), stop)
+                                }
+                                None if !files.is_empty() && there.is_none() => {
+                                    put_photo(&unit, &into, &m, put)
+                                }
+                                _ => put(),
+                            }
                         })
                     });
                     let why = match &r {
                         Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
                         Ok(_) => Cause::Item,
                     };
+                    let r = match (&mut photo, r) {
+                        (Some(p), Err(ops::Unlanded { error, .. }))
+                            if !stop.load(Ordering::Relaxed) =>
+                        {
+                            let error = met(error, &into, &it.src, &it.src);
+                            let reason = error.to_string();
+                            if !m.skips(why) && !m.cancelled() && !p.cancelled {
+                                let failed = PutEvent::Failed {
+                                    index,
+                                    error,
+                                    merged: false,
+                                    inside: true,
+                                };
+                                let sent = failures.send(failed, why, &m);
+                                (*wake)();
+                                match sent.then(|| m.decision()) {
+                                    Some(Decision::Retry) => continue,
+                                    Some(Decision::Skip) => {}
+                                    // The photo's other files go on after it first.
+                                    _ => p.cancelled = true,
+                                }
+                            }
+                            stays(p, index, reason);
+                            done = done + sizes[index];
+                            m.settle(done);
+                            at += 1;
+                            continue;
+                        }
+                        (_, r) => r,
+                    };
                     let beside = match (&r, over) {
                         (Ok(landing), Some(over)) => numbered_past(over, &it.src, landing),
                         _ => Vec::new(),
                     };
+                    let renamed = match (&r, &photo) {
+                        (Ok(l), Some(p)) => beside.is_empty() && l.name != p.beside(own),
+                        (Ok(l), None) => there.is_some() && l.name != own,
+                        _ => false,
+                    };
+                    if let Ok(landing) = &r {
+                        if let Some(p) = &mut photo {
+                            p.landed.push((it.src.clone(), landing.name.clone()));
+                            (following.lock().unwrap_or_else(PoisonError::into_inner))
+                                .retain(|&i| i != index);
+                        } else if !files.is_empty() {
+                            photo = Some(Photo {
+                                there: there.is_some(),
+                                landed: vec![(it.src.clone(), landing.name.clone())],
+                                end: at + 1 + files.len(),
+                                stayed: Vec::new(),
+                                cancelled: false,
+                            });
+                            *following.lock().unwrap_or_else(PoisonError::into_inner) =
+                                files.clone();
+                            m.put_off_cancel(true);
+                        }
+                    }
                     let ev = match r {
                         Ok(ops::Landing {
                             name: landed,
@@ -492,7 +677,7 @@ impl PutJob {
                             }
                             landed
                         }
-                        Err(_) if m.cancelled() => {
+                        Err(_) if stop.load(Ordering::Relaxed) => {
                             unmake(&into, &made);
                             break;
                         }
@@ -511,15 +696,35 @@ impl PutJob {
                         }
                     };
                     let failed = matches!(ev, PutEvent::Failed { .. });
+                    let apart = match &ev {
+                        PutEvent::Landed { landed, .. } if renamed => Some(landed.clone()),
+                        _ => None,
+                    };
                     let sent = match failed {
                         true => failures.send(ev, why, &m),
                         false => tx.send(ev).is_ok(),
                     };
                     for (under, name) in beside {
                         let path = into.join(under);
-                        let _ = tx.send(PutEvent::Beside { path, name });
+                        // In a photo's unit one that changed has the others stay too.
+                        let alone = files.is_empty() && photo.is_none();
+                        let changed = alone || !over.is_some_and(|r| r.seen.still(&path));
+                        let _ = tx.send(PutEvent::Beside {
+                            path,
+                            name,
+                            changed,
+                        });
                     }
-                    if !sent {
+                    if let Some(landed) = apart {
+                        let how = Apart::Renamed(landed);
+                        let _ = tx.send(PutEvent::Apart { index, how });
+                    }
+                    for src in there.into_iter().flatten().filter(|_| !failed) {
+                        let src = src.clone();
+                        let _ = tx.send(PutEvent::StaysSame { src });
+                    }
+                    // The files of a photo that landed follow it also when no one hears of it.
+                    if !sent && photo.as_ref().is_none_or(|p| at + 1 == p.end) {
                         finish();
                         return;
                     }
@@ -532,14 +737,21 @@ impl PutJob {
                         match m.decision() {
                             Decision::Retry => continue,
                             Decision::Skip => {
-                                done = done + sizes[index];
+                                done = (files.iter().map(|&i| sizes[i]))
+                                    .fold(done + sizes[index], |done, t| done + t);
                                 m.settle(done);
+                                at += files.len();
                             }
                             Decision::Pending | Decision::Abort => break,
                         }
                     }
                     at += 1;
                 }
+                // Only a photo that landed after the job gave up leaves some here.
+                for index in taken_out(&following) {
+                    let _ = tx.send(stays_unanswered(index));
+                }
+                m.put_off_cancel(false);
                 // Before the look at the skipped files, which a Cancel or a hung drive may end.
                 let unflushed = (wrote && !m.cancelled())
                     .then(|| flush_at_end(&m, &dir, flush_dir, &*wake))
@@ -811,6 +1023,142 @@ fn unmake(into: &Path, made: &std::io::Result<Option<crate::undo::FileId>>) {
     }
 }
 
+/// `name` with `to` in place of the `stem` it starts with.
+fn with_stem(name: &OsStr, stem: &[u8], to: &[u8]) -> OsString {
+    match name.as_bytes().strip_prefix(stem) {
+        Some(end) => OsString::from_vec([to, end].concat()),
+        None => name.to_owned(),
+    }
+}
+
+/// The files of a photo that landed, while the rest follow.
+struct Photo {
+    /// They go beside files that were there, under their own names ([`With::There`]).
+    there: bool,
+    /// Each by its `src` with the name it landed under: first the photo, but for `there`.
+    landed: Vec<(PathBuf, OsString)>,
+    /// The turn after its last file's.
+    end: usize,
+    /// Its files that stay where they were, and why.
+    stayed: Vec<(PathBuf, String)>,
+    /// The answer about one of them was Cancel: the others follow, then the job ends.
+    cancelled: bool,
+}
+
+impl Photo {
+    /// The name that puts a file of it called `name` beside the photo.
+    fn beside(&self, name: &OsStr) -> OsString {
+        match (self.there, self.landed.first()) {
+            (false, Some((photo, landed))) => beside(name, photo, landed),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// The name its file `it` is to land under: beside what it goes with, the photo or the raw
+    /// file, wherever that landed.
+    fn name(&self, it: &PutItem) -> OsString {
+        let name = it.src.file_name().unwrap_or_default();
+        let mut with = (self.landed.iter())
+            .filter(|(src, _)| matches!(&it.with, Some(With::Photo(w)) if w == src));
+        match with.next() {
+            Some((src, landed)) => beside(name, src, landed),
+            None => name.to_owned(),
+        }
+    }
+
+    /// Why its file `it` stays unasked: it holds the edits of a raw file that did.
+    fn keeps(&self, it: &PutItem) -> Option<String> {
+        let stayed = self.stayed.iter();
+        let mut with =
+            stayed.filter(|(src, _)| matches!(&it.with, Some(With::Photo(w)) if w == src));
+        with.next().map(|(_, why)| why.clone())
+    }
+}
+
+/// `name` for a file that goes with `src`, which landed as `landed`: with that name's stem, or all of
+/// it where `name` starts with all of the old one (`a.nef.xmp`).
+fn beside(name: &OsStr, src: &Path, landed: &OsStr) -> OsString {
+    let was = src.file_name().unwrap_or_default().as_bytes();
+    if name.as_bytes().starts_with(was) {
+        return with_stem(name, was, landed.as_bytes());
+    }
+    let stem = stem_of(src);
+    let to = (landed.as_bytes()).strip_suffix(was.strip_prefix(stem).unwrap_or_default());
+    with_stem(name, stem, to.unwrap_or(stem))
+}
+
+fn stem_of(src: &Path) -> &[u8] {
+    src.file_stem().unwrap_or_default().as_bytes()
+}
+
+/// How many times a photo's stem is picked anew, as another program took a name just picked.
+const PICKS: usize = 16;
+
+/// Moves the photo `unit` starts with into `into`, under the first stem that is free for each of
+/// `unit`: its files, each with what its Yes puts it over. `put` puts the photo over what its own
+/// Yes was about.
+fn put_photo(
+    unit: &[(&Path, Option<&crate::replace::Replacing>)],
+    into: &Path,
+    m: &Meter,
+    put: impl Fn() -> Result<ops::Landing, ops::Unlanded>,
+) -> Result<ops::Landing, ops::Unlanded> {
+    let (src, yes) = unit[0];
+    let (name, own) = (src.file_name().unwrap_or_default(), stem_of(src));
+    for _ in 0..PICKS {
+        let Some(stem) = free_stem(unit, into, m)? else {
+            break;
+        };
+        if yes.is_some() && stem == own {
+            return put();
+        }
+        let name = with_stem(name, own, &stem);
+        if let Some(landing) = ops::move_if_free(src, into, &name, &m.cancel)? {
+            return Ok(landing);
+        }
+    }
+    ops::move_as(src, into, name, &m.cancel)
+}
+
+/// The stem the files of `unit` land under in `into`: the one they have when each name is free or
+/// holds what that file's Yes was about, else the first numbered one free for all of them.
+fn free_stem(
+    unit: &[(&Path, Option<&crate::replace::Replacing>)],
+    into: &Path,
+    m: &Meter,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let own = stem_of(unit[0].0);
+    let name = |src: &Path| src.file_name().unwrap_or_default().to_owned();
+    let ends = unit
+        .iter()
+        .map(|(src, _)| name(src).len().saturating_sub(own.len()));
+    let names = crate::trash::Names::of(into);
+    for stem in crate::names::numbered_stem(own, ends.max().unwrap_or(0)).take(1000) {
+        let stem = stem.into_vec();
+        let mut free = true;
+        for (src, yes) in unit {
+            m.hold()?;
+            let at = into.join(with_stem(&name(src), own, &stem));
+            free &= !names.taken(&at).unwrap_or(false)
+                || stem == own && yes.is_some_and(|r| r.seen.still(&at));
+        }
+        if free {
+            return Ok(Some(stem));
+        }
+    }
+    Ok(None)
+}
+
+/// Takes the files out that were still to follow a photo.
+fn taken_out(following: &Mutex<Vec<usize>>) -> Vec<usize> {
+    std::mem::take(&mut *following.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn stays_unanswered(index: usize) -> PutEvent {
+    let how = Apart::Stays(ops::PutError::NotResponding.to_string());
+    PutEvent::Apart { index, how }
+}
+
 /// A failed [`make_folder`] as the item's own failure.
 fn again(e: &std::io::Error) -> ops::Unlanded {
     let e = match e.raw_os_error() {
@@ -870,6 +1218,7 @@ mod tests {
             shortcut: Box::new(|_| Some(String::new())),
             replace: None,
             sub: None,
+            with: None,
         }
     }
 
@@ -910,6 +1259,519 @@ mod tests {
         );
         assert!(!a.exists() && t.path().join("2024/b.jpg").exists());
         assert!(!t.path().join("2023").exists(), "nothing landed there");
+    }
+
+    #[test]
+    fn a_file_that_goes_with_a_photo_takes_its_number_and_stays_when_it_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let at = |n: &str| t.path().join(n);
+        std::fs::create_dir(at("2024")).unwrap();
+        std::fs::write(at("2024/a.jpg"), "other").unwrap();
+        let sorted = |n: &str, with: Option<&str>| PutItem {
+            sub: Some("2024".into()),
+            with: with.map(at).map(With::Photo),
+            ..item(at(n), DropOp::Move)
+        };
+        let names = [
+            "a.jpg",
+            "a.NEF",
+            "a.NEF.xmp",
+            "a.jpg.xmp",
+            "b.NEF",
+            "b.NEF.xmp",
+        ];
+        for n in names {
+            std::fs::write(at(n), n).unwrap();
+        }
+        let items = vec![
+            sorted("a.jpg", None),
+            sorted("a.NEF", Some("a.jpg")),
+            sorted("a.NEF.xmp", Some("a.NEF")),
+            sorted("a.jpg.xmp", Some("a.jpg")),
+            sorted("b.jpg", None),
+            sorted("b.NEF", Some("b.jpg")),
+            sorted("b.NEF.xmp", Some("b.NEF")),
+        ];
+        let (tx, woke) = channel();
+        let job = PutJob::start_asking(items, t.path().into(), ACTION_DEADLINE, move || {
+            let _ = tx.send(());
+        });
+        let got = run_deciding(job, woke, Decision::Skip);
+        let landed: Vec<_> = (got.iter())
+            .filter_map(|ev| match ev {
+                PutEvent::Landed { index, landed, .. } => Some((*index, landed.to_str().unwrap())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            landed,
+            [
+                (0, "2024/a (2).jpg"),
+                (1, "2024/a (2).NEF"),
+                (2, "2024/a (2).NEF.xmp"),
+                (3, "2024/a (2).jpg.xmp"),
+            ]
+        );
+        assert_eq!(std::fs::read(at("2024/a.jpg")).unwrap(), b"other");
+        assert!(
+            matches!(got[4], PutEvent::Failed { index: 4, .. }),
+            "b.jpg is gone: {got:?}"
+        );
+        assert!(matches!(got[5..], [PutEvent::Finished]), "{got:?}");
+        assert!(at("b.NEF").exists() && at("b.NEF.xmp").exists());
+    }
+
+    /// The files of [`photos`], in the order they are put.
+    const FILES: [&str; 6] = ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp", "b.jpg", "b.xmp"];
+
+    /// A folder with `a.jpg`, its raw file and that one's edits, and with `b.jpg` and its edits, each
+    /// holding its own name, as a sort into `2024` puts them; `there` is in that folder already.
+    fn photos(there: &[&str]) -> (tempfile::TempDir, Vec<PutItem>) {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir(t.path().join("2024")).unwrap();
+        for n in there {
+            std::fs::write(t.path().join("2024").join(n), "other").unwrap();
+        }
+        let sorted = FILES.map(|n| {
+            std::fs::write(t.path().join(n), n).unwrap();
+            let with = match n {
+                "a.nef" | "a.xmp" => Some("a.jpg"),
+                "a.nef.xmp" => Some("a.nef"),
+                "b.xmp" => Some("b.jpg"),
+                _ => None,
+            };
+            PutItem {
+                sub: Some("2024".into()),
+                with: with.map(|w| With::Photo(t.path().join(w))),
+                ..item(t.path().join(n), DropOp::Move)
+            }
+        });
+        (t, sorted.into())
+    }
+
+    /// `it` answered Yes over what `2024` holds of its name.
+    fn over(t: &Path, it: &mut PutItem) {
+        let dest = it.folder(t).join(it.src.file_name().unwrap());
+        it.replace = Some(crate::replace::Replacing {
+            seen: crate::replace::Seen::of(&dest).unwrap(),
+            ..Default::default()
+        });
+    }
+
+    fn sort(t: &Path, items: impl Into<Batch>, meter: Arc<Meter>) -> (PutJob, Receiver<()>) {
+        let (tx, woke) = channel();
+        meter.ask_on_failure();
+        let wake = move || {
+            let _ = tx.send(());
+        };
+        let (dir, clock) = (t.to_path_buf(), Clock::Real);
+        let job = PutJob::start_until(items, dir, vec![], meter, ACTION_DEADLINE, clock, wake);
+        (job, woke)
+    }
+
+    /// The names in `2024`, sorted, and which of the photos and their files are where they were.
+    fn after(t: &Path) -> (Vec<String>, Vec<String>) {
+        let names = |dir: &Path| {
+            let mut names = existing_names(dir);
+            names.retain(|n| n != "2024");
+            names.sort();
+            names
+        };
+        (names(&t.join("2024")), names(t))
+    }
+
+    /// Takes back in one Undo what `got` moved, `moved` being the items' files: the names in `2024`
+    /// and those where they were after it, each of which holds its own.
+    fn undone(t: &Path, moved: &[&str], got: &[PutEvent]) -> (Vec<String>, Vec<String>) {
+        let step = |ev: &PutEvent| match ev {
+            PutEvent::Landed {
+                index,
+                landed,
+                id,
+                unlisted,
+                ..
+            } => Some(crate::undo::Undoable::Move {
+                from: t.join(moved[*index]),
+                to: t.join(landed),
+                listed: *unlisted,
+                id: *id,
+                left: None,
+                link: None,
+            }),
+            _ => None,
+        };
+        let mut stack = crate::undo::UndoStack::default();
+        stack.push_all(got.iter().filter_map(step).collect());
+        stack.undo_in(None, false).unwrap().unwrap();
+        let names = after(t);
+        for n in &names.1 {
+            assert_eq!(&std::fs::read_to_string(t.join(n)).unwrap(), n);
+        }
+        names
+    }
+
+    /// The files `got` tells of as not replaced, each with the name of the one beside it and whether
+    /// it changed itself.
+    fn besides(got: &[PutEvent]) -> Vec<(&str, &str, bool)> {
+        (got.iter())
+            .filter_map(|ev| match ev {
+                PutEvent::Beside {
+                    path,
+                    name,
+                    changed,
+                } => Some((path.file_name()?.to_str()?, name.to_str()?, *changed)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What `got` tells of files that are not beside their photo as it is named.
+    fn apart(got: &[PutEvent]) -> Vec<(usize, Apart)> {
+        let of = |ev: &PutEvent| match ev {
+            PutEvent::Apart { index, how } => Some((*index, how.clone())),
+            _ => None,
+        };
+        got.iter().filter_map(of).collect()
+    }
+
+    #[test]
+    fn a_photo_and_its_files_take_the_first_number_free_for_each_of_them() {
+        let (t, items) = photos(&["a.jpg", "a (2).nef", "a (3).xmp", "b.xmp"]);
+        let (job, woke) = sort(t.path(), items, Arc::default());
+        let got = run(job, woke);
+        let (sorted, left) = after(t.path());
+        assert_eq!(
+            sorted,
+            [
+                "a (2).nef",
+                "a (3).xmp",
+                "a (4).jpg",
+                "a (4).nef",
+                "a (4).nef.xmp",
+                "a (4).xmp",
+                "a.jpg",
+                "b (2).jpg",
+                "b (2).xmp",
+                "b.xmp",
+            ]
+        );
+        assert!(left.is_empty() && apart(&got).is_empty(), "{got:?}");
+        let held = |n: &str| std::fs::read_to_string(t.path().join("2024").join(n)).unwrap();
+        assert_eq!(
+            ["a (4).nef", "a (2).nef", "b (2).xmp"].map(held),
+            ["a.nef", "other", "b.xmp"]
+        );
+    }
+
+    #[test]
+    fn names_near_the_longest_share_a_stem_cut_for_the_longest_of_them() {
+        let stem = "n".repeat(247);
+        let name = |stem: &str, end: &str| format!("{stem}.{end}");
+        let (t, mut items) = photos(&[&name(&stem, "jpg")]);
+        items.truncate(3);
+        for (it, end) in items.iter_mut().zip(["jpg", "nef", "nef.xmp"]) {
+            it.src = t.path().join(name(&stem, end));
+            std::fs::write(&it.src, end).unwrap();
+        }
+        items[1].with = Some(With::Photo(items[0].src.clone()));
+        items[2].with = Some(With::Photo(items[1].src.clone()));
+        let (job, woke) = sort(t.path(), items, Arc::default());
+        let got = run(job, woke);
+        let cut = format!("{} (2)", "n".repeat(243));
+        let mut want = ["jpg", "nef", "nef.xmp"]
+            .map(|end| name(&cut, end))
+            .to_vec();
+        want.push(name(&stem, "jpg"));
+        assert_eq!(after(t.path()).0, want, "{got:?}");
+    }
+
+    #[test]
+    fn a_photo_is_not_replaced_when_a_file_that_goes_with_it_changed_since_its_yes() {
+        for changed in [false, true] {
+            let (t, mut items) = photos(&["a.jpg", "a.nef"]);
+            let [photo, raw, ..] = &mut items[..] else {
+                panic!("six files");
+            };
+            over(t.path(), photo);
+            over(t.path(), raw);
+            if changed {
+                std::fs::write(t.path().join("2024/a.nef"), "saved since").unwrap();
+            }
+            let (job, woke) = sort(t.path(), items, Arc::default());
+            let got = run(job, woke);
+            let beside = besides(&got);
+            let held = |n: &str| std::fs::read_to_string(t.path().join("2024").join(n)).unwrap();
+            let (sorted, left) = after(t.path());
+            assert!(left.is_empty() && apart(&got).is_empty(), "{got:?}");
+            if !changed {
+                assert!(beside.is_empty(), "{got:?}");
+                assert_eq!(["a.jpg", "a.nef"].map(held), ["a.jpg", "a.nef"]);
+                assert_eq!(sorted.len(), 6);
+                continue;
+            }
+            assert_eq!(
+                beside,
+                [("a.jpg", "a (2).jpg", false), ("a.nef", "a (2).nef", true)]
+            );
+            assert_eq!(["a.jpg", "a.nef"].map(held), ["other", "saved since"]);
+            assert_eq!(
+                ["a (2).jpg", "a (2).nef", "a (2).nef.xmp", "a (2).xmp"].map(held),
+                ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"]
+            );
+        }
+    }
+
+    /// Runs `items`, calling `meanwhile` once a.jpg landed and before its files follow.
+    fn sort_and(
+        t: &Path,
+        items: Vec<PutItem>,
+        meanwhile: impl FnOnce(&PutJob),
+        pick: Decision,
+    ) -> Vec<PutEvent> {
+        let dest = t.join("2024/a.jpg");
+        crate::testfs::dead::hold("landed", &dest);
+        let (job, woke) = sort(t, items, Arc::default());
+        crate::testfs::dead::reached_soon("landed", &dest);
+        meanwhile(&job);
+        crate::testfs::dead::let_go("landed", &dest);
+        run_deciding(job, woke, pick)
+    }
+
+    #[test]
+    fn a_name_taken_once_the_photo_moved_has_the_job_say_what_the_file_is_called() {
+        let (t, items) = photos(&[]);
+        let raw = t.path().join("2024/a.nef");
+        let take = |_: &PutJob| std::fs::write(&raw, "other").unwrap();
+        let got = sort_and(t.path(), items, take, Decision::Skip);
+        let renamed = |n: &str| Apart::Renamed(format!("2024/{n}").into());
+        let told = [(1, renamed("a (2).nef")), (2, renamed("a (2).nef.xmp"))];
+        assert_eq!(apart(&got), told);
+        assert_eq!(
+            after(t.path()).0,
+            [
+                "a (2).nef",
+                "a (2).nef.xmp",
+                "a.jpg",
+                "a.nef",
+                "a.xmp",
+                "b.jpg",
+                "b.xmp"
+            ]
+        );
+        let (there, back) = undone(t.path(), &FILES, &got);
+        assert_eq!(
+            (&there[..], &back[..]),
+            (&["a.nef".into()][..], &FILES.map(String::from)[..])
+        );
+        assert_eq!(std::fs::read(&raw).unwrap(), b"other");
+    }
+
+    #[test]
+    fn edits_are_not_put_over_those_of_a_raw_file_that_was_not_replaced() {
+        let (t, mut items) = photos(&["a.jpg", "a.nef", "a.nef.xmp"]);
+        items[..3].iter_mut().for_each(|it| over(t.path(), it));
+        let at = |n: &str| t.path().join("2024").join(n);
+        let save = |_: &PutJob| std::fs::write(at("a.nef"), "saved since").unwrap();
+        let got = sort_and(t.path(), items, save, Decision::Skip);
+        assert_eq!(
+            besides(&got),
+            [
+                ("a.nef", "a (2).nef", true),
+                ("a.nef.xmp", "a (2).nef.xmp", false)
+            ]
+        );
+        assert!(apart(&got).is_empty(), "{got:?}");
+        let held = |n: &str| std::fs::read_to_string(at(n)).unwrap();
+        assert_eq!(
+            ["a.jpg", "a.nef", "a.nef.xmp", "a (2).nef", "a (2).nef.xmp"].map(held),
+            ["a.jpg", "saved since", "other", "a.nef", "a.nef.xmp"]
+        );
+    }
+
+    /// A photo skipped as the same one was there, and one of the two saved over since.
+    #[test]
+    fn files_stay_when_the_same_photo_is_no_longer_there() {
+        for saved in ["2024/a.jpg", "a.jpg"] {
+            let (t, mut items) = photos(&[]);
+            let there = t.path().join("2024");
+            std::fs::copy(t.path().join("a.jpg"), there.join("a.jpg")).unwrap();
+            let same = vec![compared(t.path(), &there, "a.jpg")];
+            let photo = items.remove(0).src;
+            items[0].with = Some(With::There(vec![photo.clone()]));
+            std::fs::write(t.path().join(saved), "saved since").unwrap();
+            let (job, woke) = sort(t.path(), Batch { items, same }, Arc::default());
+            let got = run(job, woke);
+            let why = "A file of the photo has changed since it was compared";
+            let stay = [0, 1, 2].map(|i| (i, Apart::Stays(why.into())));
+            assert_eq!(apart(&got), stay, "{got:?}");
+            let tells = |ev: &PutEvent| matches!(ev, PutEvent::StaysSame { .. });
+            assert!(!got.iter().any(tells), "{got:?}");
+            let differs = |ev: &PutEvent| matches!(ev, PutEvent::Differs { src } if *src == photo);
+            assert!(got.iter().any(differs), "{got:?}");
+            let (sorted, left) = after(t.path());
+            assert_eq!(sorted, ["a.jpg", "b.jpg", "b.xmp"], "the next photo goes");
+            assert_eq!(left, FILES[..4]);
+        }
+    }
+
+    /// The files of a photo whose folder holds the same one: they go beside that, and only once one
+    /// has is the photo that stays told of.
+    #[test]
+    fn files_go_beside_the_same_photo_under_its_name() {
+        let renamed = |n: &str| Apart::Renamed(format!("2024/{n}").into());
+        let gone = "The file or folder no longer exists";
+        for (raw, there, told) in [
+            (true, vec!["a.nef", "a.nef.xmp", "a.xmp"], vec![]),
+            // The raw file's name was taken since the question.
+            (
+                true,
+                vec!["a (2).nef", "a (2).nef.xmp", "a.nef", "a.xmp"],
+                vec![(0, renamed("a (2).nef")), (1, renamed("a (2).nef.xmp"))],
+            ),
+            (false, vec![], vec![]),
+        ] {
+            let (t, mut items) = photos(&["a.jpg"]);
+            let photo = items.remove(0).src;
+            items.truncate(3);
+            items[0].with = Some(With::There(vec![photo.clone()]));
+            if !told.is_empty() {
+                std::fs::write(t.path().join("2024/a.nef"), "other").unwrap();
+            }
+            if !raw {
+                std::fs::remove_file(&items[0].src).unwrap();
+            }
+            let (job, woke) = sort(t.path(), items, Arc::default());
+            let got = run_deciding(job, woke, Decision::Skip);
+            assert_eq!(apart(&got), told, "{got:?}");
+            let (mut sorted, left) = after(t.path());
+            sorted.retain(|n| n != "a.jpg");
+            assert_eq!(sorted, there);
+            let stays: Vec<_> = (got.iter())
+                .filter_map(|ev| match ev {
+                    PutEvent::StaysSame { src } => Some(src),
+                    _ => None,
+                })
+                .collect();
+            let failed = |ev: &PutEvent| {
+                matches!(ev, PutEvent::Failed { index: 0, error, inside: false, .. }
+                    if error.to_string() == gone)
+            };
+            assert_eq!(got.iter().any(failed), !raw, "{got:?}");
+            if !raw {
+                assert!(stays.is_empty(), "its files are still with it");
+                assert_eq!(left, ["a.jpg", "a.nef.xmp", "a.xmp", "b.jpg", "b.xmp"]);
+                continue;
+            }
+            assert_eq!(stays, [&photo]);
+            let (there, back) = undone(t.path(), &FILES[1..], &got);
+            assert_eq!(there.len(), if told.is_empty() { 1 } else { 2 });
+            assert_eq!(back, FILES);
+        }
+    }
+
+    #[test]
+    fn a_cancel_once_a_photo_moved_ends_the_sort_after_its_files() {
+        let (t, items) = photos(&[]);
+        let cancel = |job: &PutJob| job.cancel();
+        let got = sort_and(t.path(), items, cancel, Decision::Skip);
+        let (sorted, left) = after(t.path());
+        assert_eq!(sorted, ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"], "{got:?}");
+        assert_eq!(left, ["b.jpg", "b.xmp"]);
+        assert!(apart(&got).is_empty() && matches!(got.last(), Some(PutEvent::Finished)));
+        let (there, back) = undone(t.path(), &FILES, &got);
+        assert!(there.is_empty(), "{there:?}");
+        assert_eq!(back, FILES);
+    }
+
+    #[test]
+    fn a_sort_let_go_of_once_a_photo_moved_ends_after_its_files() {
+        let (t, items) = photos(&[]);
+        let dest = t.path().join("2024/a.jpg");
+        crate::testfs::dead::hold("landed", &dest);
+        let (job, woke) = sort(t.path(), items, Arc::default());
+        crate::testfs::dead::reached_soon("landed", &dest);
+        drop(job);
+        crate::testfs::dead::let_go("landed", &dest);
+        while woke.recv().is_ok() {}
+        let (sorted, left) = after(t.path());
+        assert_eq!(sorted, ["a.jpg", "a.nef", "a.nef.xmp", "a.xmp"]);
+        assert_eq!(left, ["b.jpg", "b.xmp"]);
+    }
+
+    #[test]
+    fn a_file_that_cannot_follow_its_photo_is_told_with_the_edits_it_keeps() {
+        let gone = "The file or folder no longer exists";
+        for (pick, cancelled) in [
+            (Decision::Skip, false),
+            (Decision::Abort, false),
+            (Decision::Abort, true),
+        ] {
+            let (t, items) = photos(&[]);
+            let raw = t.path().join("a.nef");
+            let lose = |job: &PutJob| {
+                std::fs::remove_file(&raw).unwrap();
+                if cancelled {
+                    job.cancel();
+                }
+            };
+            let got = sort_and(t.path(), items, lose, pick);
+            let asked = got.iter().any(|ev| {
+                matches!(
+                    ev,
+                    PutEvent::Failed {
+                        index: 1,
+                        inside: true,
+                        ..
+                    }
+                )
+            });
+            assert_eq!(asked, !cancelled, "{got:?}");
+            let told = apart(&got);
+            assert_eq!(told.iter().map(|t| t.0).collect::<Vec<_>>(), [1, 2]);
+            assert!(
+                (told.iter()).all(|(_, how)| matches!(how, Apart::Stays(why) if why == gone)),
+                "{told:?}"
+            );
+            let (sorted, left) = after(t.path());
+            let skipped = pick == Decision::Skip;
+            assert_eq!(sorted[..2], ["a.jpg", "a.xmp"]);
+            assert_eq!(sorted.len(), if skipped { 4 } else { 2 }, "{got:?}");
+            assert_eq!(left[0], "a.nef.xmp");
+            let (there, back) = undone(t.path(), &FILES, &got);
+            assert!(there.is_empty(), "{there:?}");
+            let lost = FILES.iter().filter(|n| **n != "a.nef");
+            assert_eq!(back, lost.copied().collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn a_sort_that_stops_answering_amid_a_photos_files_names_each_that_stays() {
+        let (t, items) = photos(&[]);
+        let (dir, dest) = (t.path().to_path_buf(), t.path().join("2024/a.jpg"));
+        crate::testfs::dead::hold("landed", &dest);
+        let (tx, woke) = channel();
+        let meter = Arc::new(Meter::default());
+        meter.ask_on_failure();
+        let (within, clock) = (Duration::from_millis(300), Clock::Real);
+        let wake = move || {
+            let _ = tx.send(());
+        };
+        let mut job = PutJob::start_until(items, dir, vec![], meter, within, clock, wake);
+        let mut got = Vec::new();
+        while !job.is_finished() {
+            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+            got.extend(job.poll());
+        }
+        let why = ops::PutError::NotResponding.to_string();
+        let stay = [1, 2, 3].map(|i| (i, Apart::Stays(why.clone())));
+        assert_eq!(apart(&got), stay, "{got:?}");
+        crate::testfs::dead::let_go("landed", &dest);
+        while !job.settled() {
+            (woke.recv_timeout(Duration::from_secs(5))).expect("a wake as the thread returns");
+        }
+        assert!(apart(&job.late()).is_empty(), "each is told of once");
+        let (sorted, left) = after(t.path());
+        assert_eq!((sorted.len(), left.len()), (1, 5), "nothing follows late");
     }
 
     fn run(job: PutJob, woke: Receiver<()>) -> Vec<PutEvent> {
@@ -1273,7 +2135,11 @@ mod tests {
         let got = run(job, woke);
         let told: Vec<_> = (got.iter())
             .filter_map(|ev| match ev {
-                PutEvent::Beside { path, name } => Some((path.clone(), name.to_str().unwrap())),
+                PutEvent::Beside {
+                    path,
+                    name,
+                    changed: true,
+                } => Some((path.clone(), name.to_str().unwrap())),
                 _ => None,
             })
             .collect();

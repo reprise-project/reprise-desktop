@@ -13,7 +13,7 @@ use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
 use reprisefs::bincap::BinLack;
 use reprisefs::deadline::Gate;
-use reprisefs::jobs::{PutEvent, PutItem, PutJob};
+use reprisefs::jobs::{PutEvent, PutItem, PutJob, With};
 use reprisefs::names;
 use reprisefs::ops::{DropOp, Reason};
 use reprisefs::props::Editor;
@@ -241,8 +241,26 @@ impl PendingPut {
             .collect()
     }
 
+    /// Tells the first file that moves of each photo with some skipped of those: the answers of a
+    /// photo's files differ only where the ones there are the same ([`Asker::skip_same`]).
+    fn note_there(&mut self, verdicts: &[Verdict]) {
+        let mut at = 0;
+        while at < self.items.len() {
+            let files = self.items[at + 1..].iter();
+            let unit = at..at + 1 + files.take_while(|it| it.goes_along()).count();
+            at = unit.end;
+            let (skipped, moved): (Vec<_>, Vec<_>) =
+                unit.partition(|&i| verdicts.get(i) == Some(&Verdict::Skip));
+            if let (Some(&first), false) = (moved.first(), skipped.is_empty()) {
+                let there = skipped.iter().map(|&i| self.items[i].src.clone());
+                self.items[first].with = Some(With::There(there.collect()));
+            }
+        }
+    }
+
     /// The batch as answered: skipped items dropped, kept-both ones moved last.
     pub(crate) fn apply(&mut self, verdicts: &[Verdict]) {
+        self.note_there(verdicts);
         let mut v = verdicts.iter();
         let mut folders = std::mem::take(&mut self.folders).into_iter();
         let mut beside = Vec::new();
@@ -1312,6 +1330,7 @@ impl Explorer {
                     }),
                     replace: None,
                     sub: None,
+                    with: None,
                 }
             })
             .collect();
@@ -1351,24 +1370,14 @@ impl Explorer {
         match step {
             Step::Cancelled => Reply::none(),
             Step::Ask { .. } if waits => self.raise(Dialog::Paste(Box::new((pending, asker)))),
-            Step::Ask {
-                index,
-                clash,
-                inside,
-            } => {
-                let folder = match inside.as_deref() {
-                    Some(under) => Some(replace::merge_folder(&pending.landing(index), under)),
-                    None => pending.sub(index).map(String::from),
-                };
-                let merging = inside.is_some();
-                let [src, dest] = pending.files(&(index, inside));
+            Step::Ask { clash, .. } => {
+                let files: Vec<_> = (asker.asked().into_iter())
+                    .map(|at| (at.0, pending.files(&at)))
+                    .collect();
                 let held = pending.zip().cloned();
                 let ask = Asking {
                     pending,
                     asker,
-                    name: file_label(&dest),
-                    folder,
-                    inside: merging,
                     focus: None,
                 };
                 let read = move || {
@@ -1388,10 +1397,17 @@ impl Explorer {
                         }
                         None => ReadSide::of(path, is_12h),
                     };
-                    (clash == Clash::File).then(|| [existing(dest), ReadSide::of(src, is_12h)])
+                    (clash == Clash::File).then(|| AskedFiles {
+                        alike: replace::alike(&files),
+                        sides: (files.into_iter())
+                            .map(|(i, [src, dest])| {
+                                (i, [existing(dest), ReadSide::of(src, is_12h)])
+                            })
+                            .collect(),
+                    })
                 };
                 match self.read_job(ctx, read) {
-                    Ok(sides) => self.open_replace(ask, sides, ctx),
+                    Ok(read) => self.open_replace(ask, read, ctx),
                     Err(job) => {
                         let deadline = Deadline::start(self.action_deadline, ctx);
                         self.raise(Dialog::Reading(Box::new((ask, job, deadline))));
@@ -1428,8 +1444,37 @@ impl Explorer {
         }
     }
 
-    /// Raises the replace prompt for `ask` on its sides as read ([`ReadSide`]).
-    fn open_replace(&mut self, ask: Asking, sides: Option<[ReadSide; 2]>, ctx: &mut Ctx) -> Reply {
+    /// Raises the replace prompt for `ask` on its files as `read`, None for a folder's.
+    fn open_replace(&mut self, ask: Asking, read: Option<AskedFiles>, ctx: &mut Ctx) -> Reply {
+        let Asking {
+            pending,
+            mut asker,
+            focus,
+        } = ask;
+        let mut sides = Vec::new();
+        if let Some(read) = read {
+            asker.compared(read.alike);
+            sides = read.sides;
+        }
+        let Step::Ask { index, inside, .. } = asker.step() else {
+            return self.ask_replace(pending, asker, ctx);
+        };
+        let sides = (sides.into_iter()).find_map(|(i, sides)| (i == index).then_some(sides));
+        let folder = match inside.as_deref() {
+            Some(under) => Some(replace::merge_folder(&pending.landing(index), under)),
+            None => pending.sub(index).map(String::from),
+        };
+        let cancels = pending.cancels(inside.is_some());
+        let [_, dest] = pending.files(&(index, inside));
+        let (count, taken) = asker.others();
+        let (differ, unread) = asker.others_differing();
+        let differ = differ.into_iter();
+        let others = replacebox::Others {
+            count,
+            taken,
+            differ: differ.map(|i| file_label(&pending.landing(i))).collect(),
+            unread,
+        };
         let side = |s: ReadSide, ex: &Self, ctx: &mut Ctx| {
             let pick = crate::icons::file_pick(&ex.globs, &s.path, s.is_dir);
             let icon = IconSlot::new(&mut ctx.icons, pick, 32);
@@ -1455,35 +1500,35 @@ impl Explorer {
             }
             None => (replacebox::Subject::Folder, None),
         };
-        let folder = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
-        let op = match ask.pending {
+        let icon = IconSlot::chrome(&mut ctx.icons, &["folder"], 32);
+        let op = match pending {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
         };
-        let cancels = ask.pending.cancels(ask.inside);
         let skip_same = (sides.is_some())
-            .then(|| ask.pending.skip_same(&ask.asker))
+            .then(|| pending.skip_same(&asker))
             .flatten();
         let fields = replacebox::Fields {
             op,
-            name: ask.name,
-            folder: ask.folder,
+            name: file_label(&dest),
+            folder,
             subject,
-            icon: folder.icon(),
-            for_all: ask.asker.repeats().then_some(false),
+            icon: icon.icon(),
+            others,
+            for_all: asker.repeats().then_some(false),
             skip_same,
             comparing: None,
             cancels,
-            keep_both: ask.asker.takes_both(),
+            keep_both: asker.takes_both(),
             pictures,
             same: false,
         };
         self.raise(Dialog::Replace(Box::new(ReplaceAsk {
             fields,
-            icons: (folder, sides),
-            asker: ask.asker,
-            pending: ask.pending,
-            focus: ask.focus,
+            icons: (icon, sides),
+            asker,
+            pending,
+            focus,
             look,
             comparing: None,
         })))
@@ -1503,7 +1548,7 @@ impl Explorer {
         };
         let (ask, job, deadline) = &**r;
         let unasked = self.answers_unasked(&ask.pending);
-        let Some(sides) = job.take() else {
+        let Some(read) = job.take() else {
             if !deadline.passed(std::time::Instant::now()) {
                 return None;
             }
@@ -1519,11 +1564,16 @@ impl Explorer {
         let Some(Dialog::Reading(r)) = self.take_up() else {
             return None;
         };
-        let (ask, ..) = *r;
+        let (mut ask, ..) = *r;
         if unasked {
             return Some(self.ask_replace(ask.pending, ask.asker, ctx));
         }
-        Some(self.open_replace(ask, sides, ctx))
+        if ask.asker.others().0 > 0 {
+            // The box comes up by itself once a photo's files are compared: an Enter typed before it
+            // is seen must not be its Yes.
+            ask.focus = Some(replacebox::CANCEL);
+        }
+        Some(self.open_replace(ask, read, ctx))
     }
 
     pub(crate) fn start_put(&mut self, pending: PendingPut, ops: Vec<ItemOp>, ctx: &Ctx) {
@@ -1575,6 +1625,8 @@ impl Explorer {
     /// history for a merge that failed after part of it merged; lets go of the puts that settled.
     fn poll_unsettled(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut told = Vec::new();
+        // What did not land as it should have, in one box.
+        let mut amiss = reprisefs::ops::Told::default();
         let mut batch = Vec::new();
         let mut replaced_any = false;
         let mut folders = Vec::new();
@@ -1586,15 +1638,20 @@ impl Explorer {
                     replaced_any = true;
                     continue;
                 }
-                let mut alone = reprisefs::ops::Told::default();
                 match &ev {
-                    PutEvent::Unfinished { paths } => alone.unfinished(paths),
-                    PutEvent::Beside { path, name } => alone.beside(path, name),
+                    PutEvent::Unfinished { paths } => amiss.unfinished(paths),
+                    PutEvent::Beside {
+                        path,
+                        name,
+                        changed,
+                    } => amiss.beside(path, name, *changed),
+                    PutEvent::Apart { index, how } => {
+                        if let Some((src, ..)) = u.ops.get(*index) {
+                            amiss.apart(src, &u.dir, how);
+                        }
+                    }
+                    PutEvent::StaysSame { src } => amiss.stays_same(src),
                     _ => {}
-                }
-                if let Some(alone) = alone.into_box() {
-                    told.push(alone);
-                    continue;
                 }
                 if let PutEvent::Made { sub, id } = ev {
                     batch.push(Undoable::Folder(u.dir.join(sub), id));
@@ -1650,6 +1707,7 @@ impl Explorer {
             }
             !settled
         });
+        told.extend(amiss.into_box());
         if told.is_empty() && batch.is_empty() && !replaced_any {
             return None;
         }
@@ -1742,7 +1800,15 @@ impl Explorer {
                     let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
                     put.failed.get_or_insert(op.unflushed(&error));
                 }
-                PutEvent::Beside { path, name } => put.left_out.beside(&path, &name),
+                PutEvent::Beside {
+                    path,
+                    name,
+                    changed,
+                } => put.left_out.beside(&path, &name, changed),
+                PutEvent::Apart { index, how } => {
+                    put.left_out.apart(&put.ops[index].0, &put.dir, &how);
+                }
+                PutEvent::StaysSame { src } => put.left_out.stays_same(&src),
                 PutEvent::Differs { src } => put.left_out.differs(&src),
                 PutEvent::Unchecked => {
                     put.failed.get_or_insert(DropOp::unchecked());
@@ -3506,20 +3572,21 @@ pub(crate) struct Clashing {
 /// A replace prompt whose sides are still being read, and when the read gives up.
 pub(crate) type ReadingSides = (
     Asking,
-    repriseapp::listjob::Job<Option<[ReadSide; 2]>>,
+    repriseapp::listjob::Job<Option<AskedFiles>>,
     Deadline,
 );
 
-/// A replace prompt waiting on its sides: the batch, its asker, and what the prompt says of the
-/// incoming file.
+/// The files a question may be about ([`Asker::asked`]), read off the loop: by item its two sides,
+/// and what comparing them found ([`Asker::compared`]).
+pub(crate) struct AskedFiles {
+    alike: std::collections::BTreeMap<usize, bool>,
+    sides: Vec<(usize, [ReadSide; 2])>,
+}
+
+/// A replace prompt waiting on its sides: the batch and its asker.
 pub(crate) struct Asking {
     pending: Pending,
     asker: Asker,
-    name: String,
-    /// The folder that holds the file, when it is not the one the batch goes to.
-    folder: Option<String>,
-    /// Whether it asks about a file inside a folder merge.
-    inside: bool,
     /// What has the focus once the prompt is up, in place of Yes.
     pub(crate) focus: Option<&'static str>,
 }

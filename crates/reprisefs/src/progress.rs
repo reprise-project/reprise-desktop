@@ -168,8 +168,14 @@ pub struct Resumed {
 
 #[derive(Debug, Default)]
 pub struct Meter {
-    /// Read by the job's calls; set only through [`Meter::cancel`], which wakes a parked job.
+    /// Read by the job's calls; set only through [`Meter::cancel`] and [`Meter::cut`], which wake a
+    /// parked job.
     pub(crate) cancel: AtomicBool,
+    /// Whether a cancel waits for the job ([`Meter::put_off_cancel`]), and whether one does.
+    put_off: AtomicBool,
+    waiting: AtomicBool,
+    /// The job was given up: its cancel waits for nothing ([`Meter::cut`]).
+    cut: AtomicBool,
     paused: AtomicBool,
     phase: AtomicU8,
     bytes: AtomicU64,
@@ -252,16 +258,45 @@ impl Meter {
         self.paused.load(Ordering::Relaxed)
     }
 
+    /// Whether the job was cancelled, also while it finishes what it put the cancel off for.
     pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        self.cancel.load(Ordering::Acquire) || self.waiting.load(Ordering::Relaxed)
     }
 
     /// Stop the job at its next file. A paused job's pause ends with it, in one step, so the job
     /// never sees the pause gone before the cancel and goes on to another file.
     pub fn cancel(&self) {
         self.wake(|| {
+            let stop = match self.put_off.load(Ordering::Relaxed) {
+                true => &self.waiting,
+                false => &self.cancel,
+            };
+            stop.store(true, Ordering::Relaxed);
+            self.paused.store(false, Ordering::Relaxed);
+        });
+    }
+
+    /// [`Meter::cancel`] of a job given up as not responding, which nothing puts off.
+    fn cut(&self) {
+        self.wake(|| {
+            self.cut.store(true, Ordering::Relaxed);
             self.cancel.store(true, Ordering::Relaxed);
             self.paused.store(false, Ordering::Relaxed);
+        });
+    }
+
+    /// While `on`, a cancel leaves the job running, also one that came since its last step: it is
+    /// amid files that go together. It stops the job once this is off again.
+    pub(crate) fn put_off_cancel(&self, on: bool) {
+        self.wake(|| {
+            if self.cut.load(Ordering::Relaxed) {
+                return;
+            }
+            self.put_off.store(on, Ordering::Relaxed);
+            let waits = self.cancelled();
+            self.waiting.store(waits, Ordering::Relaxed);
+            // Last, as `cancelled` reads it first: it stays true throughout.
+            self.cancel.store(waits && !on, Ordering::Release);
         });
     }
 
@@ -458,11 +493,11 @@ impl Meter {
         self.clear.lock().is_ok_and(|c| c.iter().any(|p| p == root))
     }
 
-    /// Wait out a pause; `Interrupted` once cancelled.
+    /// Wait out a pause; `Interrupted` once cancelled, unless that is put off.
     pub(crate) fn hold(&self) -> std::io::Result<()> {
         self.park(|| self.paused() && !self.cancelled());
         self.stir();
-        if self.cancelled() {
+        if self.cancel.load(Ordering::Relaxed) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Interrupted,
                 tr!("operation-cancelled"),
@@ -641,7 +676,7 @@ pub(crate) fn watch(
                 }
                 #[cfg(test)]
                 crate::testfs::dead::at("give up", &give_up_key(&m));
-                m.cancel();
+                m.cut();
                 log::warn!("reprisefs: a {job} stood still past its deadline; giving up");
                 give_up(&m);
                 return;
@@ -1085,6 +1120,27 @@ mod tests {
         assert!(!m.snapshot().paused, "a cancel ends the pause");
         let e = t.join().unwrap().unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn a_cancel_put_off_stops_the_job_once_it_is_not_and_one_that_gave_up_at_once() {
+        let m = Meter::default();
+        m.cancel();
+        m.put_off_cancel(true);
+        assert!(m.cancelled() && m.wrote(1).is_ok(), "it came just before");
+        m.put_off_cancel(false);
+        assert!(m.cancelled() && m.wrote(1).is_err());
+
+        let m = Meter::default();
+        m.put_off_cancel(true);
+        assert!(!m.cancelled() && m.wrote(1).is_ok());
+        m.set_paused(true);
+        m.cancel();
+        assert!(m.cancelled() && m.wrote(1).is_ok(), "the pause ends");
+        m.cut();
+        assert!(m.wrote(1).is_err());
+        m.put_off_cancel(true);
+        assert!(m.wrote(1).is_err());
     }
 
     /// Runs `wait` on a thread of its own: the thread's `/proc` task folder, and what `wait`
