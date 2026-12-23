@@ -3,6 +3,7 @@ use crate::controls::addressbar;
 use crate::controls::breadcrumb::{self, Crumb};
 use crate::controls::navbuttons;
 use crate::controls::navrow;
+use crate::controls::searchfield;
 use crate::glass;
 use crate::interface::Interface;
 use crate::interfaces::theme_with;
@@ -45,6 +46,27 @@ fn row_sheet(theme: &Theme) -> PropSheet {
 
 fn row(s: &PropSheet, text: &TextRenderer) -> navrow::Layout {
     s.layout(text, 11).row.expect("the row is on")
+}
+
+#[test]
+fn the_row_search_shows_the_place_it_names_whole_at_each_text_size() {
+    crate::pins::fonts();
+    let mut cut = Vec::new();
+    for pct in [100, 125, 150, 200] {
+        let theme = glass_theme(glass::Mode::Light).with_text_size(pct);
+        let text = TextRenderer::load(&theme.fonts);
+        let (px, u) = (theme.fonts.size_px, theme.controls().text);
+        let mut s = row_sheet(&theme);
+        s.size = (780, s.size.1);
+        s.drawn_with(&theme.paint());
+        let lay = s.layout(&text, px).row.expect("the row is on");
+        let room = searchfield::nav_text(lay.search, u).width;
+        let need = text.italic().measure("Search Control Panel", false, px);
+        if need > room {
+            cut.push(format!("{pct}%: {room} < {need}"));
+        }
+    }
+    assert!(cut.is_empty(), "cut: {cut:?}");
 }
 
 #[test]

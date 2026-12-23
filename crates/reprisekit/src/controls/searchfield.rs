@@ -159,7 +159,7 @@ pub fn clear_rect(field: Rect, u: TextUnits) -> Rect {
 }
 
 /// The nav field's text: from its cue's place to its button.
-fn nav_text(field: Rect, u: TextUnits) -> Rect {
+pub(crate) fn nav_text(field: Rect, u: TextUnits) -> Rect {
     let b = clear_rect(field, u);
     let x = u.len(NAV_TEXT_X);
     Rect::new(

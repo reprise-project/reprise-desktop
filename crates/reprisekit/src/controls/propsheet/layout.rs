@@ -17,6 +17,9 @@ use super::{
     RESTORE, RESTORE_PAD, RESTORE_W, SEARCH_GAP, SEARCH_H, STRIP, buttons, is_button, shift,
 };
 
+/// The row's search field at 100% text: "Search Control Panel" whole.
+const ROW_SEARCH_W: i32 = 170;
+
 impl PropSheet {
     /// Put the client's top-left at `origin` on the surface the sheet is drawn on,
     /// moving every control with it. Idempotent.
@@ -82,7 +85,10 @@ impl PropSheet {
         }
         let w = self.units().len(self.shown().0);
         let row = Rect::new(self.outer.0, self.outer.1, w, self.row_h);
-        Some(navrow::layout(row, &self.open().controls()))
+        Some(navrow::Layout {
+            splitter: None,
+            ..navrow::split_layout(row, ROW_SEARCH_W, &self.open().controls())
+        })
     }
 
     /// Lay the sheet out for `p`'s look and text size until it is drawn: a host that sizes
