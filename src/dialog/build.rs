@@ -839,6 +839,17 @@ impl Dialog {
         d
     }
 
+    /// A Welcome panel opening with the focus on `choice`, when that is live.
+    pub fn picking(mut self, choice: Choice) -> Dialog {
+        if let Style::Welcome(w) = &mut self.style
+            && let Some(i) = w.panel.bigs.iter().position(|b| b.choice == choice)
+        {
+            w.panel.focus_on(reprisekit::powerpanel::Part::Big(i));
+        }
+        self.sync_welcome();
+        self
+    }
+
     /// A Welcome panel drawn Blue under glass too.
     pub fn always_blue(mut self) -> Dialog {
         if let Style::Welcome(w) = &mut self.style {

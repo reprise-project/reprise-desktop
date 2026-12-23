@@ -26,7 +26,7 @@ use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
     FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_icon_name,
-    rank_apps, rank_settings, rank_windows, settings_first, windows_first,
+    found_settings, rank_apps, rank_windows, settings_first, windows_first,
 };
 use crate::window::WindowId;
 
@@ -406,6 +406,7 @@ impl State {
         } else {
             Vec::new()
         };
+        let live = crate::loginlink::desk_offers(self);
         let State {
             launcher,
             app_index,
@@ -455,7 +456,7 @@ impl State {
             })
             .collect();
         v.model.set_windows(window_rows, first);
-        v.settings = rank_settings(&query, app_index, &matches, launcher::MAX_SETTINGS);
+        v.settings = found_settings(&query, app_index, &matches, launcher::MAX_SETTINGS, live);
         let settings = v
             .settings
             .iter()

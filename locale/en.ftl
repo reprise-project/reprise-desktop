@@ -275,6 +275,22 @@ start-search-uninstall = Uninstall a program
 start-search-uninstall-detail = Lists what is installed
 # A found section's heading and its row count.
 start-search-found = { $heading } ({ $count })
+# Words people type for a kind of program, comma separated: a search finds a program of that kind
+# by the start of one. Add the everyday words of your language.
+start-search-words-game = games
+start-search-words-email = email, e-mail, mail
+start-search-words-video = movies, films
+start-search-words-audio = music, songs
+start-search-words-writing = write, letters
+# What people type for the Recycle Bin besides its name, comma separated, found by the start of one.
+start-search-words-recycle-bin = trash, rubbish, garbage, wastebasket
+# What people type for a row of Shut down options besides its label, comma separated. Only a phrase
+# typed whole finds the row.
+start-search-words-restart = reboot, restart computer, restart the computer
+start-search-words-shut-down = shutdown, turn off, turn off computer, turn off the computer, power off, shut down computer, shut down the computer
+start-search-words-log-off = logoff, log out, logout, sign out, sign off
+start-search-words-lock = lock screen, lock the screen, lock computer
+start-search-words-switch-user = switch users, change user, switch account, switch accounts
 start-search-files = Files
 start-search-contents = Contents
 
