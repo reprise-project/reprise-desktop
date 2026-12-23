@@ -2,6 +2,7 @@ use std::ffi::{CStr, CString};
 use std::io;
 use std::path::Path;
 
+use reprise_accounts_helper::switch::{Shadow, shadow, today};
 use repriselogin::greeter::UserEntry;
 pub use repriselogin::users::{PasswdEntry, Source, by_uid, lookup};
 
@@ -29,9 +30,19 @@ pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntr
 }
 
 /// The accounts the login screen lists, read now from NSS, the shells and login.defs, and
-/// `PICTURES`.
+/// `PICTURES`, without those User Accounts switched off.
 pub fn read_listed() -> Vec<UserEntry> {
-    screen_entries(Source::read().listed(), Path::new(PICTURES))
+    let mut listed = Source::read().listed();
+    let today = today();
+    listed.retain(|e| !switched_off(shadow(&e.name), today));
+    screen_entries(listed, Path::new(PICTURES))
+}
+
+/// Whether nobody can log on with an account as User Accounts leaves one it switched off. An
+/// entry that cannot be read, or an account that only expired, stays listed: PAM says why it
+/// refuses it.
+fn switched_off(entry: io::Result<Option<Shadow>>, today: i64) -> bool {
+    matches!(entry, Ok(Some(e)) if e.locked && e.expired(today))
 }
 
 /// The first comma field of the GECOS field, or the account name when that is empty.
@@ -121,6 +132,27 @@ mod tests {
             gecos: gecos.into(),
             home: PathBuf::from("/home").join(name),
             shell: shell.into(),
+        }
+    }
+
+    #[test]
+    fn only_an_account_both_locked_and_expired_is_switched_off() {
+        let entry = |locked, expires| {
+            Ok(Some(Shadow {
+                locked,
+                password: true,
+                expires,
+            }))
+        };
+        assert!(switched_off(entry(true, Some(1)), 20000));
+        for listed in [
+            entry(true, None),
+            entry(false, Some(1)),
+            entry(true, Some(20001)),
+            Ok(None),
+            Err(io::Error::from_raw_os_error(libc::EACCES)),
+        ] {
+            assert!(!switched_off(listed, 20000));
         }
     }
 

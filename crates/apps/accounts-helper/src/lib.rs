@@ -13,8 +13,11 @@
 //! checks. A crontab or an at job of the account is removed too: cronie runs a crontab owned by
 //! root as the next account given its login name.
 //!
+//! [`Give`] hands the kept home to another person's account instead, the rest as above. In the
+//! home a link, FIFO or socket is handed over like a file.
+//!
 //! Its other tasks: [`add`] makes an account, [`remote`] lets one log on from another computer or
-//! not. [`numbers`] keeps the highest account number given out, which every run looks at.
+//! not, [`switch`] switches one off and on. [`numbers`] keeps the highest account number given out, which every run looks at.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -27,6 +30,7 @@ pub mod add;
 mod command;
 pub mod numbers;
 pub mod remote;
+pub mod switch;
 
 pub use command::run;
 
@@ -37,12 +41,17 @@ pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
 /// The first argument of an [`Order`] run.
 pub const HAND_OVER: &str = "--hand-over";
 
+/// The first argument of a [`Give`] run.
+pub const GIVE: &str = "--give-files";
+
 /// What one run of the helper does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Task {
     HandOver(Order),
     RemoteLogOn(remote::LogOn),
     Add(add::Add),
+    Give(Give),
+    Switch(switch::Switch),
 }
 
 impl Task {
@@ -53,6 +62,8 @@ impl Task {
             Some(HAND_OVER) => Order::parse(rest).map(Task::HandOver),
             Some(remote::SWITCH) => remote::LogOn::parse(rest).map(Task::RemoteLogOn),
             Some(add::SWITCH) => add::Add::parse(rest).map(Task::Add),
+            Some(GIVE) => Give::parse(rest).map(Task::Give),
+            Some(switch::SWITCH) => switch::Switch::parse(rest).map(Task::Switch),
             _ => Err(usage()),
         }
     }
@@ -60,9 +71,11 @@ impl Task {
 
 fn usage() -> String {
     format!(
-        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, {} LOGIN on|off, or {} \
-         LOGIN standard|admin keep|expire NAME",
+        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, {GIVE} UID GID|- HOME \
+         LOGIN|- RECEIVER, {} LOGIN on|off, {} LOGIN on|off|new-password, or {} LOGIN standard|admin \
+         keep|expire NAME",
         remote::SWITCH,
+        switch::SWITCH,
         add::SWITCH
     )
 }
@@ -76,6 +89,8 @@ pub enum Rule {
     Mail,
     /// Removes the account's regular files and hands its folders to root.
     Remove,
+    /// Hands them to another person's account, links, FIFOs and sockets too.
+    Give,
 }
 
 /// The shared folders a person leaves files in without owning the folder: temporary files,
@@ -96,6 +111,9 @@ pub const IDS: std::ops::RangeInclusive<u32> = 1000..=59999;
 
 /// How long the walk of one shared folder may take.
 pub const FOLDER_LIMIT: Duration = Duration::from_secs(120);
+
+/// How long the walk of a home that is given to another account may take.
+pub const HOME_LIMIT: Duration = Duration::from_secs(3000);
 
 /// Folders this deep under a shared folder are not walked, and are told as left open.
 const MAX_DEPTH: usize = 256;
@@ -174,6 +192,41 @@ impl Order {
             home,
             login,
         })
+    }
+}
+
+/// An [`Order`] whose kept home goes to the account `to` instead of root; the files in the shared
+/// folders still go to root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Give {
+    /// Its home is there.
+    pub order: Order,
+    pub to: String,
+}
+
+impl Give {
+    pub fn args(&self) -> Vec<OsString> {
+        let mut args = self.order.args().to_vec();
+        args[0] = GIVE.into();
+        args.push(self.to.as_str().into());
+        args
+    }
+
+    fn parse(args: &[OsString]) -> Result<Give, String> {
+        let [order @ .., to] = args else {
+            return Err(usage());
+        };
+        let order = Order::parse(order)?;
+        if order.home.is_none() {
+            return Err("there is no home to give".into());
+        }
+        match to.to_str() {
+            Some(to) if plain_login(to) => Ok(Give {
+                order,
+                to: to.into(),
+            }),
+            _ => Err(format!("login {to:?} is not a plain user name")),
+        }
     }
 }
 
@@ -307,6 +360,18 @@ pub fn still_free(uid: u32, gid: Option<u32>) -> Result<(), Taken> {
     };
     check(Db::Passwd, uid, "uid")?;
     gid.map_or(Ok(()), |g| check(Db::Group, g, "gid"))
+}
+
+/// The uid and gid of the account `to`, when it is a person's and not `uid`'s; else why it gets
+/// no files.
+pub fn receiver(to: &str, uid: u32) -> Result<(u32, u32), String> {
+    match remote::account(to) {
+        Ok(Some(a)) if a.name == to && a.uid != uid && remote::takes(a.uid, to) => {
+            Ok((a.uid, a.gid))
+        }
+        Ok(_) => Err(format!("{to} is not another person's account")),
+        Err(e) => Err(format!("login {to}: {}", why(&e))),
+    }
 }
 
 /// `e` without its ` (os error N)` tail.
@@ -530,7 +595,13 @@ impl Walk {
         };
         match mounted(&fd, dev) {
             Ok(false) => {}
-            Ok(true) => return Ok(Flow::On),
+            Ok(true) => {
+                if rule == Rule::Give {
+                    self.left
+                        .push(format!("{path:?}: another file system is mounted there"));
+                }
+                return Ok(Flow::On);
+            }
             Err(e) => {
                 self.left.push(format!("{path:?}: {}", why(&e)));
                 return Ok(Flow::On);
@@ -545,7 +616,8 @@ impl Walk {
             }
         };
         let owner = st.uid == self.uid;
-        let group = self.gid == Some(st.gid);
+        // Another person's file must not open to the account a home is given to.
+        let group = self.gid == Some(st.gid) && (owner || rule != Rule::Give);
         if owner || group {
             self.recheck()?;
             match self.change(dir, name, &fd, &st, owner, group, rule) {
@@ -589,6 +661,7 @@ impl Walk {
     ) -> io::Result<Done> {
         let kind = st.mode & libc::S_IFMT;
         let remove = owner
+            && rule != Rule::Give
             && match kind {
                 libc::S_IFLNK | libc::S_IFIFO | libc::S_IFSOCK => true,
                 libc::S_IFREG => rule == Rule::Remove,
@@ -607,7 +680,7 @@ impl Walk {
             libc::S_IFREG if rule == Rule::Mail => 0o600,
             libc::S_IFREG => mode & 0o755,
             // A sticky folder others write to is as safe as /tmp once it is root's.
-            libc::S_IFDIR if mode & 0o1000 != 0 => mode,
+            libc::S_IFDIR if mode & 0o1000 != 0 && rule != Rule::Give => mode,
             libc::S_IFDIR => mode & !0o022,
             _ => mode,
         };
@@ -726,10 +799,93 @@ impl Drop for Entries {
     }
 }
 
-/// Makes the kept `home` owner and group `to` with mode 0700. It is reached from `/` one folder
-/// at a time without following a link, each folder above it root's and writable by no one else,
+/// Makes the kept `home` owner and group `to` with mode 0700. It is reached as [`home_at`] says,
 /// and it must be `uid`'s; one already `to`'s with mode 0700 is left as it is.
 pub fn lock_home(home: &Path, uid: u32, to: (u32, u32)) -> Result<(), String> {
+    let told = |e: io::Error| format!("{home:?}: {}", why(&e));
+    let (fd, st) = home_at(home)?;
+    if (st.uid, st.gid, st.mode & 0o7777) == (to.0, to.1, 0o700) {
+        return Ok(());
+    }
+    owned_by(home, &st, uid)?;
+    // SAFETY: `fd` is open for each call.
+    cvt(unsafe { libc::fchown(fd.as_raw_fd(), to.0, to.1) }).map_err(told)?;
+    // SAFETY: as above.
+    cvt(unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) }).map_err(told)?;
+    Ok(())
+}
+
+fn owned_by(home: &Path, st: &Stat, uid: u32) -> Result<(), String> {
+    if st.uid == uid {
+        return Ok(());
+    }
+    Err(format!(
+        "{home:?}: owned by uid {}, not the account's",
+        st.uid
+    ))
+}
+
+/// Gives the kept `home`, which must be `walk`'s uid's, and what the uid and gid own in it to the
+/// account the walk hands to. It is reached as [`home_at`] says. The folder is closed to all with
+/// mode 0700 while it is walked, and changes hands last, so nobody else can be in it before.
+/// Stopped before its end, by a [`Taken`] or after `limit`, the folder goes to `root` as
+/// [`lock_home`] does. Tells what was left as it was, a line each, and first why it stopped.
+pub fn give_home(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration) -> Vec<String> {
+    let mut told = home_at(home).map_or_else(
+        |why| vec![why],
+        |(fd, st)| give_open(home, fd, &st, walk, root, limit),
+    );
+    told.append(&mut walk.left);
+    told
+}
+
+/// [`give_home`] of the open folder `fd`.
+fn give_open(
+    home: &Path,
+    fd: OwnedFd,
+    st: &Stat,
+    walk: &mut Walk,
+    root: (u32, u32),
+    limit: Duration,
+) -> Vec<String> {
+    let told = |e: io::Error| format!("{home:?}: {}", why(&e));
+    let closed = owned_by(home, st, walk.uid)
+        .and_then(|()| (walk.still_free)().map_err(|t| t.0))
+        // SAFETY: `fd` is open.
+        .and_then(|()| cvt(unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) }).map_err(told));
+    if let Err(why) = closed {
+        return vec![why];
+    }
+    let walked = fd.try_clone().map_err(told).and_then(|dir| {
+        let deadline = Instant::now() + limit;
+        match walk.dir(
+            dir,
+            st.dev,
+            Rule::Give,
+            &mut home.to_path_buf(),
+            0,
+            deadline,
+        ) {
+            Ok(Flow::On) => Ok(()),
+            Ok(Flow::OutOfTime) => Err(format!("{home:?}: stopped after {} s", limit.as_secs())),
+            Err(t) => Err(t.0),
+        }
+    });
+    let to = match walked {
+        Ok(()) => walk.to,
+        Err(_) => root,
+    };
+    // SAFETY: `fd` is open for each call.
+    let done = cvt(unsafe { libc::fchown(fd.as_raw_fd(), to.0, to.1) })
+        // A process the uid still has could set another mode until the folder changed hands.
+        .and_then(|_| cvt(unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) }))
+        .map_err(told);
+    walked.err().into_iter().chain(done.err()).collect()
+}
+
+/// The folder `home` and what it is, reached from `/` one folder at a time without following a
+/// link, each folder above it root's and writable by no one else.
+fn home_at(home: &Path) -> Result<(OwnedFd, Stat), String> {
     let told = |e: io::Error| format!("{home:?}: {}", why(&e));
     let names: Vec<&OsStr> = home
         .components()
@@ -761,20 +917,7 @@ pub fn lock_home(home: &Path, uid: u32, to: (u32, u32)) -> Result<(), String> {
     )
     .map_err(told)?;
     let st = stat(&fd, libc::STATX_UID | libc::STATX_GID | libc::STATX_MODE).map_err(told)?;
-    if (st.uid, st.gid, st.mode & 0o7777) == (to.0, to.1, 0o700) {
-        return Ok(());
-    }
-    if st.uid != uid {
-        return Err(format!(
-            "{home:?}: owned by uid {}, not the account's",
-            st.uid
-        ));
-    }
-    // SAFETY: `fd` is open for each call.
-    cvt(unsafe { libc::fchown(fd.as_raw_fd(), to.0, to.1) }).map_err(told)?;
-    // SAFETY: as above.
-    cvt(unsafe { libc::fchmod(fd.as_raw_fd(), 0o700) }).map_err(told)?;
-    Ok(())
+    Ok((fd, st))
 }
 
 /// `Ok` when the folder `dir` is root's and only root can write it.

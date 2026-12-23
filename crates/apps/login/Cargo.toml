@@ -20,6 +20,7 @@ name = "reprise-login-settings"
 path = "src/bin/settings.rs"
 
 [dependencies]
+reprise-accounts-helper = { path = "../accounts-helper" }
 repriselogin = { path = "../../repriselogin", features = ["picture"] }
 reprisepam = { path = "../../reprisepam" }
 serde = { workspace = true, features = ["derive"] }

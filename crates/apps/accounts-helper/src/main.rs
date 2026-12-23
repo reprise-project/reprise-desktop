@@ -15,6 +15,19 @@
 //! 1 something left as it was (told on stderr, three lines at most), 2 refused arguments, 3 an id
 //! given out.
 //!
+//! `pkexec reprise-accounts-helper --give-files UID GID|- HOME LOGIN|- RECEIVER` does the same but
+//! for the kept home, which it gives to the account RECEIVER with what the uid (and gid) own in
+//! it. Refuses besides: a receiver that is not another person's account spelled as passwd spells
+//! it, and a home that is not the uid's. It stops when the receiver's entry changes too; a home it
+//! stopped in goes to root as above.
+//!
+//! `pkexec reprise-accounts-helper --switch LOGIN on|off|new-password` switches a person's account
+//! off, by locking its password and setting its expiry in the past, or on again, which clears both;
+//! `new-password` reads a password's hash as `--add` does and sets it first, then clears the
+//! expiry. Refuses to switch off the account pkexec ran it for and the only one of an
+//! administrators' group that can log on, and a new password for an account that is not switched
+//! off. Exit codes as for the next, and 4 when `on` found no password, which changes nothing.
+//!
 //! `pkexec reprise-accounts-helper --remote-log-on LOGIN on|off` puts an account in the group
 //! `reprise-remote`, whose members may log on from another computer, or takes it out, through
 //! `gpasswd`. Refuses a login that is not a plain user name of an account with a uid from 1000 to
@@ -43,10 +56,10 @@ const MAX_LINE: usize = 512;
 
 use reprise_accounts_helper::add::{self, Add};
 use reprise_accounts_helper::numbers::{self, Numbers};
-use reprise_accounts_helper::remote::{LogOn, System};
+use reprise_accounts_helper::remote::System;
 use reprise_accounts_helper::{
-    Db, FOLDER_LIMIT, Order, SHARED, Task, Walk, free, lock_home, name_free, remote,
-    remove_crontabs, run, still_free,
+    Db, FOLDER_LIMIT, HOME_LIMIT, Order, SHARED, Taken, Task, Walk, free, give_home, lock_home,
+    name_free, receiver, remote, remove_crontabs, run, still_free, switch,
 };
 
 /// Where the user databases are.
@@ -74,9 +87,31 @@ fn main() -> ExitCode {
     match task {
         Task::HandOver(order) => {
             drop(numbers);
-            hand_over(&order, noted.err())
+            hand_over(&order, None, noted.err())
         }
-        Task::RemoteLogOn(change) => log_on(&change),
+        Task::Give(give) => {
+            drop(numbers);
+            hand_over(&give.order, Some(&give.to), noted.err())
+        }
+        Task::RemoteLogOn(change) => changed(change.run(&System::real())),
+        Task::Switch(change) => {
+            let hash = match change.to {
+                switch::Turn::NewPassword => hash_given(),
+                switch::Turn::On | switch::Turn::Off => Ok(String::new()),
+            };
+            let done = (hash.map_err(switch::Failed::Other))
+                .and_then(|hash| change.run(&hash, &switch::System::real()));
+            match done {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(failed) => {
+                    match &failed {
+                        switch::Failed::NoPassword => eprintln!("the account has no password"),
+                        switch::Failed::Other(why) => eprintln!("{}", capped(why)),
+                    }
+                    ExitCode::from(failed.code())
+                }
+            }
+        }
         Task::Add(account) => make(&account, numbers),
     }
 }
@@ -117,8 +152,8 @@ fn hash_given() -> Result<String, String> {
     Ok(hash.strip_suffix('\n').unwrap_or(&hash).to_string())
 }
 
-fn log_on(change: &LogOn) -> ExitCode {
-    match change.run(&System::real()) {
+fn changed(done: Result<(), String>) -> ExitCode {
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{}", capped(&e));
@@ -127,13 +162,21 @@ fn log_on(change: &LogOn) -> ExitCode {
     }
 }
 
-/// `unnoted` is why the deleted account's number could not be noted.
-fn hand_over(order: &Order, unnoted: Option<String>) -> ExitCode {
+/// Gives the kept home to the account `to`, else to root. `unnoted` is why the deleted account's number could not be noted.
+fn hand_over(order: &Order, to: Option<&str>, unnoted: Option<String>) -> ExitCode {
     let (uid, gid) = (order.uid, order.gid);
     if let Err(t) = still_free(uid, gid) {
         eprintln!("{}", capped(&t.0));
         return ExitCode::from(3);
     }
+    let to = match to.map(|to| Ok((to, receiver(to, uid)?))).transpose() {
+        Ok(to) => to,
+        Err(why) => {
+            let why: String = why;
+            eprintln!("{}", capped(&why));
+            return ExitCode::from(2);
+        }
+    };
     let mut left: Vec<String> = unnoted.into_iter().collect();
     if let Some(login) = &order.login {
         match name_free(login) {
@@ -148,15 +191,33 @@ fn hand_over(order: &Order, unnoted: Option<String>) -> ExitCode {
             }
         }
     }
-    if let Some(home) = &order.home
-        && let Err(e) = lock_home(home, uid, (0, 0))
-    {
-        left.push(e);
+    if let Some(home) = &order.home {
+        let told = match to {
+            None => lock_home(home, uid, (0, 0)).err().into_iter().collect(),
+            Some((login, ids)) => {
+                let login = login.to_string();
+                let still = move || {
+                    still_free(uid, gid)?;
+                    match receiver(&login, uid) {
+                        Ok(now) if now == ids => Ok(()),
+                        Ok(_) => Err(Taken(format!("{login} has another number"))),
+                        Err(why) => Err(Taken(why)),
+                    }
+                };
+                let mut walk = Walk::new(uid, gid, ids, Box::new(still));
+                give_home(home, &mut walk, (0, 0), HOME_LIMIT)
+            }
+        };
+        // Only the first lines are told, and the home matters most.
+        left.splice(0..0, told);
     }
     let mut walk = Walk::new(uid, gid, (0, 0), Box::new(move || still_free(uid, gid)));
     for (folder, rule) in SHARED {
         if let Err(t) = walk.folder(Path::new(folder), *rule, FOLDER_LIMIT) {
-            eprintln!("{}", capped(&t.0));
+            if !left.contains(&t.0) {
+                left.insert(0, t.0);
+            }
+            tell(&left);
             return ExitCode::from(3);
         }
     }
@@ -164,10 +225,14 @@ fn hand_over(order: &Order, unnoted: Option<String>) -> ExitCode {
     if left.is_empty() {
         return ExitCode::SUCCESS;
     }
+    tell(&left);
+    ExitCode::from(1)
+}
+
+fn tell(left: &[String]) {
     for line in left.iter().take(3) {
         eprintln!("{}", capped(line));
     }
-    ExitCode::from(1)
 }
 
 /// `line` cut to at most [`MAX_LINE`] bytes, on a character boundary.

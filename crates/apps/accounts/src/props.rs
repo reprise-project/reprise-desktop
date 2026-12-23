@@ -49,6 +49,7 @@ const KIND: &str = "kind";
 const FACE: &str = "face";
 const REMOTE: &str = "remote";
 const REMOTE_NOTE: &str = "remote_d";
+const OFF: &str = "off";
 const CURRENT_L: &str = "current_l";
 const CURRENT: &str = "current";
 const NEW: &str = "new";
@@ -122,8 +123,8 @@ fn secret(id: &'static str, y: i32) -> Item {
 }
 
 fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
-    let gy = 172;
-    Form::new(vec![
+    let gy = 168;
+    let mut items = vec![
         Item::new(
             FACE,
             Rect::new(X, 40, FACE_PX as i32 + 4, FACE_PX as i32 + 4),
@@ -152,7 +153,7 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
         Item::label_at("login_v", FIELD_X - 50, 148, FIELD_W + 50, &user.login),
         Item::group(
             "kind_g",
-            Rect::new(X, gy, CLIENT.0 - 2 * X, 112),
+            Rect::new(X, gy, CLIENT.0 - 2 * X, 98),
             &tr!("props-account-type"),
         ),
         Item::radio(STANDARD, X + 12, gy + 20, &tr!("props-standard"), "kind")
@@ -165,17 +166,30 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
             320,
             &[&tr!("props-standard-desc")],
         ),
-        Item::radio(ADMIN, X + 12, gy + 60, &tr!("props-admin"), "kind").checked(user.admin),
-        Item::lines_at("admin_d", X + 30, gy + 78, 320, &[&tr!("props-admin-desc")]),
-        Item::check(REMOTE, X, gy + 124, &tr!("props-remote"))
+        Item::radio(ADMIN, X + 12, gy + 56, &tr!("props-admin"), "kind").checked(user.admin),
+        Item::lines_at("admin_d", X + 30, gy + 74, 320, &[&tr!("props-admin-desc")]),
+        Item::check(REMOTE, X, gy + 106, &tr!("props-remote"))
             .checked(user.remote == Some(true))
             .enabled(false),
         Item::lines(
             REMOTE_NOTE,
-            Rect::new(X + 18, gy + 144, CLIENT.0 - 2 * X - 18, 3 * LINE_H),
+            Rect::new(X + 18, gy + 124, CLIENT.0 - 2 * X - 18, 3 * LINE_H),
             &[],
         ),
-    ])
+    ];
+    if !user.you {
+        items.push(
+            Item::check(OFF, X, gy + 168, &tr!("props-off"))
+                .checked(user.off)
+                .enabled(may_switch(user, last_admin)),
+        );
+    }
+    Form::new(items)
+}
+
+/// Whether the helper switches `user` off or on.
+fn may_switch(user: &User, last_admin: bool) -> bool {
+    !user.you && !last_admin && helper::takes(user.uid, &user.login)
 }
 
 /// The longest group name `groupadd` takes; a longer one in the settings is cut to it.
@@ -265,15 +279,17 @@ fn login_password(user: &User) -> Vec<Item> {
             secret(CONFIRM, 140),
         ];
     }
+    let intro = match user.off {
+        true => tr!("props-password-intro-off"),
+        false => tr!("props-password-intro-other"),
+    };
     vec![
         Item::lines_at(
             "intro",
             X,
             40,
             CLIENT.0 - 2 * X,
-            &tr!("props-password-intro-other")
-                .lines()
-                .collect::<Vec<_>>(),
+            &intro.lines().collect::<Vec<_>>(),
         ),
         Item::label_at("new_l", X, 98, 130, &tr!("props-new-password")),
         secret(NEW, 94),
@@ -369,6 +385,11 @@ impl Props {
         Some(self.sheet.pages[TAB_GENERAL].checked(REMOTE).unwrap_or(now))
     }
 
+    fn pending_off(&self) -> bool {
+        let page = &self.sheet.pages[TAB_GENERAL];
+        page.checked(OFF).unwrap_or(self.user.off)
+    }
+
     fn password_typed(&self) -> bool {
         let page = &self.sheet.pages[TAB_PASSWORD];
         [CURRENT, NEW, CONFIRM]
@@ -381,6 +402,7 @@ impl Props {
         self.pending_name() != self.user.real_name.trim()
             || self.pending_admin() != self.user.admin
             || self.pending_remote() != self.user.remote
+            || self.pending_off() != self.user.off
             || self.picture.is_some()
             || self.password_typed()
     }
@@ -418,6 +440,16 @@ impl Props {
     pub fn set_password_mode(&mut self, mode: PasswordMode) {
         if self.user.password_mode != mode {
             self.user.password_mode = mode;
+            self.rebuild_password();
+            self.sync();
+        }
+    }
+
+    /// The account was switched off or on.
+    pub fn set_off(&mut self, off: bool) {
+        if self.user.off != off {
+            self.user.off = off;
+            self.sheet.pages[TAB_GENERAL].set_check(OFF, off);
             self.rebuild_password();
             self.sync();
         }
@@ -489,6 +521,16 @@ impl Props {
                 admin: self.pending_admin(),
             });
         }
+        let login = self.user.login.clone();
+        let typed = Zeroizing::new(page.edit_text(NEW).to_string());
+        let new_password = (!self.user.you && !typed.is_empty()).then_some(typed);
+        if self.user.off && (!self.pending_off() || new_password.is_some()) {
+            ops.push(Op::SwitchOn {
+                path: path.clone(),
+                login: login.clone(),
+                password: new_password.clone(),
+            });
+        }
         if let Some(src) = &self.picture {
             ops.push(Op::Picture {
                 path: path.clone(),
@@ -496,19 +538,18 @@ impl Props {
                 you: self.user.you,
             });
         }
-        if self.password_typed() {
-            let new = Zeroizing::new(page.edit_text(NEW).to_string());
-            if self.user.you {
-                ops.push(Op::OwnPassword {
-                    current: Zeroizing::new(page.edit_text(CURRENT).to_string()),
-                    new,
-                });
-            } else if !new.is_empty() {
-                ops.push(Op::Password {
-                    path,
-                    password: new,
-                });
-            }
+        if self.user.you && self.password_typed() {
+            ops.push(Op::OwnPassword {
+                current: Zeroizing::new(page.edit_text(CURRENT).to_string()),
+                new: Zeroizing::new(page.edit_text(NEW).to_string()),
+            });
+        } else if let Some(password) = new_password
+            && !self.user.off
+        {
+            ops.push(Op::Password {
+                path: path.clone(),
+                password,
+            });
         }
         // After any new password: setting one marks it changed today.
         if at_login && !self.user.you {
@@ -524,6 +565,9 @@ impl Props {
                 login: self.user.login.clone(),
                 on,
             });
+        }
+        if !self.user.off && self.pending_off() {
+            ops.push(Op::SwitchOff { path, login });
         }
         Ok(ops)
     }
@@ -630,7 +674,7 @@ impl Props {
     /// baseline. The password fields empty.
     pub fn applied(&mut self, user: User) {
         let last_admin = self.last_admin;
-        let turned = user.password_mode != self.user.password_mode;
+        let turned = user.password_mode != self.user.password_mode || user.off != self.user.off;
         self.user = user;
         if turned {
             self.rebuild_password();
@@ -644,6 +688,8 @@ impl Props {
         }
         page.set_enabled(STANDARD, !last_admin);
         page.set_check(REMOTE, self.user.remote == Some(true));
+        page.set_check(OFF, self.user.off);
+        page.set_enabled(OFF, may_switch(&self.user, last_admin));
         self.wipe_passwords();
         self.sync();
     }
@@ -669,7 +715,9 @@ impl Props {
         self.last_admin = last;
         let page = &mut self.sheet.pages[TAB_GENERAL];
         page.set_enabled(STANDARD, !last);
+        page.set_enabled(OFF, may_switch(&self.user, last));
         if last {
+            page.set_check(OFF, false);
             page.set_check(STANDARD, false);
             page.set_check(ADMIN, true);
         }
@@ -779,6 +827,7 @@ mod tests {
             logged_on: false,
             online: false,
             password_mode: PasswordMode::Regular,
+            off: false,
             remote: Some(false),
         }
     }
@@ -856,6 +905,85 @@ mod tests {
             assert_eq!(remote_box(&p).0, !remote);
             assert!(!p.dirty());
         }
+    }
+
+    fn sheet_of(user: User, last_admin: bool) -> Props {
+        Props::new(user, silhouette(), last_admin, TextUnits::default())
+    }
+
+    fn switch(on: bool) -> Op {
+        let User { path, login, .. } = user(false, false);
+        match on {
+            false => Op::SwitchOff { path, login },
+            true => Op::SwitchOn {
+                path,
+                login,
+                password: None,
+            },
+        }
+    }
+
+    #[test]
+    fn another_account_is_switched_off_and_on_and_never_your_own_or_the_last_administrator() {
+        let off = |p: &Props| {
+            let page = &p.sheet.pages[TAB_GENERAL];
+            page.item(OFF).map(|_| page.can_focus(OFF))
+        };
+        assert_eq!(off(&sheet_of(user(true, true), false)), None);
+        assert_eq!(off(&sheet_of(user(false, true), true)), Some(false));
+        let mut p = sheet_of(user(false, false), false);
+        assert_eq!(off(&p), Some(true));
+        assert!(!p.dirty());
+        p.sheet.pages[TAB_GENERAL].set_check(OFF, true);
+        assert!(p.dirty());
+        assert_eq!(p.ops(no_file), Ok(vec![switch(false)]));
+        let mut p = sheet_of(user(false, true), false);
+        p.sheet.pages[TAB_GENERAL].set_check(OFF, true);
+        assert!(p.dirty());
+        p.set_last_admin(true);
+        assert!(!p.dirty(), "it became the only administrator");
+        let mut p = sheet_of(
+            User {
+                off: true,
+                ..user(false, false)
+            },
+            false,
+        );
+        p.sheet.pages[TAB_GENERAL].set_check(OFF, false);
+        assert_eq!(p.ops(no_file), Ok(vec![switch(true)]));
+    }
+
+    #[test]
+    fn a_new_password_for_a_switched_off_account_switches_it_on_in_the_same_call() {
+        let mut p = sheet_of(
+            User {
+                off: true,
+                ..user(false, false)
+            },
+            false,
+        );
+        assert_eq!(
+            intro(&p)[0],
+            "This account is switched off. Setting a new password"
+        );
+        type_into(&mut p, TAB_PASSWORD, NEW, "new");
+        type_into(&mut p, TAB_PASSWORD, CONFIRM, "new");
+        let u = user(false, false);
+        let one = Op::SwitchOn {
+            path: u.path,
+            login: u.login,
+            password: Some(Zeroizing::new("new".into())),
+        };
+        assert_eq!(p.ops(no_file), Ok(vec![one.clone()]));
+        p.sheet.pages[TAB_GENERAL].set_check(OFF, false);
+        assert_eq!(p.ops(no_file), Ok(vec![one]));
+        // Switched off elsewhere meanwhile: the page says so and keeps what is typed.
+        let mut p = sheet_of(user(false, false), false);
+        type_into(&mut p, TAB_PASSWORD, NEW, "new");
+        p.set_off(true);
+        assert_eq!(p.sheet.pages[TAB_GENERAL].checked(OFF), Some(true));
+        assert_eq!(p.sheet.pages[TAB_PASSWORD].edit_text(NEW), "new");
+        assert!(intro(&p)[0].contains("switched off"));
     }
 
     #[test]
@@ -1025,9 +1153,9 @@ mod tests {
         };
         let text = TextRenderer::load(&FontConfig::default());
         let (w, h) = CLIENT;
-        let mut out = Canvas::new(4 * w as u32, h as u32);
+        let mut out = Canvas::new(5 * w as u32, h as u32);
         let face = userpic::draw(userpic::Picture::Tree, PREVIEW_PX);
-        for (i, (you, tab)) in [(true, 0), (true, 1), (true, 2), (true, 3)]
+        for (i, (you, tab)) in [(true, 0), (true, 1), (true, 2), (true, 3), (false, 0)]
             .iter()
             .enumerate()
         {

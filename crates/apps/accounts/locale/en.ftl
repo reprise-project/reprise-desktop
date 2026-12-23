@@ -46,6 +46,12 @@ props-remote-missing = This needs Reprise's login manager, which is not installe
 props-remote-fixed = User Accounts can't change this for this account.
 props-remote-unread = Reprise could not read who can log on from another computer.
 props-remote-other-group = The login manager asks for the group { $group } instead, which User Accounts does not change.
+# Under the account type of another person's account. While it is ticked nobody can log on with
+# the account, by any way; its files stay.
+props-off = S&witch this account off, so that nobody can log on with it
+props-password-intro-off =
+    This account is switched off. Setting a new password
+    for it also switches it on again.
 props-picture-intro =
     Pick a picture for the account, or browse for one of your
     own. A picture that is not square is cut to its middle.
@@ -82,10 +88,12 @@ accounts-task-add = Add an account
 accounts-task-properties = Change the account
 accounts-task-remove = Remove the account
 accounts-reading = Reading the accounts...
-accounts-handing = Handing the account's files to the administrator...
-# A row's second line; $on is "yes" while the account has a session open.
+accounts-handing = Handing over the account's files...
+# A row's second line; $on is "yes" while the account has a session open, "off" when it is
+# switched off.
 accounts-caption =
     { $on ->
+        [off] { $kind } - { $login } - Switched off
         [yes] { $kind } - { $login } - Logged on
        *[no] { $kind } - { $login }
     }
@@ -136,9 +144,18 @@ accounts-own-unreadable = Your account could not be read.
 accounts-delete-title = Delete Account
 accounts-delete-text =
     Delete the account { $name }?
-    Their files in { $home } can go with the account, or stay there for an administrator to open as root.
+    Their files in { $home } can go with the account, or stay there for an administrator or another account.
 accounts-delete-files = &Delete Files
-accounts-keep-files = &Keep Files
+accounts-keep-files = &Keep Files...
+
+## Keep Files: who gets a deleted account's files. The home folder's path stands under the intro.
+keep-files-title = Keep Files
+keep-files-intro =
+    The account goes, and its files stay in this folder:
+keep-files-who = &Who can open them from now on?
+keep-files-root = An administrator, as root
+
+## Window and dialogs, continued
 # $on is "yes" when a person logged on, "no" when only services or scheduled jobs of the account run.
 accounts-log-off-first =
     { $on ->
@@ -161,6 +178,13 @@ account-logged-on =
         [yes] { $name } is logged on. Delete the account once they have logged off.
        *[no] { $name } still has programs running. Delete the account once they have ended.
     }
+account-off-logged-on = { $name } is logged on. Switch the account off once they have logged off.
+account-switch-failed =
+    { $on ->
+        [yes] The account { $login } could not be switched on.{ $why }
+       *[no] The account { $login } could not be switched off.{ $why }
+    }
+account-switch-no-password = The account { $login } has no password, so it cannot be switched on. Type a new password for it on the Password tab, which switches it on too.
 account-log-off-failed = The account could not be logged off. { $why }
 account-linger-failed = The account was not deleted, because it could not be kept from starting its programs with the computer. { $why }
 account-linger-not-restored =
@@ -196,7 +220,15 @@ account-left-files-open =
         [free-group] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid } or group ID { $gid }, which the next account or group added may be given. Make root their owner and group before adding an account.{ $why }
        *[free] The account { $login } was deleted, but files it left in { $places } may still belong to its old user ID { $uid }, which the next account added may be given. Make root their owner before adding an account.{ $why }
     }
-account-hand-refused = The program that makes root their owner refused to run.
+account-hand-refused = The program that changes their owner refused to run.
+# $now is "given" when the folder $home has gone to the account $to, "root" when it stopped before
+# that and root owns it.
+account-not-all-given =
+    { $now ->
+        [given] The account { $login } was deleted and its folder { $home } is { $to }'s now, but not all of the files in it.{ $why }
+       *[root] The account { $login } was deleted, but giving its files to { $to } stopped before the end. They are in { $home }, which only an administrator can open now, as root. Make { $to } the owner of the folder and of all that is in it.{ $why }
+    }
+account-home-not-its-own = The account { $login } was not deleted, because its files cannot go to { $to }: { $home } is a link, or no folder of that account. Pick who can open them again, or delete them.
 account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
 account-not-made = The account { $login } was not made.{ $why }

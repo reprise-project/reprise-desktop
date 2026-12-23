@@ -5462,6 +5462,7 @@ dependencies = [
  "inotify",
  "libc",
  "log",
+ "reprise-accounts-helper",
  "reprisebus",
  "repriselogin",
  "reprisepam",

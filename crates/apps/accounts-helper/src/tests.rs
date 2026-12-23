@@ -346,6 +346,163 @@ fn a_cron_or_at_spool_loses_the_uid_s_files_and_keeps_its_folders() {
     assert!(a.join("other").exists(), "another uid's crontab stays");
 }
 
+fn give(uid: u32, gid: u32, home: &str, to: &str) -> Result<Task, String> {
+    let (uid, gid) = (uid.to_string(), gid.to_string());
+    Task::parse(&args(&[GIVE, &uid, &gid, home, "sam", to]))
+}
+
+#[test]
+fn files_are_given_only_with_a_home_and_a_plain_receiver() {
+    let task = give(1001, 1001, "/home/sam", "mia").unwrap();
+    let Task::Give(g) = &task else {
+        panic!("{task:?}")
+    };
+    assert_eq!((g.to.as_str(), g.order.uid), ("mia", 1001));
+    assert_eq!(Task::parse(&g.args()), Ok(task.clone()));
+    for (home, to) in [
+        ("-", "mia"),
+        ("/srv/../root", "mia"),
+        ("/home/sam", "-"),
+        ("/home/sam", ""),
+        ("/home/sam", "mia:0"),
+    ] {
+        assert!(give(1001, 1001, home, to).is_err(), "{home} {to}");
+    }
+    assert!(give(0, 1001, "/root", "mia").is_err());
+}
+
+#[test]
+fn only_another_person_s_account_receives_files() {
+    for to in ["root", "nobody", "no-such-user-for-reprise"] {
+        assert!(receiver(to, 1001).is_err(), "{to}");
+    }
+}
+
+/// A home the test may walk: `/tmp` above a scratch folder is not root's alone, so the walk is
+/// driven from the folder itself.
+fn give_walk(home: &Path, walk: &mut Walk) -> Result<Flow, Taken> {
+    let fd = open_at(
+        libc::AT_FDCWD,
+        &c_name(home.as_os_str()).unwrap(),
+        libc::O_RDONLY | libc::O_DIRECTORY,
+    )
+    .unwrap();
+    let dev = stat(&fd, 0).unwrap().dev;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    walk.dir(fd, dev, Rule::Give, &mut home.to_path_buf(), 0, deadline)
+}
+
+#[test]
+fn a_given_home_keeps_its_links_and_loses_set_id_bits_and_write_for_others() {
+    let (dir, uid, gid) = scratch();
+    let at = |name: &str| dir.path().join(name);
+    let set = |p: &Path, mode| {
+        std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap()
+    };
+    std::fs::create_dir(at("shared")).unwrap();
+    set(&at("shared"), 0o1777);
+    std::fs::write(at("shared/tool"), "").unwrap();
+    set(&at("shared/tool"), 0o6777);
+    std::os::unix::fs::symlink("/etc/passwd", at("link")).unwrap();
+    let fifo = c_name(at("fifo").as_os_str()).unwrap();
+    // SAFETY: `fifo` is NUL-terminated.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let mut walk = walk(uid, Some(gid));
+    assert!(matches!(give_walk(dir.path(), &mut walk), Ok(Flow::On)));
+    assert_eq!((walk.removed, walk.left.len()), (0, 0), "{:?}", walk.left);
+    assert!(walk.handed >= 4, "{}", walk.handed);
+    assert_eq!(mode(&at("shared")), 0o1755);
+    assert_eq!(mode(&at("shared/tool")), 0o755);
+    assert_eq!(
+        std::fs::read_link(at("link")).unwrap(),
+        Path::new("/etc/passwd")
+    );
+    assert!(at("fifo").exists());
+}
+
+#[test]
+fn another_person_s_file_in_a_given_home_stays_as_it_is() {
+    let (dir, uid, gid) = scratch();
+    std::fs::write(dir.path().join("theirs"), "").unwrap();
+    let mut walk = walk(uid + 1, Some(gid));
+    assert!(give_walk(dir.path(), &mut walk).is_ok());
+    assert_eq!((walk.handed, walk.left.len()), (0, 0));
+}
+
+#[test]
+fn a_home_that_is_root_s_or_under_a_folder_of_others_is_not_given() {
+    let root = (0, 0);
+    let mut w = walk(1001, None);
+    for home in ["/root", "/usr", "/no-such-home-for-reprise"] {
+        let told = give_home(Path::new(home), &mut w, root, FOLDER_LIMIT);
+        assert!(!told.is_empty(), "{home}");
+    }
+    let (dir, uid, _) = scratch();
+    let mut w = walk(uid, None);
+    let told = give_home(dir.path(), &mut w, root, FOLDER_LIMIT);
+    assert!(
+        told[0].ends_with("a folder above it is not root's alone"),
+        "{told:?}"
+    );
+    assert_eq!((told.len(), w.handed), (1, 0));
+}
+
+/// Gives the scratch folder `home`, which a test cannot have under folders of root's alone.
+fn give_scratch(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration) -> Vec<String> {
+    let name = c_name(home.as_os_str()).unwrap();
+    let fd = open_at(libc::AT_FDCWD, &name, libc::O_RDONLY | libc::O_DIRECTORY).unwrap();
+    let st = stat(&fd, libc::STATX_UID | libc::STATX_GID | libc::STATX_MODE).unwrap();
+    give_open(home, fd, &st, walk, root, limit)
+}
+
+#[test]
+fn a_mode_the_old_uid_sets_while_its_home_is_walked_does_not_stay() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, uid, gid) = scratch();
+    let home = dir.path().to_path_buf();
+    let opened = {
+        let home = home.clone();
+        move || {
+            std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o777)).unwrap();
+            Ok(())
+        }
+    };
+    let mut w = Walk::new(uid, Some(gid), (uid, gid), Box::new(opened));
+    let told = give_scratch(&home, &mut w, (uid, gid), FOLDER_LIMIT);
+    assert_eq!(told, Vec::<String>::new());
+    assert!(w.handed > 0);
+    assert_eq!(mode(&home), 0o700);
+}
+
+#[test]
+fn a_home_whose_walk_stops_goes_to_root_and_why_it_stopped_is_told_first() {
+    let (dir, uid, gid) = scratch();
+    // Another uid cannot be given anything here, so a home that went to it would be an error.
+    let receiver = (uid + 1, gid);
+    let mut w = Walk::new(uid, None, receiver, Box::new(|| Ok(())));
+    let told = give_scratch(dir.path(), &mut w, (uid, gid), Duration::ZERO);
+    assert_eq!(told, [format!("{:?}: stopped after 0 s", dir.path())]);
+    let asked = std::cell::Cell::new(0);
+    let taken = move || {
+        asked.set(asked.get() + 1);
+        match asked.get() {
+            1 => Ok(()),
+            _ => Err(Taken("uid 1001 is in use".into())),
+        }
+    };
+    let mut w = Walk::new(uid, None, receiver, Box::new(taken));
+    assert_eq!(
+        give_scratch(dir.path(), &mut w, (uid, gid), FOLDER_LIMIT),
+        ["uid 1001 is in use"]
+    );
+    assert_eq!((w.handed, mode(dir.path())), (0, 0o700));
+    let mut w = walk(uid, None);
+    w.left.push("one of its files".into());
+    let told = give_home(dir.path(), &mut w, (0, 0), FOLDER_LIMIT);
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[1], "one of its files");
+}
+
 #[test]
 fn a_mode_is_set_through_a_reopened_descriptor_too() {
     use std::os::unix::fs::PermissionsExt;
@@ -393,6 +550,8 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
             own("org.reprise.accounts.hand-over", HAND_OVER),
             own("org.reprise.accounts.remote-log-on", remote::SWITCH),
             own("org.reprise.accounts.add", add::SWITCH),
+            own("org.reprise.accounts.give-files", GIVE),
+            own("org.reprise.accounts.switch", switch::SWITCH),
         ]
     );
     let message = |a: &str| between(a, "<message>", "</message>").expect("a message");
