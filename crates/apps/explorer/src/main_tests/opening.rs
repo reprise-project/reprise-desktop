@@ -666,7 +666,7 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
         })
     };
     let path = dir.path().join("a.AppImage");
-    const SAID: &str = "Tool was added to the Start menu, in Office";
+    const SAID: &str = "'Tool' was added to the Start menu, in Office.";
     ex.sv.selection.set_only(Some(0));
     ex.start_menu_changed(path.clone(), added(), &mut ctx);
     assert_eq!(ex.status.panels[0].text, SAID);
