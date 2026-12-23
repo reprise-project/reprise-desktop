@@ -221,6 +221,8 @@ pub enum Reason {
     Beside,
     /// Items answered Yes that stay as the name of one that goes with them is held anew.
     BesideWith,
+    /// Files that were to be replaced and lost their names to others.
+    OldBeside,
     /// Files that stay where they were, for this reason, though their photo moved.
     Apart(String),
     /// Files that landed under another name than their photo.
@@ -251,6 +253,7 @@ impl Reason {
             Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::BesideWith => tr!("not-replaced-with-many", count = count),
+            Reason::OldBeside => tr!("old-beside-many", count = count),
             Reason::Apart(why) => tr!("photo-file-stays-many", count = count, why = why.as_str()),
             Reason::Renamed => tr!("photo-file-renamed-many", count = count),
             Reason::StaysSame => tr!("photo-file-same-many", count = count),
@@ -497,6 +500,15 @@ impl Told {
             ),
         };
         self.failed((tr!("not-replaced-title"), line), &path, reason);
+    }
+
+    /// Takes in the item that was to be replaced at `path` and is beside its own name as `name`
+    /// ([`crate::jobs::PutEvent::OldBeside`]).
+    pub fn old_beside(&mut self, path: &Path, name: &OsStr) {
+        let path = crate::netshare::shown_path(path);
+        let name = name.to_string_lossy();
+        let line = tr!("old-beside", path = path.as_str(), name = name.as_ref());
+        self.failed((tr!("old-beside-title"), line), &path, Reason::OldBeside);
     }
 
     /// Takes in the file `src`, put into `dir`, that is not with its photo there
