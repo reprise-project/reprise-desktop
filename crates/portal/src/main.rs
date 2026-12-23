@@ -132,6 +132,8 @@ struct Open {
     app_id: String,
     sandboxed: bool,
     cancel: Arc<AtomicBool>,
+    /// The program that asked left the bus and the box stays up without it ([`OnLeave::Stay`]).
+    left: bool,
 }
 
 /// The requests served now, and when sandboxed apps' last ones were closed.
@@ -169,7 +171,8 @@ impl Ledger {
 type Requests = Arc<Mutex<Ledger>>;
 
 /// The most requests one app id may have served at once, and all of them together: each may map
-/// a dialog that takes the keyboard. An app with no id counts toward the total only.
+/// a dialog that takes the keyboard. An app with no id counts toward the total only, and so does the
+/// one box an app left up ([`Frontend::leave`]).
 const REQUESTS_PER_APP: usize = 2;
 const REQUESTS: usize = 8;
 /// A sandboxed app id whose requests were closed this many times within [`CLOSED_WINDOW`] is
@@ -220,7 +223,9 @@ impl Caller {
         let sandboxed = sandboxed && !app_id.is_empty();
         let held_off = sandboxed && ledger.held_off(app_id, now);
         let open = &ledger.open;
-        let of_app = open.iter().filter(|o| o.app_id == app_id).count();
+        let of_app = (open.iter())
+            .filter(|o| o.app_id == app_id && !o.left)
+            .count();
         let full = open.len() >= REQUESTS || !app_id.is_empty() && of_app >= REQUESTS_PER_APP;
         if full || held_off {
             log::warn!(
@@ -236,6 +241,7 @@ impl Caller {
             app_id: app_id.to_owned(),
             sandboxed,
             cancel: cancel.clone(),
+            left: false,
         });
         drop(ledger);
         if !self.frontend.owns(&self.name) {
@@ -280,6 +286,21 @@ impl Frontend {
         }
     }
 
+    /// Keep the box of `cancel`'s request up without the program that asked. Of the boxes its app
+    /// left, only the one asked for last stays.
+    fn leave(&self, cancel: &Arc<AtomicBool>) {
+        let mut ledger = lock(&self.requests);
+        let Some(o) = (ledger.open.iter_mut()).find(|o| Arc::ptr_eq(&o.cancel, cancel)) else {
+            return;
+        };
+        o.left = true;
+        let app_id = o.app_id.clone();
+        let of_app = |o: &&Open| o.left && o.app_id == app_id;
+        for o in ledger.open.iter().filter(of_app).rev().skip(1) {
+            o.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Whether the app behind request or session `handle` may run in a sandbox: true unless the
     /// sender the frontend names in it runs on the host. A Flatpak and a host program with the
     /// same desktop id get the same app id, so their remembered grants are told apart by this.
@@ -297,6 +318,17 @@ impl Frontend {
     /// The pid behind the sender the frontend names in request `handle`.
     pub(crate) async fn requester_pid(&self, handle: &str) -> Option<u32> {
         trusted::pid_of(self.conn.get()?, &trusted::request_sender(handle)?).await
+    }
+
+    /// Whether the sender the frontend names in request `handle` is off the bus; false when the bus
+    /// does not say.
+    async fn requester_left(&self, handle: &str) -> bool {
+        let there = async {
+            let name = zbus::names::BusName::try_from(trusted::request_sender(handle)?).ok()?;
+            let dbus = zbus::fdo::DBusProxy::new(self.conn.get()?).await.ok()?;
+            dbus.name_has_owner(name).await.ok()
+        };
+        there.await == Some(false)
     }
 
     /// Whether `name` owns `FRONTEND` as `watch_frontends` last heard.
@@ -458,9 +490,20 @@ pub(crate) fn check_session(session_handle: &ObjectPath<'_>) -> zbus::fdo::Resul
     check_handle(session_handle, SESSION_PREFIX)
 }
 
+/// What a box does once the program that asked for it leaves the bus. The frontend sends the same
+/// Close for that as for a request the program takes back, which always closes the box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnLeave {
+    /// The answer gives the program something: the box closes.
+    Close,
+    /// The answer is for the frontend or us to act on, never for the program: the box stays for the
+    /// person who asked for it, one for each app ([`Frontend::leave`]).
+    Stay,
+}
+
 /// The `Request` object at a call's handle. The frontend hands the app the handle before the
 /// call arrives, so a call that awaits anything before its box serves this first: a Close
-/// meanwhile then lands here. The frontend's Close or `asker` leaving the bus closes it.
+/// meanwhile then lands here. The frontend's Close ([`OnLeave`]) or `asker` leaving the bus closes it.
 /// [`Served::end`] takes it down.
 pub(crate) struct Served<'a> {
     server: &'a zbus::ObjectServer,
@@ -493,10 +536,22 @@ impl<'a> Served<'a> {
         asker: &Caller,
         app_id: &str,
     ) -> zbus::fdo::Result<Served<'a>> {
+        Self::serve(prefix, server, handle, asker, app_id, OnLeave::Close).await
+    }
+
+    async fn serve(
+        prefix: &str,
+        server: &'a zbus::ObjectServer,
+        handle: &ObjectPath<'a>,
+        asker: &Caller,
+        app_id: &str,
+        on_leave: OnLeave,
+    ) -> zbus::fdo::Result<Served<'a>> {
         check_handle(handle, prefix)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let request = Request {
             cancel: cancel.clone(),
+            on_leave,
             path: handle.to_string(),
             frontend: asker.frontend.clone(),
         };
@@ -513,6 +568,11 @@ impl<'a> Served<'a> {
                 return Err(e);
             }
         };
+        // No Close comes for a program that left before this call, and one that came before `hold`
+        // had no ledger entry to mark.
+        if on_leave == OnLeave::Stay && asker.frontend.requester_left(handle.as_str()).await {
+            asker.frontend.leave(&cancel);
+        }
         Ok(Served {
             server,
             handle: handle.clone(),
@@ -582,16 +642,17 @@ impl<'a> Served<'a> {
 /// Run `dialog`, a box owned by `parent_window`, with the `Request` at `handle` served
 /// ([`Served`]). The parent resolves ([`dialog::Parent`]) once it is served, so a Close during an
 /// `x11:` export lands; `dialog` gets the handle it imports. A request closed by then answers
-/// `T::default()` without the box.
+/// `T::default()` without the box. `on_leave` says what a program that leaves does to the box.
 pub(crate) async fn with_owned_request<T: Default + Send + 'static>(
     server: &zbus::ObjectServer,
     handle: &ObjectPath<'_>,
     asker: &Caller,
     app_id: &str,
     (link, parent_window): (&Option<inputlink::Link>, &str),
+    on_leave: OnLeave,
     dialog: impl FnOnce(Option<String>, Arc<AtomicBool>) -> T + Send + 'static,
 ) -> zbus::fdo::Result<T> {
-    let request = Served::new(server, handle, asker, app_id).await?;
+    let request = Served::serve(REQUEST_PREFIX, server, handle, asker, app_id, on_leave).await?;
     let owner =
         dialog::Parent::resolve(&asker.frontend, link, request.handle(), parent_window).await;
     let parent = owner.handle.clone();
@@ -1998,6 +2059,7 @@ pub(crate) fn set_window_icons(
 
 struct Request {
     cancel: Arc<AtomicBool>,
+    on_leave: OnLeave,
     path: String,
     frontend: Frontend,
 }
@@ -2006,6 +2068,11 @@ struct Request {
 impl Request {
     async fn close(&self, #[zbus(header)] hdr: zbus::message::Header<'_>) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
+        if self.on_leave == OnLeave::Stay && self.frontend.requester_left(&self.path).await {
+            log::info!("Request {}: its program left, the box stays", self.path);
+            self.frontend.leave(&self.cancel);
+            return Ok(());
+        }
         log::info!("Request {} closed", self.path);
         self.cancel.store(true, Ordering::SeqCst);
         Ok(())
@@ -3165,6 +3232,207 @@ mod tests {
             assert!(served.is_err(), "no Request object stays behind");
             assert!(lock(&frontend.requests).open.is_empty());
         });
+    }
+
+    /// Whether the frontend's Close cancels the request `method` of `iface` made, sent while the
+    /// box waits for its `x11:` parent; `left` when the program that asked is off the bus by then.
+    async fn close_cancels<I, B>(
+        bus: &crate::lockmode::tests::Bus,
+        (iface, method): (&str, &str),
+        serve: impl FnOnce(Frontend, Option<inputlink::Link>) -> I,
+        body: impl FnOnce(ObjectPath<'static>) -> B,
+        left: bool,
+    ) -> bool
+    where
+        I: zbus::object_server::Interface,
+        B: serde::Serialize + zbus::zvariant::DynamicType,
+    {
+        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let (exporting, exported) = std::sync::mpsc::channel();
+        // Takes the export and never answers it.
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            while let Ok((object, opcode, _)) = request(&mut theirs) {
+                if (object, opcode) == (input, 14) {
+                    let _ = exporting.send(());
+                }
+            }
+        });
+        let mut served = None;
+        let (client, portal) = portal_with(bus, |frontend| {
+            served = Some(frontend.clone());
+            serve(frontend, Some(link_on(ours)))
+        })
+        .await;
+        let frontend = served.unwrap();
+        let app = crate::lockmode::tests::connect(bus).await;
+        let name = app.unique_name().unwrap().to_string();
+        let handle = format!("{REQUEST_PREFIX}{}/t", name[1..].replace('.', "_"));
+        let body = body(ObjectPath::try_from(handle.clone()).unwrap());
+        let answered = async {
+            let reply = call_portal(&client, &portal, iface, method, &body).await;
+            panic!("{method} answered before its box: {reply:?}")
+        };
+        let closed = async {
+            let wait = std::time::Duration::from_secs(5);
+            let asked = blocking::unblock(move || exported.recv_timeout(wait)).await;
+            asked.expect("the parent is exported");
+            if left {
+                app.close().await.unwrap();
+                while trusted::pid_of(&client, &name).await.is_some() {}
+            }
+            close_request(&client, &portal, &handle).await.unwrap();
+            let closed = lock(&frontend.requests).open[0]
+                .cancel
+                .load(Ordering::SeqCst);
+            frontend.cancel_requests_of(client.unique_name().unwrap());
+            let gone = lock(&frontend.requests).open[0]
+                .cancel
+                .load(Ordering::SeqCst);
+            assert!(gone, "a frontend that leaves takes every box with it");
+            closed
+        };
+        futures_lite::future::or(closed, answered).await
+    }
+
+    #[test]
+    fn only_a_box_that_answers_no_program_stays_when_its_program_leaves() {
+        const PARENT: &str = "x11:3a00007";
+        const APP: &str = "org.example.App";
+        type Options = HashMap<&'static str, Variant<'static>>;
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        let choose = |choices: &'static [&'static str], left| {
+            let options: Options = HashMap::from([
+                ("uri", Variant::from("file:///x/a.xyz")),
+                ("content_type", Variant::from("application/x-xyz")),
+            ]);
+            let call = ("AppChooser", "ChooseApplication");
+            let body = move |handle| (handle, APP, PARENT, choices, options);
+            let serve = appchooser::AppChooser::new;
+            zbus::block_on(close_cancels(&bus, call, serve, body, left))
+        };
+        for choices in [&[][..], &["vim", "gimp"]] {
+            assert!(!choose(choices, true), "{choices:?}: the box stays");
+            assert!(choose(choices, false), "{choices:?}: the program withdrew");
+        }
+        for left in [true, false] {
+            let serve = |frontend, link| access::Access { frontend, link };
+            let body = |handle| (handle, APP, PARENT, "Title", "", "", Options::new());
+            let call = ("Access", "AccessDialog");
+            assert!(zbus::block_on(close_cancels(&bus, call, serve, body, left)));
+            let serve = |frontend, link| filechooser::FileChooser { frontend, link };
+            let body = |handle| (handle, APP, PARENT, "Title", Options::new());
+            let call = ("FileChooser", "OpenFile");
+            assert!(zbus::block_on(close_cancels(&bus, call, serve, body, left)));
+            let serve = |frontend, link| dynamiclauncher::DynamicLauncher { frontend, link };
+            let body = |handle| {
+                (
+                    handle,
+                    APP,
+                    PARENT,
+                    "Maps",
+                    Variant::from("x"),
+                    Options::new(),
+                )
+            };
+            let call = ("DynamicLauncher", "PrepareInstall");
+            assert!(zbus::block_on(close_cancels(&bus, call, serve, body, left)));
+        }
+    }
+
+    #[test]
+    fn a_program_gone_before_its_box_opens_has_left_it() {
+        let Some(bus) = crate::lockmode::tests::bus() else {
+            eprintln!("no dbus-daemon; skipped");
+            return;
+        };
+        zbus::block_on(async {
+            let (client, portal) = portal_with(&bus, Checked).await;
+            let interface = portal.object_server().interface::<_, Checked>(PATH).await;
+            let asker = Caller {
+                frontend: interface.unwrap().get().await.0.clone(),
+                name: client.unique_name().unwrap().to_string(),
+            };
+            let app = crate::lockmode::tests::connect(&bus).await;
+            let name = app.unique_name().unwrap().to_string();
+            let left = async |token: &str| {
+                let handle = format!("{REQUEST_PREFIX}{}/{token}", name[1..].replace('.', "_"));
+                let handle = ObjectPath::try_from(handle).unwrap();
+                let (server, stay) = (portal.object_server(), OnLeave::Stay);
+                let served = Served::serve(REQUEST_PREFIX, server, &handle, &asker, "", stay);
+                let served = served.await.unwrap();
+                assert!(!served.closed());
+                let left = lock(&asker.frontend.requests).open[0].left;
+                served.end().await;
+                left
+            };
+            assert!(!left("there").await);
+            app.close().await.unwrap();
+            while trusted::pid_of(&client, &name).await.is_some() {}
+            assert!(left("gone").await);
+        });
+    }
+
+    #[test]
+    fn an_app_leaves_one_box_behind_the_one_asked_last() {
+        let frontend = Frontend::default();
+        frontend.set(Some(":1.5".into()));
+        let asker = Caller {
+            frontend: frontend.clone(),
+            name: ":1.5".into(),
+        };
+        let ask = |app: &str| {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let held = asker.hold(&cancel, app, true).unwrap();
+            (cancel, held)
+        };
+        let closed = |b: &(Arc<AtomicBool>, Held)| b.0.load(Ordering::SeqCst);
+        let other = ask("org.example.Other");
+        frontend.leave(&other.0);
+        for (app, in_order) in [
+            ("org.example.App", true),
+            ("org.example.App", false),
+            ("", true),
+        ] {
+            let (first, second) = (ask(app), ask(app));
+            let (one, two) = if in_order {
+                (&first, &second)
+            } else {
+                (&second, &first)
+            };
+            frontend.leave(&one.0);
+            assert!(!closed(&first) && !closed(&second), "one left, one asked");
+            frontend.leave(&two.0);
+            assert!(closed(&first), "the older closes, left first: {in_order}");
+            frontend.leave(&first.0);
+            frontend.cancel_requests_of(":1.7");
+            assert!(!closed(&second) && !closed(&other), "the newer stays");
+        }
+        let third = ask("org.example.App");
+        frontend.leave(&third.0);
+        frontend.cancel_requests_of(":1.5");
+        assert!(closed(&third) && closed(&other), "the frontend left");
+    }
+
+    #[test]
+    fn a_box_an_app_left_takes_none_of_its_two_requests() {
+        let frontend = Frontend::default();
+        frontend.set(Some(":1.5".into()));
+        let asker = Caller {
+            frontend: frontend.clone(),
+            name: ":1.5".into(),
+        };
+        let left = Arc::new(AtomicBool::new(false));
+        let hold = |cancel: &Arc<AtomicBool>| asker.hold(cancel, "org.example.App", true);
+        let _box = hold(&left).unwrap();
+        frontend.leave(&left);
+        let _first = hold(&Arc::default()).unwrap();
+        let _second = hold(&Arc::default()).expect("the box left is not one of the two");
+        assert!(hold(&Arc::default()).is_err());
     }
 
     #[test]
