@@ -5903,7 +5903,7 @@ mod tests {
         for (restore, says) in [
             (
                 true,
-                "Programs that have already closed then start again, many of them without their \
+                "Programs that have already closed then start again, some of them without their \
                  documents, and some stay closed.",
             ),
             (false, "Programs that have already closed stay closed."),
