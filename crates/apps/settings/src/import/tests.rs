@@ -234,15 +234,46 @@ fn what_reprise_cant_take_comes_last_greyed_with_why() {
 }
 
 #[test]
-fn gnomes_changed_and_custom_shortcuts_are_listed_greyed() {
+fn gnomes_two_keys_for_one_action_are_one_row_without_the_one_that_has_reprises_default() {
+    let rows = |bindings: &str| -> Vec<String> {
+        let dump = format!("[org/gnome/desktop/wm/keybindings]\n{bindings}\n");
+        let p = plan("GNOME", &gnome::settings(&dump), "", &fake());
+        p.lines.iter().map(|l| cells(l).1.to_string()).collect()
+    };
+    let windows_on_alt_tab = "switch-applications=@as []\nswitch-windows=['<Alt>Tab']";
+    assert_eq!(rows(windows_on_alt_tab), [""; 0]);
+    assert_eq!(
+        rows("switch-applications=['<Super>a']\nswitch-windows=['<Alt>Tab']"),
+        ["Switch windows: Super+A"]
+    );
+    assert_eq!(
+        rows("switch-applications=@as []\nswitch-windows=['<Super>w']"),
+        ["Switch windows: Super+W"]
+    );
+    assert_eq!(
+        rows("maximize=['<Super>m']\ntoggle-maximized=['<Super>m', '<Alt>F10']"),
+        ["Maximize: Super+M, Alt+F10"]
+    );
+    assert_eq!(
+        rows("switch-applications=@as []\nswitch-windows=@as []"),
+        ["Switch windows: None"]
+    );
+}
+
+#[test]
+fn gnomes_changed_and_custom_shortcuts_are_listed_by_readable_names_without_those_reprise_has() {
     const DUMP: &str = r#"
 [org/gnome/desktop/wm/keybindings]
-close=['<Super>q', '<Alt>F4']
+close=['<Super>w', '<Alt>F4']
+switch-windows=['<Alt>Tab']
+move-to-workspace-right=['<Super><Shift>Right']
+begin-resize=['<Alt>F8']
 maximize=['<Super>Page_Down', '<Primary>plus', '<Alt>Above_Tab']
 minimize=@as []
 
 [org/gnome/settings-daemon/plugins/media-keys]
 custom-keybindings=['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1/']
+home=['<Super>e']
 max-screencast-length=uint32 30
 
 [org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0]
@@ -252,7 +283,7 @@ name='Calculator'
 
 [org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1]
 binding='<mod4><SHIFT>Return'
-command='xterm'
+command='xterm\u202e'
 name=''
 
 [org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom2]
@@ -270,21 +301,33 @@ name='Removed'
     assert_eq!(
         rows,
         [
+            ("Shortcut", (why, "Begin resize: Alt+F8", true)),
             ("Shortcut", (why, "Calculator: Ctrl+Alt+C", true)),
-            ("Shortcut", (why, "close: Super+Q, Alt+F4", true)),
+            ("Shortcut", (why, "Close the window: Super+W, Alt+F4", true)),
             (
                 "Shortcut",
                 (
                     why,
-                    "maximize: Super+Page Down, Ctrl++, Alt+Above_Tab",
+                    "Maximize: Super+Page Down, Ctrl++, Alt+Above_Tab",
                     true
                 )
             ),
-            ("Shortcut", (why, "minimize: None", true)),
+            ("Shortcut", (why, "Minimize: None", true)),
+            (
+                "Shortcut",
+                (why, "Move to workspace right: Super+Shift+Right", true)
+            ),
             ("Shortcut", (why, "xterm: Super+Shift+Enter", true)),
         ]
     );
     assert!(p.writes.is_empty());
+    assert!(p.lines.iter().all(|l| l.shortcut));
+    for (key, action) in gnome::ACTIONS {
+        assert!(
+            repriseconf::keybind::describe(action).is_some(),
+            "{key}: {action}"
+        );
+    }
 }
 
 #[test]

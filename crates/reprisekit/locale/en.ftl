@@ -1016,6 +1016,7 @@ folderopts-default-programs = Default &Programs...
 ## importsheet
 importsheet-changes = Changes
 importsheet-list = Settings found
+importsheet-shortcuts = Shortcuts: set them on the Shortcuts page in Settings
 importsheet-found-but-reprise-has-no-setting = Found, but Reprise has no setting for it
 importsheet-reprise-found-no-gnome-or-plasma = Reprise found no GNOME or Plasma settings in this account.
 importsheet-nothing-found = No settings found.

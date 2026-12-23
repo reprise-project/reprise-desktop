@@ -10,6 +10,7 @@ fn line(what: &str, now: &str, new: &str) -> Line {
         now: now.into(),
         new: new.into(),
         greyed: false,
+        shortcut: false,
     }
 }
 
@@ -172,6 +173,40 @@ fn a_release_over_the_open_source_box_ends_the_divider_drag() {
     s.form.key(Key::Escape);
     s.list_pointer(listview::Input::Motion(edge + 60, y), &text, &theme);
     assert_eq!(s.list.columns[0].width, width, "no button held");
+}
+
+#[test]
+fn shortcuts_stand_under_a_heading_that_names_their_page() {
+    let (text, theme) = env();
+    let mut source = gnome();
+    let shortcut = Line {
+        shortcut: true,
+        ..greyed("Shortcut", "why", "Lock: Super+Escape")
+    };
+    source.lines.insert(4, shortcut);
+    let s = Sheet::new(vec![source], &text, &theme);
+    let groups: Vec<_> = (s.list.groups.iter())
+        .map(|g| (g.first, g.title.as_str()))
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            (0, "Changes"),
+            (4, "Shortcuts: set them on the Shortcuts page in Settings"),
+            (5, "Found, but Reprise has no setting for it"),
+        ]
+    );
+}
+
+#[test]
+fn the_line_under_the_list_shows_an_ampersand_once() {
+    let (text, theme) = env();
+    let source = Source {
+        name: "GNOME".into(),
+        lines: vec![line("Wallpaper", "", "night & stars.png")],
+    };
+    let s = Sheet::new(vec![source], &text, &theme);
+    assert!(lines(&s, ABOUT).contains("night & stars.png"));
 }
 
 #[test]

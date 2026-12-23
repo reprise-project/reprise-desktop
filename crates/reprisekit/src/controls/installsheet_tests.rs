@@ -223,6 +223,20 @@ fn a_word_shows_whole_only_where_no_row_or_note_with_it_is_cut() {
     assert!(!shows(&s, &host), "the note is cut");
 }
 
+#[test]
+fn the_question_and_the_note_show_an_ampersand_once() {
+    let (text, px) = rend();
+    let s = Sheet {
+        name: "Q&A".into(),
+        note: "It needs R&D.".into(),
+        ..sheet(Stage::Asking { ready: true })
+    };
+    let f = form(&s, &text, px, TextUnits::ONE);
+    assert_eq!(lines(&f, HEAD), ["Do you want to uninstall Q&A?"]);
+    assert_eq!(lines(&f, NOTE), ["It needs R&D."]);
+    assert!(shows_whole(&s, &f, "R&D"));
+}
+
 /// Enter presses Cancel while asking, so only the Install or Uninstall button goes ahead; once it
 /// ended every way out closes.
 #[test]

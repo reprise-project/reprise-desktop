@@ -259,6 +259,7 @@ mod tests {
             now: now.into(),
             new: new.into(),
             greyed: false,
+            shortcut: false,
         }
     }
 
