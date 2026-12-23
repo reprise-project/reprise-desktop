@@ -1,4 +1,6 @@
-use crate::apps::{desktop_entry_kv, escape_value, exec_argv, label_value, read_desktop_file};
+use crate::apps::{
+    desktop_entry_kv, document_file, escape_value, exec_argv, label_value, read_desktop_file,
+};
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
@@ -116,21 +118,11 @@ impl Launcher {
         use std::os::unix::fs::PermissionsExt;
         let target = std::fs::read_link(link).ok()?;
         let to = resolve(link, &target);
-        let (meta, gone) = match std::fs::metadata(&to) {
-            Ok(m) => (Some(m), false),
-            Err(e) => (None, crate::listing::is_gone(&e)),
-        };
-        let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
-        let mime = (!is_dir && !gone)
-            .then(|| crate::apps::mime_of_in(db, &to))
-            .flatten();
+        let (meta, target_type) = target_type(&to, db, kind);
         Some(Launcher {
             kind: Kind::Symlink,
             target: target.to_string_lossy().into_owned(),
-            target_type: match gone {
-                true => tr!("type-target-gone"),
-                false => kind(&to, is_dir, mime.as_deref()),
-            },
+            target_type,
             location: folder_name(&to),
             runs: meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0),
             ..Launcher::default()
@@ -149,7 +141,7 @@ impl Launcher {
 
     fn from_text(text: &str) -> Option<Launcher> {
         let mut l = Launcher::parse(text)?;
-        l.location = l.program().map(|p| folder_name(&p)).unwrap_or_default();
+        l.location = l.opens().map(|p| folder_name(&p)).unwrap_or_default();
         Some(l)
     }
 
@@ -160,7 +152,8 @@ impl Launcher {
         })
     }
 
-    /// [`Launcher::at`] with a symlink's target type text from `kind` (path, is a folder, type).
+    /// [`Launcher::at`] with the target type text of a symlink or a document's shortcut from
+    /// `kind` (path, is a folder, type).
     pub fn at_typed(
         path: &Path,
         db: &crate::apps::MimeDb,
@@ -169,21 +162,37 @@ impl Launcher {
         let listed = std::fs::metadata(path)
             .ok()
             .and_then(|m| crate::apps::shortcut_text(path, &m));
-        listed
-            .and_then(|(_, text)| Launcher::from_text(&text))
-            .or_else(|| Launcher::symlink_typed(path, db, kind))
+        let Some(mut l) = listed.and_then(|(_, text)| Launcher::from_text(&text)) else {
+            return Launcher::symlink_typed(path, db, kind);
+        };
+        if let Some(file) = l.document(&l.target) {
+            l.target_type = target_type(&file, db, kind).1;
+        }
+        Some(l)
     }
 
-    pub fn program(&self) -> Option<PathBuf> {
+    /// The document a program shortcut with the command line `exec` hands to `xdg-open`.
+    fn document(&self, exec: &str) -> Option<PathBuf> {
+        if self.kind != Kind::Program {
+            return None;
+        }
+        let argv: Vec<_> = exec_argv(exec).into_iter().map(Into::into).collect();
+        let dir = Some(self.path.as_str()).filter(|d| !d.is_empty());
+        let doc = document_file(&argv, dir.map(Path::new)).ok()??;
+        Some(doc.file)
+    }
+
+    /// What a program shortcut stands for: the document it opens, else the program it starts.
+    pub fn opens(&self) -> Option<PathBuf> {
         match self.kind {
-            Kind::Program => program(&self.target),
+            Kind::Program => (self.document(&self.target)).or_else(|| program(&self.target)),
             _ => None,
         }
     }
 
     pub fn folder(&self, link: &Path) -> Option<PathBuf> {
         let to = match self.kind {
-            Kind::Program => self.program()?,
+            Kind::Program => self.opens()?,
             Kind::Symlink => resolve(link, Path::new(&self.target)),
             Kind::Web => return None,
         };
@@ -192,7 +201,10 @@ impl Launcher {
 
     pub fn find(&self, field: &str, link: &Path) -> Option<PathBuf> {
         match self.kind {
-            Kind::Program => program(field),
+            Kind::Program => match self.document(field) {
+                Some(file) => Some(file).filter(|f| std::fs::symlink_metadata(f).is_ok()),
+                None => program(field),
+            },
             Kind::Symlink => Some(resolve(link, Path::new(field.trim())))
                 .filter(|to| !field.trim().is_empty() && std::fs::symlink_metadata(to).is_ok()),
             Kind::Web => None,
@@ -200,8 +212,9 @@ impl Launcher {
     }
 
     pub fn not_found_text(&self, field: &str) -> String {
-        match self.kind {
-            Kind::Program => tr!("link-no-program", name = field.trim()),
+        match (self.kind, self.document(field)) {
+            (Kind::Program, None) => tr!("link-no-program", name = field.trim()),
+            (_, Some(file)) => tr!("link-no-target", name = file.display().to_string()),
             _ => tr!("link-no-target", name = field.trim()),
         }
     }
@@ -251,7 +264,23 @@ fn resolve(link: &Path, target: &Path) -> PathBuf {
     }
 }
 
-pub fn program(exec: &str) -> Option<PathBuf> {
+/// The metadata of a shortcut's target `to` and its type text from `kind`: "Not found" when it is
+/// gone.
+fn target_type(
+    to: &Path,
+    db: &crate::apps::MimeDb,
+    kind: impl FnOnce(&Path, bool, Option<&str>) -> String,
+) -> (Option<std::fs::Metadata>, String) {
+    let meta = match std::fs::metadata(to) {
+        Err(e) if crate::listing::is_gone(&e) => return (None, tr!("type-target-gone")),
+        meta => meta.ok(),
+    };
+    let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+    let mime = (!is_dir).then(|| crate::apps::mime_of_in(db, to)).flatten();
+    (meta, kind(to, is_dir, mime.as_deref()))
+}
+
+fn program(exec: &str) -> Option<PathBuf> {
     let first = exec_argv(exec).into_iter().next()?;
     if first.contains('/') {
         return Some(PathBuf::from(first));
@@ -599,8 +628,8 @@ Exec=firefox --new-window %u
             target: "/usr/lib/firefox/firefox %u".into(),
             ..Launcher::default()
         };
-        assert_eq!(l.program(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
-        assert_eq!(folder_name(&l.program().unwrap()), "firefox");
+        assert_eq!(l.opens(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
+        assert_eq!(folder_name(&l.opens().unwrap()), "firefox");
         assert_eq!(program(""), None);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sh.desktop");
@@ -616,6 +645,36 @@ Exec=firefox --new-window %u
                 .location,
             "bin"
         );
+    }
+
+    #[test]
+    fn a_documents_shortcut_describes_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("my scripts/moon lamp.py");
+        std::fs::create_dir(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "#!/usr/bin/python3\n").unwrap();
+        let path = dir.path().join("lamp.desktop");
+        let exec = crate::apps::open_command_as(&file, false).unwrap();
+        let text = format!("[Desktop Entry]\nType=Application\nName=Lamp\nExec={exec}\n");
+        crate::apps::write_launcher(&path, &text).unwrap();
+        let at = || {
+            Launcher::at_typed(&path, &crate::apps::MimeDb::empty(), |to, is_dir, _| {
+                format!("{} {is_dir}", to.display())
+            })
+            .unwrap()
+        };
+        let l = at();
+        assert_eq!(l.target_type, format!("{} false", file.display()));
+        assert_eq!(l.location, "my scripts");
+        assert_eq!(l.folder(&path).as_deref(), file.parent());
+        assert_eq!(l.find(&l.target, &path), Some(file.clone()));
+        assert_eq!(l.find("/bin/sh", &path), Some("/bin/sh".into()), "retyped");
+        std::fs::remove_file(&file).unwrap();
+        let l = at();
+        assert_eq!(l.target_type, "Not found");
+        assert_eq!(l.find(&l.target, &path), None);
+        let said = format!("Reprise cannot find '{}'.", file.display());
+        assert_eq!(l.not_found_text(&l.target), said);
     }
 
     #[test]

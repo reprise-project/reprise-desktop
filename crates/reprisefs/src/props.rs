@@ -60,7 +60,7 @@ pub struct FileInfo {
     pub launcher: Option<crate::launcher::Launcher>,
     /// A shortcut's "Description": its name, or what a symlink points at; a symlink to a file some program opens shows that program instead.
     pub description: Option<String>,
-    /// The type only home's mime database could describe: the Type line, or a symlink's Target
+    /// The type only home's mime database could describe: the Type line, or a shortcut's Target
     /// type, is blank until the host reads it ([`MimeDb::description`]).
     pub describing: Option<String>,
     /// Its owner and permissions, None where they cannot be told.
