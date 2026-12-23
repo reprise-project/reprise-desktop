@@ -492,6 +492,31 @@ fn a_window_on_a_share_that_went_shows_computer_and_one_on_a_deleted_folder_its_
     assert_eq!(ex.place, Place::Computer);
 }
 
+#[test]
+fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let shown = dir.path().join("media/usb/photos");
+    std::fs::create_dir_all(&shown).expect("mkdir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    ex.watch = None;
+    let open = |ex: &Explorer| crate::foldertree::expanded_dirs(&ex.tree, &ex.tree_places);
+    let before = open(&ex);
+    std::fs::remove_dir_all(dir.path().join("media/usb")).expect("rmdir");
+    ex.show(Place::Folder(shown.clone()), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.reading.is_none() && ex.filling.is_empty()
+    });
+    assert_eq!(ex.place, Place::Folder(shown.clone()));
+    assert_eq!(open(&ex), before);
+    std::fs::create_dir_all(&shown).expect("mkdir");
+    ex.show(Place::Folder(shown), &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.reading.is_none() && ex.filling.is_empty()
+    });
+    assert_ne!(open(&ex), before, "a folder that is there unfolds");
+}
+
 /// The shown folder's parent renamed away: which folders still exist is asked on a listing
 /// thread, so on a dead mount the window stays where it is and goes to the nearest folder left on
 /// the wake after the answer.
