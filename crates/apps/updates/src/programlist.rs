@@ -199,7 +199,7 @@ impl ProgramList {
             return None;
         }
         let lay = listview::layout(&self.list, self.list_rect(), cm);
-        self.list.key(key, &lay, true)
+        self.list.key(key, &lay, false)
     }
 
     /// What the list does with `ev`, if it takes it.
@@ -539,6 +539,24 @@ mod tests {
         app.fill(Vec::new(), &mut ctx);
         app.sync(&ctx);
         assert!(!app.form.can_focus(ACT) && app.list.note.is_some());
+    }
+
+    #[test]
+    fn a_name_typed_with_a_space_chooses_the_program_it_names() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut app = ProgramList::new();
+        let suite = ["LibreOffice", "LibreOffice Base", "LibreOffice Calc"];
+        let all = suite.map(|n| program(n, Kind::Command, None)).into();
+        came(&mut app, all, &mut ctx);
+        app.focus_list(true);
+        for c in "libreoffice c".chars() {
+            let key = match c {
+                ' ' => form::Key::Space,
+                c => form::Key::Char(c),
+            };
+            app.list_key(&key, &ctx.theme.controls());
+        }
+        assert_eq!(chosen(&app), Some("LibreOffice Calc"));
     }
 
     #[test]
