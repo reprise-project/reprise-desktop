@@ -3258,7 +3258,7 @@ fn a_recovered_document_opens_in_a_new_window_over_an_open_file() {
     np.offer_recovered();
     let reply = np.answer_box(Some(0));
     assert_eq!(reply.spawn, spawned);
-    assert!(np.asks.is_empty(), "Yes offers no more");
+    assert!(np.asks.is_empty());
     assert_eq!(np.path.as_deref(), Some(path.as_path()));
     assert_eq!(np.edit.text(), "asked");
     assert!(!np.dirty());
@@ -4150,8 +4150,42 @@ fn two_recovered_files_ask_in_turn() {
     np.rescue_dir = Some(dir.clone());
     np.offer_recovered();
     np.answer_box(Some(0));
-    assert!(np.asks.is_empty(), "Yes on one offers no more");
-    assert_eq!(recovered_in(&dir).len(), 2, "and keeps both files");
+    let shown = np.edit.text();
+    let other = recovered_file(&np).expect("Yes on one offers the other");
+    let spawned = np.answer_box(Some(0)).spawn;
+    assert_eq!(
+        spawned,
+        [file::recovered_argv(&other)],
+        "in a window of its own"
+    );
+    assert!(np.asks.is_empty());
+    assert_eq!(np.edit.text(), shown);
+    assert_eq!(recovered_in(&dir).len(), 2, "both files stay until a save");
+}
+
+#[test]
+fn yes_on_a_damaged_recovered_file_asks_about_its_copy_before_the_next_offer() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    for (n, name) in [(1, "a"), (2, "b")] {
+        let kept = write_recovery(&dir, n, name, &["a"], Format::default()).expect("write");
+        std::fs::write(&kept, b"\xFF\xFEa\0\x00\xD8").expect("damage");
+    }
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir);
+    np.offer_recovered();
+    let win = box_win(&np);
+    np.answer_box(Some(0));
+    assert!(matches!(np.asks.up(), Some((_, Ask::Lossy(..)))));
+    assert_ne!(box_win(&np), win, "in a fresh window");
+    np.answer_box(Some(0));
+    assert_eq!(np.edit.text(), "a\u{FFFD}");
+    let other = recovered_file(&np).expect("then the other is offered");
+    assert_eq!(
+        np.answer_box(Some(0)).spawn,
+        [file::recovered_argv(&other)],
+        "in a window of its own"
+    );
 }
 
 #[test]

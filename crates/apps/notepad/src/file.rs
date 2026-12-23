@@ -524,11 +524,11 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes opens the text of the file `claim` holds as an unsaved Untitled document and offers no
-    /// more files: here over an untouched Untitled, else in a Notepad of its own, which claims it
-    /// in turn, so the document open stays. No sends the file to the Recycle Bin, or says it
-    /// stays when the bin refuses it, and the next is offered. Closing the prompt keeps the files
-    /// for the next start.
+    /// Yes opens the text of the file `claim` holds as an unsaved Untitled document: here over an
+    /// untouched Untitled, else in a Notepad of its own, which claims it in turn, so the document
+    /// open stays. No sends the file to the Recycle Bin, or says it stays when the bin refuses it.
+    /// After either the next file is offered. Closing the prompt keeps the files for the next
+    /// start.
     pub(crate) fn recovered_answered(
         &mut self,
         claim: Claim,
@@ -538,9 +538,9 @@ impl Notepad {
         self.typing = Typing::Offered;
         match answer {
             Some(0) => {
-                self.asks.withdraw(|ask| matches!(ask, Ask::Recovered(..)));
                 let file = claim.path().to_path_buf();
-                if self.path.is_some() || self.dirty() || self.opening() {
+                let opening = self.opening() || self.recovering.is_some();
+                if self.path.is_some() || self.dirty() || opening {
                     return Reply {
                         spawn: vec![recovered_argv(&file)],
                         ..Reply::redraw_all()
@@ -623,7 +623,7 @@ impl Notepad {
             (claim, Some(read_or_page_recovered(&at)))
         });
         match (!stuck).then(|| answer.wait(RECOVERY_WAIT)).flatten() {
-            Some((claim, read)) => self.recovered_read(claim, read),
+            Some((claim, read)) => self.recovered_read(claim, read, true),
             None => self.recovering = Some((file, answer)),
         }
     }
@@ -648,13 +648,14 @@ impl Notepad {
                 ..Reply::redraw_all()
             });
         }
-        self.recovered_read(claim, read);
+        self.recovered_read(claim, read, false);
         Some(Reply::redraw_all())
     }
 
     /// Shows what the read of the recovery file `claim` holds found, keeping the claim while the
-    /// text is open; None is a file that is no recovery file.
-    fn recovered_read(&mut self, claim: Claim, read: RecoveredRead) {
+    /// text is open; None is a file that is no recovery file. A damaged file's question comes
+    /// before the next offer when the read is `at_once`, while that offer has not shown.
+    fn recovered_read(&mut self, claim: Claim, read: RecoveredRead, at_once: bool) {
         let file = claim.path().to_path_buf();
         let Some(read) = read else {
             log::warn!("recover {}: not a recovery file", file.display());
@@ -671,13 +672,13 @@ impl Notepad {
                 let name = unread_name(&file);
                 self.open_paged_recovered(claim, &name, *opened);
             }
-            Err(e) => self.recovery_failed(claim, &e),
+            Err(e) => self.recovery_failed(claim, &e, at_once),
         }
     }
 
     /// A damaged file offers its lossy copy; any other failure leaves the file for the next
     /// start.
-    fn recovery_failed(&mut self, claim: Claim, e: &std::io::Error) {
+    fn recovery_failed(&mut self, claim: Claim, e: &std::io::Error, at_once: bool) {
         use std::io::ErrorKind;
         log::warn!("recover {}: {e}", claim.path().display());
         let name = unread_name(claim.path());
@@ -687,10 +688,14 @@ impl Notepad {
                 name = name,
                 encoding = encoding_name(bad.encoding)
             );
-            self.ask(
+            let (b, k) = (
                 self.lossy_box(text),
                 Ask::Lossy(bad.lossy.clone(), Some(claim), None),
             );
+            match at_once {
+                true => self.asks.ask_first_over(self.event_win, b, k),
+                false => self.ask(b, k),
+            }
             return;
         }
         match e.kind() {
