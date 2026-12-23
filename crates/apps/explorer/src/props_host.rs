@@ -1532,6 +1532,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let old = info.file_name();
+        let selected = self.selection_paths() == [info.path.clone()];
         let to = new_name.map(|name| info.path.with_file_name(name));
         let from = info.path.clone();
         let picked = attrs.allow.clone();
@@ -1582,6 +1583,9 @@ impl Explorer {
                     ex.allow_inside(vec![path.clone()], picked, ctx);
                 }
                 let written = ex.attrs_written(write, &path, &info.path, close, sheet, ctx);
+                if let Some((to, _)) = renamed.filter(|_| selected) {
+                    ex.select_renamed(to, ctx);
+                }
                 moved.unwrap_or_default().and(written)
             },
         )

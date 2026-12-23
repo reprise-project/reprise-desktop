@@ -601,15 +601,20 @@ impl Explorer {
                 false => Reply::redraw(),
             };
         }
-        // `refresh` keeps the selection by path, and the old path is gone.
         let reply = self.refresh(ctx);
+        self.select_renamed(to, ctx);
+        reply
+    }
+
+    /// Selects the item renamed to `to` in the listing just asked for, which kept the selection
+    /// by path and so lost it.
+    pub(crate) fn select_renamed(&mut self, to: PathBuf, ctx: &mut Ctx) {
         if self.reading.is_some() {
             self.select_once_listed(self.place.clone(), vec![to], ctx);
         } else if let Some(j) = self.index_of(&to) {
             self.sv.selection.set_only(Some(j));
             self.refresh_chrome(ctx);
         }
-        reply
     }
 
     /// F2 with the Folders tree focused, or its menu's Rename: the rename box on the noted node
