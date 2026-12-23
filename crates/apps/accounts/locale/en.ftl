@@ -154,6 +154,19 @@ accounts-delete-title = Delete Account
 accounts-delete-text =
     Delete the account { $name }?
     Their files in { $home } can go with the account, or stay there for an administrator or another account.
+# A line under accounts-delete-text: files of other people in that folder. $people is one or more names; $least is yes when there may be more than were counted.
+accounts-delete-others = { $least ->
+    [yes] { $count ->
+        [one] At least 1 file in it belongs to { $people }.
+       *[other] At least { NUMBER($count, useGrouping: "false") } files in it belong to { $people }.
+    }
+   *[no] { $count ->
+        [one] 1 file in it belongs to { $people }.
+       *[other] { NUMBER($count, useGrouping: "false") } files in it belong to { $people }.
+    }
+}
+# The same line when that folder, or a part of it, could not be looked at. Delete Files is accounts-delete-files.
+accounts-delete-others-unseen = Delete Files also deletes files that other people put into this folder.
 accounts-delete-files = &Delete Files
 accounts-keep-files = &Keep Files...
 

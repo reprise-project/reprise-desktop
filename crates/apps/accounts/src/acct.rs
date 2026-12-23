@@ -14,6 +14,7 @@ use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
 use reprisebus::logind;
+use reprisefs::owners::Others;
 use repriselogin::stock::Stock;
 
 use crate::passwd;
@@ -518,6 +519,8 @@ pub struct Sources {
     pub read: fn() -> zbus::Result<Vec<User>>,
     pub password_mode: fn(&str, bool) -> zbus::Result<PasswordMode>,
     pub apply: fn(&[Op], Said<'_>) -> Result<(), Failure>,
+    /// What in the folders is not the account's with that user ID.
+    pub others: fn(&[PathBuf], u32) -> Others,
 }
 
 /// Told each [`Step`] an [`apply`] reaches.
@@ -537,12 +540,14 @@ impl Default for Sources {
                 read: || Err(zbus::Error::Failure("no accounts under test".into())),
                 password_mode: |_, _| Err(zbus::Error::Failure("no accounts under test".into())),
                 apply: |_, _| Err(Failure::Text("no accounts under test".into())),
+                others: |_, _| Others::default(),
             }
         } else {
             Sources {
                 read,
                 password_mode,
                 apply,
+                others: reprisefs::owners::others_than,
             }
         }
     }

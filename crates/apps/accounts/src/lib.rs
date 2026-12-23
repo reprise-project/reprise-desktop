@@ -16,7 +16,7 @@ mod remote;
 mod users;
 pub mod welcome;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
@@ -48,6 +48,7 @@ use reprisekit::{kit_tr, tr};
 
 use acct::{Op, User};
 use rdpassword::RdPasswordDialog;
+use reprisefs::owners::Others;
 use repriselogin::account::AccountRefusal;
 
 const PROPS: WinId = WinId::named("props");
@@ -144,6 +145,9 @@ struct AccountsApp {
     sheet_only: bool,
     /// Ask Delete Account? for this account at the next event, once its Log Off is done.
     remove_next: Option<u32>,
+    /// The look at whose files are in the home folder of an account to delete; Delete Account?
+    /// follows it.
+    looking: Option<(u32, Receiver<Others>)>,
     fingers: fingers::Fingers,
     finger_sources: fingers::Sources,
     add_finger: Option<AddFinger>,
@@ -188,6 +192,7 @@ impl AccountsApp {
             open_yours: false,
             sheet_only: false,
             remove_next: None,
+            looking: None,
             fingers: fingers::Fingers::default(),
             finger_sources: fingers::Sources::default(),
             add_finger: None,
@@ -905,14 +910,37 @@ impl AccountsApp {
             );
             return self.asking.ask(b, Ask::LogOff(uid));
         }
+        let (others, home) = (self.accounts.others, PathBuf::from(&u.home));
+        self.looking = Some((uid, self.spawn(move || others(&[home], uid))));
+        self.looked(ctx);
+    }
+
+    /// The look for a Delete question came back: ask it. True when it had.
+    fn looked(&mut self, ctx: &mut Ctx) -> bool {
+        let Some((uid, rx)) = &self.looking else {
+            return false;
+        };
+        let (uid, others) = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            read => (*uid, read.unwrap_or_default()),
+        };
+        self.looking = None;
+        let Some(u) = self.user(uid) else {
+            return false;
+        };
+        let mut text = tr!(
+            "accounts-delete-text",
+            name = u.named(),
+            home = u.home.as_str()
+        );
+        if let Some(more) = others_text(&others) {
+            text.push('\n');
+            text.push_str(&more);
+        }
         let b = MsgBox::new(
             tr!("accounts-delete-title"),
             Fields {
-                text: tr!(
-                    "accounts-delete-text",
-                    name = u.named(),
-                    home = u.home.as_str()
-                ),
+                text,
                 icon: Some(ctx.box_icon(repriseapp::QUESTION_ICON)),
                 buttons: vec![
                     tr!("accounts-delete-files"),
@@ -926,6 +954,7 @@ impl AccountsApp {
             },
         );
         self.asking.ask(b, Ask::Remove(uid));
+        true
     }
 
     /// Close the Properties sheet and the dialogs and question raised from it.
@@ -1660,7 +1689,10 @@ impl AccountsApp {
             if let Some(uid) = self.remove_next.take() {
                 self.remove_after_log_off(uid, ctx);
             }
-            return woke;
+            return match self.looked(ctx) {
+                true => Reply::redraw_all(),
+                false => woke,
+            };
         }
         let clip = form_clipboard(self.focused_edit(win), &ev);
         match win {
@@ -1675,6 +1707,19 @@ impl AccountsApp {
             _ => self.main_event(ev, ctx),
         }
         .with_clipboard(clip)
+    }
+}
+
+/// What the Delete question says of the files of other people in that home folder.
+fn others_text(others: &Others) -> Option<String> {
+    match others.names() {
+        Some(people) if others.files > 0 => Some(tr!(
+            "accounts-delete-others",
+            people = people.as_str(),
+            count = others.files,
+            least = if others.at_least { "yes" } else { "no" }
+        )),
+        _ => (others.at_least).then(|| tr!("accounts-delete-others-unseen")),
     }
 }
 
@@ -2032,6 +2077,49 @@ mod tests {
                 .is_some_and(|t| t.starts_with("Delete the account Jo Doe (mallory)?\n")),
             "{text:?}"
         );
+    }
+
+    #[test]
+    fn the_delete_question_says_whose_files_are_in_that_home() {
+        let asked = |others| {
+            let mut sam = user(1001, "sam", false, false);
+            sam.home = "/home/sam".into();
+            let mut app = AccountsApp::new();
+            (app.users).refresh(vec![user(1000, "jo", true, true), sam], faces(2));
+            app.accounts.others = others;
+            app.ask_remove(1001, &mut test_ctx());
+            let text = app.asking.up().map(|(b, _)| b.fields.text.clone());
+            let text = text.expect("the question is up");
+            text.split('\n').nth(2).map(str::to_string)
+        };
+        let ann_and_bob = |_: &[PathBuf], _| Others {
+            people: vec!["Ann".into(), "Bob".into()],
+            files: 3,
+            ..Default::default()
+        };
+        let line = "3 files in it belong to Ann and Bob.";
+        assert_eq!(asked(ann_and_bob).as_deref(), Some(line));
+        let closed = |home: &[PathBuf], uid| Others {
+            at_least: home == [PathBuf::from("/home/sam")] && uid == 1001,
+            ..Default::default()
+        };
+        let line = "Delete Files also deletes files that other people put into this folder.";
+        assert_eq!(asked(closed).as_deref(), Some(line));
+        assert_eq!(asked(|_, _| Others::default()), None);
+    }
+
+    #[test]
+    fn the_delete_question_waits_for_the_look_at_the_home() {
+        let mut app = AccountsApp::new();
+        let rows = vec![user(1000, "jo", true, true), user(1001, "al", false, false)];
+        app.users.refresh(rows, faces(2));
+        let (tx, rx) = channel();
+        app.looking = Some((1001, rx));
+        app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert!(app.asking.is_empty());
+        tx.send(Others::default()).unwrap();
+        app.event(MAIN, Event::Wake, &mut test_ctx());
+        assert_eq!(app.asking.up().map(|(_, a)| a), Some(&Ask::Remove(1001)));
     }
 
     #[test]
@@ -2674,6 +2762,7 @@ mod tests {
                 APPLIED.with_borrow_mut(|a| a.push(ops.to_vec()));
                 Ok(())
             },
+            ..Default::default()
         };
         let pictures = faces(rows.len());
         app.users.refresh(rows, pictures);
