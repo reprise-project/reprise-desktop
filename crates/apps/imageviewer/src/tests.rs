@@ -322,6 +322,65 @@ fn f11_and_a_double_click_go_full_screen_and_escape_comes_back() {
 }
 
 #[test]
+fn a_window_dragged_out_of_full_screen_has_its_bars_and_no_slideshow() {
+    let dir = folder(&[("a.bmp", 40, 30), ("b.bmp", 40, 30)]);
+    let mut v = opened(dir.path().join("a.bmp"));
+    let mut ctx = test_ctx();
+    let windowed = v.box_rect(&ctx);
+    press(&mut v, keysym::F5, &mut ctx);
+    assert!(v.full && v.slide_due.is_some());
+    let r = v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+    assert_eq!((r.redraw, r.fullscreen), (true, None));
+    assert_eq!(v.box_rect(&ctx), windowed);
+    assert!(v.slide_due.is_none() && !v.slides.on);
+    let r = v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+    assert_eq!(r, Reply::none(), "after Esc nothing is left to do");
+    press(&mut v, keysym::RIGHT, &mut ctx);
+    v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+    assert!(
+        v.full && !v.slides.on,
+        "the show is over once a key went on"
+    );
+}
+
+#[test]
+fn a_window_whose_tab_was_hidden_is_full_screen_again_with_its_slideshow() {
+    let dir = folder(&[("a.bmp", 40, 30), ("b.bmp", 40, 30)]);
+    let mut v = opened(dir.path().join("a.bmp"));
+    let mut ctx = test_ctx();
+    let windowed = v.box_rect(&ctx);
+    // F11 alone, a show that plays, and one that Space paused.
+    for (keys, show) in [
+        (&[keysym::F11][..], None),
+        (&[keysym::F5], Some(true)),
+        (&[keysym::F5, keysym::SPACE], Some(false)),
+    ] {
+        for &sym in keys {
+            press(&mut v, sym, &mut ctx);
+        }
+        let own = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+        assert_eq!(own, Reply::none(), "the viewer asked for it");
+        let full = v.box_rect(&ctx);
+        for _ in 0..2 {
+            v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+            assert_eq!(v.box_rect(&ctx), windowed);
+            assert!(v.slide_due.is_none() && !v.slides.on);
+            let r = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+            assert_eq!((r.redraw, r.fullscreen), (true, None));
+            assert_eq!(v.box_rect(&ctx), full);
+            let shows = v.slides.on.then_some(v.slide_due.is_some());
+            assert_eq!(shows, show);
+        }
+        let r = press(&mut v, keysym::ESCAPE, &mut ctx);
+        assert_eq!(r.fullscreen, Some(false));
+        v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+        v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+        assert!(v.full && !v.slides.on, "Esc ended the show for good");
+        press(&mut v, keysym::ESCAPE, &mut ctx);
+    }
+}
+
+#[test]
 fn a_slideshow_goes_full_screen_and_steps_every_three_seconds() {
     let dir = folder(&[("1.bmp", 4, 4), ("2.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("1.bmp"));

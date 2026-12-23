@@ -348,6 +348,9 @@ impl Viewer {
     /// The column laid out afresh, so nothing keeps its place from the old layout.
     fn relaid(&mut self, ctx: &Ctx) {
         self.laid = None;
+        if let Some(b) = &mut self.back {
+            b.place = None;
+        }
         self.anchor = None;
         self.pages.left = 0;
         self.go_to(self.current, ctx);

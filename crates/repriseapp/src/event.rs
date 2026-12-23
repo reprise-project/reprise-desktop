@@ -184,6 +184,10 @@ pub enum Event {
     /// The compositor suspended the window (minimized, on another desktop or under the lock:
     /// nothing of it shows) or shows it again; sent on each change.
     Suspended(bool),
+    /// The main window went full screen or came out of it; sent on each change, whether the program
+    /// asked with [`Reply::fullscreen`](crate::Reply::fullscreen), the user dragged it out or its
+    /// tab was hidden or shown.
+    Fullscreen(bool),
     /// The compositor took its shortcuts back from the window that held
     /// them ([`Extended::shortcuts_inhibited`](crate::Extended::shortcuts_inhibited)), on the user's
     /// Super+Shift+Escape. The modifiers held for that chord are no

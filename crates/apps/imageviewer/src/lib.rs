@@ -637,6 +637,7 @@ impl Viewer {
 
     fn full_screen(&mut self, on: bool) -> Reply {
         self.full = on;
+        self.slides.held = None;
         if !on {
             self.slide_due = None;
             self.slides.on = false;
@@ -646,6 +647,25 @@ impl Viewer {
         Reply {
             fullscreen: Some(on),
             ..Reply::redraw()
+        }
+    }
+
+    /// The window went in or out of full screen without the viewer asking. A slideshow goes on
+    /// when it is back full screen before the next input, as after its tab was hidden.
+    fn follow_full_screen(&mut self, on: bool) -> Reply {
+        let show = self.slides.on.then_some(self.slide_due.is_some());
+        let held = self.slides.held.take();
+        let reply = self.full_screen(on);
+        if !on {
+            self.slides.held = show;
+        } else if let Some(plays) = held {
+            self.slides.on = true;
+            self.slide_due = plays.then(|| self.now() + self.slides.kept.pace.every());
+            self.arm();
+        }
+        Reply {
+            fullscreen: None,
+            ..reply
         }
     }
 

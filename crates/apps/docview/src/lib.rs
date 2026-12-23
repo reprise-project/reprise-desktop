@@ -241,6 +241,7 @@ struct Viewer {
     printing: Printing,
     status_bar: bool,
     full: bool,
+    back: Option<full::Back>,
     /// Device px per logical px of the main window's last draw.
     scale: i32,
     /// The output's fractional scale the page column lays out at and shows in the window's layer.
@@ -354,6 +355,7 @@ impl Viewer {
             places: None,
             place_key: None,
             resume: None,
+            back: None,
         };
         v.sync_menus();
         v
@@ -387,6 +389,9 @@ impl Viewer {
         self.keep_place();
         self.place_key = None;
         self.resume = None;
+        if let Some(b) = &mut self.back {
+            b.place = None;
+        }
         self.doc = None;
         self.cache.clear();
         self.failed.clear();

@@ -1482,6 +1482,110 @@ fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
 }
 
 #[test]
+fn full_screen_ends_where_the_page_stood_or_at_the_top_of_another() {
+    for (pages, zoom) in [(1, '0'), (3, '0'), (3, '2')] {
+        let mut v = opened(fixture::pages(&vec![(612, 792); pages]));
+        let mut ctx = test_ctx();
+        let windowed = ctx.size;
+        settle(&mut v, &mut ctx, 1);
+        key(&mut v, u32::from(zoom), true, &mut ctx);
+        settle(&mut v, &mut ctx, 1);
+        let f = v.frame(&ctx).unwrap();
+        v.pages.pan(0, 1 << 20, &f.lay);
+        v.pages.pan(0, -40, &f.lay);
+        v.scrolled(&ctx);
+        settle(&mut v, &mut ctx, 1);
+        let place = |v: &Viewer| (v.current, v.pages.left, v.pages.top);
+        let stood = place(&v);
+        assert!(stood.2 > 100, "{stood:?}");
+        // The window has its size back only a draw after full screen ends.
+        let mut leave = |v: &mut Viewer, ev: Option<Event>, goes_to: Option<u32>| {
+            key(v, keysym::F11, false, &mut ctx);
+            ctx.size = (1600, 1200);
+            settle(v, &mut ctx, 1);
+            if let Some(sym) = goes_to {
+                key(v, sym, false, &mut ctx);
+                settle(v, &mut ctx, 1);
+            }
+            let r = match ev {
+                Some(ev) => v.event(MAIN, ev, &mut ctx),
+                None => key(v, keysym::ESCAPE, false, &mut ctx),
+            };
+            settle(v, &mut ctx, 1);
+            ctx.size = windowed;
+            settle(v, &mut ctx, 1);
+            assert!(!v.full && v.back.is_none());
+            r.fullscreen
+        };
+        assert_eq!(leave(&mut v, None, None), Some(false));
+        assert_eq!(place(&v), stood, "{pages} pages, Ctrl+{zoom}");
+        let dragged = leave(&mut v, Some(Event::Fullscreen(false)), None);
+        assert_eq!(dragged, None, "it is out already");
+        assert_eq!(place(&v), stood);
+        if pages > 1 {
+            leave(&mut v, None, Some(keysym::HOME));
+            leave(&mut v, None, Some(keysym::RIGHT));
+            assert_eq!(v.current, 1);
+            let f = v.frame(&ctx).unwrap();
+            assert_eq!(v.pages.top, f.col.rects[1].y - f.gap / 2);
+        }
+    }
+}
+
+#[test]
+fn a_window_whose_tab_was_hidden_is_full_screen_again_on_its_page() {
+    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+    let mut ctx = test_ctx();
+    let windowed = ctx.size;
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, u32::from(b'0'), true, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    v.pages.pan(0, 200, &f.lay);
+    v.scrolled(&ctx);
+    settle(&mut v, &mut ctx, 1);
+    let stood = (v.current, v.pages.top);
+    key(&mut v, keysym::F11, false, &mut ctx);
+    let own = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+    assert_eq!(own, Reply::none(), "the viewer asked for it");
+    // A hidden window may be drawn at its own size or not at all before it shows again.
+    for drawn in [true, false] {
+        ctx.size = (1600, 1200);
+        settle(&mut v, &mut ctx, 1);
+        let r = v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+        assert_eq!((r.fullscreen, v.full), (None, false));
+        if drawn {
+            ctx.size = windowed;
+            settle(&mut v, &mut ctx, 1);
+        }
+        let r = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+        assert_eq!((r.redraw_all, r.fullscreen, v.full), (true, None, true));
+    }
+    ctx.size = (1600, 1200);
+    settle(&mut v, &mut ctx, 1);
+    let r = key(&mut v, keysym::ESCAPE, false, &mut ctx);
+    assert_eq!(r.fullscreen, Some(false));
+    ctx.size = windowed;
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!((v.current, v.pages.top), stood);
+
+    key(&mut v, keysym::F11, false, &mut ctx);
+    ctx.size = (1600, 1200);
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, keysym::RIGHT, false, &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    v.event(MAIN, Event::Fullscreen(false), &mut ctx);
+    v.event(MAIN, Event::Fullscreen(true), &mut ctx);
+    settle(&mut v, &mut ctx, 1);
+    key(&mut v, keysym::ESCAPE, false, &mut ctx);
+    ctx.size = windowed;
+    settle(&mut v, &mut ctx, 1);
+    let f = v.frame(&ctx).unwrap();
+    let top = f.col.rects[1].y - f.gap / 2;
+    assert_eq!((v.current, v.pages.top), (1, top), "the next page's top");
+}
+
+#[test]
 fn the_keys_and_the_page_field_go_from_page_to_page() {
     let mut v = opened(fixture::pages(&[(612, 792); 5]));
     let mut ctx = test_ctx();
