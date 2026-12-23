@@ -23,6 +23,7 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
 
 use crate::compositor::State;
+use crate::config::StartMenuStyle;
 
 pub mod providers;
 pub use providers::Provider;
@@ -259,14 +260,21 @@ impl Setting {
 
     /// What `query` found it by beyond its name, for the row's grey detail: the label of the
     /// control it focuses, else the keyword; for [`Setting::Uninstall`], where to find it.
-    pub fn detail(self, query: &str, apps: &[AppEntry]) -> Option<String> {
+    /// `menu` is the style Start opens in, which names its program list.
+    pub fn detail(self, query: &str, apps: &[AppEntry], menu: StartMenuStyle) -> Option<String> {
         let found = match self {
             Setting::Page(p) => p.keyword_for(query),
             Setting::Control(p, id) => p.control_label(id),
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
-            Setting::Uninstall => return Some(tr!("start-search-uninstall-detail")),
+            Setting::Uninstall => {
+                let start = match menu {
+                    StartMenuStyle::Classic => "menu",
+                    StartMenuStyle::Blue | StartMenuStyle::Glass => "panel",
+                };
+                return Some(tr!("start-search-uninstall-detail", start = start));
+            }
         };
         found.map(String::from)
     }
@@ -1343,6 +1351,10 @@ mod tests {
         for q in ["uni", "removal", "programs", "install"] {
             assert!(!rank(q).contains(&Setting::Uninstall), "{q}");
         }
+        let detail = |menu| Setting::Uninstall.detail("uninstall", &[], menu).unwrap();
+        let (classic, glass) = (StartMenuStyle::Classic, StartMenuStyle::Glass);
+        assert_eq!(detail(classic), "Right-click it in Programs");
+        assert_eq!(detail(glass), "Right-click it in All Programs");
     }
 
     #[test]
@@ -1425,7 +1437,8 @@ mod tests {
         let apps = [installed("reprise-network.desktop", "Network Connections")];
         let first = |q: &str| {
             let s = rank_settings(q, &apps, &[], 8)[0];
-            (s, s.detail(q, &apps).unwrap_or_default())
+            let detail = s.detail(q, &apps, StartMenuStyle::Classic);
+            (s, detail.unwrap_or_default())
         };
         assert_eq!(
             first("disk"),
