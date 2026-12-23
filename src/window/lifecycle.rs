@@ -181,7 +181,9 @@ impl State {
         id
     }
 
+    /// The user closes `w`.
     pub fn close(&mut self, w: WindowId) {
+        crate::sessionend::closed_by_hand(self, w);
         self.ask_close(w, true);
     }
 
@@ -206,7 +208,6 @@ impl State {
             }
             None => return,
         }
-        crate::sessionend::closed_by_hand(self, w);
         self.ping_on_close(w, end_program);
     }
 

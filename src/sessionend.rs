@@ -149,6 +149,27 @@ struct Parting {
 struct Asked {
     back: Returning,
     process: Option<std::os::fd::OwnedFd>,
+    /// The user pressed or typed in its program or closed a window of it since.
+    used: bool,
+}
+
+impl Asked {
+    fn of(state: &State, w: WindowId) -> Asked {
+        Asked {
+            back: Returning::of(state, w),
+            process: state.client_pidfd(w),
+            used: false,
+        }
+    }
+}
+
+/// `State::unanswered`: what a cancelled end asked, for the next one, which sends no second close
+/// to a program that still has to answer ([`take_up_unanswered`]).
+#[derive(Default)]
+pub struct Unanswered {
+    asked: Vec<Asked>,
+    /// The boxes the programs had answered with.
+    boxes: Vec<WindowId>,
 }
 
 impl Parting {
@@ -667,7 +688,55 @@ fn start_parting(state: &mut State) {
         // Parting before any report (the asking's deadline) waits on no one.
         e.holders.get_or_insert_with(Vec::new);
     }
+    take_up_unanswered(state);
     ask_windows(state);
+}
+
+/// Count the windows a cancelled end asked to close, and whose programs still have to answer
+/// ([`may_ask_again`]), as asked by this one, and bring up the question one of them has open.
+/// Reprise's own wait for their turn ([`Parting::stays`]).
+fn take_up_unanswered(state: &mut State) {
+    if state.unanswered.asked.is_empty() {
+        return;
+    }
+    let Some(mut e) = state.ending.take() else {
+        return;
+    };
+    let Unanswered { asked, boxes } = std::mem::take(&mut state.unanswered);
+    let parting = matches!(e.stage, Stage::Parting { .. });
+    let (later, now): (Vec<Asked>, Vec<Asked>) =
+        (asked.into_iter()).partition(|a| parting && e.parting.stays(a.back.pid));
+    // A box the user opened since the Cancel is no answer.
+    let answer = |w: &WindowId| {
+        boxes.contains(w) || state.win(*w).is_some_and(|x| x.answered_close.is_some())
+    };
+    e.parting.before.retain(|w| !answer(w));
+    let before = e.parting.asked.len();
+    (e.parting.asked).extend(now.into_iter().map(|a| Asked {
+        used: a.used,
+        ..Asked::of(state, a.back.window)
+    }));
+    let questions = questions(state, &e);
+    let mut waited = e.parting.asked.split_off(before);
+    waited.retain(|a| {
+        !crate::session::closed(state, a.back.window) && !may_ask_again(state, &questions, a)
+    });
+    let asks = |q: &WindowId| {
+        (waited.iter()).any(|a| question_of(state, &questions, a.back.pid) == Some(*q))
+    };
+    let question = questions.iter().rev().copied().find(asks);
+    e.unasked
+        .retain(|w| !waited.iter().any(|a| a.back.window == *w));
+    e.parting.asked.extend(waited);
+    state.unanswered = Unanswered {
+        asked: later,
+        boxes,
+    };
+    state.ending = Some(e);
+    if let Some(q) = question {
+        log::info!("session end: a program still asks since the cancelled end");
+        state.activate_listed(q);
+    }
 }
 
 /// Keep the session for the next login, take down the compositor's own boxes (the prompt
@@ -699,6 +768,7 @@ fn start_closing(state: &mut State) {
         // Closing before any report (the asking's deadline, a critical battery) waits on no one.
         e.holders.get_or_insert_with(Vec::new);
     }
+    take_up_unanswered(state);
     ask_windows(state);
 }
 
@@ -729,8 +799,9 @@ fn doomed(state: &State, e: &Ending) -> Vec<i32> {
 }
 
 /// Ask the windows still unasked to close once the holders are known, all but those of a program
-/// holding off log off ([`holds`]), which wait until it lets go or ends ([`doomed`]), and modal
-/// dialogs over their program's windows ([`modal_over_own`]).
+/// holding off log off ([`holds`]), which wait until it lets go or ends ([`doomed`]), those of one
+/// asked before that has its question up, which wait until it is gone, and modal dialogs over
+/// their program's windows ([`modal_over_own`]).
 fn ask_windows(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
@@ -740,17 +811,24 @@ fn ask_windows(state: &mut State) {
     }
     let held = holding_now(e);
     let doomed = doomed(state, e);
+    let questions = questions(state, e);
+    let asking: Vec<Option<i32>> = (e.parting.asked.iter().map(|a| a.back.pid))
+        .filter(|&pid| question_of(state, &questions, pid).is_some())
+        .collect();
     let Some(e) = state.ending.as_mut() else {
         return;
     };
-    let unasked = std::mem::take(&mut e.unasked);
+    let mut unasked = std::mem::take(&mut e.unasked);
+    unasked.retain(|&w| !crate::session::closed(state, w));
     let (wait, ask): (Vec<WindowId>, Vec<WindowId>) = unasked.into_iter().partition(|&w| {
         let p = Program {
             pid: state.client_pid(w),
             app_id: state.win(w).map(|x| x.app()).unwrap_or_default(),
             name: String::new(),
         };
-        held.iter().any(|h| holds(h, &p)) || p.pid.is_some_and(|p| doomed.contains(&p))
+        held.iter().any(|h| holds(h, &p))
+            || p.pid.is_some_and(|p| doomed.contains(&p))
+            || asking.contains(&p.pid)
     });
     if let Some(e) = state.ending.as_mut() {
         e.unasked = wait;
@@ -759,34 +837,50 @@ fn ask_windows(state: &mut State) {
         if modal_over_own(state, w) {
             continue;
         }
-        let asked = Asked {
-            back: Returning::of(state, w),
-            process: state.client_pidfd(w),
-        };
+        let asked = Asked::of(state, w);
         if let Some(e) = state.ending.as_mut() {
             e.parting.asked.push(asked);
         }
         // A program's question comes up over the other windows with its own.
-        state.close_from_outside(&[w]);
+        state.note_close_asked(w);
+        state.ask_close(w, true);
     }
 }
 
-/// Ask the open windows asked before once more, but for those of a program with a question up: the
-/// user may have answered an earlier one with Cancel.
+/// Ask the open windows asked before once more whose program the user may have answered
+/// ([`may_ask_again`]).
 fn ask_again(state: &mut State) {
     let Some(e) = state.ending.as_ref() else {
         return;
     };
     let questions = questions(state, e);
-    let again: Vec<WindowId> = (e.parting.asked.iter().map(|a| a.back.window))
+    let again: Vec<WindowId> = (e.parting.asked.iter())
+        .filter(|a| may_ask_again(state, &questions, a))
+        .map(|a| a.back.window)
         .filter(|&w| !crate::session::closed(state, w))
-        .filter(|&w| question_of(state, &questions, state.client_pid(w)).is_none())
         .collect();
     if let Some(e) = state.ending.as_mut() {
         e.parting.asked.retain(|a| !again.contains(&a.back.window));
         e.unasked.extend(again);
     }
     ask_windows(state);
+}
+
+/// Whether the user may have answered the program of `a` with Cancel: it put up a box, gone again,
+/// or the user worked in it.
+fn user_answered(state: &State, a: &Asked) -> bool {
+    a.used || (state.win(a.back.window)).is_some_and(|x| x.close_asked.is_none())
+}
+
+/// Whether the window `a` may be asked to close once more: the user may have answered its program
+/// ([`user_answered`]), which has none of the `questions` up. Any other is still to read the first
+/// request or asks inside its own window, and would take a second one for an answer. An X11
+/// program without a question is always asked: its input comes from Xwayland's client, so whether
+/// the user worked in it is not known.
+fn may_ask_again(state: &State, questions: &[WindowId], a: &Asked) -> bool {
+    let w = a.back.window;
+    (user_answered(state, a) || state.win(w).is_some_and(|x| x.x11().is_some()))
+        && question_of(state, questions, state.client_pid(w)).is_none()
 }
 
 /// Whether `w` is a modal dialog over another window of its program. It is not asked to close:
@@ -921,24 +1015,43 @@ pub(crate) fn started_by_hand(state: &mut State, id: &reprisefs::apps::DesktopId
     crate::session::taken_over(state, |r| back.contains(&r.window));
 }
 
-/// `w` is asked to close by hand, or by an end under way, which remembers it by itself.
+/// The user closes window `w`: they may have answered its program's question so.
 pub(crate) fn closed_by_hand(state: &mut State, w: WindowId) {
-    if state.session.returning.is_empty() || state.ending.is_some() {
+    if nothing_asked(state) {
         return;
     }
     let pid = state.client_pid(w);
-    crate::session::taken_over(state, |r| r.window == w || pid.is_some() && r.pid == pid);
+    worked_in(state, |r| r.window == w || pid.is_some() && r.pid == pid);
 }
 
-/// The user's press or key goes to `client`: how a program a cancelled end asked to close goes
-/// on is theirs from here on.
+/// The user's press or key goes to `client`.
 pub(crate) fn used(state: &mut State, client: Option<&Client>) {
-    if state.session.returning.is_empty() || state.ending.is_some() {
+    if nothing_asked(state) {
         return;
     }
     let pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
         .and_then(|d| d.peer_pid());
-    crate::session::taken_over(state, |r| pid.is_some() && r.pid == pid);
+    worked_in(state, |r| pid.is_some() && r.pid == pid);
+}
+
+/// Whether no end under way or cancelled has asked a window to close.
+fn nothing_asked(state: &State) -> bool {
+    state.ending.is_none()
+        && state.session.returning.is_empty()
+        && state.unanswered.asked.is_empty()
+}
+
+/// The user worked in the program of the windows `of` picks: they may have answered it as it was
+/// asked to close, and how one a cancelled end asked goes on is theirs from here on.
+fn worked_in(state: &mut State, of: impl Fn(&Returning) -> bool) {
+    let now = state.ending.as_mut().map(|e| &mut e.parting.asked);
+    (state.unanswered.asked.iter_mut())
+        .chain(now.into_iter().flatten())
+        .filter(|a| of(&a.back))
+        .for_each(|a| a.used = true);
+    if state.ending.is_none() {
+        crate::session::taken_over(state, of);
+    }
 }
 
 pub fn answer(state: &mut State, choice: Choice) {
@@ -973,6 +1086,7 @@ pub fn answer(state: &mut State, choice: Choice) {
 /// because they were asked start again as at the next login, and the session saves resume. A
 /// window still closing now counts too, but a program with a question up goes on or not as the
 /// user answers that: it comes back only for the closed windows that named what they showed.
+/// Nothing waits for one that was answered and is still open.
 fn cancel(state: &mut State) {
     let Some(mut e) = state.ending.take() else {
         return;
@@ -984,11 +1098,19 @@ fn cancel(state: &mut State) {
     let mut returning = std::mem::take(&mut state.session.returning);
     let mut going = Vec::new();
     let asks = |r: &Returning| question_of(state, &questions, r.pid).is_some();
-    for a in std::mem::take(&mut e.parting.asked) {
-        going.extend(a.process.filter(|_| !asks(&a.back)));
-        returning.push(a.back);
+    let mut asked = std::mem::take(&mut e.parting.asked);
+    let stays: Vec<Option<i32>> = (asked.iter())
+        .filter(|a| !crate::session::closed(state, a.back.window) && user_answered(state, a))
+        .map(|a| a.back.pid)
+        .collect();
+    for a in &mut asked {
+        let goes = !asks(&a.back) && !stays.contains(&a.back.pid);
+        going.extend(a.process.take().filter(|_| goes));
+        returning.push(a.back.clone());
     }
     (returning.iter_mut().filter(|r| asks(r))).for_each(|r| r.take_over(state));
+    state.unanswered.asked.extend(asked);
+    state.unanswered.boxes.extend(questions);
     if returning.iter().all(|r| r.theirs) {
         returning.clear();
     }
@@ -5615,6 +5737,34 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_waits_for_no_program_whose_question_was_answered_with_staying() {
+        let (mut gone, mut stays) = (sleeper(), sleeper());
+        let (mut h, mut c, letter) = editor_asked(gone.id() as i32);
+        let pid = stays.id() as i32;
+        let mut w = h.connect_held(pid, crate::hang::process_pidfd(pid).unwrap());
+        let app = "org.example.Writer";
+        let report = h.map_titled(&mut w, app, "Report", (400, 300));
+        h.map_titled(&mut w, app, "Second report", (400, 300));
+        h.state.session.kept = false;
+        start_parting(&mut h.state);
+        let save = h.map_modal(&mut w, app, report, (200, 100));
+        w.destroy(save);
+        h.roundtrip(&mut w);
+        c.destroy(letter);
+        h.roundtrip(&mut c);
+        gone.kill().unwrap();
+        gone.wait().unwrap();
+        crate::spawn::record();
+        let cancelled = Instant::now();
+        answer(&mut h.state, Choice::Cancel);
+        h.until("the second look", |s| !s.session.kept);
+        assert!(cancelled.elapsed() < GOING);
+        assert_eq!(crate::spawn::recorded().len(), 1, "the text editor");
+        stays.kill().unwrap();
+        stays.wait().unwrap();
+    }
+
+    #[test]
     fn a_program_the_user_goes_on_with_after_a_cancel_does_not_start_again() {
         type By = fn(&mut crate::harness::Harness, &crate::harness::Toplevel);
         let closes: By = |h, t| h.state.close(t.id);
@@ -6031,6 +6181,241 @@ mod tests {
         assert_eq!(closes(&mut h, &mut c), [0, 2]);
         let e = h.state.ending.as_ref().unwrap();
         assert_eq!(e.parting.asked.len(), 1, "one entry for the Cancel");
+    }
+
+    /// Cancel in the box, then Log Off again until it asks the programs to close.
+    fn cancel_and_log_off(
+        h: &mut crate::harness::Harness,
+        between: impl FnOnce(&mut crate::harness::Harness),
+    ) {
+        answer(&mut h.state, Choice::Cancel);
+        assert!(h.state.ending.is_none());
+        between(h);
+        asking(h, Goal::LogOff);
+        let e = h.state.ending.as_ref().unwrap();
+        e.parting.own.borrow_mut().insert(OWN, true);
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        assert!(matches!(stage(h), Some(Stage::Parting { .. })));
+    }
+
+    #[test]
+    fn a_log_off_after_a_cancel_leaves_an_open_question_alone_and_brings_it_up() {
+        let app = "org.gnome.TextEditor";
+        for (modal, late) in [(true, false), (false, false), (true, true), (false, true)] {
+            let (mut h, mut c, [note, letter]) = two_programs();
+            h.map_titled(&mut c[1], app, "Second letter", (400, 300));
+            for _ in 0..2 {
+                hear(&mut h.state, Vec::new());
+            }
+            let ask = |h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient| {
+                if modal {
+                    h.map_modal(c, app, letter, (300, 100))
+                } else {
+                    h.map_dialog(c, app, Some(letter), "", (300, 100))
+                }
+            };
+            let mut save = None;
+            if !late {
+                save = Some(ask(&mut h, &mut c[1]));
+                feed(&mut h.state, Event::Deadline);
+            }
+            cancel_and_log_off(&mut h, |h| {
+                let save = *save.get_or_insert_with(|| ask(h, &mut c[1]));
+                assert!(h.state.win(save.id).is_some());
+                h.state.focus_window(note.id);
+            });
+            let save = save.unwrap();
+            let what = format!("modal {modal}, late {late}");
+            assert_eq!(closes(&mut h, &mut c), [0, 2], "no second close, {what}");
+            assert_eq!(h.state.focused, Some(save.id), "{what}");
+            feed(&mut h.state, Event::Deadline);
+            let row = Row {
+                name: "Letter".into(),
+                reason: "It is asking you a question".into(),
+            };
+            assert!(listed(&mut h, &[row]), "{what}");
+            assert!(!h.state.dialog_has_keyboard(), "{what}");
+            c[1].destroy(save);
+            h.roundtrip(&mut c[1]);
+            feed(&mut h.state, Event::Start { critical: false });
+            assert_eq!(closes(&mut h, &mut c), [0, 3], "asked anew, {what}");
+        }
+    }
+
+    #[test]
+    fn a_log_off_after_a_cancel_asks_anew_what_was_answered_meanwhile() {
+        type Meanwhile = fn(&mut crate::harness::Harness, &crate::harness::Toplevel);
+        let nothing: Meanwhile = |_, _| {};
+        let types: Meanwhile = |h, t| {
+            h.state.focus_window(t.id);
+            h.key(30, true);
+            h.key(30, false);
+        };
+        for (how, by, asked) in [("nothing", nothing, 1), ("types", types, 2)] {
+            let (mut h, mut c, [_, letter]) = two_programs();
+            for _ in 0..2 {
+                hear(&mut h.state, Vec::new());
+            }
+            cancel_and_log_off(&mut h, |h| by(h, &letter));
+            assert_eq!(closes(&mut h, &mut c), [0, asked], "{how}");
+        }
+        let (mut h, mut c, [_, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let app = "org.gnome.TextEditor";
+        let save = h.map_modal(&mut c[1], app, letter, (300, 100));
+        cancel_and_log_off(&mut h, |h| {
+            c[1].destroy(save);
+            h.roundtrip(&mut c[1]);
+            h.map_dialog(&mut c[1], app, Some(letter), "Find", (200, 100));
+        });
+        assert_eq!(
+            closes(&mut h, &mut c),
+            [0, 3],
+            "the letter and its Find box"
+        );
+    }
+
+    #[test]
+    fn a_key_while_the_next_log_off_looks_for_unsaved_work_counts_as_an_answer() {
+        let (mut h, mut c, [_, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        answer(&mut h.state, Choice::Cancel);
+        asking(&mut h, Goal::LogOff);
+        h.state.focus_window(letter.id);
+        h.key(30, true);
+        h.key(30, false);
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        assert_eq!(closes(&mut h, &mut c)[1], 2);
+    }
+
+    #[test]
+    fn a_window_opened_beside_a_question_since_the_cancel_is_asked_once_it_is_gone() {
+        let (mut h, mut c, [_, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let app = "org.gnome.TextEditor";
+        let save = h.map_modal(&mut c[1], app, letter, (300, 100));
+        let mut opened = None;
+        cancel_and_log_off(&mut h, |h| {
+            opened = Some(h.map_titled(&mut c[1], app, "New", (400, 300)));
+        });
+        hear(&mut h.state, Vec::new());
+        assert_eq!(closes(&mut h, &mut c), [0, 1]);
+        c[1].destroy(save);
+        h.roundtrip(&mut c[1]);
+        hear(&mut h.state, Vec::new());
+        assert_eq!(closes(&mut h, &mut c), [0, 2]);
+        assert_eq!(c[1].side.closes[1], opened.unwrap().shell);
+    }
+
+    #[test]
+    fn a_question_of_reprises_own_outlives_a_cancel_and_the_next_log_off() {
+        let (mut h, mut c, [note, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        assert_eq!(closes(&mut h, &mut c), [0, 1]);
+        c[1].destroy(letter);
+        h.roundtrip(&mut c[1]);
+        tick(&mut h.state);
+        assert_eq!(closes(&mut h, &mut c), [1, 1]);
+        let save = h.map_modal(&mut c[0], "reprise.notepad", note, (300, 100));
+        let mut opened = None;
+        cancel_and_log_off(&mut h, |h| {
+            let app = "org.gnome.TextEditor";
+            opened = Some(h.map_titled(&mut c[1], app, "New", (400, 300)));
+        });
+        assert_eq!(closes(&mut h, &mut c), [1, 2]);
+        c[1].destroy(opened.unwrap());
+        h.roundtrip(&mut c[1]);
+        tick(&mut h.state);
+        assert!(matches!(stage(&h), Some(Stage::Closing { .. })));
+        assert_eq!(closes(&mut h, &mut c), [1, 2], "it still asks");
+        assert_eq!(h.state.focused, Some(save.id));
+    }
+
+    #[test]
+    fn a_critical_battery_after_a_cancel_leaves_an_open_question_alone() {
+        let (mut h, mut c, [_, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let app = "org.gnome.TextEditor";
+        let save = h.map_dialog(&mut c[1], app, Some(letter), "", (300, 100));
+        answer(&mut h.state, Choice::Cancel);
+        asking(&mut h, Goal::TurnOff);
+        feed(&mut h.state, Event::Start { critical: true });
+        assert_eq!(closes(&mut h, &mut c), [1, 1]);
+        assert_eq!(h.state.focused, Some(save.id));
+    }
+
+    #[test]
+    fn a_log_off_chosen_again_asks_a_silent_program_only_once_the_user_worked_in_it() {
+        let (mut h, mut c, [_, letter]) = two_programs();
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        feed(&mut h.state, Event::Start { critical: false });
+        assert_eq!(closes(&mut h, &mut c), [0, 1], "it may ask in its window");
+        h.state.focus_window(letter.id);
+        h.key(30, true);
+        h.key(30, false);
+        feed(&mut h.state, Event::Start { critical: false });
+        assert_eq!(closes(&mut h, &mut c), [0, 2], "a Cancel typed there");
+        feed(&mut h.state, Event::Start { critical: false });
+        assert_eq!(closes(&mut h, &mut c), [0, 2], "it was asked anew");
+    }
+
+    #[test]
+    fn a_log_off_chosen_again_asks_a_program_whose_window_the_user_closed() {
+        let (mut h, mut c, [_, letter]) = two_programs();
+        let find = h.map_titled(&mut c[1], "org.gnome.TextEditor", "Find", (200, 100));
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let asked = closes(&mut h, &mut c);
+        feed(&mut h.state, Event::Start { critical: false });
+        assert_eq!(
+            closes(&mut h, &mut c),
+            asked,
+            "the end's own closes are none"
+        );
+        h.state.close(find.id);
+        let closed = closes(&mut h, &mut c);
+        feed(&mut h.state, Event::Start { critical: false });
+        let again = closes(&mut h, &mut c);
+        assert!(again[1] > closed[1], "{closed:?}, then {again:?}");
+        assert!(h.state.win(letter.id).is_some());
+    }
+
+    #[test]
+    fn a_log_off_chosen_again_always_asks_an_x11_program() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let w = h.map_x11(&x, "xeditor", 400, 300);
+        asking(&mut h, Goal::LogOff);
+        for _ in 0..2 {
+            hear(&mut h.state, Vec::new());
+        }
+        let asked = |h: &crate::harness::Harness| {
+            let asked = h.state.win(w).and_then(|x| x.close_asked);
+            asked.expect("asked, and still open").at
+        };
+        let first = asked(&h);
+        feed(&mut h.state, Event::Start { critical: false });
+        assert!(asked(&h) > first);
     }
 
     /// The holders a poll that asked the portal reported.

@@ -1090,6 +1090,7 @@ impl State {
     /// End Task's close of window `w`, for the bus name `caller`.
     fn end_task_ask(&mut self, w: WindowId, caller: Option<&str>) {
         self.note_close_asked(w);
+        crate::sessionend::closed_by_hand(self, w);
         self.ask_close(w, false);
         self.window_hang(w).end_task_by = caller.map(String::from);
     }

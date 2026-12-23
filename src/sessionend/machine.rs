@@ -108,7 +108,8 @@ pub(super) enum Effect {
     Close,
     /// Ask the windows still unasked whose program no longer holds the end.
     AskWindows,
-    /// Ask the windows asked before that are still open once more, and those still unasked.
+    /// Ask the windows asked before whose program may have been answered with Cancel once more, and
+    /// those still unasked.
     AskAgain,
     /// End the programs the box lists.
     EndListed,
