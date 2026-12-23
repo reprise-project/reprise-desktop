@@ -263,8 +263,10 @@ fn rescan(state: &mut State) {
     });
 }
 
-/// A scan's `apps` landed: show them, and start the session restore that waited for them.
+/// A scan's `apps` landed: show them, and start the session restore that waited for them. An entry
+/// may have come with its icon file or a new one, asked for before it was there.
 pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
+    (state.icons).read_files_again(apps.iter().filter_map(|a| a.icon.as_deref()));
     state.app_index = apps;
     state.bar_shared.pin_apps.clear();
     crate::sessionend::apps_indexed(state);
@@ -403,6 +405,38 @@ mod tests {
             "only the first walk waits"
         );
         drop(stopped);
+    }
+
+    #[test]
+    fn a_scan_reads_an_entrys_icon_file_again_missing_or_held() {
+        use crate::raster::Canvas;
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        let file = crate::harness::scratch().join("appindex-own-icon.png");
+        let icon = file.to_str().unwrap();
+        let entry =
+            format!("[Desktop Entry]\nType=Application\nName=Cad\nExec=true\nIcon={icon}\n");
+        let app = reprisefs::apps::parse_desktop(&entry, &"cad.desktop".parse().unwrap()).unwrap();
+        let shown = |h: &mut crate::harness::Harness| {
+            let icon = h.state.icons.get_unread(icon, 16);
+            icon.map(|c| c.map(|c| c.pixels[0]))
+        };
+        assert_eq!(shown(&mut h), None);
+        crate::icon::land(&mut h);
+        assert_eq!(shown(&mut h), Some(None), "no such file yet");
+
+        let mut held = None;
+        for colour in [0xffff_0000, 0xff00_00ff] {
+            let mut art = Canvas::new(16, 16);
+            art.pixels.fill(colour);
+            std::fs::write(&file, crate::raster::to_png(&art)).expect("write");
+            indexed(&mut h.state, vec![app.clone()]);
+            assert_eq!(shown(&mut h), Some(held), "what was held, until the read");
+            crate::icon::land(&mut h);
+            held = Some(colour);
+            assert_eq!(shown(&mut h), Some(held));
+        }
+        std::fs::remove_file(&file).expect("remove");
     }
 
     #[test]
