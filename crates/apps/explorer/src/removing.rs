@@ -585,7 +585,14 @@ impl Explorer {
             .or_else(|| undo_failed.map(|e| crate::fileops::undo_failure(e, redoing)));
         let first = r.names.get(r.first).map_or("", String::as_str);
         let told = failed.as_ref().map(|(t, x)| (&**t, &**x));
-        r.progress.ended(first, r.done, told);
+        match r.undo.as_ref() {
+            Some(u) => {
+                let back = u.undo.went_back(r.done, &u.passed);
+                let name = back.first().and_then(|p| p.file_name()).unwrap_or_default();
+                r.progress.ended(&name.to_string_lossy(), back.len(), told);
+            }
+            None => r.progress.ended(first, r.done, told),
+        }
         self.publish_task_progress();
         let emptied =
             r.purpose == Purpose::Empty && r.failed.is_none() && !r.progress.meter.cancelled();
