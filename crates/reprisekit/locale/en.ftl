@@ -1296,6 +1296,8 @@ replacebox-cancels = { $work ->
     [restore] If you cancel, none of the items is restored.
    *[copy] If you cancel, none of the items is copied.
 }
+## The size line of a picture: the file's size, then its width and height in pixels.
+replacebox-size-dims = { $size }, { NUMBER($w, useGrouping: "false") } x { NUMBER($h, useGrouping: "false") }
 ## The size line of the incoming file, once both files were read and hold the same bytes.
 replacebox-same = { $size }, the same contents as the existing file
 ## The date line under a file.
