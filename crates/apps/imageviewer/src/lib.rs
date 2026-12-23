@@ -1001,6 +1001,8 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     viewer.order = order;
     viewer.slideshow_at_start = slideshow;
     viewer.forms = repriseapp::start_forms();
+    let state = repriseconf::statefile::path("imageviewer");
+    viewer.slides.restore(state);
     viewer.recent = Recent::new(DESKTOP);
     viewer.opening = viewer.folder.current().map(PathBuf::from);
     let (turned, why) = (viewer.turned.clone(), tr!("logout-turned"));

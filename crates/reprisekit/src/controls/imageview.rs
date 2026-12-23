@@ -540,6 +540,30 @@ pub fn draw_message(
         .draw(c, line, &shown.text, false, ink, Align::Center, px);
 }
 
+/// Under a caption, premultiplied: white text reads on it over any picture.
+const CAPTION_BAND: u32 = 0xB000_0000;
+
+/// The size of a caption's text over a box of device size `(w, h)`, at least `least`.
+pub fn caption_px((w, h): (i32, i32), least: u32) -> u32 {
+    (w.min(h) / 36).max(least as i32) as u32
+}
+
+/// `caption` on one line at the foot of the box `r`, white on a dark band, over the picture drawn
+/// there. `r` and `px`, the text's size, are device px, as `c` counts.
+pub fn draw_caption(c: &mut Canvas, text: &TextRenderer, r: Rect, caption: &str, px: u32) {
+    let em = px as i32;
+    let shown = text.ellipsize(caption, r.width - 3 * em, false, px);
+    let text = text.pinned(shown.lang);
+    let w = text.measure(&shown.text, false, px) + em;
+    let h = em * 2;
+    let band = Rect::new(r.x + (r.width - w) / 2, r.bottom() - em - h, w, h);
+    c.with_clip(r, |c| {
+        c.compose_device(band, |_, _| CAPTION_BAND);
+        let ink = Color::rgb(0xFF, 0xFF, 0xFF);
+        text.draw(c, band, &shown.text, false, ink, Align::Center, px);
+    });
+}
+
 /// The picture as an image node named `name` under `parent`.
 pub fn access(tree: &mut Tree, parent: NodeId, v: &ImageView, lay: &Layout, name: &str) -> NodeId {
     tree.push(

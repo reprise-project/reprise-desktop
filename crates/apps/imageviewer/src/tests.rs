@@ -393,13 +393,15 @@ fn space_pauses_a_slideshow_and_plays_it_again() {
 }
 
 #[test]
-fn the_slideshow_paces_slow_medium_and_fast() {
+fn the_slideshow_has_five_paces() {
     let mut ctx = test_ctx();
     let (_dir, mut v) = slideshow_of(2, &mut ctx);
     let now = v.clock.unwrap();
     assert_eq!(v.slide_due, Some(now + Duration::from_secs(3)), "Medium");
     for (r, secs) in [
         (slides::row::FAST, 1.5),
+        (slides::row::SLOWEST, 30.0),
+        (slides::row::SLOWER, 10.0),
         (slides::row::SLOW, 6.0),
         (slides::row::MEDIUM, 3.0),
         (slides::row::FAST, 1.5),
@@ -513,6 +515,51 @@ fn shuffle_shows_each_picture_once_a_round_and_back_retraces_them() {
 }
 
 #[test]
+fn a_slideshow_shows_the_title_over_the_picture_until_t_and_keeps_that() {
+    let mut ctx = test_ctx();
+    let (dir, mut v) = slideshow_of(2, &mut ctx);
+    let state = dir.path().join("state/imageviewer.toml");
+    v.slides.restore(state.clone());
+    let drawn = |v: &mut Viewer, ctx: &Ctx| {
+        let mut c = Canvas::new(320, 240);
+        v.draw(MAIN, &mut c, ctx);
+        fnv(&c)
+    };
+    let bare = drawn(&mut v, &ctx);
+    v.picture.as_mut().unwrap().title = Some("Lake".into());
+    let titled = drawn(&mut v, &ctx);
+    assert_ne!(titled, bare);
+    press(&mut v, u32::from(b't'), &mut ctx);
+    assert_eq!(drawn(&mut v, &ctx), bare);
+    assert!(v.slides.on, "the show goes on");
+    let mut next = slides::Slides::default();
+    next.restore(state.clone());
+    assert!(!next.kept.slide_titles, "off in the next run too");
+    v.command(menu::title::SLIDESHOW, slides::row::TITLES, &ctx);
+    assert_eq!(drawn(&mut v, &ctx), titled);
+    next.restore(state);
+    assert!(next.kept.slide_titles);
+
+    v.follow_fraction(MAIN, Some(1.5));
+    drawn(&mut v, &ctx);
+    let layer = |v: &mut Viewer, ctx: &Ctx| {
+        let mut c = Canvas::new(480, 360);
+        v.draw_layer(MAIN, &mut c, ctx);
+        (fnv(&c), v.layer_key(MAIN, ctx))
+    };
+    let with = layer(&mut v, &ctx);
+    press(&mut v, u32::from(b'T'), &mut ctx);
+    let without = layer(&mut v, &ctx);
+    assert!(
+        with.0 != without.0 && with.1 != without.1,
+        "in the layer too"
+    );
+    press(&mut v, u32::from(b't'), &mut ctx);
+    press(&mut v, keysym::ESCAPE, &mut ctx);
+    assert_eq!(v.caption(), None, "outside a show there is none");
+}
+
+#[test]
 fn a_right_click_during_a_slideshow_opens_its_menu() {
     let mut ctx = test_ctx();
     let (_dir, mut v) = slideshow_of(2, &mut ctx);
@@ -524,13 +571,16 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
             })
             .collect()
     };
-    let rows = |on: [bool; 9]| -> Vec<(String, bool)> {
+    let rows = |on: [bool; 12]| -> Vec<(String, bool)> {
         let names = [
             "Pause",
             "Next",
             "Back",
             "Shuffle",
             "Loop",
+            "Titles",
+            "Slowest",
+            "Slower",
             "Slow",
             "Medium",
             "Fast",
@@ -542,8 +592,12 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
             .map(|(n, c)| (n.to_string(), c))
             .collect()
     };
-    let on = [false, false, false, false, true, false, true, false, false];
-    assert_eq!(labels(&v), rows(on));
+    let on = [4, 5, 9];
+    assert_eq!(
+        labels(&v),
+        rows(std::array::from_fn(|i| on.contains(&i))),
+        "Loop, Titles and Medium"
+    );
     let right = Event::Pointer(PointerInput::Press {
         x: 160,
         y: 120,
