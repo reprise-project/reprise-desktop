@@ -26,7 +26,7 @@ pub(crate) use erase::LISTED;
 pub use erase::erase;
 pub(crate) use erase::{
     Failures, Mount, OPEN_LEVELS, entries_at, erase_all_at, erase_at, erase_counted, erase_made,
-    remove_built, unlink_at,
+    erase_wholly_at, remove_built, unlink_at,
 };
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;
@@ -327,17 +327,19 @@ pub(crate) fn members(paths: &[PathBuf]) -> (&Path, Vec<OsString>) {
     (dir, names)
 }
 
-/// Delete `path`: into its drive's trash ([`crate::trash::trash`]), or
+/// Delete `path`: into its drive's trash through `trashing`, or
 /// for good through [`crate::trash::erase_with_record`], as `plan` says.
 /// A path already gone is not an error when trashing. One on a drive
 /// without a Recycle Bin is refused with `CrossesDevices`; the caller asks
 /// to erase it instead.
-pub fn delete(path: &Path, plan: crate::bincap::Plan) -> io::Result<()> {
+pub(crate) fn delete(
+    path: &Path,
+    plan: crate::bincap::Plan,
+    trashing: &mut crate::trash::Trashing,
+) -> io::Result<()> {
     match plan {
         crate::bincap::Plan::Erase => crate::trash::erase_with_record(path, None),
-        crate::bincap::Plan::Trash(known) => {
-            gone_is_done(crate::trash::trash(path, known).map(|(t, _)| t), path)
-        }
+        crate::bincap::Plan::Trash(known) => gone_is_done(trashing.trash(path, known), path),
     }
 }
 

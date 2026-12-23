@@ -17,6 +17,7 @@ use crate::ops::{LeftOut, Stayed, Why, build_dir, refuse_holding_mount, refuse_m
 use crate::places;
 use crate::progress::Meter;
 use crate::replace::Replacing;
+use crate::undo::{Filled, SharedUndo};
 
 mod unmerge;
 pub use unmerge::MERGE_UNDO_MAX;
@@ -149,6 +150,41 @@ pub fn trash(path: &Path, known: Option<bincap::Measured>) -> io::Result<(Trashe
         .trash_measured(path, known)
 }
 
+/// A Delete of several files into the session's trashes, which makes their room once, when it is
+/// dropped.
+pub struct Trashing {
+    bins: Option<Bins>,
+    filled: Option<Filled>,
+}
+
+impl Trashing {
+    pub fn begin() -> Trashing {
+        Trashing::into(Bins::system())
+    }
+
+    pub(crate) fn into(bins: Option<Bins>) -> Trashing {
+        let filled = None;
+        Trashing { bins, filled }
+    }
+
+    /// [`Bins::trash_measured`] of `path`, but for the room.
+    pub fn trash(&mut self, path: &Path, known: Option<bincap::Measured>) -> io::Result<Trashed> {
+        let bins = self.bins.as_ref().ok_or_else(NoTrash::error)?;
+        let filled = (self.filled).get_or_insert_with(|| bins.history.hold_bins());
+        let trashed = bins.trash_only(path, known)?;
+        filled.deleted(&trashed.files);
+        Ok(trashed)
+    }
+}
+
+impl Drop for Trashing {
+    fn drop(&mut self) {
+        if let (Some(bins), Some(filled)) = (&self.bins, self.filled.take()) {
+            bins.history.make_room(bins, filled);
+        }
+    }
+}
+
 /// Why nothing could go to the Recycle Bin: the session has none ([`Bins::system`] found no home
 /// trash). Its text ends a sentence.
 #[derive(Debug)]
@@ -187,6 +223,9 @@ pub struct Bins {
     pub devices: HashMap<PathBuf, String>,
     pub policy: Policy,
     pub uid: u32,
+    /// The session's, which knows whether a job in any window needs the bins as they are
+    /// ([`SharedUndo::make_room`]).
+    pub(crate) history: SharedUndo,
 }
 
 static MOUNT_TABLE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
@@ -267,8 +306,11 @@ impl Bins {
     pub fn system() -> Option<Bins> {
         let table = read_mount_table();
         let home = lock(&HOME_TRASH).clone();
+        // A test's bin is not the session's.
+        let history = (home.is_none()).then(SharedUndo::session);
         let mut bins = Bins::from_table(home.or_else(places::trash_root)?, &table);
         bins.policy = Policy::load();
+        bins.history = history.unwrap_or_default();
         Some(bins)
     }
 
@@ -301,6 +343,7 @@ impl Bins {
             policy: Policy::default(),
             // SAFETY: getuid has no failure mode.
             uid: unsafe { libc::getuid() },
+            history: SharedUndo::default(),
         }
     }
 
@@ -463,10 +506,10 @@ impl Bins {
 
     /// Move `path` into the trash [`Bins::bin_for`] picks, made if need
     /// be, within the size its drive's rule caps that trash at: the
-    /// trash's oldest items are erased first until `path` fits
-    /// ([`bincap::make_room`]). Returns the item trashed and the `files/`
-    /// path of each item erased to make room, for the host to drop the
-    /// undos that would put those back ([`crate::undo::UndoStack::forget_gone`]).
+    /// trash's oldest items are erased until `path` fits
+    /// ([`SharedUndo::make_room`]), once no put, undo or other delete runs
+    /// in any window. Returns the item trashed and the `files/`
+    /// path of each item erased to make room, whose undos left the history.
     /// Refused with nothing moved or erased: on a drive with no Recycle
     /// Bin with `CrossesDevices`, on one set to remove files immediately
     /// with `Unsupported`, an item bigger than the whole cap with
@@ -483,26 +526,42 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
-        let (root, t) = self.trash_capped(path, known)?;
-        let name = t.files.file_name().unwrap_or_default();
-        let purged = self.limit(&root).map_or_else(Vec::new, |limit| {
-            bincap::make_room(&root, limit, name, || Some(HashSet::new()))
-        });
-        Ok((t, purged))
+        let mut filled = self.history.hold_bins();
+        let (_, t) = self.trash_capped(path, known)?;
+        filled.deleted(&t.files);
+        Ok((t, self.history.make_room(self, filled)))
     }
 
     /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
-    /// [`Bins::make_room`] or the next delete.
-    pub(crate) fn trash_only(&self, path: &Path) -> io::Result<Trashed> {
-        self.trash_capped(path, None).map(|(_, t)| t)
+    /// [`SharedUndo::make_room`] or the next delete.
+    pub(crate) fn trash_only(
+        &self,
+        path: &Path,
+        known: Option<bincap::Measured>,
+    ) -> io::Result<Trashed> {
+        self.trash_capped(path, known).map(|(_, t)| t)
     }
 
-    /// Erases the oldest items of the trash at `root` until it fits its limit, up to the first that
-    /// `needed` names ([`bincap::make_room`]). None goes when its drive's size cannot be read.
-    pub(crate) fn make_room(&self, root: &Path, needed: impl FnMut() -> Option<HashSet<PathBuf>>) {
-        if let Some(limit) = self.limit(root) {
-            bincap::make_room(root, limit, std::ffi::OsStr::new(""), needed);
-        }
+    /// [`bincap::Clearing::make_room`] of the trash at `root` within its limit. None goes when its
+    /// drive's size cannot be read.
+    pub(crate) fn make_room(
+        &self,
+        root: &Path,
+        clearing: &bincap::Clearing,
+        keep: &std::ffi::OsStr,
+        look: impl FnMut(&mut bincap::Room) -> bool,
+    ) -> Vec<PathBuf> {
+        (self.limit(root)).map_or_else(Vec::new, |cap| clearing.make_room(cap, keep, look))
+    }
+
+    /// Whether `root` names a trash of this session: the home trash, or this user's at the top of a
+    /// mounted drive. No other folder is ever cleared.
+    pub(crate) fn is_root(&self, root: &Path) -> bool {
+        let of_drive = |top: &Path| {
+            let shared = top.join(".Trash").join(self.uid.to_string());
+            root == shared || root == top.join(format!(".Trash-{}", self.uid))
+        };
+        root == self.home || self.mounts.iter().any(|top| of_drive(top))
     }
 
     /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root`, never
@@ -1133,14 +1192,28 @@ pub(crate) fn erase_trashed_with(
     if let Some(m) = meter {
         m.hold()?;
     }
-    bin.erase(name, files, meter)?;
-    if let Err(e) = bin.unlink_info(&info_name(name))
+    if erase_listed(&bin, name, files, meter)?
+        && let Err(e) = bin.unlink_info(&info_name(name))
         && e.kind() != io::ErrorKind::NotFound
     {
         log::warn!("trash: left the record of {} behind: {e}", files.display());
     }
     bincap::gone(files);
     Ok(())
+}
+
+/// Erases `name`, at `files` in `bin`, in place. False for one that a clearing took meanwhile, whose
+/// record that takes too: another item may have the name by now.
+fn erase_listed(
+    bin: &BinDir,
+    name: &std::ffi::OsStr,
+    files: &Path,
+    meter: Option<&Meter>,
+) -> io::Result<bool> {
+    match bin.erase(name, files, meter) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound && bin.stat(name).is_none() => Ok(false),
+        done => done.map(|()| true),
+    }
 }
 
 /// `path` as an entry of a trash's `files/`, its folder canonicalized so a trash reached through
@@ -1385,8 +1458,8 @@ pub(crate) fn put_back_beneath(
 }
 
 /// Delete everything in the trash at `root` through [`BinDir`], returning how many items went.
-/// A failed item keeps its record and the rest carry on; the error carries the first failure,
-/// named by its path in the bin.
+/// What a clearing did not erase to the end goes too. A failed item keeps its record and the rest
+/// carry on; the error carries the first failure, named by its path in the bin.
 pub fn empty_in(root: &Path) -> io::Result<usize> {
     empty_with(root, None)
 }
@@ -1415,9 +1488,12 @@ pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize
                 m.set_current(&listed_name(&bin, root, &name));
                 m.hold()?;
             }
-            (bin.erase(&name, &path, meter))
+            let erased = erase_listed(&bin, &name, &path, meter)
                 .map_err(|e| crate::ops::in_tree(Path::new(&listed_name(&bin, root, &name)), e))?;
-            gone(bin.unlink_info(&info_name(&name)))
+            match erased {
+                true => gone(bin.unlink_info(&info_name(&name))),
+                false => Ok(()),
+            }
         })();
         match erased {
             Ok(()) => count += 1,
@@ -1433,6 +1509,12 @@ pub(crate) fn empty_with(root: &Path, meter: Option<&Meter>) -> io::Result<usize
         }
         if let Err(e) = gone(bin.unlink_info(&name)) {
             fail(e);
+        }
+    }
+    // While a clearing runs, this is its work.
+    if let Ok(_alone) = bin.clear_alone() {
+        for (name, e) in bin.erase_left_aside() {
+            fail(crate::ops::in_tree(Path::new(&name), e));
         }
     }
     if let Err(e) = bin.clear_strays() {

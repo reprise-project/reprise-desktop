@@ -128,6 +128,25 @@ pub(crate) fn erase_all_at(
     erase_entry_at(dir, name, path, None, Some(failed))
 }
 
+/// Erases `name` in the folder open as `dir`, which no one is to see again, as far as it goes:
+/// folders its owner cannot write are opened up first, and mounted drives stay. The error is the
+/// first of what stays.
+pub(crate) fn erase_wholly_at(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
+    let mut failed = Failures::default();
+    let done = match is_dir_at(dir, name) {
+        Ok(true) => {
+            let tree = Tree::Built(None);
+            remove_tree_at(dir, name, None, Some(&mut failed), None, tree).map(drop)
+        }
+        Ok(false) => unlink_at(dir, name, 0),
+        Err(e) => Err(e),
+    };
+    match done {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done.and(failed.first.map_or(Ok(()), Err)),
+    }
+}
+
 fn erase_entry_at(
     dir: BorrowedFd,
     name: &CStr,
@@ -211,8 +230,8 @@ pub(crate) fn remove_built(path: &Path, id: Option<FileId>) -> io::Result<()> {
 pub(super) enum Tree {
     /// The user's: a folder its owner cannot write stops the walk, or with `failed` stays.
     Theirs,
-    /// One a copy built: each folder its owner cannot list, enter or write is opened up first,
-    /// and with an id the top goes only while it is still that folder.
+    /// One a copy built, or one no one is to see again: each folder its owner cannot list, enter or
+    /// write is opened up first, and with an id the top goes only while it is still that folder.
     Built(Option<FileId>),
 }
 

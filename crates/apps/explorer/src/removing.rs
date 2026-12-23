@@ -75,7 +75,7 @@ pub(crate) struct Removing {
     purpose: Purpose,
     pub(crate) progress: Progress,
     batch: Vec<Undoable>,
-    /// Paths whose undos no longer apply: purged to make room, erased or restored.
+    /// Paths whose undos no longer apply: erased or restored.
     gone: Vec<PathBuf>,
     /// What a Delete removed for good, which no Undo puts back: the history drops the entries
     /// that reach it ([`reprisefs::undo::SharedUndo::forget_erased`]).
@@ -392,7 +392,7 @@ impl Explorer {
         // Undo stops at its first failure, as the stack keeps what it did not reverse.
         let job = match p.purpose {
             Purpose::Undo => RemoveJob::start(p.items, p.bins, wake),
-            _ => RemoveJob::start_asking(p.items, p.bins, wake),
+            _ => RemoveJob::start_asking(p.items, p.bins, self.undos.clone(), wake),
         };
         crate::fileops::wake_to_show(ctx);
         let progress = Progress::new(job.meter().clone(), p.kind, p.from, p.to);
@@ -436,10 +436,7 @@ impl Explorer {
                     r.done += 1;
                     let path = r.paths[index].clone();
                     match removed {
-                        Removed::Trashed { trashed, purged } => {
-                            r.batch.push(Undoable::Trash(trashed));
-                            r.gone.extend(purged);
-                        }
+                        Removed::Trashed { trashed } => r.batch.push(Undoable::Trash(trashed)),
                         Removed::Erased => {
                             if r.purpose == Purpose::Delete {
                                 r.erased.push(path.clone());
@@ -630,7 +627,7 @@ impl Explorer {
             self.after_rotate = None;
         }
         let turning = r.turning;
-        let filled = undo.as_ref().map(|u| u.reversed.filled());
+        let filled = (undo.as_ref().map(|u| u.reversed.filled())).or_else(|| r.job.filled());
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();

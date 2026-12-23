@@ -80,8 +80,9 @@ pub fn measure_in(
 /// Deletes each item as `plan` says, to its Recycle Bin or for good, stopping at the first
 /// failure, which it returns.
 pub fn delete(plan: Vec<(PathBuf, bincap::Plan)>) -> Result<(), (PathBuf, io::Error)> {
+    let mut trashing = trash::Trashing::begin();
     for (path, how) in plan {
-        if let Err(e) = crate::ops::delete(&path, how) {
+        if let Err(e) = crate::ops::delete(&path, how, &mut trashing) {
             return Err((path, e));
         }
     }

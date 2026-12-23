@@ -737,7 +737,7 @@ impl State {
         if self.desktop_locked() || !self.config.desktop_icons {
             return;
         }
-        let held = self.desktop.as_ref().and_then(|v| v.undos.held());
+        let held = self.desktop.as_ref().and_then(|v| v.undos.held_by_job());
         if held == Some(Hold::Rotate)
             && let Some(why) = Hold::Rotate.why()
         {
@@ -787,7 +787,13 @@ impl State {
                 return Box::new(|_| {});
             }
             let Some((undo, running)) = history.take_entry(entry) else {
-                return Box::new(State::undo_ended);
+                let hangs = history.held().filter(|held| *held == Hold::Room);
+                return Box::new(move |state: &mut State| {
+                    state.undo_ended();
+                    if let Some(why) = hangs.and_then(Hold::why) {
+                        state.open_dialog(Dialog::error(&tr!("dlg-edit-error"), why));
+                    }
+                });
             };
             let bins = reprisefs::trash::Bins::system();
             let (done, error, reversed) = undo.reverse(bins.as_ref(), erase);

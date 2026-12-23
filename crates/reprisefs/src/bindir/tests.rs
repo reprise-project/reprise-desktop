@@ -149,10 +149,59 @@ fn making_room_never_walks_a_linked_files() {
     let before = crate::bincap::before(&d.root);
     crate::bincap::took(&d.root, &keep, 4, before);
     assert_eq!(crate::bincap::used(&d.root), 4);
-    let _ = crate::bincap::make_room(&d.root, 1, std::ffi::OsStr::new(""), || {
-        Some(Default::default())
-    });
+    let none = std::ffi::OsStr::new("");
+    let bins = Bins::new(d.t.path().join("Trash"), vec![d.top.clone()]);
+    let clearing = crate::bincap::Clearing::start(&bins, &d.root).unwrap();
+    let _ = clearing.make_room(1, none, |room| room.oldest().is_some() && room.take());
     victim_whole(&d);
+}
+
+#[test]
+fn an_expunged_that_is_a_link_or_a_file_takes_nothing_and_goes_with_an_empty() {
+    for linked in [true, false] {
+        let d = drive();
+        fs::create_dir(d.root.join("files")).unwrap();
+        fs::create_dir(d.root.join("info")).unwrap();
+        let item = d.root.join("files/old");
+        fs::write(&item, "old").unwrap();
+        let stray = d.root.join("expunged");
+        match linked {
+            true => symlink(&d.victim, &stray).unwrap(),
+            false => fs::write(&stray, "x").unwrap(),
+        }
+        let bins = Bins::new(d.t.path().join("Trash"), vec![d.top.clone()]);
+        let clearing = crate::bincap::Clearing::start(&bins, &d.root).unwrap();
+        let none = std::ffi::OsStr::new("");
+        let went = clearing.make_room(1, none, |room| room.oldest().is_some() && room.take());
+        assert!(went.is_empty() && item.exists(), "the item stays whole");
+        victim_whole(&d);
+        drop(clearing);
+        assert_eq!(trash::empty_in(&d.root).unwrap(), 1);
+        assert!(fs::symlink_metadata(&stray).is_err(), "the stray goes");
+        victim_whole(&d);
+    }
+}
+
+#[test]
+fn a_folder_of_another_owner_or_on_another_mount_is_not_the_trashs_own() {
+    use super::{Sub, own_sub};
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+    let sub = |dir: &Path, name: &str| {
+        let name = std::ffi::CString::new(name).unwrap();
+        own_sub(fs::File::open(dir).unwrap().as_fd(), &name).unwrap()
+    };
+    let t = tempfile::Builder::new().prefix("own").tempdir().unwrap();
+    fs::create_dir(t.path().join("in")).unwrap();
+    assert!(matches!(sub(t.path(), "in"), Sub::Dir(_)));
+    assert!(matches!(sub(t.path(), "none"), Sub::Missing));
+    assert!(matches!(sub(Path::new("/"), "proc"), Sub::Stray), "a mount");
+    let (dir, name) = (t.path().parent().unwrap(), t.path().file_name().unwrap());
+    // Root's own temp folder has root's folders in it.
+    if fs::metadata(dir).unwrap().uid() != uid() {
+        let theirs = sub(dir, name.to_str().unwrap());
+        assert!(matches!(theirs, Sub::Stray), "another owner");
+    }
 }
 
 #[test]

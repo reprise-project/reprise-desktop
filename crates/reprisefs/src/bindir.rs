@@ -2,6 +2,8 @@
 //! a Recycle Bin goes through [`BinDir`], a drive item's Restore through [`restore_beneath`], and a
 //! drive folder's Restore merge into the folder [`open_beneath`] opens.
 
+use crate::flock::Locked;
+use crate::ops::Mount;
 use crate::ops::at::{c_name, c_path, cwd, open_at, open_dir, rename_free, stat_at, stat_fd};
 use crate::progress::Meter;
 use std::ffi::{CStr, OsStr, OsString};
@@ -17,12 +19,30 @@ const INFO_MAX: u64 = 64 * 1024;
 /// The most of a `directorysizes` read: a line per trashed folder.
 const SIZES_MAX: u64 = 1024 * 1024;
 
+/// Where file managers keep what they are erasing out of a trash.
+const EXPUNGED: &CStr = c"expunged";
+
 /// One of a trash's `files/` and `info/`.
 enum Sub {
     Missing,
     Dir(OwnedFd),
     /// A link, a file, or on a drive a folder of another user's: never entered.
     Stray,
+}
+
+/// The folder `name` of the trash open as `root`, through no link; [`Sub::Stray`] also for one of
+/// another owner or on another mount than the trash.
+fn own_sub(root: BorrowedFd, name: &CStr) -> io::Result<Sub> {
+    let sub = match open_dir(root, name, false) {
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return Ok(Sub::Missing),
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) => {
+            return Ok(Sub::Stray);
+        }
+        sub => sub?,
+    };
+    let (of, st) = (stat_fd(root)?, stat_fd(sub.as_fd())?);
+    let own = st.st_uid == of.st_uid && Mount::with(sub.as_fd(), &st) == Mount::with(root, &of);
+    Ok(if own { Sub::Dir(sub) } else { Sub::Stray })
 }
 
 /// A trash opened from its drive's top, or the home trash by its path, links and all. A drive
@@ -91,6 +111,84 @@ impl BinDir {
         crate::ops::unlink_at(fd.as_fd(), &c_name(name)?, 0)
     }
 
+    /// Keeps every other clearing of this trash off, in any process, until dropped; `WouldBlock`
+    /// while one runs.
+    pub(crate) fn clear_alone(&self) -> io::Result<Locked> {
+        let root = open_dir(self.root.as_fd(), c".", false)?;
+        Locked::try_new(root.into(), libc::LOCK_EX)
+    }
+
+    /// Takes `files/NAME` out of the bin before its erase, while it is the item `is` knows: into
+    /// `expunged/`, then its record goes. No list, Restore, Undo or Empty looks in that folder, so
+    /// they find the item whole or not at all. Its name there, for [`BinDir::erase_aside`].
+    pub(crate) fn set_aside(
+        &self,
+        name: &OsStr,
+        is: impl FnOnce(&libc::stat) -> bool,
+    ) -> io::Result<OsString> {
+        let (from, files) = (c_name(name)?, self.files_fd()?);
+        make_dir(self.root.as_fd(), EXPUNGED, 0o700)?;
+        let expunged = self.expunged()?;
+        // Held, so an item that takes the name meanwhile is told from it by its id.
+        let held = open_at(files, &from, libc::O_PATH | libc::O_NOFOLLOW)?;
+        if !is(&stat_fd(held.as_fd())?) {
+            return Err(changed());
+        }
+        #[cfg(test)]
+        clearing_at(ClearingStep::Found);
+        let to = expunged.as_fd();
+        let (aside, at) = loop {
+            let aside = aside_name(name);
+            let at = c_name(&aside)?;
+            match rename_free(files, &from, to, &at) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                moved => break moved.map(|()| (aside, at))?,
+            }
+        };
+        let id = |st: libc::stat| (st.st_dev, st.st_ino);
+        if stat_at(to, &at).ok().map(id) != stat_fd(held.as_fd()).ok().map(id) {
+            rename_free(to, &at, files, &from)?;
+            return Err(changed());
+        }
+        #[cfg(test)]
+        clearing_at(ClearingStep::Moved);
+        // Left behind, it names nothing: no list shows it, and an Empty takes it.
+        if let Err(e) = self.unlink_info(&crate::trash::info_name(name))
+            && e.kind() != io::ErrorKind::NotFound
+        {
+            log::warn!("trash: left the record of {} behind: {e}", name.display());
+        }
+        #[cfg(test)]
+        clearing_at(ClearingStep::Unlisted);
+        Ok(aside)
+    }
+
+    /// Erases what is `aside` as far as it goes ([`crate::ops::erase_wholly_at`]).
+    pub(crate) fn erase_aside(&self, aside: &OsStr) -> io::Result<()> {
+        #[cfg(test)]
+        clearing_at(ClearingStep::Erasing);
+        crate::ops::erase_wholly_at(self.expunged()?.as_fd(), &c_name(aside)?)
+    }
+
+    /// Erases everything that is still aside; what stays, with why. For the one that
+    /// [`BinDir::clear_alone`] lets.
+    pub(crate) fn erase_left_aside(&self) -> Vec<(OsString, io::Error)> {
+        let left = (self.expunged()).map_or_else(|_| Vec::new(), |fd| names(&Sub::Dir(fd)));
+        (left.into_iter())
+            .filter_map(|aside| self.erase_aside(&aside).err().map(|e| (aside, e)))
+            .collect()
+    }
+
+    fn expunged(&self) -> io::Result<OwnedFd> {
+        match own_sub(self.root.as_fd(), EXPUNGED)? {
+            Sub::Dir(fd) => Ok(fd),
+            Sub::Missing => Err(io::ErrorKind::NotFound.into()),
+            Sub::Stray => Err(io::Error::other(
+                "the trash's expunged is a link, a file, a mount or another user's folder",
+            )),
+        }
+    }
+
     /// `info/NAME`'s text, a regular file only.
     pub(crate) fn read_info(&self, name: &OsStr) -> io::Result<String> {
         let Sub::Dir(fd) = &self.info else {
@@ -104,10 +202,16 @@ impl BinDir {
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
-    /// Unlink a `files` or `info` that is a link or a file, and the `directorysizes` cache. A
-    /// stray folder of another user's stays.
+    /// Unlink a `files`, `info` or `expunged` that is a link or a file, and the `directorysizes`
+    /// cache. A stray folder of another user's stays.
     pub(crate) fn clear_strays(&self) -> io::Result<()> {
-        for (name, sub) in [(c"files", &self.files), (c"info", &self.info)] {
+        let expunged = own_sub(self.root.as_fd(), EXPUNGED).unwrap_or(Sub::Missing);
+        let subs = [
+            (c"files", &self.files),
+            (c"info", &self.info),
+            (EXPUNGED, &expunged),
+        ];
+        for (name, sub) in subs {
             if matches!(sub, Sub::Stray) {
                 match crate::ops::unlink_at(self.root.as_fd(), name, 0) {
                     Err(e) if e.raw_os_error() == Some(libc::EISDIR) => {
@@ -412,8 +516,39 @@ thread_local! {
     /// Tests: what runs once the item going to the bin is held and checked, before it moves.
     pub(crate) static BEFORE_MOVE: std::cell::RefCell<Option<Box<dyn Fn()>>> =
         const { std::cell::RefCell::new(None) };
+    /// Tests: what runs at each step of a clearing on this thread.
+    pub(crate) static CLEARING: std::cell::RefCell<OnClearing> =
+        const { std::cell::RefCell::new(None) };
     /// Tests: how many records [`BinDir::read_info`] read on this thread.
     pub(crate) static INFO_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+type OnClearing = Option<Box<dyn Fn(ClearingStep)>>;
+
+/// What a clearing did last to an item ([`CLEARING`]).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClearingStep {
+    /// Its bin is off the list of those that wait, and no item was looked at.
+    Taken,
+    /// It is to go, and still whole in the bin.
+    Found,
+    /// It is aside, its record not gone yet.
+    Moved,
+    /// Its record is gone too.
+    Unlisted,
+    /// Its erase begins.
+    Erasing,
+}
+
+#[cfg(test)]
+pub(crate) fn clearing_at(step: ClearingStep) {
+    CLEARING.with_borrow(|then| {
+        if let Some(then) = then {
+            then(step);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -516,6 +651,18 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
         return Err(e);
     }
     Ok(true)
+}
+
+/// A new name for `files/NAME` in `expunged/`, no longer than its record's.
+fn aside_name(name: &OsStr) -> OsString {
+    use std::hash::{BuildHasher, Hasher};
+    let tag = std::hash::RandomState::new().build_hasher().finish() as u32;
+    let mut aside = match name.len() < 246 {
+        true => name.to_os_string(),
+        false => OsString::new(),
+    };
+    aside.push(format!(".{tag:08x}"));
+    aside
 }
 
 /// A fresh `.STEM.TAG.tmp` in `dir` holding `bytes`, never written through a link; its name.

@@ -510,7 +510,7 @@ impl Undoable {
                 return Err(io::ErrorKind::Interrupted.into());
             }
             let bins = bins.ok_or_else(trash::NoTrash::error)?;
-            match bins.trash_only(path) {
+            match bins.trash_only(path, None) {
                 Ok(t) => {
                     out.inverses.push(Undoable::Trash(t));
                     Ok(())
@@ -2682,7 +2682,7 @@ mod tests {
         let mut batch = Vec::new();
         for n in names {
             let at = item(n, old);
-            let binned = bins.trash_only(&at).unwrap();
+            let binned = bins.trash_only(&at, None).unwrap();
             item(n, new);
             batch.push(Undoable::Binned {
                 old: binned,
@@ -2793,7 +2793,7 @@ mod tests {
             for (n, moved) in [("a", true), ("b", false), ("c", true)] {
                 let at = t.path().join("dest").join(n);
                 fs::write(&at, "old").unwrap();
-                let old = bins.trash_only(&at).unwrap();
+                let old = bins.trash_only(&at, None).unwrap();
                 files.push(old.clone());
                 fs::write(&at, "new").unwrap();
                 batch.push(Undoable::Binned {
