@@ -1139,9 +1139,17 @@ fn unmake(into: &Path, made: &std::io::Result<Option<crate::undo::FileId>>) {
     }
 }
 
-/// `name` with `to` in place of the `stem` it starts with.
+/// `name` with `to` in place of the `stem` it starts with, or of its own as a photo's raw file
+/// ([`crate::bydate::raw_stem`]).
 fn with_stem(name: &OsStr, stem: &[u8], to: &[u8]) -> OsString {
-    match name.as_bytes().strip_prefix(stem) {
+    if to == stem {
+        return name.to_owned();
+    }
+    let raw = || {
+        let raw = crate::bydate::raw_stem(std::str::from_utf8(stem).ok()?)?;
+        name.as_bytes().strip_prefix(raw.as_bytes())
+    };
+    match name.as_bytes().strip_prefix(stem).or_else(raw) {
         Some(end) => OsString::from_vec([to, end].concat()),
         None => name.to_owned(),
     }
@@ -1579,6 +1587,50 @@ mod tests {
             ["a (4).nef", "a (2).nef", "b (2).xmp"].map(held),
             ["a.nef", "other", "b.xmp"]
         );
+    }
+
+    #[test]
+    fn a_pixels_photo_and_its_raw_file_take_one_number_and_stay_a_pair() {
+        let names = ["01.COVER.jpg", "02.ORIGINAL.dng", "02.ORIGINAL.dng.xmp"]
+            .map(|n| format!("PXL_20250101_120000000.RAW-{n}"));
+        for there in [
+            vec![],
+            vec![&names[0]],
+            vec![&names[1]],
+            vec![&names[0], &names[1]],
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let into = t.path().join("2024");
+            std::fs::create_dir(&into).unwrap();
+            for n in &there {
+                std::fs::write(into.join(n), "other").unwrap();
+            }
+            let src = names.each_ref().map(|n| t.path().join(n));
+            let items: Vec<PutItem> = (0..3)
+                .map(|i| {
+                    std::fs::write(&src[i], &names[i]).unwrap();
+                    PutItem {
+                        sub: Some("2024".into()),
+                        with: i.checked_sub(1).map(|w| With::Photo(src[w].clone())),
+                        ..item(src[i].clone(), DropOp::Move)
+                    }
+                })
+                .collect();
+            let (job, woke) = sort(t.path(), items, Arc::default());
+            let got = run(job, woke);
+            assert!(apart(&got).is_empty(), "{got:?}");
+            let landed = match there.is_empty() {
+                true => names.clone(),
+                false => ["jpg", "dng", "dng.xmp"]
+                    .map(|end| format!("PXL_20250101_120000000.RAW-01.COVER (2).{end}")),
+            };
+            for (n, at) in names.iter().zip(&landed) {
+                assert_eq!(&std::fs::read_to_string(into.join(at)).unwrap(), n);
+            }
+            let moved = names.each_ref().map(String::as_str);
+            let (sorted, back) = undone(t.path(), &moved, &got);
+            assert_eq!((sorted.len(), back.len()), (there.len(), 3));
+        }
     }
 
     #[test]

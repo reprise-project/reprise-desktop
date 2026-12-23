@@ -7,8 +7,8 @@
 //! A sort and a rename take a photo's raw files, edits (`.xmp`, `.aae`, `.pp3`, `.dop`) and the
 //! short film of a Live Photo along: the files beside it with its name up to the extension (`a.nef`,
 //! `a.xmp`, `a.mov` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of such a raw file
-//! (`a.nef.xmp`). Each
-//! goes with one photo, of several with its name the one the camera made ([`rank`]), else the first
+//! (`a.nef.xmp`). A Pixel gives a photo and its raw file a name of their own each ([`raw_stem`]).
+//! Each goes with one photo, of several with its name the one the camera made ([`rank`]), else the first
 //! of the list that moves. But edits named after a whole file of the folder are that file's alone and
 //! stay when it stays, and a film that is not known to run at most [`LIVE_MOST`] seconds is one of
 //! its own. While another picture of the name stays, not picked, the files that nobody picked stay
@@ -20,6 +20,7 @@
 //! file has that name.
 
 use crate::orient::{self, Taken};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -99,22 +100,52 @@ pub(crate) enum Part {
     Film,
 }
 
+/// What a Pixel puts behind the name of a photo that it keeps the raw file of too, and behind that
+/// file's.
+const PIXEL: [&str; 2] = [".RAW-01.COVER", ".RAW-02.ORIGINAL"];
+
+/// The `stem` of a file by a Pixel with the ending `from` of [`PIXEL`], `PXL_`, a day and a time to
+/// the millisecond before it, with `to` in its place.
+fn pixel(stem: &str, from: &str, to: &str) -> Option<String> {
+    let shot = stem.strip_suffix(from)?;
+    let digits = |s: &str, n| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    let (day, time) = shot.strip_prefix("PXL_")?.split_once('_')?;
+    (digits(day, 8) && digits(time, 9)).then(|| [shot, to].concat())
+}
+
+/// The stem the raw file of the photo named `stem` up to the extension has, where it is another one:
+/// `PXL_20250101_120000000.RAW-02.ORIGINAL` for `PXL_20250101_120000000.RAW-01.COVER`.
+pub(crate) fn raw_stem(stem: &str) -> Option<String> {
+    pixel(stem, PIXEL[0], PIXEL[1])
+}
+
+/// The stem of the photo a file named `stem` up to the extension is of ([`raw_stem`]).
+pub(crate) fn photo_stem(stem: &str) -> Cow<'_, str> {
+    pixel(stem, PIXEL[1], PIXEL[0]).map_or(Cow::Borrowed(stem), Cow::Owned)
+}
+
+/// What the file `name` of a photo has behind the photo's `stem`, or behind its own ([`raw_stem`]).
+pub(crate) fn behind<'a>(name: &'a str, stem: &str) -> Option<&'a str> {
+    let raw = || name.strip_prefix(raw_stem(stem)?.as_str());
+    name.strip_prefix(stem).or_else(raw)
+}
+
 /// The name a file of a photo shares with the rest of them, `a` for `a.jpg`, `a.nef` and
 /// `a.jpg.xmp`, and what it is of them. None for a file no photo has to do with.
-pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
+pub(crate) fn part(name: &str) -> Option<(Cow<'_, str>, Part)> {
     let path = Path::new(name);
     let stem = |p: &'_ Path| p.file_stem()?.to_str().map(str::len);
     let own = &name[..stem(path)?];
     let whole = Path::new(own);
     if is_edits(path) && (is_raw(whole) || has_ext(whole, &PICTURE)) {
-        return Some((&own[..stem(whole)?], Part::Along));
+        return Some((photo_stem(&own[..stem(whole)?]), Part::Along));
     }
     if is_film(path) {
-        return Some((own, Part::Film));
+        return Some((own.into(), Part::Film));
     }
     match goes_along(path) {
-        true => Some((own, Part::Along)),
-        false => has_ext(path, &PICTURE).then_some((own, Part::Photo)),
+        true => Some((photo_stem(own), Part::Along)),
+        false => has_ext(path, &PICTURE).then_some((own.into(), Part::Photo)),
     }
 }
 
@@ -320,7 +351,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let (films, photos): (Vec<_>, Vec<_>) = photos.iter().partition(|p| live(p));
     let (raw, photos): (Vec<_>, Vec<_>) =
         (photos.into_iter()).partition(|p| is_raw(&p.path) && !by_change(p));
-    let named: HashSet<&OsStr> = (photos.iter().filter(|p| !leaves(&p.path)))
+    let named: HashSet<Cow<OsStr>> = (photos.iter().filter(|p| !leaves(&p.path)))
         .flat_map(|p| names(&p.path))
         .collect();
     out.undated = (raw.iter())
@@ -329,7 +360,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         .collect();
     let led: HashSet<&OsStr> = raw.iter().filter_map(|p| p.path.file_stem()).collect();
     let films = (films.iter().filter_map(|p| p.path.file_stem()))
-        .filter(|s| !named.contains(s) && !led.contains(s));
+        .filter(|s| !named.contains(*s) && !led.contains(s));
     out.companions = beside.strays + films.count();
     let mut moves = Vec::new();
     for p in &photos {
@@ -445,7 +476,7 @@ fn along<'a>(
     beside: &'a Beside,
 ) -> BTreeMap<usize, Vec<&'a OsStr>> {
     let stays = |p: &Path| is_export(p) && !p.file_name().is_some_and(picked);
-    let named: HashSet<&OsStr> = (photos
+    let named: HashSet<Cow<OsStr>> = (photos
         .iter()
         .filter(|p| !is_raw(p) && !leaves(p) && !stays(p)))
     .flat_map(|p| names(p))
@@ -590,8 +621,13 @@ fn leaves(photo: &Path) -> bool {
 }
 
 /// The names files that belong to `photo` have before their own extension.
-fn names(photo: &Path) -> impl Iterator<Item = &OsStr> {
-    [photo.file_stem(), photo.file_name()].into_iter().flatten()
+fn names(photo: &Path) -> impl Iterator<Item = Cow<'_, OsStr>> {
+    let stem = || photo.file_stem()?.to_str();
+    let is_cover = photo.extension().is_some_and(|e| e == "jpg");
+    let raw = is_cover.then(|| raw_stem(stem()?)).flatten();
+    ([photo.file_stem(), photo.file_name()].into_iter().flatten())
+        .map(Cow::Borrowed)
+        .chain(raw.map(|raw| Cow::Owned(raw.into())))
 }
 
 /// The files of the folder that are named after one of the `renamed` photos and keep their names,
@@ -631,7 +667,7 @@ fn belonging<'a>(
         let best = staying.entry(stem).or_insert(rank);
         *best = rank.min(*best);
     }
-    let mut first: HashMap<&OsStr, usize> = HashMap::new();
+    let mut first: HashMap<Cow<OsStr>, usize> = HashMap::new();
     let mut films: HashMap<&OsStr, usize> = HashMap::new();
     let mut whole: HashMap<&OsStr, usize> = HashMap::new();
     let mut shares: HashSet<usize> = HashSet::new();
@@ -644,7 +680,7 @@ fn belonging<'a>(
         let left = photo
             .file_stem()
             .filter(|s| leaves(photo) && pictured.contains(s));
-        for name in names(photo).filter(|n| Some(*n) != left) {
+        for name in names(photo).filter(|n| Some(&**n) != left) {
             first.entry(name).or_insert(i);
         }
         whole.extend(photo.file_name().map(|name| (name, i)));
@@ -1397,6 +1433,57 @@ mod tests {
         let plain = sort(&["film", "film.srt", "notes", "notes.txt", "song.txt"]);
         assert_eq!(names(&plain), ["film.srt with film"]);
         assert_eq!((plain.moves.len(), plain.companions), (5, 0));
+    }
+
+    #[test]
+    fn a_pixels_photo_and_its_raw_file_go_together() {
+        let (cover, raw) = (
+            "PXL_20250101_120000000.RAW-01.COVER.jpg",
+            "PXL_20250101_120000000.RAW-02.ORIGINAL.dng",
+        );
+        let edits = format!("{raw}.xmp");
+        let sort = |cover: &str, raw: &str| {
+            let sorted = by_change(&[raw, cover], &[cover, raw], &[]);
+            let with: Vec<_> = sorted.moves.into_iter().filter_map(|m| m.with).collect();
+            with == [Path::new("/p").join(cover)]
+        };
+        assert!(sort(cover, raw));
+        for (from, to) in [
+            ("120000000", "120000001"),
+            ("RAW-02", "RAW-03"),
+            ("ORIGINAL", "ORIGINAL.MP"),
+            ("PXL_", "pxl_"),
+        ] {
+            assert!(!sort(cover, &raw.replace(from, to)), "{to}");
+        }
+        for (from, to) in [("PXL_", "IMG_"), ("120000000", "1200"), ("2025", "x025")] {
+            assert!(
+                !sort(&cover.replace(from, to), &raw.replace(from, to)),
+                "{to}"
+            );
+        }
+        assert!(!sort(&cover.replace(".jpg", ".png"), raw));
+        let photos = [photo(&format!("/p/{cover}"), at(2025, 1))];
+        let beside = Beside {
+            files: [cover, raw, &edits].map(OsString::from).into(),
+            ..Beside::default()
+        };
+        let taken = plan(&photos, By::Year, true, &beside);
+        let at = |n: &str| format!("/p/{n}");
+        assert_eq!(
+            moved(&taken),
+            [
+                (&at(cover)[..], "2025", None),
+                (&at(raw), "2025", Some(&at(cover)[..])),
+                (&at(&edits), "2025", Some(&at(raw))),
+            ]
+        );
+        let alone = by_change(&[raw], &[cover, raw], &[]);
+        assert_eq!(
+            (alone.moves.len(), alone.companions),
+            (0, 1),
+            "the photo stays"
+        );
     }
 
     #[test]

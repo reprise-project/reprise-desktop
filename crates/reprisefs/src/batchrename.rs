@@ -254,16 +254,27 @@ pub fn left(items: &Items, rows: &[Row], folders: &[Folder]) -> usize {
 type Names<'a> = HashSet<(Option<&'a Path>, &'a str)>;
 
 /// The photo or other file item `i` takes its name from, when `with` has one and it has that one's
-/// stem, and what it has behind that.
+/// stem, and what it has behind that. Edits of a Pixel's raw file have the raw file's extension too
+/// where the photo has edits of its own among `names`.
 fn photo_of<'a>(
     i: usize,
     with: &[Option<usize>],
+    folder: Option<&Path>,
     olds: &'a [String],
     split: &[(&str, &str)],
+    names: &Names,
 ) -> Option<(usize, Cow<'a, str>)> {
     let photo = with.get(i).copied().flatten()?;
-    let behind = olds[i].strip_prefix(split[photo].0)?;
-    Some((photo, behind.into()))
+    let (old, stem) = (olds[i].as_str(), split[photo].0);
+    let behind = bydate::behind(old, stem)?;
+    let two = !old.starts_with(stem)
+        && bydate::is_edits(Path::new(old))
+        && names.contains(&(folder, [stem, behind].concat().as_str()));
+    let behind = match two {
+        true => Cow::Owned([".dng", behind].concat()),
+        false => behind.into(),
+    };
+    Some((photo, behind))
 }
 
 /// The names of photos in use by folder, in any case of their letters, to keep one photo's files
@@ -313,7 +324,8 @@ impl<'a> Shared<'a> {
         let Some((name, part)) = bydate::part(new) else {
             return;
         };
-        let from = bydate::part(old).map_or(old, |(n, _)| n).to_lowercase();
+        let from = bydate::part(old).map_or(old.into(), |(n, _)| n);
+        let from = from.to_lowercase();
         let owners = self.0.entry((folder, name.to_lowercase())).or_default();
         let had = match part {
             Part::Photo => &mut owners.photos,
@@ -331,7 +343,8 @@ impl<'a> Shared<'a> {
         let Some(owners) = self.0.get(&(folder, name.to_lowercase())) else {
             return false;
         };
-        let from = bydate::part(old).map_or(old, |(n, _)| n).to_lowercase();
+        let from = bydate::part(old).map_or(old.into(), |(n, _)| n);
+        let from = from.to_lowercase();
         let (photos, along) = (owners.photos.other(&from), owners.along.other(&from));
         let films = owners.films.other(&from);
         match part {
@@ -399,12 +412,15 @@ impl<'a> Paired<'a> {
 
     /// Whether `name` is of use with another file only, and the names that one may have, or its own.
     fn of(name: &str) -> (bool, Vec<String>) {
-        let sides: Vec<String> = bydate::sides_of(name).map(str::to_lowercase).collect();
+        let sides: Vec<String> = (bydate::sides_of(name))
+            .map(|of| bydate::photo_stem(of).to_lowercase())
+            .collect();
         if !sides.is_empty() {
             return (true, sides);
         }
         let stem = Path::new(name).file_stem().and_then(OsStr::to_str);
-        (false, vec![stem.unwrap_or(name).to_lowercase()])
+        let of = bydate::photo_stem(stem.unwrap_or(name));
+        (false, vec![of.to_lowercase()])
     }
 
     /// Whether files of several names have the name of `new`, one of them with its subtitles.
@@ -461,7 +477,7 @@ pub fn plan(
         .zip(olds.iter().map(String::as_str))
         .collect();
     let photos: Vec<Option<(usize, Cow<str>)>> = (0..items.len())
-        .map(|i| photo_of(i, with, &olds, &split))
+        .map(|i| photo_of(i, with, folders[i], &olds, &split, &names))
         .collect();
     let dirs: Vec<bool> = items.iter().map(|(_, is_dir)| *is_dir).collect();
     let dated = match &opts.scheme {
@@ -1377,6 +1393,77 @@ mod tests {
         assert_eq!(of(&["song.mp3"]), new("P (1).mp3, P (1).lrc too", 0));
         let lyrics = ("P (1).lrc".to_string(), 0, vec!["/p/song.lrc".into()]);
         assert_eq!(of(&["song.lrc"]), lyrics, "the song keeps its name");
+    }
+
+    #[test]
+    fn edits_of_a_pixels_photo_and_of_its_raw_file_get_names_of_their_own() {
+        let files = [
+            "01.COVER.jpg",
+            "01.COVER.xmp",
+            "02.ORIGINAL.dng",
+            "02.ORIGINAL.xmp",
+        ]
+        .map(|n| format!("PXL_20250101_120000000.RAW-{n}"));
+        let files = files.each_ref().map(String::as_str);
+        let folder = folder(&[files[0], files[2]], &files);
+        let opts = |_: &[(PathBuf, bool)]| number("P", true);
+        let (_, rows, _) = picked_of(&files, folder, opts, |_| false);
+        assert!(ready(&rows), "{rows:?}");
+        let mut new = news(&rows);
+        new.sort();
+        assert_eq!(
+            new,
+            ["P (1).dng", "P (1).dng.xmp", "P (1).jpg", "P (1).xmp"]
+        );
+    }
+
+    #[test]
+    fn a_pixels_photo_and_its_raw_file_get_one_stem_and_keep_theirs_together() {
+        let shot = "PXL_20250101_120000000";
+        let files = [
+            format!("{shot}.RAW-01.COVER.jpg"),
+            format!("{shot}.RAW-02.ORIGINAL.dng"),
+            format!("{shot}.RAW-02.ORIGINAL.dng.pp3"),
+            format!("{shot}.RAW-02.ORIGINAL.xmp"),
+        ];
+        let files = files.each_ref().map(String::as_str);
+        let of = |picked: &[&str], opts: Options| {
+            let folder = folder(&files[..2], &files);
+            let dated = |items: &[(PathBuf, bool)]| match &opts.scheme {
+                Scheme::Taken(_) => taken(&vec![Some((8, 5)); items.len()], true),
+                _ => opts.clone(),
+            };
+            let (_, rows, left) = picked_of(picked, folder, dated, |_| false);
+            assert_eq!((rows.len(), left), (4, 0));
+            assert!(rows.iter().all(|r| r.problem.is_none()), "{rows:?}");
+            rows.into_iter().map(|r| r.new).collect::<Vec<_>>()
+        };
+        let ends = [".jpg", ".dng", ".dng.pp3", ".xmp"];
+        for picked in [
+            [files[0], files[1]],
+            [files[1], files[0]],
+            [files[3], files[2]],
+        ] {
+            assert_eq!(
+                of(&picked, number("P", true)),
+                ends.map(|e| format!("P (1){e}"))
+            );
+            assert_eq!(
+                of(&picked, taken(&[], true)),
+                ends.map(|e| format!("2024-07-05 08.05.00{e}"))
+            );
+            let day = replace("20250101", "New Year", false, true);
+            assert_eq!(
+                of(&picked, day),
+                ends.map(|e| format!("PXL_New Year_120000000.RAW-01.COVER{e}"))
+            );
+            let mut same = of(&picked, replace("ORIGINAL", "x", false, true));
+            same.sort();
+            assert_eq!(
+                same, files,
+                "a photo that keeps its name leaves its files theirs"
+            );
+        }
     }
 
     #[test]
