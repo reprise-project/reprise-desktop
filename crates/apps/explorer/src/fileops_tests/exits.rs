@@ -135,7 +135,7 @@ fn raise(i: usize) -> Option<Raised> {
         }
         10 => {
             ex.run(Command::SelectAll, &mut ctx);
-            ex.begin_batch_rename();
+            ex.begin_batch_rename(&mut ctx);
         }
         11 => drop(ex.open_connect(&mut ctx)),
         12 => {

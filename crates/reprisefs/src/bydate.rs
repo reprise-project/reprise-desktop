@@ -3,11 +3,14 @@
 //! gives ([`stem`]). A date is the camera's own clock, so a folder or name never depends on where
 //! the computer stands.
 //!
-//! A sort takes a photo's raw files and `.xmp` edits along: the files beside it with its name up to
-//! the extension (`a.nef`, `a.xmp` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the edits of
-//! such a raw file (`a.nef.xmp`). Each goes with one photo, the first of the list that moves, but
-//! edits named after a whole file of the folder are that file's alone and stay when it stays. A raw
-//! file is never sorted by itself.
+//! A sort and a rename take a photo's raw files and `.xmp` edits along: the files beside it with its
+//! name up to the extension (`a.nef`, `a.xmp` for `a.jpg`) or its whole name (`a.jpg.xmp`), and the
+//! edits of such a raw file (`a.nef.xmp`). Each goes with one photo, of several with its name the one
+//! the camera made ([`rank`]), else the first of the list that moves. But edits named after a whole
+//! file of the folder are that file's alone and stay when it stays. While another picture of the name
+//! stays, not picked, the files that nobody picked stay with it, unless the picked one is the
+//! camera's. A raw file is never sorted by itself; one no photo has the name of leads its edits in a
+//! rename.
 
 use crate::orient::{self, Taken};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -54,6 +57,35 @@ const RAW: [&str; 28] = [
     "srw", "x3f",
 ];
 
+/// The extensions of pictures that can have raw files or edits, for [`part`].
+const PICTURE: [&str; 13] = [
+    "jpg", "jpeg", "jpe", "heic", "heif", "hif", "png", "tif", "tiff", "jxl", "webp", "avif", "gif",
+];
+
+/// What a file is to the photos beside it, by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    Photo,
+    /// A raw file or edits, which a photo of its name takes along.
+    Along,
+}
+
+/// The name a file of a photo shares with the rest of them, `a` for `a.jpg`, `a.nef` and
+/// `a.jpg.xmp`, and what it is of them. None for a file no photo has to do with.
+pub(crate) fn part(name: &str) -> Option<(&str, Part)> {
+    let path = Path::new(name);
+    let stem = |p: &'_ Path| p.file_stem()?.to_str().map(str::len);
+    let own = &name[..stem(path)?];
+    let whole = Path::new(own);
+    if is_edits(path) && (is_raw(whole) || has_ext(whole, &PICTURE)) {
+        return Some((&own[..stem(whole)?], Part::Along));
+    }
+    match goes_along(path) {
+        true => Some((own, Part::Along)),
+        false => has_ext(path, &PICTURE).then_some((own, Part::Photo)),
+    }
+}
+
 fn has_ext(name: &Path, any: &[&str]) -> bool {
     name.extension()
         .is_some_and(|e| any.iter().any(|a| e.eq_ignore_ascii_case(a)))
@@ -63,8 +95,31 @@ fn is_raw(name: &Path) -> bool {
     has_ext(name, &RAW)
 }
 
+/// Which of the pictures of one name the camera made and which are exports of it: the lower goes
+/// first.
+pub(crate) fn rank(photo: &Path) -> usize {
+    let by_camera: [&[&str]; 3] = [&RAW, &["heic", "heif", "hif"], &["jpg", "jpeg", "jpe"]];
+    let of = by_camera.iter().position(|any| has_ext(photo, any));
+    of.unwrap_or(by_camera.len())
+}
+
+/// Whether `photo` has a type no camera writes ([`rank`]).
+fn is_export(photo: &Path) -> bool {
+    rank(photo) == 3
+}
+
 fn is_edits(name: &Path) -> bool {
     has_ext(name, &["xmp"])
+}
+
+/// Whether a photo takes a file of this name along when it belongs to one.
+fn goes_along(name: &Path) -> bool {
+    is_raw(name) || is_edits(name)
+}
+
+/// Whether `name` is a raw file's or edits', which can belong to a photo beside it.
+pub fn may_belong(name: &str) -> bool {
+    goes_along(Path::new(name))
 }
 
 /// What else the photos' folder holds.
@@ -74,6 +129,8 @@ pub struct Beside {
     pub files: Vec<OsString>,
     /// Those of `files` that are links or no plain files, which go along with no photo.
     pub links: HashSet<OsString>,
+    /// Those of `files` that a sort of some picked photos leaves out.
+    pub unpicked: HashSet<OsString>,
     /// Those of [`folder_names`] that something other than a folder has.
     pub in_way: BTreeSet<String>,
 }
@@ -81,8 +138,7 @@ pub struct Beside {
 impl Beside {
     /// Whether `name` is a file a photo takes along when it belongs to one.
     fn goes_along(&self, name: &OsStr) -> bool {
-        let path = Path::new(name);
-        (is_raw(path) || is_edits(path)) && !self.links.contains(name)
+        goes_along(Path::new(name)) && !self.links.contains(name)
     }
 }
 
@@ -141,7 +197,13 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         moves.push((&p.path, folder));
     }
     let own: HashSet<&OsStr> = photos.iter().filter_map(|p| p.path.file_name()).collect();
-    let mut belong = belonging(moves.iter().map(|(p, _)| p.as_path()), &own, beside);
+    let picked = |name: &OsStr| !beside.unpicked.contains(name);
+    let leading = moves.iter().map(|(p, _)| p.as_path()).enumerate();
+    let mut leading: Vec<(usize, &Path)> = leading.collect();
+    leading.sort_by_key(|(_, p)| rank(p));
+    let named_after: Vec<&Path> = leading.iter().map(|(_, p)| *p).collect();
+    out.companions += left(&named_after, &own, beside);
+    let mut belong = belonging(leading.into_iter(), &own, &picked, beside);
     for (i, (photo, folder)) in moves.into_iter().enumerate() {
         let files = belong.remove(&i).unwrap_or_default();
         let of = |path: PathBuf, with| Move {
@@ -152,7 +214,6 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
         out.moves.push(of(photo.clone(), None));
         for (name, raw) in files {
             if !along || !beside.goes_along(name) {
-                out.companions += 1;
                 continue;
             }
             out.along += 1;
@@ -160,7 +221,31 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
             (out.moves).push(of(photo.with_file_name(name), Some(with)));
         }
     }
+    out.companions -= out.along;
     out
+}
+
+/// The files of `beside` that go along with each of `photos`, by its place among them, when those
+/// `picked` move. A raw file among `photos` leads its edits when no other of them has its name but
+/// exports that nobody picked, else it goes along too.
+pub(crate) fn along<'a>(
+    photos: &[&'a Path],
+    picked: &dyn Fn(&OsStr) -> bool,
+    beside: &'a Beside,
+) -> BTreeMap<usize, Vec<&'a OsStr>> {
+    let stays = |p: &Path| is_export(p) && !p.file_name().is_some_and(picked);
+    let named: HashSet<&OsStr> = (photos.iter().filter(|p| !is_raw(p) && !stays(p)))
+        .flat_map(|p| names(p))
+        .collect();
+    let leads = |p: &Path| !is_raw(p) || p.file_stem().is_none_or(|s| !named.contains(s));
+    let leading = || (photos.iter().copied().enumerate()).filter(|(_, p)| leads(p));
+    let own: HashSet<&OsStr> = leading().filter_map(|(_, p)| p.file_name()).collect();
+    (belonging(leading(), &own, picked, beside).into_iter())
+        .map(|(i, files)| {
+            let files = files.into_iter().map(|(name, _)| name);
+            (i, files.filter(|name| beside.goes_along(name)).collect())
+        })
+        .collect()
 }
 
 /// The names files that belong to `photo` have before their own extension.
@@ -168,17 +253,47 @@ fn names(photo: &Path) -> impl Iterator<Item = &OsStr> {
     [photo.file_stem(), photo.file_name()].into_iter().flatten()
 }
 
-/// The files of `beside` that belong to each of `photos`, by its place among them, with the raw
+/// How many files of the folder are named after one of the `renamed` photos and keep their names,
+/// being none of `items`.
+pub(crate) fn left<'a>(
+    renamed: &[&'a Path],
+    items: &HashSet<&'a OsStr>,
+    beside: &'a Beside,
+) -> usize {
+    let renamed = renamed.iter().copied().enumerate();
+    (belonging(renamed, items, &|_| true, beside).values())
+        .map(Vec::len)
+        .sum()
+}
+
+/// The files of `beside` that belong to each of `photos`, by the number given with it, with the raw
 /// file one is the edits of, which comes before it. `own` are the photos of the sort, which belong
-/// to none.
+/// to none. Of several with one name the first has the files. While a picture stays that is not
+/// `picked`, a picked one of its name that does not go before it by [`rank`] takes of the files they
+/// share only the picked ones.
 fn belonging<'a>(
-    photos: impl Iterator<Item = &'a Path>,
+    photos: impl Iterator<Item = (usize, &'a Path)>,
     own: &HashSet<&'a OsStr>,
+    picked: &dyn Fn(&OsStr) -> bool,
     beside: &'a Beside,
 ) -> BTreeMap<usize, Vec<(&'a OsStr, Option<&'a OsStr>)>> {
+    let mut staying: HashMap<&OsStr, usize> = HashMap::new();
+    let pictures = (beside.files.iter().map(Path::new))
+        .filter(|f| has_ext(f, &PICTURE) && !beside.links.contains(f.as_os_str()))
+        .filter(|f| !picked(f.as_os_str()));
+    for (stem, rank) in pictures.filter_map(|f| Some((f.file_stem()?, rank(f)))) {
+        let best = staying.entry(stem).or_insert(rank);
+        *best = rank.min(*best);
+    }
     let mut first: HashMap<&OsStr, usize> = HashMap::new();
     let mut whole: HashMap<&OsStr, usize> = HashMap::new();
-    for (i, photo) in photos.enumerate() {
+    let mut shares: HashSet<usize> = HashSet::new();
+    for (i, photo) in photos {
+        let leads = !is_raw(photo) && photo.file_name().is_some_and(picked);
+        let other = photo.file_stem().and_then(|s| staying.get(s));
+        if leads && other.is_some_and(|&other| other <= rank(photo)) {
+            shares.insert(i);
+        }
         for name in names(photo) {
             first.entry(name).or_insert(i);
         }
@@ -201,29 +316,15 @@ fn belonging<'a>(
     files.sort_unstable();
     let mut out: BTreeMap<usize, Vec<_>> = BTreeMap::new();
     for file in files {
-        if let Some((i, raw)) = of(file) {
+        let Some((i, raw)) = of(file) else {
+            continue;
+        };
+        let its_own = || Path::new(file).file_stem().and_then(|s| whole.get(s)) == Some(&i);
+        if !shares.contains(&i) || picked(raw.unwrap_or(file)) || its_own() {
             out.entry(i).or_default().push((file, raw));
         }
     }
     out
-}
-
-/// How many of `files` are named after one of `photos` beside them: `a.xmp` and `a.jpg.xmp` both go
-/// with `a.jpg`.
-pub fn companions<'a>(
-    photos: impl Iterator<Item = &'a Path>,
-    files: impl Iterator<Item = &'a Path>,
-) -> usize {
-    let names: HashSet<(Option<&Path>, &OsStr)> = photos
-        .flat_map(|p| [p.file_stem(), p.file_name()].map(|n| (p.parent(), n)))
-        .filter_map(|(at, n)| Some((at, n?)))
-        .collect();
-    files
-        .filter(|f| {
-            f.file_stem()
-                .is_some_and(|s| names.contains(&(f.parent(), s)))
-        })
-        .count()
 }
 
 /// Every folder a sort of `photos` may name, by year and by month.
@@ -429,6 +530,82 @@ mod tests {
         assert_eq!(
             sorted(&picked, &["a.jpg.png", "a.jpg.xmp"], &[]),
             ["/p/a.jpg.png", "/p/a.jpg.xmp"]
+        );
+    }
+
+    #[test]
+    fn a_picked_picture_leaves_the_files_it_shares_with_one_that_is_not_picked() {
+        let files = ["a.jpg", "a.nef", "a.nef.xmp", "a.tif", "a.tif.xmp", "a.xmp"];
+        let sorted = |unpicked: &[&str]| {
+            let beside = Beside {
+                files: files.map(OsString::from).into(),
+                unpicked: unpicked.iter().map(OsString::from).collect(),
+                ..Beside::default()
+            };
+            plan(&[photo("/p/a.tif", at(2024, 1))], By::Year, true, &beside)
+        };
+        let names = |plan: &Plan| {
+            let names = moved(plan).into_iter().map(|m| m.0[3..].to_string());
+            names.collect::<Vec<_>>()
+        };
+        let export = sorted(&["a.jpg", "a.nef", "a.nef.xmp", "a.tif.xmp", "a.xmp"]);
+        assert_eq!(names(&export), ["a.tif", "a.tif.xmp"]);
+        assert_eq!(export.companions, 4, "the photo and its files stay");
+        let with_raw = sorted(&["a.jpg", "a.nef.xmp", "a.tif.xmp", "a.xmp"]);
+        let raw_too = ["a.tif", "a.nef", "a.nef.xmp", "a.tif.xmp"];
+        assert_eq!(names(&with_raw), raw_too, "the raw file is picked");
+        assert_eq!(with_raw.companions, 2);
+        let edits = sorted(&["a.jpg", "a.nef", "a.tif.xmp", "a.xmp"]);
+        assert_eq!(
+            names(&edits),
+            names(&export),
+            "edits stay with their raw file"
+        );
+        assert_eq!(names(&sorted(&[])).len(), 5, "a.jpg moves too");
+    }
+
+    #[test]
+    fn the_files_of_a_name_are_the_camera_photos_and_not_its_exports() {
+        let sorted = |files: &[&str], photos: &[&str], unpicked: &[&str]| {
+            let names = |of: &[&str]| of.iter().map(OsString::from).collect::<Vec<_>>();
+            let beside = Beside {
+                files: names(files),
+                unpicked: names(unpicked).into_iter().collect(),
+                ..Beside::default()
+            };
+            let photos: Vec<_> = (photos.iter())
+                .map(|name| photo(&format!("/p/{name}"), at(2024, 1)))
+                .collect();
+            let moves = plan(&photos, By::Year, true, &beside).moves.into_iter();
+            let names = moves.map(|m| m.path.file_name().unwrap().to_string_lossy().into_owned());
+            names.collect::<Vec<_>>()
+        };
+        let heic = ["a.heic", "a.png", "a.xmp"];
+        let rest = ["a.png", "a.xmp"];
+        assert_eq!(
+            sorted(&heic, &["a.heic"], &rest),
+            ["a.heic", "a.xmp"],
+            "the export stays"
+        );
+        assert_eq!(
+            sorted(&heic, &["a.png"], &["a.heic", "a.xmp"]),
+            ["a.png"],
+            "the photo stays with its files"
+        );
+        for export in ["a.avif", "a.gif", "a.jpg", "a.webp"] {
+            assert_eq!(
+                sorted(&["a.xmp", export, "a.heic"], &[export, "a.heic"], &[]),
+                [export, "a.heic", "a.xmp"]
+            );
+        }
+        assert_eq!(
+            sorted(
+                &["a.jpg", "a.jpeg", "a.xmp"],
+                &["a.jpg"],
+                &["a.jpeg", "a.xmp"]
+            ),
+            ["a.jpg"],
+            "either may be the photo"
         );
     }
 

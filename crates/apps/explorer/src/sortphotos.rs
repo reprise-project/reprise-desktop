@@ -10,6 +10,7 @@ use crate::place::Place;
 use repriseapp::thumbs::{WITHIN, budget_full, named_read};
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
+use reprisefs::batchrename::Folder;
 use reprisefs::bydate::{self, Beside, By, Move, Photo};
 use reprisefs::jobs::{PutItem, With};
 use reprisefs::ops::DropOp;
@@ -17,7 +18,8 @@ use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -124,6 +126,31 @@ pub(crate) fn dates(paths: Vec<PathBuf>, stop: &Arc<AtomicBool>) -> Option<io::R
     })
 }
 
+/// `dirs` with the pictures right in each and what is beside them, each read under a deadline of its
+/// own. None once `stop` is set.
+pub(crate) fn folders(
+    dirs: BTreeSet<PathBuf>,
+    globs: &Arc<MimeDb>,
+    stop: &Arc<AtomicBool>,
+) -> Option<io::Result<Vec<Folder>>> {
+    let mut out = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let (at, globs) = (dir.clone(), globs.clone());
+        match read_in_turn(&dir, move || list(&at, &globs)) {
+            Ok((pictures, beside)) => out.push(Folder {
+                dir,
+                pictures,
+                beside,
+            }),
+            Err(e) => return Some(Err(e)),
+        }
+    }
+    Some(Ok(out))
+}
+
 /// The photos to sort with their dates, `picked` or else all in `dir`, and what is beside them.
 /// Each read has its own deadline. None once `stop` is set.
 fn read(
@@ -137,6 +164,14 @@ fn read(
         Ok(listed) => listed,
         Err(e) => return Some(Err(e)),
     };
+    if let Some(picked) = &picked {
+        let picked: HashSet<&OsStr> = picked.iter().filter_map(|p| p.file_name()).collect();
+        let files = beside.files.iter();
+        beside.unpicked = files
+            .filter(|f| !picked.contains(f.as_os_str()))
+            .cloned()
+            .collect();
+    }
     let photos = match dates(picked.unwrap_or(pictures), stop)? {
         Ok(photos) => photos,
         Err(e) => return Some(Err(e)),
@@ -374,7 +409,7 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     /// A JPEG of no picture whose Exif says it was taken at `date`.
-    fn photo(date: &str) -> Vec<u8> {
+    pub(crate) fn photo(date: &str) -> Vec<u8> {
         let tiff = [
             &b"MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0"[..],
             b"\0\x01\x90\x03\0\x02\0\0\0\x14\0\0\0\x2c\0\0\0\0",
@@ -400,7 +435,7 @@ pub(crate) mod tests {
         (t, ex)
     }
 
-    fn opened(dir: &Path, ctx: &mut Ctx) -> Explorer {
+    pub(crate) fn opened(dir: &Path, ctx: &mut Ctx) -> Explorer {
         let mut ex = test_explorer(Place::Folder(dir.into()), ctx);
         ex.globs = Arc::new(MimeDb::parse([
             "50:image/jpeg:*.jpg\n50:text/plain:*.txt\n",

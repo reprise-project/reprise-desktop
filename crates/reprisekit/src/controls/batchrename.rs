@@ -18,13 +18,14 @@ pub const DATE: &str = "date";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
-const COMPANIONS: &str = "companions";
+/// The second and third line of notes, under the status.
+const MORE: [&str; 2] = ["along", "left"];
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.
-pub const CLIENT: (i32, i32) = (450, 394);
+pub const CLIENT: (i32, i32) = (450, 410);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
@@ -34,9 +35,8 @@ const EDIT_H: i32 = 20;
 const LIST_Y: i32 = 216;
 const LIST_H: i32 = 108;
 const STATUS_Y: i32 = 328;
-/// A second line of notes, under the status.
-const COMPANIONS_Y: i32 = 344;
-const BUTTONS_Y: i32 = 360;
+const NOTE_ROW: i32 = 16;
+const BUTTONS_Y: i32 = 376;
 const BUTTON_GAP: i32 = 6;
 
 const ARROW: &str = "  \u{2192}  ";
@@ -60,14 +60,15 @@ pub struct Fields {
     pub keep_ext: bool,
 }
 
-/// One preview line; `problem` says why the new name cannot be used, `note` why the item keeps its
-/// old one.
+/// One preview line; `problem` says why the new name cannot be used, `note` what else there is to
+/// say of the item, and `undated` that it keeps its old one for want of a date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub old: String,
     pub new: String,
     pub problem: Option<String>,
     pub note: Option<String>,
+    pub undated: bool,
 }
 
 fn field(label_id: &'static str, label: &str, id: &'static str, y: i32, text: &str) -> [Item; 2] {
@@ -145,7 +146,8 @@ pub fn form(f: &Fields) -> Form {
             icons: Vec::new(),
         },
     ));
-    for (id, y) in [(STATUS, STATUS_Y), (COMPANIONS, COMPANIONS_Y)] {
+    for (i, id) in (0..).zip(notes()) {
+        let y = STATUS_Y + i * NOTE_ROW;
         items.push(Item::label_at(id, MARGIN, y, right - MARGIN, ""));
     }
     let cancel_x = right - BUTTON_W;
@@ -202,7 +204,7 @@ pub fn follow(form: &mut Form) {
 }
 
 /// Lists `rows` as `old -> new`, each problem or note in a column at the right and the first problem
-/// picked and in view; the line under the list counts the problems, or else the rows with a note. A
+/// picked and in view; the line under the list counts the problems, or else the undated rows. A
 /// row with either tips its whole names and what the column says. OK is live only with `ok`.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
@@ -228,28 +230,41 @@ pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
         form.select_list_row(PREVIEW, first);
     }
     let bad = rows.iter().filter(|r| r.problem.is_some()).count();
-    let undated = rows.iter().filter(|r| r.note.is_some()).count();
+    let undated = rows.iter().filter(|r| r.undated).count();
     let status = match (bad, undated) {
         (0, 0) => String::new(),
         (0, n) => tr!("batchrename-undated", count = n as i64),
         (n, _) => tr!("batchrename-bad-names", count = n as i64),
     };
     form.set_text(STATUS, &status);
-    form.set_text(COMPANIONS, "");
+    for id in MORE {
+        form.set_text(id, "");
+    }
     form.set_enabled(OK, ok);
 }
 
-/// Counts the files named after a photo in the preview that keep their names, on the first free
-/// line under the list; until the next [`set_preview`].
-pub fn set_companions(form: &mut Form, count: usize) {
-    if count == 0 {
-        return;
-    }
-    let line = match form.item(STATUS).map(|i| &i.control) {
-        Some(Control::Label { text, .. }) if text.is_empty() => STATUS,
-        _ => COMPANIONS,
+fn notes() -> impl Iterator<Item = &'static str> {
+    [STATUS].into_iter().chain(MORE)
+}
+
+/// Counts the files in the preview that go `along` with a photo, and those named after a photo that
+/// keep their names, on the first free lines under the list; until the next [`set_preview`].
+pub fn set_files(form: &mut Form, along: usize, left: usize) {
+    let mut note = |text: String| {
+        let free = notes().find(|id| match form.item(id).map(|i| &i.control) {
+            Some(Control::Label { text, .. }) => text.is_empty(),
+            _ => false,
+        });
+        if let Some(id) = free {
+            form.set_text(id, &text);
+        }
     };
-    form.set_text(line, &tr!("batchrename-companions", count = count as i64));
+    if along > 0 {
+        note(tr!("sortphotos-go-along", count = along as i64));
+    }
+    if left > 0 {
+        note(tr!("batchrename-left", count = left as i64));
+    }
 }
 
 /// What [`set_status`] says while the photos' dates are read.
@@ -291,12 +306,14 @@ mod tests {
                 new: "Holiday 001.jpg".into(),
                 problem: None,
                 note: None,
+                undated: false,
             },
             Row {
                 old: "img_002.jpg".into(),
                 new: "Holiday 002.jpg".into(),
                 problem: Some("in use".into()),
                 note: None,
+                undated: false,
             },
         ]
     }
@@ -309,12 +326,14 @@ mod tests {
                 new: "2024-07-15 20.05.00.jpg".into(),
                 problem: None,
                 note: None,
+                undated: false,
             },
             Row {
                 old: "scan.jpg".into(),
                 new: "scan.jpg".into(),
                 problem: None,
                 note: Some("no date".into()),
+                undated: true,
             },
         ]
     }
@@ -333,13 +352,14 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(text(&f, STATUS), "1 item has no date and keeps its name.");
-        set_companions(&mut f, 2);
-        let companions = "2 files named after a photo keep their names.";
-        assert_eq!(text(&f, COMPANIONS), companions);
+        set_files(&mut f, 2, 1);
+        let along = "2 files go along with their photos.";
+        let left = "1 file named after a photo keeps its name.";
+        assert_eq!(MORE.map(|id| text(&f, id)), [along, left]);
         set_preview(&mut f, &dated_rows()[..1], true);
-        assert_eq!((text(&f, STATUS), text(&f, COMPANIONS)), Default::default());
-        set_companions(&mut f, 2);
-        assert_eq!(text(&f, STATUS), companions, "the first free line");
+        assert_eq!(notes().map(|id| text(&f, id)).collect::<String>(), "");
+        set_files(&mut f, 0, 1);
+        assert_eq!(text(&f, STATUS), left, "the first free line");
         set_status(&mut f, "Reading");
         assert_eq!(text(&f, STATUS), "Reading");
     }
@@ -416,6 +436,7 @@ mod tests {
             new: new.into(),
             problem: Some("name in use".into()),
             note: None,
+            undated: false,
         };
         set_preview(&mut f, &[row], false);
         let Control::ListBox { list, .. } = &f.item(PREVIEW).expect("the list").control else {
@@ -447,6 +468,7 @@ mod tests {
             new: name.into(),
             problem: None,
             note: None,
+            undated: false,
         };
         let mut rows = vec![again; 20];
         rows.extend(dated_rows());
@@ -472,6 +494,7 @@ mod tests {
                     new: format!("{i}.md"),
                     problem: (bad == Some(i)).then(|| "too long".into()),
                     note: None,
+                    undated: false,
                 })
                 .collect()
         };
@@ -503,7 +526,7 @@ mod tests {
             let mut dated = form(&sample());
             let undated = dated_rows().remove(1);
             set_preview(&mut dated, &vec![undated; 12], true);
-            set_companions(&mut dated, 12);
+            set_files(&mut dated, 12, 12);
             vec![("Rename".into(), f), ("Rename by date".into(), dated)]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -552,7 +575,7 @@ mod tests {
             ..sample()
         });
         set_preview(&mut date, &dated_rows(), true);
-        set_companions(&mut date, 2);
+        set_files(&mut date, 2, 1);
         let ok = vec![Row {
             problem: None,
             ..rows()[1].clone()
@@ -564,6 +587,7 @@ mod tests {
             new: "Letter to the housing office number 44.txt".into(),
             problem: Some("name in use".into()),
             note: None,
+            undated: false,
         };
         set_preview(&mut long, &[clash(43), clash(45)], false);
         let mut got = Vec::new();
