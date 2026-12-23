@@ -206,6 +206,7 @@ impl State {
             }
             None => return,
         }
+        crate::sessionend::closed_by_hand(self, w);
         self.ping_on_close(w, end_program);
     }
 

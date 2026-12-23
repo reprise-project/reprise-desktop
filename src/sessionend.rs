@@ -35,11 +35,13 @@ use smithay::reexports::calloop::{
     RegistrationToken, channel,
     timer::{TimeoutAction, Timer},
 };
+use smithay::reexports::wayland_server::Client;
 
 use crate::compositor::State;
 use crate::fsjobs::OnLoop;
 use crate::lockview::Origin;
 use crate::restartinto::{Aimed, BootTarget, Kind};
+use crate::session::Returning;
 use crate::window::WindowId;
 
 mod machine;
@@ -145,8 +147,7 @@ struct Parting {
 
 /// A window asked to close: a Cancel starts its app again once it is gone.
 struct Asked {
-    window: WindowId,
-    app_id: String,
+    back: Returning,
     process: Option<std::os::fd::OwnedFd>,
 }
 
@@ -679,7 +680,7 @@ fn start_closing(state: &mut State) {
     }
     let open: Vec<WindowId> = open_windows(state).map(|w| w.id).collect();
     if let Some(e) = state.ending.as_mut() {
-        let asked = |w: &WindowId| e.parting.asked.iter().any(|a| a.window == *w);
+        let asked = |w: &WindowId| e.parting.asked.iter().any(|a| a.back.window == *w);
         let unasked = open.iter().copied().filter(|w| !asked(w)).collect();
         if e.parting.before.is_empty() {
             e.parting.before = open;
@@ -753,8 +754,7 @@ fn ask_windows(state: &mut State) {
             continue;
         }
         let asked = Asked {
-            window: w,
-            app_id: state.win(w).map(|x| x.app()).unwrap_or_default(),
+            back: Returning::of(state, w),
             process: state.client_pidfd(w),
         };
         if let Some(e) = state.ending.as_mut() {
@@ -772,12 +772,12 @@ fn ask_again(state: &mut State) {
         return;
     };
     let questions = questions(state, e);
-    let again: Vec<WindowId> = (e.parting.asked.iter().map(|a| a.window))
+    let again: Vec<WindowId> = (e.parting.asked.iter().map(|a| a.back.window))
         .filter(|&w| !crate::session::closed(state, w))
         .filter(|&w| question_of(state, &questions, state.client_pid(w)).is_none())
         .collect();
     if let Some(e) = state.ending.as_mut() {
-        e.parting.asked.retain(|a| !again.contains(&a.window));
+        e.parting.asked.retain(|a| !again.contains(&a.back.window));
         e.unasked.extend(again);
     }
     ask_windows(state);
@@ -901,6 +901,40 @@ fn end_all(state: &mut State) {
     }
 }
 
+/// The user started the desktop entry `id`: a Cancel does not start its closed program once more.
+pub(crate) fn started_by_hand(state: &mut State, id: &reprisefs::apps::DesktopId) {
+    let asked = state.ending.as_ref().map_or(&[][..], |e| &e.parting.asked);
+    let back: Vec<WindowId> = (asked.iter().map(|a| &a.back))
+        .chain(&state.session.returning)
+        .filter(|r| crate::session::stands_in(state, id, r))
+        .map(|r| r.window)
+        .collect();
+    if let Some(e) = state.ending.as_mut() {
+        e.parting.asked.retain(|a| !back.contains(&a.back.window));
+    }
+    crate::session::taken_over(state, |r| back.contains(&r.window));
+}
+
+/// `w` is asked to close by hand, or by an end under way, which remembers it by itself.
+pub(crate) fn closed_by_hand(state: &mut State, w: WindowId) {
+    if state.session.returning.is_empty() || state.ending.is_some() {
+        return;
+    }
+    let pid = state.client_pid(w);
+    crate::session::taken_over(state, |r| r.window == w || pid.is_some() && r.pid == pid);
+}
+
+/// The user's press or key goes to `client`: how a program a cancelled end asked to close goes
+/// on is theirs from here on.
+pub(crate) fn used(state: &mut State, client: Option<&Client>) {
+    if state.session.returning.is_empty() || state.ending.is_some() {
+        return;
+    }
+    let pid = (client.and_then(|c| c.get_data::<crate::compositor::ClientState>()))
+        .and_then(|d| d.peer_pid());
+    crate::session::taken_over(state, |r| pid.is_some() && r.pid == pid);
+}
+
 pub fn answer(state: &mut State, choice: Choice) {
     // A critical end's box has no Cancel; Escape or its close box leave it up.
     let critical = (state.ending.as_ref()).is_some_and(|e| e.stage.critical());
@@ -931,8 +965,8 @@ pub fn answer(state: &mut State, choice: Choice) {
 
 /// A cancelled end: nothing further is asked, the poll stops, the apps whose windows closed
 /// because they were asked start again as at the next login, and the session saves resume. A
-/// window still closing now counts too, but for those of a program with a question up, which goes
-/// on or not as the user answers that.
+/// window still closing now counts too, but a program with a question up goes on or not as the
+/// user answers that: it comes back only for the closed windows that named what they showed.
 fn cancel(state: &mut State) {
     let Some(mut e) = state.ending.take() else {
         return;
@@ -943,14 +977,15 @@ fn cancel(state: &mut State) {
     let questions = questions(state, &e);
     let mut returning = std::mem::take(&mut state.session.returning);
     let mut going = Vec::new();
+    let asks = |r: &Returning| question_of(state, &questions, r.pid).is_some();
     for a in std::mem::take(&mut e.parting.asked) {
-        returning.push((a.window, a.app_id));
-        going.extend(a.process);
+        going.extend(a.process.filter(|_| !asks(&a.back)));
+        returning.push(a.back);
     }
-    returning.retain(|&(w, _)| {
-        crate::session::closed(state, w)
-            || question_of(state, &questions, state.client_pid(w)).is_none()
-    });
+    (returning.iter_mut().filter(|r| asks(r))).for_each(|r| r.take_over(state));
+    if returning.iter().all(|r| r.theirs) {
+        returning.clear();
+    }
     state.session.kept = !returning.is_empty();
     state.session.returning = returning;
     if !state.session.kept {
@@ -2524,7 +2559,7 @@ pub fn apps_indexed(state: &mut State) {
 
 /// Whether programs closed because `e` asked them to, and what its Cancel does for them.
 fn closed(state: &State, e: &Ending) -> Closed {
-    let any = (e.parting.asked.iter()).any(|a| crate::session::closed(state, a.window));
+    let any = (e.parting.asked.iter()).any(|a| crate::session::closed(state, a.back.window));
     match any {
         false => Closed::None,
         true if crate::session::brings_back(state) => Closed::Return,
@@ -5439,7 +5474,8 @@ mod tests {
                     .unwrap()
             })
             .into();
-        let bystander = h.map_titled(&mut c[1], "org.gnome.TextEditor", "Second", (400, 300));
+        let mut second = h.connect_as(OTHER + 1);
+        let bystander = h.map_titled(&mut second, "org.gnome.TextEditor", "Second", (400, 300));
         h.state.session.started = true;
         for _ in 0..2 {
             hear(&mut h.state, Vec::new());
@@ -5508,6 +5544,125 @@ mod tests {
             h.until("the second look", |s| !s.session.kept);
             let started = crate::spawn::recorded().len();
             assert_eq!(started, usize::from(!asks), "asks: {asks}");
+        }
+    }
+
+    fn sleeper() -> std::process::Child {
+        let mut c = std::process::Command::new("sleep");
+        c.arg("60").spawn().unwrap()
+    }
+
+    #[test]
+    fn a_program_with_a_window_left_starts_again_only_for_what_a_closed_one_named() {
+        for (asks, named) in [(true, false), (true, true), (false, false), (false, true)] {
+            let mut child = sleeper();
+            let (mut h, mut c, letter) = editor_asked(child.id() as i32);
+            let app = "org.gnome.TextEditor";
+            let second = h.map_titled(&mut c, app, "Second", (400, 300));
+            if named {
+                h.state.win_mut(letter.id).unwrap().reopen = Some("/d/letter".into());
+            }
+            h.state.session.kept = false;
+            start_parting(&mut h.state);
+            if asks {
+                h.map_modal(&mut c, app, second, (200, 100));
+            }
+            c.destroy(letter);
+            h.roundtrip(&mut c);
+            crate::spawn::record();
+            answer(&mut h.state, Choice::Cancel);
+            crate::session::bring_back(&mut h.state);
+            let started = crate::spawn::recorded();
+            assert_eq!(
+                started.len(),
+                usize::from(named),
+                "asks {asks}: {started:?}"
+            );
+            assert!(!h.state.session.kept, "the session saves go on");
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_cancel_waits_for_no_program_with_a_question() {
+        let (mut gone, mut asker) = (sleeper(), sleeper());
+        let (mut h, mut c, letter) = editor_asked(gone.id() as i32);
+        let pid = asker.id() as i32;
+        let mut w = h.connect_held(pid, crate::hang::process_pidfd(pid).unwrap());
+        let report = h.map_titled(&mut w, "org.example.Writer", "Report", (400, 300));
+        h.state.session.kept = false;
+        start_parting(&mut h.state);
+        h.map_modal(&mut w, "org.example.Writer", report, (200, 100));
+        c.destroy(letter);
+        h.roundtrip(&mut c);
+        gone.kill().unwrap();
+        gone.wait().unwrap();
+        crate::spawn::record();
+        let cancelled = Instant::now();
+        answer(&mut h.state, Choice::Cancel);
+        h.until("the second look", |s| !s.session.kept);
+        assert!(cancelled.elapsed() < GOING);
+        assert_eq!(crate::spawn::recorded().len(), 1, "the text editor");
+        asker.kill().unwrap();
+        asker.wait().unwrap();
+    }
+
+    #[test]
+    fn a_program_the_user_goes_on_with_after_a_cancel_does_not_start_again() {
+        type By = fn(&mut crate::harness::Harness, &crate::harness::Toplevel);
+        let closes: By = |h, t| h.state.close(t.id);
+        let clicks: By = |h, t| {
+            let r = h.state.win(t.id).unwrap().frame_rect();
+            let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+            h.click(f64::from(x), f64::from(y));
+        };
+        let types: By = |h, t| {
+            h.state.focus_window(t.id);
+            h.key(30, true);
+            h.key(30, false);
+        };
+        for (how, by) in [("closes", closes), ("clicks", clicks), ("types", types)] {
+            let mut child = sleeper();
+            let (mut h, mut c, letter) = editor_asked(child.id() as i32);
+            crate::spawn::record();
+            answer(&mut h.state, Choice::Cancel);
+            assert!(h.state.session.kept);
+            by(&mut h, &letter);
+            assert!(!h.state.session.kept, "{how}: the session saves go on");
+            c.destroy(letter);
+            h.roundtrip(&mut c);
+            crate::session::bring_back(&mut h.state);
+            assert!(crate::spawn::recorded().is_empty(), "{how}");
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_program_started_by_hand_before_or_after_a_cancel_starts_once() {
+        for before in [true, false] {
+            let mut child = sleeper();
+            let (mut h, mut c, letter) = editor_asked(child.id() as i32);
+            let mut late = h.connect_as(OTHER);
+            h.map_titled(&mut late, "org.example.Late", "Late", (300, 200));
+            c.destroy(letter);
+            h.roundtrip(&mut c);
+            let editor = h.state.app_index[0].clone();
+            crate::spawn::record();
+            if before {
+                h.state.launch_entry(&editor);
+            }
+            answer(&mut h.state, Choice::Cancel);
+            if !before {
+                assert!(h.state.session.kept);
+                h.state.launch_entry(&editor);
+            }
+            crate::session::bring_back(&mut h.state);
+            assert_eq!(crate::spawn::recorded().len(), 1, "before: {before}");
+            assert!(!h.state.session.kept);
+            child.kill().unwrap();
+            child.wait().unwrap();
         }
     }
 
@@ -5683,7 +5838,13 @@ mod tests {
             desktop: 0,
             windows: Vec::new(),
         }];
-        h.state.session.returning = vec![(WindowId::next(), id.into())];
+        h.state.session.returning = vec![Returning {
+            window: WindowId::next(),
+            app_id: id.into(),
+            pid: Some(OTHER),
+            reopen: None,
+            theirs: false,
+        }];
         h.state.session.kept = true;
         asking(&mut h, Goal::LogOff);
         crate::spawn::record();

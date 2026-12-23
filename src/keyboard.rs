@@ -1177,6 +1177,7 @@ impl State {
     pub(crate) fn count_key(&mut self, to: Option<&smithay::reexports::wayland_server::Client>) {
         self.last_press.input_to(to.map(|c| c.id()).as_ref());
         self.turns.key_to(to);
+        crate::sessionend::used(self, to);
         self.recheck_suspended_inhibitors();
     }
 

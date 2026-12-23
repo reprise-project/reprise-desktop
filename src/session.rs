@@ -1035,6 +1035,50 @@ fn settling(at: Option<Instant>, now: Instant) -> bool {
     at.is_some_and(|t| now <= t + GUESS_SETTLE)
 }
 
+/// A window a cancelled end asked to close: gone by the time [`bring_back`] looks, its app starts
+/// again.
+#[derive(Clone, Debug)]
+pub struct Returning {
+    pub window: crate::window::WindowId,
+    pub app_id: String,
+    pub pid: Option<i32>,
+    /// What it named to reopen; with nothing, a start opens whatever its program opens by
+    /// itself, over what that still has open.
+    pub reopen: Option<String>,
+    /// The user decides how its program goes on, so it does not come back.
+    pub theirs: bool,
+}
+
+impl Returning {
+    pub fn of(state: &State, w: crate::window::WindowId) -> Returning {
+        let win = state.win(w);
+        Returning {
+            window: w,
+            app_id: win.map(|x| x.app()).unwrap_or_default(),
+            pid: state.client_pid(w),
+            reopen: win.and_then(|x| x.reopen.clone()),
+            theirs: false,
+        }
+    }
+
+    /// Leaves it to the user, but for a window already gone whose start names what it showed.
+    pub fn take_over(&mut self, state: &State) {
+        self.theirs |= self.reopen.is_none() || !closed(state, self.window);
+    }
+
+    /// Whether its program still has a window open.
+    fn running(&self, state: &State) -> bool {
+        (state.windows.iter()).any(|w| {
+            w.mapped
+                && !w.override_redirect
+                && match self.pid {
+                    Some(_) => state.client_pid(w.id) == self.pid,
+                    None => state.client_pid(w.id).is_none() && w.app() == self.app_id,
+                }
+        })
+    }
+}
+
 /// `State::session`: the last session's apps and tab groups (kept in the
 /// state file) and the desktops and groups restored windows go back to.
 #[derive(Debug, Default)]
@@ -1048,9 +1092,8 @@ pub struct Session {
     /// `end` already kept this session, so the loop's own `end` at shutdown
     /// must not take the emptied screen over it.
     pub kept: bool,
-    /// The windows a cancelled end asked to close, with their apps: those gone by the time it
-    /// looks again start once more ([`bring_back`]).
-    pub returning: Vec<(crate::window::WindowId, String)>,
+    /// The windows a cancelled end asked to close, until it looks which are gone.
+    pub returning: Vec<Returning>,
     /// The state file's `screen_locked` at start.
     pub was_locked: bool,
     /// The state file's `session_restoring` at start: the last restore never finished.
@@ -1418,7 +1461,7 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
         log::warn!("session: the last restore never finished; starting none of its apps");
         return;
     }
-    start_missing(state, autostarted, |_| true);
+    start_missing(state, autostarted, Some);
 }
 
 /// Whether a cancelled session end starts what closed again: lock mode saves no list
@@ -1432,8 +1475,31 @@ pub(crate) fn closed(state: &State, w: crate::window::WindowId) -> bool {
     state.win(w).is_none_or(|w| !w.mapped)
 }
 
+/// The user goes on by hand with what `which` picks of the windows a cancelled end may bring
+/// back ([`Returning::take_over`]). With no other left the session saves go on.
+pub(crate) fn taken_over(state: &mut State, which: impl Fn(&Returning) -> bool) {
+    let mut returning = std::mem::take(&mut state.session.returning);
+    if returning.is_empty() {
+        return;
+    }
+    (returning.iter_mut().filter(|r| which(r))).for_each(|r| r.take_over(state));
+    if state.ending.is_none() && returning.iter().all(|r| r.theirs) {
+        state.session.kept = false;
+        state.session.owe();
+        return;
+    }
+    state.session.returning = returning;
+}
+
+/// Whether a start of the desktop entry `id` stands in for the one that would bring `r` back.
+pub(crate) fn stands_in(state: &State, id: &reprisefs::apps::DesktopId, r: &Returning) -> bool {
+    let entry = (state.session.apps.iter()).any(|s| s.app_id == r.app_id && *id == s.entry);
+    entry && r.reopen.is_none() && closed(state, r.window)
+}
+
 /// Start again the apps a cancelled session end closed, each window of the kept list that is no
-/// longer open in its place, and go on saving. An end that began meanwhile keeps that list, and
+/// longer open in its place, and go on saving. A program that still has a window starts only for
+/// those that named what they showed. An end that began meanwhile keeps that list, and
 /// so does a signal that ends the session, whose windows are closing.
 pub(crate) fn bring_back(state: &mut State) {
     if state.ending.is_some() || state.powering.went_on || crate::crash::is_ending() {
@@ -1443,15 +1509,21 @@ pub(crate) fn bring_back(state: &mut State) {
     if asked.is_empty() {
         return;
     }
-    let apps: Vec<String> = (asked.into_iter())
-        .filter(|(w, _)| closed(state, *w))
-        .map(|(_, app)| app)
-        .collect();
+    let (mut back, mut theirs) = (Vec::new(), Vec::new());
+    for r in asked.into_iter().filter(|r| closed(state, r.window)) {
+        match (&r.reopen, r.theirs) {
+            (Some(_), true) => theirs.push((r.app_id, r.reopen)),
+            (Some(_), false) => back.push(r),
+            (None, theirs) if !theirs && !r.running(state) => back.push(r),
+            (None, _) => {}
+        }
+    }
+    let apps: Vec<&str> = back.iter().map(|r| r.app_id.as_str()).collect();
     if !apps.is_empty() && brings_back(state) {
         log::info!("session: bringing back {apps:?}");
         let closed = |app: &str| {
             let of = |w: &&crate::window::Window| w.mapped && w.placeable() && w.app() == app;
-            apps.iter().any(|a| a == app) && !state.windows.iter().any(|w| of(&w))
+            apps.contains(&app) && !state.windows.iter().any(|w| of(&w))
         };
         // A group some of whose windows are still open would count those as missing and start
         // their apps once more.
@@ -1464,17 +1536,30 @@ pub(crate) fn bring_back(state: &mut State) {
             std::mem::replace(&mut s.tabs, tabs),
             std::mem::replace(&mut s.snaps, snaps),
         );
-        start_missing(state, &[], |app| apps.iter().any(|a| a == app));
+        start_missing(state, &[], |s| {
+            let mut s = without_open(&s, &theirs)?;
+            let of_app = || back.iter().filter(|r| r.app_id == s.app_id);
+            of_app().next()?;
+            if of_app().all(|r| r.reopen.is_some()) {
+                s.windows.retain(|w| w.reopen.is_some());
+                return (!s.windows.is_empty()).then_some(s);
+            }
+            Some(s)
+        });
         (state.session.tabs, state.session.snaps) = saved;
     }
     state.session.kept = false;
     state.session.owe();
 }
 
-/// Start the saved apps `which` names that `autostarted` did not start, less their windows
-/// already open, and wait for their windows. At the session's start a crash meanwhile keeps the
-/// next one from starting them; later they have run before, and it brings them back.
-fn start_missing(state: &mut State, autostarted: &[Entry], which: impl Fn(&str) -> bool) {
+/// Start the saved apps that `autostarted` did not start, less their windows already open and
+/// what `which` leaves out, and wait for their windows. At the session's start a crash meanwhile
+/// keeps the next one from starting them; later they have run before, and it brings them back.
+fn start_missing(
+    state: &mut State,
+    autostarted: &[Entry],
+    which: impl Fn(SavedApp) -> Option<SavedApp>,
+) {
     let open: Vec<(String, Option<String>)> = (state.windows.iter())
         .filter(|w| w.mapped && w.placeable())
         .map(|w| (w.app(), w.reopen.clone()))
@@ -1486,8 +1571,7 @@ fn start_missing(state: &mut State, autostarted: &[Entry], which: impl Fn(&str) 
         autostarted,
     )
     .into_iter()
-    .filter(|(s, _)| which(&s.app_id))
-    .filter_map(|(s, e)| Some((without_open(s, &open)?, e)))
+    .filter_map(|(s, e)| Some((which(without_open(s, &open)?)?, e)))
     .collect();
     if !start.is_empty() && !state.session.started {
         state.session.restore_marked = true;
