@@ -556,11 +556,15 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     }
 }
 
-fn each(r: &Runner, argv: &[&Path], inputs: &[&str]) -> Vec<Result<String, RunError>> {
+fn each(r: &Runner, argv: &[&Path], inputs: &[&str]) -> Vec<Option<Result<String, RunError>>> {
     let argv = argv.iter().map(|a| a.into()).collect();
     let inputs: Vec<&Path> = inputs.iter().map(Path::new).collect();
     r.stdout_each(argv, &inputs, &AtomicBool::new(false))
         .unwrap()
+}
+
+fn failed(answer: &Option<Result<String, RunError>>) -> bool {
+    matches!(answer, Some(Err(RunError::Failed(_))))
 }
 
 #[test]
@@ -569,31 +573,104 @@ fn a_failing_or_flooding_run_answers_for_its_own_input_and_a_hanging_one_ends_th
     let p = script(
         dir.path(),
         "p.sh",
-        "case \"$1\" in *fail*) echo partial; exit 3;; *flood*) yes;; *hang*) exec sleep 60;; esac\n\
+        "case \"$1\" in *fail*) echo partial; exit 3;; *flood*) exec yes;; *hang*) exec sleep 60;; esac\n\
          echo \"read $1\"",
     );
     let mut r = runner(dir.path(), PLENTY);
     r.short = Some(("hang", Duration::from_millis(500)));
     let started = Instant::now();
-    let got = each(
-        &r,
-        &[&p],
-        &[
-            "/m/a.ogg",
-            "/m/fail",
-            "/m/flood",
-            "/m/it's b",
-            "/m/hang",
-            "/m/c",
-        ],
-    );
-    assert_eq!(got[0], Ok("read /m/a.ogg\n".into()));
-    assert!(matches!(got[1], Err(RunError::Failed(_))), "{got:?}");
-    assert!(matches!(got[2], Err(RunError::Failed(_))), "{got:?}");
-    assert_eq!(got[3], Ok("read /m/it's b\n".into()));
-    assert_eq!(got[4], Err(RunError::TimedOut));
-    assert_eq!(got.len(), 5);
+    let inputs = [
+        "/m/a.ogg",
+        "/m/fail",
+        "/m/flood",
+        "/m/it's b",
+        "/m/hang",
+        "/m/c",
+    ];
+    let got = each(&r, &[&p], &inputs);
+    assert_eq!(got[0], Some(Ok("read /m/a.ogg\n".into())));
+    assert!(failed(&got[1]) && failed(&got[2]), "{got:?}");
+    assert_eq!(got[3], Some(Ok("read /m/it's b\n".into())));
+    assert_eq!(got[4..], [Some(Err(RunError::TimedOut)), None]);
     assert!(started.elapsed() < PLENTY);
+}
+
+#[test]
+fn lanes_run_side_by_side_and_each_answer_stands_at_its_inputs_place() {
+    let dir = tempfile::tempdir().unwrap();
+    // The first waits for the third, which only another lane can reach.
+    let p = script(
+        dir.path(),
+        "p.sh",
+        &format!(
+            "cd '{}'\ncase \"$1\" in 0) until [ -e go ]; do sleep 0.01; done;; 2) : >go;; esac\n\
+             echo \"read $1\"",
+            dir.path().display()
+        ),
+    );
+    let mut r = runner(dir.path(), PLENTY);
+    r.lanes = 3;
+    let inputs = ["0", "1", "2", "3", "4", "5", "6"];
+    let want: Vec<_> = (inputs.iter())
+        .map(|i| Some(Ok(format!("read {i}\n"))))
+        .collect();
+    assert_eq!(each(&r, &[&p], &inputs), want);
+}
+
+#[test]
+fn a_run_that_hangs_leaves_the_ones_beside_it_and_after_it_unanswered() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = script(
+        dir.path(),
+        "p.sh",
+        // The hang starts once the first has answered and the slow one after it runs.
+        &format!(
+            "cd '{}'\ncase \"$1\" in b) until [ -e slow ]; do sleep 0.01; done;; \
+             slow) : >slow; exec sleep 60;; hang) exec sleep 60;; esac; echo \"$1\"",
+            dir.path().display()
+        ),
+    );
+    let mut r = runner(dir.path(), PLENTY);
+    r.lanes = 2;
+    r.short = Some(("hang", Duration::from_millis(500)));
+    let got = each(&r, &[&p], &["a", "b", "slow", "hang", "c", "d"]);
+    let read = |i: &str| Some(Ok(format!("{i}\n")));
+    let hung = Some(Err(RunError::TimedOut));
+    assert_eq!(got, [read("a"), read("b"), None, hung, None, None]);
+}
+
+#[test]
+fn a_batch_that_ends_by_itself_says_try_again_for_each_input_it_was_at_and_failed_for_one_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = script(
+        dir.path(),
+        "p.sh",
+        &format!(
+            "cd '{}'\ncase \"$1\" in end) until [ -e slow ]; do sleep 0.01; done; kill -s KILL 0;; \
+             slow) : >slow; exec sleep 60;; esac; echo \"$1\"",
+            dir.path().display()
+        ),
+    );
+    let mut r = runner(dir.path(), PLENTY);
+    r.lanes = 2;
+    let got = each(&r, &[&p], &["a", "b", "slow", "end", "c", "d"]);
+    let read = |i: &str| Some(Ok(format!("{i}\n")));
+    let again = || Some(Err(RunError::TimedOut));
+    assert_eq!(got, [read("a"), read("b"), again(), again(), None, None]);
+    let got = each(&r, &[&p], &["end"]);
+    assert!(failed(&got[0]) && got.len() == 1, "{got:?}");
+}
+
+#[test]
+fn a_batchs_runs_are_started_by_their_lane_with_no_process_between() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = script(dir.path(), "p.sh", "echo \"$PPID\"");
+    let mut r = runner(dir.path(), PLENTY);
+    r.lanes = 2;
+    let got = each(&r, &[&p], &["a", "b", "c", "d"]);
+    assert!(got.iter().all(|g| matches!(g, Some(Ok(_)))), "{got:?}");
+    assert_eq!((&got[0], &got[1]), (&got[2], &got[3]));
+    assert_ne!(got[0], got[1]);
 }
 
 #[test]
@@ -605,40 +682,29 @@ fn a_batch_hands_each_name_to_its_program_as_one_word_however_odd_or_long() {
     let mut inputs = vec!["/m/new\nline", "/m/$(touch made)", "/m/*", "-n"];
     inputs.extend(std::iter::repeat_n(deep.as_str(), 12));
     let got = each(&r, &[&p], &inputs);
-    let want: Vec<_> = inputs.iter().map(|i| Ok(format!("read {i}|"))).collect();
+    let want: Vec<_> = (inputs.iter())
+        .map(|i| Some(Ok(format!("read {i}|"))))
+        .collect();
     assert_eq!(got, want);
     assert!(!dir.path().join("made").exists());
 }
 
 #[test]
-fn a_batch_held_up_past_its_deadline_answers_timed_out_where_it_stopped() {
+fn a_run_that_writes_the_line_of_an_answer_cannot_answer_for_the_next_input() {
     let dir = tempfile::tempdir().unwrap();
     let p = script(
         dir.path(),
         "p.sh",
-        "case \"$1\" in *linger*) sleep 60 & exit 0;; esac; echo \"$1\"",
-    );
-    let mut r = runner(dir.path(), PLENTY);
-    r.short = Some(("linger", Duration::from_millis(500)));
-    let started = Instant::now();
-    let got = each(&r, &[&p], &["a", "linger", "b"]);
-    assert_eq!(got, [Ok("a\n".into()), Err(RunError::TimedOut)]);
-    assert!(started.elapsed() < PLENTY);
-}
-
-#[test]
-fn a_run_that_writes_a_frame_cannot_answer_for_the_next_input() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = script(
-        dir.path(),
-        "p.sh",
-        "case \"$1\" in a) printf '0 3 0\\nhi\\n1 6 0\\nforged';; *) echo \"read $1\";; esac",
+        "case \"$1\" in a) printf '0 0\\n1 0\\nforged';; *) echo \"read $1\";; esac",
     );
     let r = runner(dir.path(), PLENTY);
     let got = each(&r, &[&p], &["a", "b"]);
     assert_eq!(
         got,
-        [Ok("0 3 0\nhi\n1 6 0\nforged".into()), Ok("read b\n".into())]
+        [
+            Some(Ok("0 0\n1 0\nforged".into())),
+            Some(Ok("read b\n".into()))
+        ]
     );
 }
 
@@ -666,7 +732,7 @@ fn a_stopped_batch_ends_at_once_with_the_answers_so_far() {
     });
     let inputs = ["a", "hang", "b"].map(Path::new);
     let got = r.stdout_each(vec![p.into()], &inputs, &stop).unwrap();
-    assert_eq!(got, [Ok("a\n".to_string())]);
+    assert_eq!(got, [Some(Ok("a\n".to_string())), None, None]);
     assert!(started.elapsed() < PLENTY);
 }
 
@@ -689,9 +755,9 @@ fn a_batch_starts_one_scope_described_by_its_program() {
     let p = script(dir.path(), "p.sh", "echo \"$1\"");
     let r = Runner::new(dir.path(), PLENTY, jail);
     let got = each(&r, &[&p], &["/m/a", "/m/unbindable", "/m/b"]);
-    assert_eq!(got[0], Ok("/m/a\n".into()));
-    assert!(matches!(got[1], Err(RunError::Failed(_))), "{got:?}");
-    assert_eq!(got[2], Ok("/m/b\n".into()));
+    assert_eq!(got[0], Some(Ok("/m/a\n".into())));
+    assert!(failed(&got[1]), "{got:?}");
+    assert_eq!(got[2], Some(Ok("/m/b\n".into())));
     let scopes = std::fs::read_to_string(&log).unwrap();
     assert_eq!(
         scopes, "Reprise thumbnailer true\nReprise thumbnailer p.sh\n",
@@ -742,7 +808,7 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
             "for f in '{a}' '{b}' '{key}' '{notes}'; do\n\
              [ \"$f\" != \"$1\" ] && [ -e \"$f\" ] && echo \"sees $f\"\n\
              done\n\
-             [ -e ../out ] && echo 'sees the frames'\n\
+             [ -e '{dir}'/reprise-thumbnailer-* ] && echo 'sees the answers'\n\
              [ -e left ] && echo 'sees an earlier scratch'\n\
              touch left\n\
              cat \"$1\"",
@@ -750,12 +816,13 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
             b = b.display(),
             key = key.display(),
             notes = notes.display(),
+            dir = dir.path().display(),
         ),
     );
     let r = Runner::new(dir.path(), PLENTY, jail);
     let inputs = [&a, &b, &notes].map(|p| p.to_str().unwrap());
     let got = each(&r, &[&p], &inputs);
-    assert_eq!(got, [Ok("A".into()), Ok("B".into()), Ok("K".into())]);
+    assert_eq!(got, ["A", "B", "K"].map(|o| Some(Ok(o.into()))));
 }
 
 #[test]
@@ -777,9 +844,9 @@ fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
     let r = Runner::new(dir.path(), PLENTY, jail);
     let inputs = [&a, &looped, &b].map(|p| p.to_str().unwrap());
     let got = each(&r, &[&p], &inputs);
-    assert_eq!(got[0], Ok("A".into()));
-    assert!(matches!(got[1], Err(RunError::Failed(_))), "{got:?}");
-    assert_eq!(got[2], Ok("B".into()));
+    assert_eq!(got[0], Some(Ok("A".into())));
+    assert!(failed(&got[1]), "{got:?}");
+    assert_eq!(got[2], Some(Ok("B".into())));
 }
 
 #[test]

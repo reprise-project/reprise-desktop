@@ -1677,7 +1677,7 @@ impl Explorer {
             picture_folders: HashMap::new(),
             dims_asked: HashSet::new(),
             titles: HashMap::new(),
-            media: mediaprobe::MediaProbes::default(),
+            media: mediaprobe::MediaProbes::new(thumb_setting.enabled),
             no_size: HashSet::new(),
             icons_made: HashSet::new(),
             checking: None,
@@ -4293,6 +4293,7 @@ impl Explorer {
     }
 
     fn index_items(&mut self) {
+        self.media.rows_moved();
         self.item_index = self
             .items
             .iter()
@@ -4811,8 +4812,9 @@ impl App for Lazy {
         ex.status.grip = !ctx.maximized;
         ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
         ex.sv.inactive = ex.focus != Focus::View || !ex.keyboard;
-        // Thumbnails follow the view's scroll and size, which every frame shows.
+        // Thumbnails and columns follow the view's scroll and size, which every frame shows.
         ex.request_thumbs(ctx);
+        ex.read_song_cells(ctx);
         window::draw(ex, c, ctx);
     }
 }

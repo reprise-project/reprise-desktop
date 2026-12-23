@@ -656,7 +656,8 @@ suspend_after = 0            # run [power] standby
 
 # [thumbnail_cache]          # thumbnails in Explorer and every file dialog, kept in
 #                            # ~/.cache/thumbnails and shared with other file managers
-# enabled = true             # false decodes each picture every time it is shown and keeps nothing
+# enabled = true             # false decodes each picture every time it is shown and keeps nothing,
+#                            # nor the lengths and tags of songs and videos Explorer reads
 # max_mb = 512               # 1 to 4096: the cap; past it the least recently used thumbnails go,
 #                            # whichever program wrote them. Read as a window or dialog opens
 # external_thumbnailers = true
