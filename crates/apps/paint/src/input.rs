@@ -159,11 +159,15 @@ impl Paint {
                 Action::Ignored | Action::Passed => {}
             }
         }
-        if self.doc.text_box.is_some() {
-            return self.text_key(&k);
+        let boxed = self.doc.text_box.is_some();
+        if boxed && let Some(r) = self.text_key(&k) {
+            return r;
         }
         if let Some(r) = self.accel(&k, ctx) {
             return r;
+        }
+        if boxed {
+            return Reply::none();
         }
         if !ribbon && let Some(r) = self.box_key(&k) {
             return r;
@@ -232,15 +236,14 @@ impl Paint {
         Some(Reply::redraw())
     }
 
-    fn text_key(&mut self, k: &KeyInput) -> Reply {
+    /// A key in the open text box; `None` when the box has no use for it.
+    fn text_key(&mut self, k: &KeyInput) -> Option<Reply> {
         if k.sym == keysym::ESCAPE {
             self.doc.text_box = None;
             self.text.clear();
-            return Reply::redraw();
+            return Some(Reply::redraw());
         }
-        let Some(key) = textbox::key_of(k) else {
-            return Reply::none();
-        };
+        let key = textbox::key_of(k)?;
         let mut reply = Reply::redraw();
         match &key {
             MultiKey::Edit(EditKey::Copy | EditKey::Cut) => {
@@ -251,7 +254,7 @@ impl Paint {
         }
         let w = self.doc.text_box.map_or(1, |b| self.text.fit(b).width);
         self.text.key(key, w);
-        reply
+        Some(reply)
     }
 
     fn key_up(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
