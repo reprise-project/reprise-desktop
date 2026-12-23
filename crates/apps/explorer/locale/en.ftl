@@ -529,6 +529,12 @@ send-to-mail-no-program = No mail program is set. Choose one in Default Programs
 send-to-mail-web-browser = The default mail program, { $name }, is a web browser, which cannot attach files. Choose a mail program in Default Programs, then try again.
 
 ## drag
+# The box after a drop from another program (a browser, say) that brought nothing to put in the folder.
+drag-brought-nothing-title = Drop
+drag-brought-nothing =
+    Nothing was added to the folder. The other program did not hand over a file, a picture or a web address.
+
+    To copy a finished download, open the folder it was saved in and drag it from there.
 drag-write-links-cannot-create-name-e = Cannot create { $name }: { $e }
 drag-write-links-cannot-create-name-every-name-is = Cannot create { $name }: every name is taken
 

@@ -16,6 +16,7 @@
 //! Recycle Bin items offers [`BIN_FILES`] alone, read as a URI list.
 
 use crate::URI_LIST;
+use reprisefs::dropdata::Mark;
 use reprisekit::raster::Canvas;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -162,6 +163,9 @@ pub enum DropKind {
     /// Files and web links; an entry that is neither (`javascript:`,
     /// another host's file) is skipped.
     Uris,
+    /// [`DropKind::Uris`], or the picture beside a browser's link in place of the link
+    /// ([`reprisefs::dragpicture`]).
+    Web,
     Text,
 }
 
@@ -189,7 +193,7 @@ impl Offered {
 pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
     let want: &[&'static str] = match kind {
         DropKind::Files => &[URI_LIST, BIN_FILES],
-        DropKind::Uris => &[MOZ_URL, URI_LIST, BIN_FILES],
+        DropKind::Uris | DropKind::Web => &[MOZ_URL, URI_LIST, BIN_FILES],
         DropKind::Text => &TEXT_MIMES,
     };
     want.iter().copied().find(|w| mimes.iter().any(|m| m == w))
@@ -223,7 +227,7 @@ pub fn drop_mime(
     files: bool,
     portal: bool,
 ) -> Option<&'static str> {
-    let listed = (kind == DropKind::Uris && files)
+    let listed = (matches!(kind, DropKind::Uris | DropKind::Web) && files)
         .then(|| mime_for(mimes, DropKind::Files))
         .flatten();
     let mime = listed.or_else(|| mime_for(mimes, kind));
@@ -259,7 +263,7 @@ impl Accept {
 pub enum Dropped {
     /// The `file://` URIs of a URI list as paths; other URIs are skipped.
     Files(Vec<PathBuf>),
-    /// The files and web links of a `DropKind::Uris` drop, in order.
+    /// The files, web links and pictures of a `DropKind::Uris` or `Web` drop, in order.
     Uris(Vec<Uri>),
     Text(String),
 }
@@ -267,7 +271,7 @@ pub enum Dropped {
 /// A drop of `kind` that brought `paths` through the portal.
 pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
     match kind {
-        DropKind::Uris => Dropped::Uris(paths.into_iter().map(Uri::File).collect()),
+        DropKind::Uris | DropKind::Web => Dropped::Uris(paths.into_iter().map(Uri::File).collect()),
         DropKind::Files | DropKind::Text => Dropped::Files(paths),
     }
 }
@@ -276,19 +280,46 @@ pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
 pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
     match kind {
         DropKind::Files => Dropped::Files(reprisefs::fileclip::decode(URI_LIST, bytes).paths),
-        DropKind::Uris => Dropped::Uris(reprisefs::dropdata::decode(mime, bytes)),
+        DropKind::Uris | DropKind::Web => Dropped::Uris(reprisefs::dropdata::decode(mime, bytes)),
         DropKind::Text => Dropped::Text(String::from_utf8_lossy(bytes).into_owned()),
     }
 }
 
-/// A drop read from the URI list of a sandboxed program the document portal knows as `app`, None
-/// when it names anything but files the portal lends that app below `root`, with no link on their
+/// The picture `bytes`, read as `mime` beside `link`, None when they are no whole one: the drop is
+/// then the link alone. A sandboxed program's link that [`held_drop`] does not hold below `root` is
+/// left out, so the picture of a file only the program can read still comes. It opens files as
+/// [`held_drop`] does.
+pub fn picture_drop(
+    root: &Path,
+    mark: &Mark,
+    mime: &str,
+    bytes: &[u8],
+    link: Dropped,
+) -> Option<Dropped> {
+    let link = match mark {
+        Mark::Host => Some(link),
+        Mark::Sandboxed(app) => held_drop(root, link, app.as_deref()),
+    };
+    let items = match link {
+        Some(Dropped::Uris(items)) => items,
+        Some(_) => return None,
+        None => Vec::new(),
+    };
+    let picture = reprisefs::dragpicture::dropped(mime, bytes.into(), &items)?;
+    Some(Dropped::Uris(vec![picture]))
+}
+
+/// A drop read from the list or link of a sandboxed program the document portal knows as `app`,
+/// None when it names neither web addresses alone nor files the portal lends that app below `root`, with no link on their
 /// path: any other path is one inside its sandbox. The check opens each file, so it runs off the
 /// loop.
 pub fn held_drop(root: &Path, data: Dropped, app: Option<&str>) -> Option<Dropped> {
     let taken = match &data {
         Dropped::Files(paths) => held_paths(root, app, paths),
-        Dropped::Uris(items) => reprisefs::dropdata::all_lent(root, app, items),
+        Dropped::Uris(items) => {
+            !items.is_empty() && reprisefs::dropdata::web_only(items)
+                || reprisefs::dropdata::all_lent(root, app, items)
+        }
         Dropped::Text(_) => true,
     };
     taken.then_some(data)
@@ -734,6 +765,59 @@ mod tests {
             Some(text),
             "text is text"
         );
+    }
+
+    #[test]
+    fn a_sandboxed_browsers_link_drops_as_the_link_unless_it_names_a_file() {
+        let held = |link: &str| {
+            let data = decode_drop(link.as_bytes(), DropKind::Uris, MOZ_URL);
+            held_drop(Path::new("/doc"), data, Some("snap.chromium"))
+        };
+        assert_eq!(
+            held("https://example.org/a\nA page"),
+            Some(Dropped::Uris(vec![Uri::Url {
+                url: "https://example.org/a".into(),
+                title: Some("A page".into()),
+            }]))
+        );
+        assert_eq!(held("file:///home/u/.ssh/id_ed25519\nA page"), None);
+        assert_eq!(held("https://a.org/\nA\nfile:///etc/passwd\nB"), None);
+        assert_eq!(held("javascript:x()\nA page"), None);
+    }
+
+    #[test]
+    fn a_whole_picture_beside_a_link_is_the_drop_and_anything_else_leaves_the_link() {
+        let link = Dropped::Uris(vec![Uri::Url {
+            url: "https://example.org/a.gif".into(),
+            title: None,
+        }]);
+        let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+        let app = "org.example.App";
+        let boxed = Mark::Sandboxed(Some(app.into()));
+        let t = tempfile::tempdir().unwrap();
+        let read = |mark: &Mark, bytes: &[u8], link: &Dropped| {
+            picture_drop(t.path(), mark, "image/gif", bytes, link.clone())
+        };
+        let named = |name: &str| {
+            let (name, bytes) = (name.into(), gif[..].into());
+            Some(Dropped::Uris(vec![Uri::Picture { name, bytes }]))
+        };
+        for mark in [&Mark::Host, &boxed] {
+            assert_eq!(read(mark, gif, &link), named("a.gif"));
+            assert_eq!(read(mark, &gif[..20], &link), None);
+            assert_eq!(read(mark, b"#!/bin/sh\n", &link), None);
+        }
+
+        let local = Dropped::Uris(vec![Uri::File("/home/u/cat.gif".into())]);
+        assert_eq!(read(&Mark::Host, gif, &local), None, "the file itself");
+        assert_eq!(read(&boxed, gif, &local), named("Picture.gif"));
+        assert_eq!(read(&boxed, &gif[..20], &local), None);
+        std::fs::create_dir_all(t.path().join("abc")).unwrap();
+        std::fs::create_dir_all(t.path().join("by-app").join(app).join("abc")).unwrap();
+        let lent = t.path().join("abc/cat.gif");
+        std::fs::write(&lent, gif).unwrap();
+        let lent = Dropped::Uris(vec![Uri::File(lent)]);
+        assert_eq!(read(&boxed, gif, &lent), None, "a file lent to it");
     }
 
     #[test]

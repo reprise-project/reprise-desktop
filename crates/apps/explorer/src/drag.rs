@@ -63,11 +63,20 @@ pub struct Incoming {
     pub at: (i32, i32),
 }
 
+impl Incoming {
+    /// The drag names files a compressed folder is still copying out.
+    fn out_of_a_zip(&self) -> bool {
+        (self.paths.iter().flatten()).any(|p| reprisefs::archive::is_copy(p))
+    }
+}
+
 /// Where a drop goes, picked when it landed ([`Explorer::drag_landed`]), with what its drag
 /// offered, since another drag can come over the window before its data arrives.
 pub struct Landed {
     pub on: LandedOn,
     pub link: bool,
+    /// This program's drag, or another window's out of a compressed folder, which both say why
+    /// they brought nothing.
     pub own: bool,
 }
 
@@ -96,19 +105,13 @@ pub(crate) const TAB_OPENS_AFTER: std::time::Duration = std::time::Duration::fro
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingDrop {
     pub paths: Vec<PathBuf>,
-    pub links: Vec<WebLink>,
+    pub links: Vec<Uri>,
     pub dir: PathBuf,
     pub source: Actions,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WebLink {
-    pub url: String,
-    pub title: Option<String>,
-}
-
 pub fn drop_kind(offered: Offered) -> Option<DropKind> {
-    (offered.files || offered.link).then_some(DropKind::Uris)
+    (offered.files || offered.link).then_some(DropKind::Web)
 }
 
 /// A drop on the Recycle Bin moves files into it; a browser's link has no file to delete.
@@ -154,7 +157,7 @@ pub fn accept_for(offered: Offered, paths: Option<&[PathBuf]>, on_device: bool) 
     };
     let moves = actions.move_ && on_device;
     Accept {
-        kind: DropKind::Uris,
+        kind: DropKind::Web,
         actions,
         preferred: Some(if moves {
             DragAction::Move
@@ -228,7 +231,8 @@ pub fn answer_for(op: DropOp, source: Actions) -> Option<DragAction> {
     }
 }
 
-pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<WebLink>) {
+/// The files of `data`, and the web links and pictures it brings.
+pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<Uri>) {
     match data {
         Dropped::Files(p) => (p, Vec::new()),
         Dropped::Uris(items) => {
@@ -237,7 +241,7 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<WebLink>) {
             for it in items {
                 match it {
                     Uri::File(p) => paths.push(p),
-                    Uri::Url { url, title } => links.push(WebLink { url, title }),
+                    web => links.push(web),
                 }
             }
             (paths, links)
@@ -246,15 +250,27 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<WebLink>) {
     }
 }
 
-pub fn write_links(links: &[WebLink], dir: &Path) -> Result<(), String> {
+/// Writes a link file for each web link of `links` and a file for each picture into `dir`, none
+/// over a file there; the error is the first that failed.
+pub fn write_links(links: &[Uri], dir: &Path) -> Result<(), String> {
     let mut failed = None;
     for link in links {
-        let label = reprisefs::dropdata::link_name(&link.url, link.title.as_deref());
-        let Some(text) = reprisefs::apps::link_text(&label, &link.url) else {
-            continue;
+        let (name, made) = match link {
+            Uri::File(_) => continue,
+            Uri::Picture { name, bytes } => {
+                let made = reprisefs::dragpicture::save(dir, name, bytes);
+                (name.clone(), made)
+            }
+            Uri::Url { url, title } => {
+                let label = reprisefs::dropdata::link_name(url, title.as_deref());
+                let Some(text) = reprisefs::apps::link_text(&label, url) else {
+                    continue;
+                };
+                let made = reprisefs::apps::write_link(dir, &label, &text);
+                (format!("{label}.desktop"), made)
+            }
         };
-        let name = format!("{label}.desktop");
-        match reprisefs::apps::write_link(dir, &label, &text) {
+        match made {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 failed.get_or_insert(tr!(
@@ -263,11 +279,14 @@ pub fn write_links(links: &[WebLink], dir: &Path) -> Result<(), String> {
                 ));
             }
             Err(e) => {
-                failed.get_or_insert(tr!(
-                    "drag-write-links-cannot-create-name-e",
-                    name = name,
-                    e = e.to_string()
-                ));
+                failed.get_or_insert(match link {
+                    Uri::Picture { .. } => DropOp::Copy.failure(&name, &e).1,
+                    _ => tr!(
+                        "drag-write-links-cannot-create-name-e",
+                        name = name,
+                        e = e.to_string()
+                    ),
+                });
             }
         }
     }
@@ -834,25 +853,30 @@ impl Explorer {
     }
 
     /// The drag left, or drop `landed` brought no data and is forgotten; its drag already ended
-    /// when it landed, so the drag over the window now stays.
-    pub(crate) fn drag_gone(&mut self, landed: Option<DropId>) -> Reply {
-        match landed {
-            Some(drop) => {
-                self.landed.remove(&drop);
-                Reply::none()
-            }
-            None => self.drag_leave(),
+    /// when it landed, so the drag over the window now stays. A box says so, unless one is up or
+    /// the drag tells of its own failure ([`Landed::own`]).
+    pub(crate) fn drag_gone(&mut self, landed: Option<DropId>, ctx: &mut Ctx) -> Reply {
+        let Some(drop) = landed else {
+            return self.drag_leave();
+        };
+        match self.landed.remove(&drop) {
+            Some(l) if !l.own && self.dialogs.is_empty() => self.drop_brought_nothing(ctx),
+            _ => Reply::none(),
         }
+    }
+
+    fn drop_brought_nothing(&mut self, ctx: &mut Ctx) -> Reply {
+        let text = tr!("drag-brought-nothing");
+        self.message_box(&tr!("drag-brought-nothing-title"), text, ctx)
     }
 
     /// The drag was dropped at (`x`, `y`) as `drop`, and ends: what it lands on is picked now,
     /// since the view and the next drag can change it before the data arrives.
     pub(crate) fn drag_landed(&mut self, x: i32, y: i32, drop: DropId, ctx: &Ctx) -> Reply {
         let on = self.landing(x, y, ctx);
-        let (link, own) = self
-            .incoming
-            .as_ref()
-            .map_or((false, false), |i| (i.offered.link, i.own));
+        let (link, own) = self.incoming.as_ref().map_or((false, false), |i| {
+            (i.offered.link, i.own || i.out_of_a_zip())
+        });
         if let Some(on) = on {
             self.landed.insert(drop, Landed { on, link, own });
         }
@@ -1061,7 +1085,7 @@ impl Explorer {
             .filter(|d| !self.stale_tab(over, files, d, ctx))?;
         if self.zip_into(&dir).is_some() {
             // A zip takes copies of files only.
-            return (!paths.is_some_and(<[_]>::is_empty))
+            return (offered.files && !paths.is_some_and(<[_]>::is_empty))
                 .then(|| accept_for(offered, Some(&[]), false));
         }
         let on_device = self.facts(files, &dir, ctx).unwrap_or_default().on_device;
@@ -1103,6 +1127,9 @@ impl Explorer {
             LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
         };
         let (paths, links) = split_drop(data);
+        if paths.is_empty() && links.is_empty() && !own {
+            return self.drop_brought_nothing(ctx).and(nothing(asks));
+        }
         // The files may be known only now, so the folder picked at the landing is checked again.
         if !self.takes_drop(&paths, &dir) || closed_tab && self.gone(&dir, ctx) {
             return nothing(asks);
@@ -1196,7 +1223,7 @@ impl Explorer {
     fn land(
         &mut self,
         paths: Vec<PathBuf>,
-        links: Vec<WebLink>,
+        links: Vec<Uri>,
         dir: &Path,
         op: DropOp,
         ctx: &mut Ctx,
@@ -1330,14 +1357,14 @@ impl Explorer {
         self.put_all(paths, dir, &|_| Some(op), select, ctx)
     }
 
-    fn drop_links(&mut self, links: Vec<WebLink>, dir: &Path, ctx: &mut Ctx) -> Reply {
+    fn drop_links(&mut self, links: Vec<Uri>, dir: &Path, ctx: &mut Ctx) -> Reply {
         let dir = dir.to_path_buf();
         let at = dir.clone();
+        let title = reprisefs::dropdata::made_by(&links).failure_title();
         let work = move |gate: &Gate| match gate.change(&at) {
             true => write_links(&links, &at),
             false => Ok(()),
         };
-        let title = DropOp::Shortcut.failure_title();
         let acted = self.act(
             ctx,
             crate::acting::Action::changes(&title),

@@ -1,6 +1,6 @@
 //! Drag and drop through the data device: drags this program starts and drops it takes.
 
-use crate::clipboard::read_capped;
+use crate::clipboard::{read_capped, read_capped_in};
 use crate::draw::copy_pixels;
 use crate::shmpool;
 use crate::sizing::MAX_SIDE;
@@ -9,6 +9,7 @@ use crate::{
     Offered, PointerInput, URI_LIST, WinId, dnd,
 };
 use reprisefs::dropdata::Mark;
+use reprisefs::pipe::PasteBuf;
 use reprisekit::raster::Canvas;
 use smithay_client_toolkit::{
     data_device_manager::{
@@ -504,7 +505,58 @@ impl Host {
         }));
     }
 
-    fn read_drop(&mut self, d: Landing, mime: &'static str) {
+    /// Reads the picture offered beside `link`: whole it is the drop, else the link is.
+    fn read_picture(&mut self, d: Landing, mime: String, link: Dropped) {
+        let pipe = (d.offer.is_alive())
+            .then(|| {
+                smithay_client_toolkit::data_device_manager::data_offer::receive(
+                    &d.offer,
+                    mime.clone(),
+                )
+            })
+            .and_then(|pipe| pipe.map_err(|e| log::warn!("drop: no pipe: {e}")).ok());
+        let Some(pipe) = pipe else {
+            return self.hold_drop(d, Some(link));
+        };
+        read_capped_in(
+            &self.loop_handle,
+            pipe,
+            reprisefs::pipe::PASTE_TIMEOUT,
+            PasteBuf::capped(reprisefs::dragpicture::MAX_BYTES),
+            move |host: &mut Host, buf| {
+                let Some(buf) = buf else {
+                    return host.hold_drop(d, Some(link));
+                };
+                let (beside, mark) = (link.clone(), d.mark.clone());
+                host.off_loop(
+                    move || {
+                        let root = reprisefs::dropdata::document_root();
+                        dnd::picture_drop(&root, &mark, &mime, buf.bytes(), beside)
+                    },
+                    move |host, picture| match picture {
+                        Some(picture) => host.land(d, Some(picture)),
+                        None => host.hold_drop(d, Some(link)),
+                    },
+                );
+            },
+        );
+    }
+
+    /// Lands `data`, a sandboxed program's only as [`dnd::held_drop`] holds it.
+    fn hold_drop(&mut self, d: Landing, data: Option<Dropped>) {
+        let Mark::Sandboxed(app) = d.mark.clone() else {
+            return self.land(d, data);
+        };
+        self.off_loop(
+            move || {
+                let root = reprisefs::dropdata::document_root();
+                data.and_then(|data| dnd::held_drop(&root, data, app.as_deref()))
+            },
+            move |host, data| host.land(d, data),
+        );
+    }
+
+    fn read_drop(&mut self, mut d: Landing, mime: &'static str) {
         let pipe = match smithay_client_toolkit::data_device_manager::data_offer::receive(
             &d.offer,
             mime.to_string(),
@@ -539,16 +591,10 @@ impl Host {
                 }
                 buf => {
                     let data = buf.map(|b| dnd::decode_drop(b.bytes(), d.kind, mime));
-                    let Mark::Sandboxed(app) = d.mark.clone() else {
-                        return host.land(d, data);
-                    };
-                    host.off_loop(
-                        move || {
-                            let root = reprisefs::dropdata::document_root();
-                            data.and_then(|data| dnd::held_drop(&root, data, app.as_deref()))
-                        },
-                        move |host, data| host.land(d, data),
-                    );
+                    match (d.picture.take(), data) {
+                        (Some(picture), Some(link)) => host.read_picture(d, picture, link),
+                        (_, data) => host.hold_drop(d, data),
+                    }
                 }
             },
         );
@@ -676,6 +722,9 @@ impl DataDeviceHandler for Host {
             action,
             staged: !inc.mark.sandboxed() && reprisefs::dropdata::staged(&inc.mimes),
             mark: inc.mark,
+            picture: (accept.kind == DropKind::Web && mime == dnd::MOZ_URL)
+                .then(|| reprisefs::dragpicture::mime(&inc.mimes).map(str::to_string))
+                .flatten(),
         };
         self.send(inc.win, landed);
         self.read_drop(landing, mime);
@@ -694,6 +743,8 @@ struct Landing {
     mark: Mark,
     /// Its files come out after the drag started, so the read waits for them longer.
     staged: bool,
+    /// The type the picture beside a dropped link is read as, once the link is in.
+    picture: Option<String>,
 }
 
 impl DataOfferHandler for Host {

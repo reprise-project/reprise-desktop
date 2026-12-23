@@ -32,6 +32,7 @@ pub mod confined;
 pub mod deadline;
 pub mod dialogops;
 pub mod dirchange;
+pub mod dragpicture;
 pub mod drawncache;
 pub mod dropdata;
 pub mod exif;

@@ -456,7 +456,7 @@ pub(crate) fn read_capped<D: 'static>(
 }
 
 /// [`read_capped`] into `buf`, whose cap holds.
-fn read_capped_in<D: 'static>(
+pub(crate) fn read_capped_in<D: 'static>(
     handle: &LoopHandle<'static, D>,
     pipe: ReadPipe,
     timeout: Duration,

@@ -39,6 +39,7 @@ pub(crate) fn typed(data: &Dropped) -> String {
                 .map(|u| match u {
                     Uri::File(p) => paths_line(&[p]),
                     Uri::Url { url, .. } => paths_line(&[url.as_str()]),
+                    Uri::Picture { .. } => String::new(),
                 })
                 .collect(),
         ),
