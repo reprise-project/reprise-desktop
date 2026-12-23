@@ -116,6 +116,13 @@ impl Form {
         was
     }
 
+    /// A list box scrolled: the pointer rests on the row that is under it now.
+    pub(super) fn follow_row(&mut self) {
+        if let (Some((_, Some(_))), Some((x, y))) = (self.tip.item, self.point) {
+            self.rest_tip(self.label_at(x, y));
+        }
+    }
+
     /// While a list or colour popup is open no tip shows.
     fn tip_shown(&self) -> bool {
         !self.popup_open()
