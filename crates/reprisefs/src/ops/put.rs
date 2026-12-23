@@ -36,9 +36,12 @@ pub struct Over {
     pub gone: bool,
     /// The file it sent to the bin and took back, as it is since, once the new one failed: a Retry
     /// puts the new one over it as its Yes did.
-    pub back: Option<Seen>,
+    pub back: Option<Box<Seen>>,
     /// The bin refused the file it was to replace last.
     pub refused: bool,
+    /// The files it was to replace that are beside their own names, as other files hold those: each
+    /// by its path, with the name it got.
+    pub kept: Vec<(PathBuf, OsString)>,
 }
 
 impl Over {
@@ -180,7 +183,7 @@ impl Replace<'_> {
                 Err(e) => return Err(refused(crate::trash::off_drive(e)).into()),
             };
         if back {
-            over.back = Seen::of(self.dest);
+            over.back = Seen::of(self.dest).map(Box::new);
         } else {
             over.steps.push(self.step(old));
         }
@@ -209,9 +212,12 @@ impl Replace<'_> {
         };
         let steps = over.steps.len();
         let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
+        if let Ok((Swap::Displaced(name), _)) = &done {
+            over.kept.push((self.shown.to_path_buf(), name.clone()));
+        }
         let by_bin = std::mem::take(&mut over.refused);
         if done.is_err() && !self.gone && over.steps.len() == steps && there() {
-            over.back = Seen::of(self.dest);
+            over.back = Seen::of(self.dest).map(Box::new);
             if by_bin {
                 return done.map_err(|e| match e {
                     PutError::Io(e) => refused(e).into(),
@@ -524,7 +530,7 @@ thread_local! {
     /// file made anew took the freed inode number of the one put.
     pub(super) static REBORN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without `RENAME_EXCHANGE` (NFS, sshfs, CIFS).
-    pub(super) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static NO_EXCHANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: a file system without hard links (FAT, gvfs).
     pub(super) static NO_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: how the plain rename in [`swap_in`] answers ([`plain_rename`]).
@@ -759,7 +765,8 @@ fn swap_in(
             };
             match (gone, aside) {
                 (Err(stopped), Some(aside)) => {
-                    put_back(new, dest, &aside, placed, born, moved, stopped)
+                    let put = (placed, born);
+                    put_back(new, (there, over), &aside, put, moved, stopped)
                 }
                 (Err(_), None) => {
                     log::warn!(
@@ -815,24 +822,21 @@ fn link_aside(dest: &Path, dir: &Path) -> Option<Part> {
 /// back its own name through a link. Another writer's save at `dest` since stays: a copy or a
 /// move to another drive stops, and a move on one drive is reported [`Swap::Overtaken`]. The landed
 /// file, written in place since, stays and the put is reported landed ([`still_placed`], `born` its
-/// birth time). A look at `dest` that fails removes nothing: the replaced file is kept under a
-/// numbered name beside it, a copy or a move to another drive stops, its file perhaps left at
-/// `dest`, and a `moved` source already linked back keeps that link and is reported as staying
-/// ([`Why::LinkedBack`]). A moved file another client removed from `dest` before the link back
-/// leaves its source empty: the replaced file takes back `dest`, or the name beside it when
-/// another file took `dest` since, and the move is reported [`Swap::Overtaken`].
-/// A link back that fails with `dest` still the moved file keeps the replaced file beside it.
-/// Nothing here removes the replaced file unless another writer's save, or the landed file written
-/// in place since, holds `dest`.
+/// birth time). A look at `dest` that fails removes nothing: a copy or a move to another drive
+/// stops, its file perhaps left at `dest`, and a `moved` source already linked back keeps that link
+/// and is reported as staying ([`Why::LinkedBack`]). A moved file another client removed from
+/// `dest` before the link back leaves its source empty: the replaced file takes back `dest`, and
+/// the move is reported [`Swap::Overtaken`]. Nothing here removes the replaced file: one that does
+/// not take back `dest` is kept under a numbered name beside it, which `over` tells.
 fn put_back(
     new: &Path,
-    dest: &Path,
+    (there, over): (&Replace, &mut Over),
     aside: &Path,
-    placed: Option<Placed>,
-    born: Option<SystemTime>,
+    (placed, born): (Option<Placed>, Option<SystemTime>),
     moved: bool,
     stopped: io::Error,
 ) -> Result<(Swap, LeftOut), PutError> {
+    let dest = there.dest;
     let unlink = |p: &Path| {
         if let Err(e) = std::fs::remove_file(p) {
             log::warn!("reprisefs: {} stays: {e}", p.display());
@@ -848,6 +852,17 @@ fn put_back(
             false => LeftOut::default(),
         };
         Ok((Swap::Displaced(keep_beside(aside, dest)), left))
+    };
+    let over = std::cell::RefCell::new(over);
+    // `keep` leaves this to its `Swap::Displaced`.
+    let beside = || {
+        let kept = keep_beside(aside, dest);
+        log::warn!(
+            "reprisefs: the file {} held before its job stopped is kept as {}",
+            dest.display(),
+            kept.to_string_lossy()
+        );
+        (over.borrow_mut().kept).push((there.shown.to_path_buf(), kept));
     };
     // After `ours` said no: `dest` ours after all keeps everything. A failed look keeps everything
     // too, and a copy or a move to another drive stops. Else the put back ends; their save wins (a
@@ -875,36 +890,22 @@ fn put_back(
                     Ok(()) => Err(stopped.into()),
                     // Another file took `dest` since, and the source holds what was put.
                     Err(_) if linked.get() || !moved => {
-                        let kept = keep_beside(aside, dest);
-                        log::warn!(
-                            "reprisefs: {} holds another file since its job stopped; the file it \
-                             replaced is kept as {}",
-                            dest.display(),
-                            kept.to_string_lossy()
-                        );
+                        beside();
                         Err(stopped.into())
                     }
                     Err(_) => {
-                        let kept = keep_beside(aside, dest);
-                        log::warn!(
-                            "reprisefs: {} holds another file since it was moved there; the file \
-                             it replaced is kept as {}",
-                            dest.display(),
-                            kept.to_string_lossy()
-                        );
+                        beside();
                         nothing_left(Swap::Overtaken)
                     }
                 };
             }
             // `dest` may hold another writer's save, so the source stays.
             Err(e) if !moved => {
-                let kept = keep_beside(aside, dest);
                 log::warn!(
-                    "reprisefs: {} cannot be looked at after its job stopped ({e}); the file it \
-                     replaced is kept as {}",
-                    dest.display(),
-                    kept.to_string_lossy()
+                    "reprisefs: {} cannot be looked at after its job stopped: {e}",
+                    dest.display()
                 );
+                beside();
                 return Err(stopped.into());
             }
             Err(_) => return keep(),
@@ -921,7 +922,7 @@ fn put_back(
             if looks_alike(new, dest) {
                 return keep();
             }
-            unlink(aside);
+            beside();
             return Err(stopped.into());
         }
         let written = still_placed(placed, born, dest);
@@ -936,7 +937,7 @@ fn put_back(
                 dest.display()
             ),
         }
-        unlink(aside);
+        beside();
         // A copy, or a move to another drive, still has its source, which a landing would remove
         // while another writer's save holds `dest`.
         match (written, moved) {
@@ -1930,7 +1931,7 @@ fn merge_held(
                     };
                     let put = replace_file(&from, &there, &meta, None, moving, stop, &mut run.over);
                     if let Some(now) = run.over.back.take() {
-                        run.took_back(under.clone(), seen, Some(now));
+                        run.took_back(under.clone(), seen, Some(*now));
                     }
                     // The file a failed put sent to the bin and could not put back.
                     run.merged |= put.is_err() && !run.over.steps.is_empty();

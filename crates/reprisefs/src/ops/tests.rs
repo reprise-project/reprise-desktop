@@ -1330,7 +1330,8 @@ fn a_plain_replace_whose_name_another_writer_took_after_the_give_up_leaves_their
             r = r.as_ref().map(|_| ())
         );
         assert_eq!(fs::read_to_string(b.join("x.txt")).unwrap(), "theirs");
-        assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+        assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "no part stays");
+        assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
         assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
     }
 }
@@ -1356,7 +1357,8 @@ fn a_moved_plain_replace_whose_name_another_writer_took_while_it_linked_back_lea
     saver.join().expect("the put back reached its link");
     assert!(matches!(r, Ok(Swap::Overtaken)), "{:?}", r.err());
     assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
-    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+    assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "no part stays");
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
     assert!(
         names_in(&a).is_empty(),
         "their file is not linked into the source"
@@ -1435,7 +1437,8 @@ fn a_moved_plain_replace_whose_name_another_writer_took_before_a_failed_put_back
     );
     assert_eq!(fs::read_to_string(a.join("x.txt")).unwrap(), "new");
     assert_eq!(fs::read_to_string(&x).unwrap(), "theirs");
-    assert_eq!(names_in(&b), ["x.txt"], "no part or link stays");
+    assert_eq!(names_in(&b), ["x (2).txt", "x.txt"], "no part stays");
+    assert_eq!(fs::read_to_string(b.join("x (2).txt")).unwrap(), "old");
 }
 
 #[test]
@@ -1815,9 +1818,8 @@ enum Seam {
     Reborn,
 }
 
-/// Each way through a put back, by its report and every name left. The replaced file goes only
-/// when another client's save holds its name; any other file goes only when another client removed
-/// or saved over the one name that held it. A file left under a part name, which the next copy
+/// Each way through a put back, by its report and every name left. The replaced file always has one;
+/// any other file goes only when another client removed or saved over the one name that held it. A file left under a part name, which the next copy
 /// sweeps, is a name no row lists.
 #[test]
 fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
@@ -1837,8 +1839,12 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
         ("b/x (2).txt", "old"),
         ("b/x.txt", "theirs"),
     ];
-    const EDITED: &[(&str, &str)] = &[("b/x.txt", "edited")];
-    const EDITED_COPY: &[(&str, &str)] = &[("a/x.txt", "new"), ("b/x.txt", "edited")];
+    const EDITED: &[(&str, &str)] = &[("b/x (2).txt", "old"), ("b/x.txt", "edited")];
+    const EDITED_COPY: &[(&str, &str)] = &[
+        ("a/x.txt", "new"),
+        ("b/x (2).txt", "old"),
+        ("b/x.txt", "edited"),
+    ];
     // The put, how the drive answers, what another client does at which step, the report, and
     // every name left.
     let mut rows: Vec<Row> = vec![
@@ -1866,7 +1872,7 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
             &[],
             &[("link back", Saves)],
             "overtaken",
-            &[("b/x.txt", "theirs")],
+            &[("b/x (2).txt", "old"), ("b/x.txt", "theirs")],
         ),
         (
             Move,
@@ -1979,7 +1985,7 @@ fn every_way_through_a_put_back_is_told_and_leaves_each_file_a_name() {
                 &[RenameBackFails],
                 &[("put back", Saves)],
                 "stopped",
-                &[("a/x.txt", "new"), ("b/x.txt", "theirs")],
+                BESIDE,
             ),
             (
                 put,

@@ -140,6 +140,12 @@ pub enum PutEvent {
         name: OsString,
         changed: bool,
     },
+    /// The item at `path` that was to be replaced is still there, beside its own name as `name`, as
+    /// another file holds that by now ([`ops::Over::kept`]).
+    OldBeside {
+        path: PathBuf,
+        name: OsString,
+    },
     /// The file `index` goes with a photo that moved or is there already ([`PutItem::with`]) but is
     /// not beside it under the photo's name.
     Apart {
@@ -395,7 +401,7 @@ impl PutJob {
         #[cfg(test)]
         let lost = ops::LOST.get();
         #[cfg(test)]
-        let after_swap = ops::AFTER_SWAP.get();
+        let (after_swap, no_exchange) = (ops::AFTER_SWAP.get(), ops::NO_EXCHANGE.get());
         #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
         let spawned = std::thread::Builder::new()
@@ -409,6 +415,8 @@ impl PutJob {
                 ops::LOST.set(lost);
                 #[cfg(test)]
                 ops::AFTER_SWAP.set(after_swap);
+                #[cfg(test)]
+                ops::NO_EXCHANGE.set(no_exchange);
                 #[cfg(test)]
                 progress::FLUSH_FAULT.set(flush_fault);
                 let _settle = settle;
@@ -621,12 +629,21 @@ impl PutJob {
                     if let Some(filled) = &mut *lock(&fills) {
                         filled.add(did.steps.iter().filter_map(Undoable::replaced).cloned());
                     }
+                    for (path, name) in did.kept.clone() {
+                        let _ = tx.send(PutEvent::OldBeside { path, name });
+                    }
                     let mut stays_binned = false;
                     if let Err(ops::Unlanded { over: did, .. }) = &mut r {
                         let did = std::mem::take(did);
-                        if let (Some(seen), Some(over)) = (did.back, over) {
+                        if let (Some(seen), Some(over)) = (did.back.as_deref(), over) {
                             let over = over.clone();
-                            retaken = Some((index, Replacing { seen, ..over }));
+                            retaken = Some((
+                                index,
+                                Replacing {
+                                    seen: *seen,
+                                    ..over
+                                },
+                            ));
                         }
                         if did.did() {
                             stays_binned = !did.merge;
@@ -2599,6 +2616,76 @@ mod tests {
                 assert_eq!(read(&format!("dest/{file}")), "new", "{file}");
                 let binned = Path::new("Trash/files").join(Path::new(file).file_name().unwrap());
                 assert_eq!(read(binned.to_str().unwrap()), "old", "{file}");
+            }
+        }
+    }
+
+    /// On a drive without swaps, as the bin refuses the old file or the job is cancelled there.
+    #[test]
+    fn an_old_file_that_loses_its_name_as_the_bin_refuses_it_is_kept_beside_and_told_of() {
+        for op in [DropOp::Copy, DropOp::Move] {
+            for (name, file) in [("a.txt", "a.txt"), ("R", "R/a.txt")] {
+                let t = tempfile::tempdir().unwrap();
+                let p = |n: &str| t.path().join(n);
+                for (dir, text) in [("src", "new"), ("dest", "old")] {
+                    let file = p(dir).join(file);
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(file, text).unwrap();
+                }
+                ops::NO_EXCHANGE.set(true);
+                ops::AFTER_SWAP.set(Some(|at, _| {
+                    let theirs = at.with_file_name("theirs.tmp");
+                    std::fs::write(&theirs, "theirs")?;
+                    std::fs::rename(theirs, at)?;
+                    Err(std::io::Error::other("the bin refuses"))
+                }));
+                let (src, dest) = (p("src").join(name), p("dest").join(name));
+                let inside = ops::merge_clashes(&src, &dest, op == DropOp::Move);
+                let it = PutItem {
+                    replace: Some(Replacing {
+                        seen: crate::replace::Seen::of(&dest).unwrap(),
+                        files: inside.into_iter().collect(),
+                        ..Default::default()
+                    }),
+                    ..item(src, op)
+                };
+                let batch = Batch {
+                    items: vec![it],
+                    same: Vec::new(),
+                    bins: Some(Bins::new(p("Trash"), Vec::new())),
+                    history: None,
+                };
+                let (wtx, woke) = channel();
+                let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
+                    let _ = wtx.send(());
+                });
+                ops::NO_EXCHANGE.set(false);
+                ops::AFTER_SWAP.set(None);
+                let mut told = ops::Told::default();
+                while !job.is_finished() {
+                    woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                    for ev in job.poll() {
+                        match ev {
+                            PutEvent::Failed { .. } => job.meter().decide(Decision::Skip),
+                            PutEvent::OldBeside { path, name } => told.old_beside(&path, &name),
+                            _ => {}
+                        }
+                    }
+                }
+                let at = p("dest").join(file);
+                let read = |p: PathBuf| std::fs::read_to_string(p).unwrap();
+                assert_eq!(read(at.clone()), "theirs", "{op:?} {name}");
+                assert_eq!(read(at.with_file_name("a (2).txt")), "old", "{op:?} {name}");
+                let (_, text) = told.into_box().unwrap();
+                assert_eq!(
+                    text.text,
+                    format!(
+                        "The existing file {} is still there, but another file holds its name \
+                         now. It is beside that one as a (2).txt.",
+                        at.display()
+                    ),
+                    "{op:?} {name}"
+                );
             }
         }
     }

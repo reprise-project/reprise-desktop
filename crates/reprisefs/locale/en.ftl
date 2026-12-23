@@ -354,6 +354,16 @@ not-replaced-with-many =
         [one] 1 item was not replaced, because the folder holds a new or changed file with the name of another file of the photo since you were asked. The new item is beside it under another name
        *[other] { $count } items were not replaced, because the folder holds new or changed files with the names of other files of the photos since you were asked. The new items are beside them under other names
     }
+# The file at $path was to be replaced, but the Recycle Bin did not take it or the operation was
+# cancelled, and another file took its name meanwhile. $name is the name it has now.
+old-beside-title = Existing File Kept Under Another Name
+old-beside = The existing file { $path } is still there, but another file holds its name now. It is beside that one as { $name }.
+# Over the paths of the files.
+old-beside-many =
+    { $count ->
+        [one] 1 existing file is still there, but another file holds its name now. It is beside that one under another name
+       *[other] { $count } existing files are still there, but other files hold their names now. They are beside those under other names
+    }
 # A photo was moved, but not with every file that belongs to it (its raw file, its edits).
 photo-file-title = Some Files Are Not With Their Photo
 photo-file-stays = { $path } could not go with its photo, so it stays where it was: { $why }

@@ -50,7 +50,7 @@ pub use mounts::{
 };
 pub(crate) use parts::{Part, collect_left, settle_left};
 #[cfg(test)]
-pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH};
+pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE};
 pub(crate) use put::{
     Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
     merge_restoring, move_as, move_if_free, put_in_until, refuse_stuck_move, remove_moved, rename2,

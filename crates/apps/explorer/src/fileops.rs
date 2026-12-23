@@ -1785,6 +1785,7 @@ impl Explorer {
                         name,
                         changed,
                     } => amiss.beside(path, name, *changed),
+                    PutEvent::OldBeside { path, name } => amiss.old_beside(path, name),
                     PutEvent::Apart { index, how } => {
                         if let Some((src, ..)) = u.ops.get(*index) {
                             amiss.apart(src, &u.dir, how);
@@ -1961,6 +1962,7 @@ impl Explorer {
                     name,
                     changed,
                 } => put.left_out.beside(&path, &name, changed),
+                PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
                 PutEvent::Apart { index, how } => {
                     put.left_out.apart(&put.ops[index].0, &put.dir, &how);
                 }
