@@ -229,8 +229,8 @@ pub fn left(items: &Items, rows: &[Row], folders: &[Folder]) -> usize {
             .filter(|p| pictures.contains(p))
             .collect();
         let unsure = (sides.unsure.iter().map(OsString::as_os_str)).filter(|name| {
-            let of = name.to_str().and_then(bydate::side_of);
-            of.is_some_and(|of| stems.contains(of))
+            let mut of = name.to_str().into_iter().flat_map(bydate::sides_of);
+            of.any(|of| stems.contains(of))
         });
         let stay = items.stay.iter().filter(|p| p.parent() == Some(&f.dir));
         let downloads = bydate::downloads(&f.beside);
@@ -249,6 +249,9 @@ pub fn left(items: &Items, rows: &[Row], folders: &[Folder]) -> usize {
     };
     folders.iter().zip(&items.sides).map(of).sum()
 }
+
+/// Names by their folders.
+type Names<'a> = HashSet<(Option<&'a Path>, &'a str)>;
 
 /// The photo or other file item `i` takes its name from, when `with` has one and it has that one's
 /// stem, and what it has behind that.
@@ -355,7 +358,7 @@ struct Had {
     file: bool,
     /// A picture or raw file, which has the edits of its name whatever else has it.
     picture: bool,
-    /// One of use with `file` only ([`bydate::side_of`]), edits aside.
+    /// One of use with `file` only ([`bydate::sides_of`]), edits aside.
     side: bool,
     edits: bool,
 }
@@ -396,8 +399,7 @@ impl<'a> Paired<'a> {
 
     /// Whether `name` is of use with another file only, and the names that one may have, or its own.
     fn of(name: &str) -> (bool, Vec<String>) {
-        let side = bydate::side_of(name).map(str::to_lowercase);
-        let sides: Vec<String> = side.into_iter().collect();
+        let sides: Vec<String> = bydate::sides_of(name).map(str::to_lowercase).collect();
         if !sides.is_empty() {
             return (true, sides);
         }
@@ -429,7 +431,8 @@ impl<'a> Paired<'a> {
 }
 
 /// The rows for `items` in the order given. `others` are the paths listed beside them that are not
-/// being renamed, each with whether it is a folder.
+/// being renamed, each with whether it is a folder. Where a file keeps its name when a text is
+/// replaced, a picked one that goes along with it (`film.en.srt`) has the text replaced in its own.
 /// A name is taken only by another in the same folder, in the `picky` ones
 /// ([`crate::ops::unfit::picky`]) also by one that differs in the case of its letters. What only
 /// some drives of a kind refuse is left to the rename.
@@ -439,7 +442,7 @@ pub fn plan(
     picky: &HashMap<PathBuf, Picky>,
     opts: &Options,
 ) -> Vec<Row> {
-    let with = &items.with;
+    let (with, picked) = (&items.with, &items.picked);
     let items = &items.items;
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
     let olds: Vec<String> = (items.iter())
@@ -454,6 +457,9 @@ pub fn plan(
         })
         .collect();
     let folders: Vec<Option<&Path>> = items.iter().map(|(p, _)| p.parent()).collect();
+    let names: Names = (folders.iter().copied())
+        .zip(olds.iter().map(String::as_str))
+        .collect();
     let photos: Vec<Option<(usize, Cow<str>)>> = (0..items.len())
         .map(|i| photo_of(i, with, &olds, &split))
         .collect();
@@ -469,12 +475,36 @@ pub fn plan(
     };
     let mut number = 0;
     let mut stems: Vec<String> = Vec::with_capacity(items.len());
+    // The new names of the files that change though the one they go along with does not.
+    let mut own: HashMap<(Option<&Path>, &str), String> = HashMap::new();
     let mut rows: Vec<Row> = Vec::with_capacity(items.len());
     for (i, old) in olds.iter().enumerate() {
         let (stem, ext) = split[i];
         let (stem, ext) = match (&photos[i], &opts.scheme) {
             (Some((photo, behind)), _) if stems[*photo] != split[*photo].0 => {
                 (stems[*photo].clone(), behind.as_ref())
+            }
+            (
+                Some((photo, _)),
+                Scheme::Replace {
+                    find,
+                    with,
+                    ignore_case,
+                },
+            ) => {
+                let whole = Path::new(old).file_stem().and_then(OsStr::to_str);
+                let whole = whole.filter(|whole| names.contains(&(folders[i], whole)));
+                let new = match whole {
+                    Some(whole) => (own.get(&(folders[i], whole)))
+                        .map(|new| [new.as_str(), &old[whole.len()..]].concat()),
+                    None => (picked[i] && old.starts_with(split[*photo].0))
+                        .then(|| replace_all(stem, find, with, *ignore_case) + ext)
+                        .filter(|new| new != old),
+                };
+                if let Some(new) = &new {
+                    own.insert((folders[i], old), new.clone());
+                }
+                (new.unwrap_or_else(|| old.clone()), "")
             }
             (Some(_), _) => (old.clone(), ""),
             (
@@ -1350,6 +1380,40 @@ mod tests {
     }
 
     #[test]
+    fn a_films_new_name_leaves_its_subtitles_their_languages() {
+        let files = [
+            "film.en.forced.srt",
+            "film.en.srt",
+            "film.mkv",
+            "film.pt-BR.srt",
+            "x.en.srt",
+        ];
+        let of = |picked: &[&str], opts: Options| {
+            let folder = folder(&["film.mkv"], &files);
+            let (_, rows, left) = picked_of(picked, folder, |_| opts.clone(), |_| false);
+            assert!(rows.iter().all(|r| r.problem.is_none()), "{rows:?}");
+            (news(&rows).join(", "), left)
+        };
+        let new = "P (1).mkv, P (1).en.forced.srt, P (1).en.srt, P (1).pt-BR.srt, P (2).srt";
+        for picked in [["film.mkv", "x.en.srt"], ["film.pt-BR.srt", "x.en.srt"]] {
+            assert_eq!(of(&picked, number("P", true)), (new.into(), 0));
+        }
+        let (alone, left) = of(&["film.mkv"], number("P", false));
+        assert_eq!((&alone[..], left), ("P (1)", 3));
+        let day = "2024-07-05 08.05.00";
+        let two = ["a.en.srt", "a.mkv", "b.avi"];
+        let dates = |items: &[(PathBuf, bool)]| taken(&vec![Some((8, 5)); items.len()], true);
+        let folder = folder(&["a.mkv", "b.avi"], &two);
+        let (_, rows, _) = picked_of(&two, folder, dates, |_| false);
+        let names = [
+            format!("{day}.mkv"),
+            format!("{day}.en.srt"),
+            format!("{day} (2).avi"),
+        ];
+        assert_eq!(news(&rows), names);
+    }
+
+    #[test]
     fn a_file_that_may_belong_to_several_keeps_its_name_unless_all_change_alike() {
         let files = ["film.avi", "film.mkv", "film.srt", "film.srt.bak", "x.txt"];
         let of = |picked: &[&str], opts: Options| {
@@ -1472,6 +1536,43 @@ mod tests {
             ("a.nef", "jpg.nef"),
         ];
         assert_eq!(pairs(&rows), want);
+    }
+
+    #[test]
+    fn a_replaced_text_changes_a_picked_subtitles_own_ending_where_its_film_keeps_its_name() {
+        let files = [
+            "A.en.srt",
+            "A.en.srt.bak",
+            "A.fr.srt",
+            "A.mkv",
+            "B.en.srt",
+            "B.mkv",
+            "c.nef",
+            "c.nef.pp3",
+        ];
+        let of = |picked: &[&str], find: &str, with: &str| {
+            let opts = |_: &[(PathBuf, bool)]| replace(find, with, false, true);
+            let folder = folder(&["A.mkv", "B.mkv", "c.nef"], &files);
+            let (_, rows, left) = picked_of(picked, folder, opts, |_| false);
+            assert!(rows.iter().all(|r| r.problem.is_none()), "{rows:?}");
+            let changed = rows.iter().filter(|r| r.changes());
+            let changed: Vec<_> = changed.map(|r| format!("{} {}", r.old, r.new)).collect();
+            (changed.join(", "), left)
+        };
+        let both = ["A.en.srt", "B.en.srt"];
+        let new = "A.en.srt A.srt, B.en.srt B.srt";
+        assert_eq!(of(&both, ".en", "").0, new);
+        assert_eq!(
+            of(&["A.mkv", "A.fr.srt"], "fr", "de").0,
+            "A.fr.srt A.de.srt"
+        );
+        assert_eq!(
+            of(&["A.en.srt", "A.en.srt.bak"], ".en", "").0,
+            "A.en.srt A.srt, A.en.srt.bak A.srt.bak"
+        );
+        assert_eq!(of(&["A.mkv"], ".en", ""), (String::new(), 0), "not picked");
+        let settings = of(&["c.nef", "c.nef.pp3"], "nef", "raw");
+        assert_eq!(settings.0, "", "the settings stay with their file");
     }
 
     #[test]

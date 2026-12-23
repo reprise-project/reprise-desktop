@@ -1851,6 +1851,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_preview_says_which_files_were_not_picked_and_which_go_without_theirs() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in ["film.en.srt", "film.mkv", "song.lrc", "song.mp3"] {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = crate::sortphotos::tests::opened(dir.path(), &mut ctx);
+        picks(&mut ex, &["film.en.srt", "song.lrc"]);
+        ex.run(Command::Rename, &mut ctx);
+        folders_read(&mut ex, &mut ctx);
+        let notes = |ex: &mut Explorer| match &form_of(ex).item(renamebox::PREVIEW).unwrap().control
+        {
+            Control::ListBox { list, .. } => list.detail.clone(),
+            _ => unreachable!(),
+        };
+        type_into(&mut ex, renamebox::FIND, ".en", &mut ctx);
+        assert_eq!(notes(&mut ex), ["not picked", "", ""]);
+        assert_eq!(preview(&mut ex)[1], "film.en.srt  \u{2192}  film.srt");
+        let along = "1 file goes along with the one it belongs to.";
+        assert!(!says(&mut ex, along), "it changes by itself");
+        form_of(&mut ex).set_check(renamebox::REPLACE, false);
+        form_of(&mut ex).set_check(renamebox::NUMBER, true);
+        ex.dialog_outcome(form::Event::Changed(renamebox::NUMBER), &mut ctx);
+        let want = ["not picked", "goes along", "without its file"];
+        assert_eq!(notes(&mut ex), want);
+        assert!(says(&mut ex, along));
+    }
+
+    #[test]
     fn a_text_in_front_and_leading_zeros_name_every_file_and_one_undo_takes_them_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
         for n in ["a.txt", "b.txt", "c.txt"] {
