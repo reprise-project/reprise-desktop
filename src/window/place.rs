@@ -15,6 +15,8 @@ pub struct ResizeAnchor {
     pub edges: Edges,
     pub right: i32,
     pub bottom: i32,
+    /// The frame's size before the drag.
+    pub from: (i32, i32),
 }
 
 pub fn anchored_position(a: &ResizeAnchor, total: (i32, i32), current: (i32, i32)) -> (i32, i32) {

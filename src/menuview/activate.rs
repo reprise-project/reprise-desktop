@@ -919,6 +919,7 @@ mod tests {
                 edges: reprisekit::classic::frame::Edges::LEFT,
                 right: rb.right(),
                 bottom: rb.bottom(),
+                from: (rb.width, rb.height),
             });
         }
         h.pointer_to(500.0, 400.0);
