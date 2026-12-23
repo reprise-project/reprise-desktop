@@ -712,6 +712,11 @@ impl App for Viewer {
 }
 
 impl Extended for Viewer {
+    /// A page shown full screen is read or talked over without input.
+    fn keeps_awake(&self) -> bool {
+        self.full && self.doc.is_some()
+    }
+
     fn tool_window(&self, win: WinId) -> bool {
         win == FIND
     }

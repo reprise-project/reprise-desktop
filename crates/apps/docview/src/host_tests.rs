@@ -1428,8 +1428,10 @@ fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
         settle(&mut v, &mut ctx, 1);
         let (zoom, top) = (v.zoom, v.pages.top);
         let windowed = ctx.size;
+        assert!(!v.keeps_awake());
         let r = key(&mut v, keysym::F11, false, &mut ctx);
         assert_eq!(r.fullscreen, Some(true));
+        assert!(v.keeps_awake());
         ctx.size = (800, 600);
         // The page's rect on the screen: white in it, black round it.
         let page = |v: &mut Viewer, ctx: &mut Ctx, s: i32| {
@@ -1472,6 +1474,7 @@ fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
         assert_eq!(v.current, 1, "a click goes on");
         let r = key(&mut v, keysym::ESCAPE, false, &mut ctx);
         assert_eq!(r.fullscreen, Some(false));
+        assert!(!v.keeps_awake());
         ctx.size = windowed;
         settle(&mut v, &mut ctx, 1);
         assert_eq!((v.current, v.zoom, v.pages.top), (1, zoom, top));
@@ -1479,6 +1482,8 @@ fn full_screen_shows_the_page_alone_on_black_and_goes_from_page_to_page() {
     let mut v = unopened();
     let r = key(&mut v, keysym::F11, false, &mut test_ctx());
     assert_eq!(r.fullscreen, None, "with no document");
+    v.event(MAIN, Event::Fullscreen(true), &mut test_ctx());
+    assert!(v.full && !v.keeps_awake(), "no page to look at");
 }
 
 #[test]
@@ -1554,12 +1559,14 @@ fn a_window_whose_tab_was_hidden_is_full_screen_again_on_its_page() {
         settle(&mut v, &mut ctx, 1);
         let r = v.event(MAIN, Event::Fullscreen(false), &mut ctx);
         assert_eq!((r.fullscreen, v.full), (None, false));
+        assert!(!v.keeps_awake(), "hidden or dragged out");
         if drawn {
             ctx.size = windowed;
             settle(&mut v, &mut ctx, 1);
         }
         let r = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
         assert_eq!((r.redraw_all, r.fullscreen, v.full), (true, None, true));
+        assert!(v.keeps_awake());
     }
     ctx.size = (1600, 1200);
     settle(&mut v, &mut ctx, 1);

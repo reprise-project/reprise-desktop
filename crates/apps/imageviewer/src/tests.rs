@@ -365,11 +365,13 @@ fn a_window_whose_tab_was_hidden_is_full_screen_again_with_its_slideshow() {
             v.event(MAIN, Event::Fullscreen(false), &mut ctx);
             assert_eq!(v.box_rect(&ctx), windowed);
             assert!(v.slide_due.is_none() && !v.slides.on);
+            assert!(!v.keeps_awake());
             let r = v.event(MAIN, Event::Fullscreen(true), &mut ctx);
             assert_eq!((r.redraw, r.fullscreen), (true, None));
             assert_eq!(v.box_rect(&ctx), full);
             let shows = v.slides.on.then_some(v.slide_due.is_some());
             assert_eq!(shows, show);
+            assert_eq!(v.keeps_awake(), show.is_some());
         }
         let r = press(&mut v, keysym::ESCAPE, &mut ctx);
         assert_eq!(r.fullscreen, Some(false));
