@@ -329,8 +329,14 @@ impl Notepad {
     ) -> Reply {
         let utf8 = self.format.utf8();
         match (save_as, answer) {
-            (Some(path), Some(0)) => self.saveas_write_in(path, utf8),
+            (Some(path), Some(0)) => {
+                self.pending.becomes_utf8(&path);
+                self.saveas_write_in(path, utf8)
+            }
             (None, Some(0)) => {
+                if let Some(path) = &self.path {
+                    self.pending.becomes_utf8(path);
+                }
                 let ok = self.save_in(utf8, false);
                 self.after_save(ok)
             }
@@ -468,10 +474,7 @@ impl Notepad {
     }
 
     /// Whether `ev`, for window `win` at `now`, is typing under the recovery box and goes to the
-    /// text. A letter and a paste always are, and once one was, so are Space, Enter, Tab and the
-    /// keys that move the caret for as long as this box is up: a pause inside a sentence answers
-    /// nothing. Before one, those keys are from the box first getting the keyboard until they
-    /// rest for [`TYPING_REST`], a click, or the box losing the keyboard.
+    /// text: a letter or a paste always, Space, Enter, Tab and the caret keys as [`Typing`] says.
     pub(crate) fn types_under(&mut self, win: WinId, ev: &Event, now: Instant) -> bool {
         if !self.offers_in(win) {
             return false;
