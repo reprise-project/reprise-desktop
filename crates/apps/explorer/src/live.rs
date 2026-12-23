@@ -2783,6 +2783,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_frame_for_a_part_of_the_window_asks_for_no_thumbnails() {
+        let mut ctx = test_ctx();
+        let (dir, mut ex) = explorer(&mut ctx);
+        ex.thumbs.cancel_all(ex.generation);
+        let path = dir.path().join("a.png");
+        let mut app = crate::tests::window(ex);
+        let (w, h) = ctx.size;
+        let mut c = Canvas::new(w as u32, h as u32);
+        let asked = |app: &crate::Lazy| {
+            let ex = app.inner.as_ref().expect("the window");
+            ex.thumbs.asked(&path, 1)
+        };
+        c.with_clip(reprisekit::raster::Rect::new(0, 0, w, h / 2), |c| {
+            repriseapp::App::draw(&mut app, crate::MAIN, c, &ctx);
+        });
+        assert!(!asked(&app), "the whole frame before it asked");
+        repriseapp::App::draw(&mut app, crate::MAIN, &mut c, &ctx);
+        assert!(asked(&app));
+    }
+
+    #[test]
     fn tiles_keep_a_pictures_size_and_no_thumbnail() {
         let mut ctx = test_ctx();
         let (dir, mut ex) = explorer(&mut ctx);

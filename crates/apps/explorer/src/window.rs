@@ -490,7 +490,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         return;
     }
 
-    if let Some(bl) = &lay.bar {
+    if let Some(bl) = lay.bar.as_ref().filter(|bl| draws_bar(ex, c, bl)) {
         explorerbar::draw(
             c,
             &ctx.text,
@@ -626,7 +626,7 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
         lay.etch_y,
     );
 
-    if let Some(r) = lay.status {
+    if let Some(r) = lay.status.filter(|r| c.reaches(*r)) {
         statusbar::draw(
             c,
             &ctx.text,
@@ -662,6 +662,12 @@ pub fn draw(ex: &Explorer, c: &mut Canvas, ctx: &Ctx) {
     draw_overlays(ex, c, ctx, &sl);
 }
 
+/// Whether a draw reaches the folder tree's bar. A folder being renamed there always draws: its
+/// box says where the caret is.
+fn draws_bar(ex: &Explorer, c: &Canvas, bl: &explorerbar::Layout) -> bool {
+    ex.tree.edit.is_some() || c.reaches(bl.frame.join(&bl.splitter))
+}
+
 /// The shell layout's chrome over the view: the nav row clear over the frame's glass and its
 /// closing line, the menu bar while it shows, the tabs, and last the address's open list.
 fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &ShellLayout) {
@@ -692,20 +698,24 @@ fn draw_shell(ex: &Explorer, c: &mut Canvas, ctx: &Ctx, lay: &Layout, sl: &Shell
         px,
         &cm,
     );
-    if let (Some(bl), Some(tree)) = (&lay.bar, lay.tree) {
+    if let (Some(bl), Some(tree)) = (&lay.bar, lay.tree)
+        && draws_bar(ex, c, bl)
+    {
         explorerbar::draw(c, &ctx.text, &paint, &ex.explorer_bar, bl, px);
         let tl = treeview::layout(&ex.tree, &ctx.text, px, tree, &cm);
         treeview::draw(c, &ctx.text, &paint, &ex.tree, &tl, ex.tree.bars.lit(), px);
     }
-    if let Some(r) = sl.details {
+    if let Some(r) = sl.details.filter(|r| c.reaches(*r)) {
         let dl = detailspane::layout(&ex.details, &ctx.text, px, r, &cm);
         detailspane::draw(c, &ctx.text, &paint, &ex.details, &dl, px);
     }
-    if let Some(r) = sl.preview {
+    if let Some(r) = sl.preview.filter(|r| c.reaches(*r)) {
         ex.draw_pane(c, r, ctx);
     }
-    let cl = ex.cmdbar_layout(sl.command, ctx);
-    commandbar::draw(c, &ctx.text, &paint, &ex.cmdbar_shown(), &cl, px);
+    if c.reaches(sl.command) {
+        let cl = ex.cmdbar_layout(sl.command, ctx);
+        commandbar::draw(c, &ctx.text, &paint, &ex.cmdbar_shown(), &cl, px);
+    }
     ex.draw_tabs(c, false, ctx);
     if sl.menu.is_some() {
         ex.bar.draw(c, &ctx.text, &ctx.theme, &ex.bar_layout(ctx));

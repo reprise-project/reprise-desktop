@@ -174,3 +174,46 @@ fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_o
         "turning it on marks the bind"
     );
 }
+
+#[test]
+fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
+    use repriseapp::{App, Event, Frame, FrameCheck, PointerInput};
+    use reprisekit::interface::Interface;
+    for (look, dark, pct) in [
+        (Interface::Classic, false, 100),
+        (Interface::Blue, true, 100),
+        (Interface::Glass, false, 200),
+        (Interface::Glass, true, 100),
+    ] {
+        let name = format!("{look:?}, dark {dark}, text {pct}%");
+        let mut ctx = test_ctx();
+        let glass = Default::default();
+        ctx.theme = reprisekit::interfaces::theme_with(look, Default::default(), dark, &glass)
+            .with_text_size(pct);
+        ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+        let mut a = app("hover-rects");
+        ctx.size = a.initial_size();
+        let _ = a.event(MAIN, Event::Resized, &mut ctx);
+        a.open_page(Page::Shortcuts, None);
+        let target = reprisekit::raster::Target::plain(1);
+        let mut frames = FrameCheck::new(&mut a, MAIN, target, &mut ctx);
+        let (_, list, _) = a.side_list_shown().expect("the page's list");
+        let all = ctx.size.0 * ctx.size.1;
+        let mut parts = 0;
+        for x in [list.x + 40, list.right() - 60] {
+            for y in (list.y - 12..list.bottom() + 12).step_by(5) {
+                let at = Event::Pointer(PointerInput::Motion { x, y });
+                if let Frame::Parts(areas, _) = frames.event(&mut a, at, &mut ctx) {
+                    let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
+                    assert!(px * 2 < all, "{name}: {areas:?}");
+                    parts += 1;
+                }
+            }
+        }
+        let rows_light = look == Interface::Glass;
+        assert!(
+            parts > 4 || !rows_light,
+            "{name}: {parts} frames for a part of the window"
+        );
+    }
+}
