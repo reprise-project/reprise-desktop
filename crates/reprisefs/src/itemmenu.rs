@@ -216,6 +216,12 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             ));
         }
         m.push(row(tr!("item-menu-explore"), Verb::Explore));
+        if f.play {
+            m.push(row(tr!("item-menu-play-songs"), Verb::Play));
+        }
+        if f.enqueue {
+            m.push(row(tr!("item-menu-add-songs-to-playlist"), Verb::Enqueue));
+        }
         if f.terminal {
             m.push(row(open_in_terminal(), Verb::OpenTerminal));
         }

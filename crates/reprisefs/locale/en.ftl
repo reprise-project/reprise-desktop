@@ -946,6 +946,9 @@ item-menu-mount = Mo&unt
 item-menu-play = &Play
 # Adds the picked songs or videos to the playlist of the player their type opens in.
 item-menu-add-to-playlist = Add to Play&list
+# On a folder in Music, whose other rows hold the keys the two above have.
+item-menu-play-songs = Play Son&gs
+item-menu-add-songs-to-playlist = Add to Playl&ist
 item-menu-open-in-new-tab = Open in New Ta&b
 item-menu-open-in-new-window = Open in New &Window
 item-menu-explore = E&xplore

@@ -93,7 +93,7 @@ pub struct MenuState {
     pub cannot_extract: bool,
     /// The selection is one disk image: the item menu's default row mounts it.
     pub disk_image: bool,
-    /// The selection is songs, or videos, alone: the menu has Play.
+    /// The selection plays ([`Explorer::picked_plays`]), or is a folder in Music: the menu has Play.
     pub play: bool,
     /// And their default player adds files to its playlist: the menu has Add to Playlist.
     pub enqueue: bool,
@@ -1434,6 +1434,8 @@ pub fn tree_folder_menu(
         send_to: !send_to.is_empty(),
         // A drive's node has [`tree_menu`].
         eject: None,
+        play: false,
+        enqueue: false,
         ..item_facts(state, ItemKind::Folder)
     };
     for (item, verb) in itemmenu::rows(&facts) {

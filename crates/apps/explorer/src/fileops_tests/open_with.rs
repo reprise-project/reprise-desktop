@@ -1285,8 +1285,9 @@ fn songs_below_leave_out_links_to_folders() {
     std::fs::write(elsewhere.path().join("02.mp3"), "x").expect("write");
     std::os::unix::fs::symlink(elsewhere.path(), dir.path().join("Linked")).expect("link");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
-    let (_, songs) =
-        crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false).expect("songs");
+    let below = crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false);
+    assert!(!below.more && below.unread.is_none());
+    let (_, songs) = below.files.expect("songs");
     assert_eq!(songs, [dir.path().join("Album/01.mp3")]);
 }
 
@@ -1295,12 +1296,16 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let album = dir.path().join("Album");
     std::fs::create_dir(&album).expect("mkdir");
-    for n in 0..crate::fileops::PLAYED_BELOW + 5 {
+    for n in 0..crate::fileops::PLAYED_BELOW {
         std::fs::write(album.join(format!("{n}.mp3")), "x").expect("write");
     }
+    std::fs::write(album.join("z cover.jpg"), "x").expect("write");
     let globs = reprisefs::apps::MimeDb::parse(["50:audio/mpeg:*.mp3\n"]);
-    let (mime, songs) =
-        crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false).expect("songs");
+    let below = || crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false);
+    assert!(!below().more, "every song is taken");
+    std::fs::write(album.join("1000.mp3"), "x").expect("write");
+    assert!(below().more, "one is left out");
+    let (mime, songs) = below().files.expect("songs");
     assert_eq!(mime, "audio/mpeg");
     assert_eq!(songs.len(), crate::fileops::PLAYED_BELOW);
     assert_eq!(songs.last(), Some(&album.join("999.mp3")));
@@ -1313,12 +1318,134 @@ fn songs_below_stop_at_their_caps_keeping_the_first_by_name() {
     for n in 0..crate::fileops::ENTRIES_BELOW {
         std::fs::File::create(notes.join(format!("n{n}.txt"))).expect("write");
     }
-    let (_, songs) =
-        crate::fileops::playable_below(Plays::Songs, dir.path(), &globs, &|| false).expect("songs");
+    assert!(below().more, "z.mp3 may be a song");
+    let (_, songs) = below().files.expect("songs");
     assert_eq!(
         songs,
         [notes.join("0.mp3")],
         "the entries read stop before z.mp3"
+    );
+}
+
+/// Play Songs and Add to Playlist on a folder that plays nothing or not all of it say why.
+#[test]
+fn a_folder_that_does_not_play_whole_says_why() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut ctx = test_ctx();
+    let files = [
+        "Shut/a.mp3",
+        "Holds/Shut/a.mp3",
+        "Notes/a.txt",
+        "Deep/z.mp3",
+    ];
+    let (dir, mut ex) = albums(&mut ctx, &files);
+    let mut player = app("Audacious", "audacious", &["audio/mpeg"]);
+    player.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player].into();
+    let mut said = |ex: &mut Explorer, folder: &str, run: Command| {
+        menu_rows(ex, &[folder], &mut ctx);
+        let reply = ex.run(run, &mut ctx);
+        let text = match ex.dialog() {
+            Some(Dialog::Message { text, .. }) => Some(text.to_string()),
+            None => None,
+            _ => panic!("a message"),
+        };
+        if text.is_some() {
+            ex.event(ex.dialog_win(), enter(), &mut ctx);
+        }
+        (reply.spawn.first().map_or(0, |argv| args(argv).len()), text)
+    };
+    let shut = |mode| {
+        for at in ["Shut", "Holds/Shut"] {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path().join(at), mode).expect("chmod");
+        }
+    };
+    shut(0o000);
+    if std::fs::read_dir(dir.path().join("Shut")).is_err() {
+        for folder in ["Shut", "Holds"] {
+            assert_eq!(
+                said(&mut ex, folder, Command::PlaySelection),
+                (0, Some("Cannot read 'Shut': Access is denied".into())),
+                "{folder}"
+            );
+        }
+    }
+    shut(0o755);
+    assert_eq!(
+        said(&mut ex, "Notes", Command::PlaySelection),
+        (0, Some("There are no songs in 'Notes'.".into()))
+    );
+
+    let deep = dir.path().join("Deep");
+    for n in 0..crate::fileops::ENTRIES_BELOW {
+        std::fs::File::create(deep.join(format!("n{n}.txt"))).expect("write");
+    }
+    assert_eq!(
+        said(&mut ex, "Deep", Command::PlaySelection),
+        (
+            0,
+            Some(
+                "There are no songs among the first 20,000 items in 'Deep'. Open a folder in it, \
+                 and play the songs there."
+                    .into()
+            )
+        )
+    );
+
+    let most = crate::fileops::PLAYED_BELOW;
+    for n in 0..=most {
+        std::fs::File::create(dir.path().join(format!("Holds/{n}.mp3"))).expect("write");
+    }
+    for (run, count, says) in [
+        (
+            Command::PlaySelection,
+            most,
+            "'Holds' is too large to play whole. Only the first 1,000 songs play.",
+        ),
+        (
+            Command::AddToPlaylist,
+            most + 1,
+            "'Holds' is too large to add whole. Only the first 1,000 songs were added to the \
+             playlist.",
+        ),
+    ] {
+        assert_eq!(said(&mut ex, "Holds", run), (count, Some(says.into())));
+    }
+}
+
+/// Add to Playlist on a folder shows for the player of MP3s: where its first song's own cannot be
+/// handed files, the box names that one.
+#[test]
+fn a_player_without_a_playlist_to_add_to_is_named() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = albums(&mut ctx, &["Album/01.ogg", "Album/02.mp3"]);
+    let mut player = app("Audacious", "audacious", &["audio/mpeg"]);
+    player.exec_line = "/bin/sh %F".into();
+    let mut plain = app("Plain Player", "plain", &["audio/ogg"]);
+    plain.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player.clone(), plain].into();
+    let added = |ex: &mut Explorer, ctx: &mut Ctx| {
+        assert!(menu_rows(ex, &["Album"], ctx).contains(&Command::AddToPlaylist));
+        ex.run(Command::AddToPlaylist, ctx);
+        match ex.dialog() {
+            Some(Dialog::Message { title, text, .. }) => {
+                assert_eq!(title, "Add to Playlist");
+                text.to_string()
+            }
+            _ => panic!("a box says why"),
+        }
+    };
+    assert_eq!(
+        added(&mut ex, &mut ctx),
+        "Plain Player plays these files, but Explorer cannot add them to its playlist.\n\n\
+         To use another program, choose it with Open With on one of the files, then try again."
+    );
+    ex.event(ex.dialog_win(), enter(), &mut ctx);
+    ex.app_index = vec![player].into();
+    assert!(
+        added(&mut ex, &mut ctx).starts_with("No installed program plays these songs."),
+        "none for its type"
     );
 }
 
@@ -1696,6 +1823,82 @@ fn the_menu_plays_picked_songs_in_any_folder_and_adds_them_only_where_the_player
     assert!(!rows.contains(&Command::AddToPlaylist), "an unknown player");
     let rows = menu_rows(&mut ex, &["a10.mp3", "notes.txt"], &mut ctx);
     assert!(!rows.contains(&Command::PlaySelection), "not songs alone");
+}
+
+/// Ctrl+A in an album's folder picks its cover and its notes too: the menu plays the songs, as the
+/// command bar does, and offers nothing for the cover.
+#[test]
+fn an_albums_menu_plays_its_songs_with_its_cover_picked() {
+    let mut ctx = test_ctx();
+    let (dir, mut ex) = music_folder(&mut ctx);
+    let cover = (ex.items.iter().position(|it| it.name == "notes.txt")).expect("notes.txt");
+    ex.items[cover].name = "a cover.jpg".into();
+    ex.items[cover].path = dir.path().join("a cover.jpg");
+    ex.items[cover].mime = Some("image/jpeg".into());
+    let mut player = app("Audacious", "audacious", &["audio/ogg", "audio/mpeg"]);
+    player.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player].into();
+    let rows = menu_rows(&mut ex, &["a cover.jpg", "a10.mp3", "b.ogg"], &mut ctx);
+    for (row, offered) in [
+        (Command::PlaySelection, true),
+        (Command::AddToPlaylist, true),
+        (Command::SortPhotos, false),
+        (Command::Rotate(true), false),
+    ] {
+        assert_eq!(rows.contains(&row), offered, "{row:?}");
+    }
+    let songs = ["a10.mp3", "b.ogg"].map(|n| dir.path().join(n).display().to_string());
+    let play = ex.run(Command::PlaySelection, &mut ctx);
+    assert_eq!(args(&play.spawn[0]), songs);
+    let add = ex.run(Command::AddToPlaylist, &mut ctx);
+    assert_eq!(args(&add.spawn[0])[1..], songs);
+}
+
+#[test]
+fn a_folder_in_music_plays_and_adds_its_songs_from_its_menu() {
+    let mut ctx = test_ctx();
+    let files = [
+        "Album/02 Two.mp3",
+        "Album/01 One.mp3",
+        "Album/cover.txt",
+        "Notes/a.txt",
+    ];
+    let (dir, mut ex) = albums(&mut ctx, &files);
+    let mut player = app("Audacious", "audacious", &["audio/mpeg"]);
+    player.exec_line = "/bin/sh %F".into();
+    ex.app_index = vec![player].into();
+    let songs = ["Album/01 One.mp3", "Album/02 Two.mp3"];
+    let songs = songs.map(|n| dir.path().join(n).display().to_string());
+    for (run, switch) in [
+        (Command::PlaySelection, None),
+        (Command::AddToPlaylist, Some("--enqueue")),
+    ] {
+        assert!(
+            menu_rows(&mut ex, &["Album"], &mut ctx).contains(&run),
+            "{run:?}"
+        );
+        let reply = ex.run(run, &mut ctx);
+        let want: Vec<_> = switch
+            .map(String::from)
+            .into_iter()
+            .chain(songs.clone())
+            .collect();
+        assert_eq!(args(&reply.spawn[0]), want);
+    }
+    menu_rows(&mut ex, &["Notes"], &mut ctx);
+    ex.run(Command::PlaySelection, &mut ctx);
+    assert!(
+        matches!(ex.dialog(), Some(Dialog::Message { title, text, .. })
+            if title == "Play" && text == "There are no songs in 'Notes'.")
+    );
+
+    let (_dir, mut ex) = albums(&mut ctx, &files);
+    ex.roots.music.clear();
+    let rows = menu_rows(&mut ex, &["Album"], &mut ctx);
+    assert!(
+        !rows.contains(&Command::PlaySelection),
+        "a folder outside Music"
+    );
 }
 
 #[test]

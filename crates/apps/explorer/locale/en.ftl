@@ -416,6 +416,28 @@ fileops-undo-last-error = Error
 play-enqueue-title = Add to Playlist
 # Play all, Play selection or Play with no installed program for these files. "Open With" is the item menu's row.
 play-no-player-title = Play
+# Play Songs or Add to Playlist on a folder's menu.
+play-folder-no-songs = There are no songs in '{ $folder }'.
+# $folder is the folder picked or one in it, and $why the system's reason: "Access is denied"
+play-folder-unread = Cannot read '{ $folder }': { $why }
+# The folder holds more items than are looked through. $count is how many are.
+play-folder-none-among = There are no songs among the first { $count } items in '{ $folder }'. Open a folder in it, and play the songs there.
+# The songs were started or, with $enqueue "yes", added to the playlist. $count is how many.
+play-folder-part = { $enqueue ->
+    [yes] '{ $folder }' is too large to add whole. Only the first { $count ->
+        [one] song was
+       *[other] { $count } songs were
+    } added to the playlist.
+   *[no] '{ $folder }' is too large to play whole. Only the first { $count ->
+        [one] song plays.
+       *[other] { $count } songs play.
+    }
+}
+# Add to Playlist, where the player of the first song or video has no way to be handed more files.
+play-cannot-enqueue =
+    { $program } plays these files, but Explorer cannot add them to its playlist.
+
+    To use another program, choose it with Open With on one of the files, then try again.
 play-no-player-music =
     No installed program plays these songs.
 
