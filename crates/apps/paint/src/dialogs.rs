@@ -233,13 +233,38 @@ enum Change {
     Stretch(effects::Work),
 }
 
+/// Why a dialog's OK did nothing: what the box says, and the field to type in again.
+struct Refused {
+    text: String,
+    field: Option<&'static str>,
+}
+
+impl From<String> for Refused {
+    fn from(text: String) -> Refused {
+        Refused { text, field: None }
+    }
+}
+
+/// The whole number in field `id`, or a refusal saying `text`.
+fn whole(
+    f: &Form,
+    id: &'static str,
+    (lo, hi): (i32, i32),
+    text: impl FnOnce() -> String,
+) -> Result<i32, Refused> {
+    number(f, id, lo, hi).ok_or_else(|| Refused {
+        text: text(),
+        field: Some(id),
+    })
+}
+
 /// A whole number in `lo..=hi`, else the message asking for one.
-fn ranged(f: &Form, id: &str, (lo, hi): (i32, i32)) -> Result<i32, String> {
-    number(f, id, lo, hi).ok_or_else(|| tr!("bad-number", lo = lo, hi = hi))
+fn ranged(f: &Form, id: &'static str, (lo, hi): (i32, i32)) -> Result<i32, Refused> {
+    whole(f, id, (lo, hi), || tr!("bad-number", lo = lo, hi = hi))
 }
 
 /// The effect an effect dialog's fields ask for.
-fn effect(fx: Fx, f: &Form) -> Result<Effect, String> {
+fn effect(fx: Fx, f: &Form) -> Result<Effect, Refused> {
     Ok(match fx {
         Fx::Brightness => Effect::BrightnessContrast {
             brightness: ranged(f, BRIGHTNESS, PERCENT)?,
@@ -363,13 +388,17 @@ impl Paint {
         } else {
             self.doc.finish();
         }
-        let f = match kind {
+        let mut f = match kind {
             Kind::Attributes => attributes_form(self.doc.img.w, self.doc.img.h),
             Kind::Stretch => stretch_form(),
             Kind::Flip => flip_form(),
             Kind::Effect(fx) => effect_form(fx),
             Kind::Scan => return self.open_scan(),
         };
+        // As Tab does it, so that typing replaces the first field's number.
+        if let Some(first) = f.focus().map(|i| f.items[i].id) {
+            f.focus_id_by_key(first);
+        }
         let first = match kind {
             Kind::Effect(fx) => effect(fx, &f).ok(),
             _ => None,
@@ -457,20 +486,18 @@ impl Paint {
         if !matches!(kind, Kind::Effect(_)) {
             self.doc.finish();
         }
-        let Some((_, f)) = &self.dialog else {
+        let Some((_, f)) = &mut self.dialog else {
             return false;
         };
         let img = &self.doc.img;
-        let out = match kind {
+        let out: Result<Change, Refused> = match kind {
             Kind::Attributes => {
-                match (
-                    number(f, WIDTH, 1, MAX_SIDE),
-                    number(f, HEIGHT, 1, MAX_SIDE),
-                ) {
-                    (Some(w), Some(h)) => {
-                        Ok(Change::Picture(img.with_size(w, h, self.doc.secondary)))
-                    }
-                    _ => Err(tr!("bad-size", max = MAX_SIDE)),
+                let sides = (1, MAX_SIDE);
+                let w = whole(f, WIDTH, sides, || tr!("bad-width", max = MAX_SIDE));
+                let h = whole(f, HEIGHT, sides, || tr!("bad-height", max = MAX_SIDE));
+                match (w, h) {
+                    (Ok(w), Ok(h)) => Ok(Change::Picture(img.with_size(w, h, self.doc.secondary))),
+                    (Err(e), _) | (_, Err(e)) => Err(e),
                 }
             }
             Kind::Stretch => {
@@ -488,9 +515,9 @@ impl Paint {
                             + 4 * px(w.into(), h.into())
                             + 4 * px(grown_w, grown_h);
                         if grown_w > i64::from(MAX_SIDE) || grown_h > i64::from(MAX_SIDE) {
-                            Err(tr!("too-large", max = MAX_SIDE))
+                            Err(tr!("too-large", max = MAX_SIDE).into())
                         } else if bytes > effects::MEMORY_CAP {
-                            Err(tr!("resize-too-large"))
+                            Err(tr!("resize-too-large").into())
                         } else {
                             Ok(Change::Stretch(effects::Work::Stretch {
                                 size: (w, h),
@@ -500,7 +527,8 @@ impl Paint {
                             }))
                         }
                     }
-                    (Err(e), _) | (_, (Err(e), _) | (_, Err(e))) => Err(e),
+                    (Err(e), _) => Err(e.into()),
+                    (_, (Err(e), _) | (_, Err(e))) => Err(e),
                 }
             }
             Kind::Flip => {
@@ -529,8 +557,11 @@ impl Paint {
                 self.keep_stretch(work);
                 false
             }
-            Err(text) => {
-                self.error(text);
+            Err(refused) => {
+                if let Some(field) = refused.field {
+                    f.focus_id_by_key(field);
+                }
+                self.error(refused.text);
                 false
             }
         }

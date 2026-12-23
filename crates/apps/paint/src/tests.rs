@@ -1089,6 +1089,31 @@ fn attributes_size_the_canvas_and_refuse_a_bad_number() {
     assert_eq!((p.doc.img.w, p.doc.img.h), (64, 32));
 }
 
+#[test]
+fn typing_replaces_the_number_a_size_field_opens_on_and_a_refused_one() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.command(menu::title::IMAGE, menu::row::ATTRIBUTES, &ctx);
+    let enter = |p: &mut Paint, ctx: &mut Ctx, s: &str| {
+        for ch in s.chars() {
+            p.event(DIALOG, letter(ch), ctx);
+        }
+    };
+    enter(&mut p, &mut ctx, "0");
+    p.event(DIALOG, key(keysym::TAB, false), &mut ctx);
+    enter(&mut p, &mut ctx, "128");
+    p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(
+        prompt_text(&p),
+        Some(tr!("bad-width", max = dialogs::MAX_SIDE)),
+        "the box names the field"
+    );
+    p.prompt.close();
+    enter(&mut p, &mut ctx, "64");
+    p.event(DIALOG, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!((p.doc.img.w, p.doc.img.h), (64, 128));
+}
+
 /// The window point in the middle of `h`, the picture's sizing handle.
 fn handle_point(p: &Paint, ctx: &Ctx, h: sizehandles::Handle) -> (i32, i32) {
     let r = p.handles(&p.lay(ctx)).rect(h);
