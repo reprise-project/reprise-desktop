@@ -5,8 +5,8 @@
 //! before that), power every output off after `screen_off_after`, run the
 //! standby command after `suspend_after`, all paused while the session is
 //! unlocked and any client holds an idle inhibitor or an
-//! `org.freedesktop.ScreenSaver` cookie. A fullscreen window on screen holds
-//! off only the saver; the other steps keep their timeouts. A remote-control
+//! `org.freedesktop.ScreenSaver` cookie or a screen recording runs (for
+//! [`RECORDING_HOLD`]). A fullscreen window on screen holds off only the saver; the other steps keep their timeouts. A remote-control
 //! session holds off screen-off and suspend, even while locked. A remote client
 //! elsewhere (`power::remote_elsewhere`) or a session off the seat holds off suspend.
 //! The timeouts are `Config::idle_for` the current power source
@@ -130,6 +130,10 @@ impl Steps {
 /// late.
 const NOTIFY_EVERY: Duration = Duration::from_millis(50);
 
+/// How long past the last input a screen recording holds the idle steps off, so one left running
+/// cannot keep the desktop unlocked for good.
+const RECORDING_HOLD: Duration = Duration::from_secs(2 * 60 * 60);
+
 pub struct IdleState {
     pub notifier: IdleNotifierState<State>,
     notified_at: Option<Instant>,
@@ -147,6 +151,8 @@ pub struct IdleState {
     /// Set by the tray's ScreenSaver service (`tray::screensaver`).
     pub bus_inhibited: bool,
     since_activity: Instant,
+    /// The last input itself, which the end of a hold leaves alone.
+    last_input: Instant,
     /// The later of the last input and the end of the last fullscreen hold:
     /// the saver counts from here, so it does not start the moment a video
     /// leaves fullscreen.
@@ -206,6 +212,7 @@ impl IdleState {
             inhibitors_changed: false,
             bus_inhibited: false,
             since_activity: Instant::now(),
+            last_input: Instant::now(),
             saver_since: Instant::now(),
             was_saver_held: false,
             was_inhibited: false,
@@ -270,16 +277,25 @@ fn shows(state: &State, s: &WlSurface) -> bool {
     }
 }
 
+/// What is left of a running screen recording's hold; None without one.
+fn recording_hold(state: &State) -> Option<Duration> {
+    let running = (state.recording.as_ref()).is_some_and(|r| r.runs());
+    let left = RECORDING_HOLD.checked_sub(state.idle.last_input.elapsed())?;
+    (running && !left.is_zero()).then_some(left)
+}
+
 /// Whether anything holds the idle timer off: an
-/// `org.freedesktop.ScreenSaver` cookie, or a live idle-inhibit-v1
-/// inhibitor whose surface shows. Nothing does while the desktop is
+/// `org.freedesktop.ScreenSaver` cookie, a screen recording, or a live
+/// idle-inhibit-v1 inhibitor whose surface shows. Nothing does while the desktop is
 /// locked: the lock covers every surface, and a client cannot hold the
 /// lock or the screen-off step off with something nobody can see.
 fn inhibited(state: &State) -> bool {
     if state.desktop_locked() {
         return false;
     }
-    state.idle.bus_inhibited || state.idle.inhibitors.keys().any(|s| shows(state, s))
+    state.idle.bus_inhibited
+        || recording_hold(state).is_some()
+        || state.idle.inhibitors.keys().any(|s| shows(state, s))
 }
 
 /// Whether a fullscreen window shows, which holds the saver off. A video
@@ -302,7 +318,8 @@ fn saver_ms(state: &State) -> Option<u64> {
 /// Called after a turn in which an inhibitor came or went
 /// ([`inhibitors_settle`]), when a window maps, unmaps or
 /// minimizes, when the desktop shown changes, when the session locks or
-/// unlocks, and when the desktop's lock changes sides (lock mode starts or
+/// unlocks, when a screen recording starts, stops or outlasts its hold,
+/// and when the desktop's lock changes sides (lock mode starts or
 /// ends), since those change which inhibitors count. The same changes
 /// cover or bare the desktop widgets, suspend or wake windows and blank or
 /// bare captured ones, which hear of them here.
@@ -392,6 +409,7 @@ fn restart(state: &mut State) {
     let dark = dark(state);
     let idle = &mut state.idle;
     idle.since_activity = Instant::now();
+    idle.last_input = idle.since_activity;
     idle.saver_since = idle.since_activity;
     let steps = &mut idle.steps;
     let mut changed = steps.locked_fired || steps.suspended || steps.dimming;
@@ -410,6 +428,10 @@ fn restart(state: &mut State) {
         state.idle.steps.screen_off = false;
         changed = true;
         set_outputs_powered(state, true);
+    }
+    // Input takes up a recording's hold that had run out.
+    if state.recording.is_some() && inhibited(state) != state.idle.was_inhibited {
+        inhibition_changed(state);
     }
     if changed || !state.idle.deadline_current {
         arm(state);
@@ -594,12 +616,15 @@ fn config(state: &State) -> IdleConfig {
 
 pub fn arm(state: &mut State) {
     let elapsed = state.idle.since_activity.elapsed().as_millis() as u64;
-    let next = state.idle.steps.next_deadline_ms(
-        &config(state),
-        elapsed,
-        saver_ms(state),
-        inhibited(state),
-    );
+    let held = inhibited(state);
+    let next = state
+        .idle
+        .steps
+        .next_deadline_ms(&config(state), elapsed, saver_ms(state), held)
+        .or_else(|| {
+            let left = recording_hold(state).filter(|_| held)?;
+            Some(left.as_millis() as u64)
+        });
     if let Some(t) = state.idle.timer.take() {
         state.handle.remove(t);
     }
@@ -621,6 +646,7 @@ pub fn arm(state: &mut State) {
 #[cfg(test)]
 pub fn idle_for(state: &mut State, by: Duration) {
     state.idle.since_activity -= by;
+    state.idle.last_input -= by;
     fired(state);
 }
 
@@ -630,6 +656,15 @@ fn fired(state: &mut State) {
         inhibitors_settle(state);
         arm(state);
         return;
+    }
+    if state.recording.is_some() {
+        let held = inhibited(state);
+        if held != state.idle.was_inhibited {
+            return inhibition_changed(state);
+        }
+        if held {
+            return arm(state);
+        }
     }
     state.idle.deadline_current = false;
     let elapsed = state.idle.since_activity.elapsed().as_millis() as u64;
@@ -1575,6 +1610,63 @@ mod tests {
                 h.state.console_locked(),
                 "locked again 61 s after the unlock"
             );
+        }
+
+        fn record(h: &mut Harness) {
+            let output = h.state.scene.outputs()[0].clone();
+            h.state.recording = Some(crate::screenrecord::Recording::running(
+                crate::screenrecord::Target { output, area: None },
+            ));
+            crate::idle::inhibition_changed(&mut h.state);
+        }
+
+        #[test]
+        fn a_recording_holds_off_the_saver_and_the_lock_until_it_stops() {
+            let mut h = locks_after_a_minute(30, 90);
+            record(&mut h);
+            idle(&mut h, 600);
+            assert!(!h.state.idle.steps.is_idle());
+            assert!(!h.state.console_locked());
+            h.state.stop_recording();
+            idle(&mut h, 29);
+            assert!(!h.state.idle.steps.is_idle(), "counted from the stop");
+            idle(&mut h, 32);
+            assert!(h.state.console_locked());
+        }
+
+        #[test]
+        fn a_lock_asked_for_by_hand_locks_during_a_recording() {
+            let mut h = locks_after_a_minute(0, 0);
+            record(&mut h);
+            crate::lockview::lock_desktop(&mut h.state);
+            assert!(h.state.console_locked());
+        }
+
+        #[test]
+        fn a_recording_left_running_holds_for_two_hours_past_the_last_input() {
+            const HOUR: u64 = 60 * 60;
+            let mut h = locks_after_a_minute(0, 0);
+            record(&mut h);
+            idle(&mut h, HOUR);
+            crate::idle::notify_activity(&mut h.state);
+            idle(&mut h, 2 * HOUR - 1);
+            assert!(h.state.idle.was_inhibited, "input starts the hold again");
+            assert!(h.state.idle.timer.is_some(), "a timer waits for its end");
+            idle(&mut h, 1);
+            assert!(!h.state.idle.was_inhibited);
+            assert!(!h.state.console_locked(), "lock_after counts from here");
+            idle(&mut h, 61);
+            assert!(h.state.console_locked());
+        }
+
+        #[test]
+        fn input_after_a_recordings_hold_ran_out_starts_it_again() {
+            let mut h = locks_after_a_minute(0, 0);
+            record(&mut h);
+            idle(&mut h, 2 * 60 * 60);
+            assert!(!h.state.idle.was_inhibited);
+            crate::idle::notify_activity(&mut h.state);
+            assert!(h.state.idle.was_inhibited);
         }
 
         #[test]

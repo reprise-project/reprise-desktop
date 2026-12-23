@@ -4,7 +4,8 @@
 //! records an area, clipped to the output holding most of it. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
 //! again is killed and its file kept. A recording stopped before anything was written leaves no
-//! file and no notice. An area recording stops when its output's scale or transform changes.
+//! file and no notice. An area recording stops when its output's scale or transform changes. A
+//! running recording holds off the screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
@@ -72,6 +73,11 @@ pub struct Recording {
 impl Recording {
     pub fn elapsed(&self) -> Duration {
         self.started.elapsed()
+    }
+
+    /// Whether it goes on, not asked to stop.
+    pub fn runs(&self) -> bool {
+        !self.stopping
     }
 }
 
@@ -458,11 +464,13 @@ impl State {
         }
     }
 
-    /// The tray cell, the border and the access trees follow a start or an end.
+    /// The tray cell, the border, the access trees and the idle timer follow a start, a stop or
+    /// an end.
     fn recording_changed(&mut self) {
         self.redraw_taskbars();
         crate::captureborder::refresh(self);
         crate::access::touch(self);
+        crate::idle::inhibition_changed(self);
     }
 }
 
