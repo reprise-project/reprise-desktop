@@ -698,7 +698,7 @@ fn restore_defaults_names_each_setting_as_the_page_labels_it() {
     assert_eq!(
         apply::restore_question(Page::Background, &r),
         "Restore the defaults on the Background page?\n\
-         These settings go back to their defaults:\n    Show the files in ~/Desktop\n    \
+         These settings go back to their defaults:\n    Show the desktop's files\n    \
          Documents\n    Computer\n    Home"
     );
 }

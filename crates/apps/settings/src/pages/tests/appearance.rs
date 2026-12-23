@@ -8,14 +8,14 @@ fn the_appearance_page_geometry() {
         rect(&s, p, appearancepage::SAMPLE),
         Rect::new(24, 44, 350, 188)
     );
-    assert_eq!(rect(&s, p, "face_label"), Rect::new(20, 235, 52, 13));
+    assert_eq!(rect(&s, p, "face_label"), Rect::new(20, 235, 72, 13));
     assert_eq!(
         rect(&s, p, appearancepage::FACE_LIGHT),
-        Rect::new(76, 235, 12, 12)
+        Rect::new(96, 235, 12, 12)
     );
     assert_eq!(
         rect(&s, p, appearancepage::FACE_DARK),
-        Rect::new(136, 235, 12, 12)
+        Rect::new(156, 235, 12, 12)
     );
     assert_eq!(rect(&s, p, "interface_label"), Rect::new(20, 252, 196, 13));
     assert_eq!(rect(&s, p, "interface"), Rect::new(20, 268, 196, 21));

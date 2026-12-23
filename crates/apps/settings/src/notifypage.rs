@@ -180,7 +180,7 @@ mod tests {
         let seen = [("org.telegram.desktop".to_string(), "Telegram".to_string())];
         let list = programs(&seen, &s, |_| None);
         assert_eq!(list.len(), 1);
-        assert_eq!(detail(&s, &list[0].key), "No balloons");
+        assert_eq!(detail(&s, &list[0].key), "No notifications");
     }
 
     #[test]

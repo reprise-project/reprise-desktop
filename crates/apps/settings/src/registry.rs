@@ -213,7 +213,7 @@ mod tests {
                 "Shortcuts",
                 "Mouse",
                 "Touchpad",
-                "Cursor",
+                "Mouse Pointer",
                 "Tablet",
                 "Thunderbolt",
                 "Text and Keys",

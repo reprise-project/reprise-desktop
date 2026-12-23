@@ -1,4 +1,4 @@
-//! The Display page's host side in `SettingsApp`: heads, the OK/Apply/Cancel requests and the Monitor Settings
+//! The Display page's host side in `SettingsApp`: heads, the OK/Apply/Cancel requests and the Display Settings
 //! countdown. Glue only; the decisions are `displaypage`'s and `displayflow`'s.
 
 use std::time::Instant;

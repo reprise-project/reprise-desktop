@@ -380,7 +380,7 @@ pages-desktop-show-desktop-button-at-the-taskbars = Show desktop b&utton at the 
 pages-desktop-peek-at-the-desktop-or-a = Pee&k at the desktop or a window from the taskbar
 pages-desktop-show-unread-counts-on-task-buttons = Show unread &counts on task buttons
 pages-desktop-extend-the-taskbar-to-all = E&xtend the taskbar to all displays
-pages-desktop-show-each-windows-button-only-on = Show each window's button onl&y on its monitor
+pages-desktop-show-each-windows-button-only-on = Show each window's button onl&y on its display
 pages-desktop-hide-idle-notification-icons = Hide &idle notification icons
 pages-desktop-show-network-speed-beside-the-clock = Show network &speed beside the clock
 pages-desktop-slide-taskbar-buttons-as-they-are = Slide taskbar buttons as they are d&ragged
@@ -425,8 +425,8 @@ pages-desktop-peek-at-the-selected-window = Pee&k at the selected window
 pages-desktop-show-windows-in-3d = Show windows in &3D
 pages-desktop-window-overview = Window Overview
 pages-desktop-hot-corner = Hot &corner:
-pages-desktop-search-no-key = The launcher { $finds } { $start }
-pages-desktop-search-opens = { $keys } opens the launcher, which { $finds }
+pages-desktop-search-no-key = The search box { $finds } { $start }
+pages-desktop-search-opens = { $keys } opens a search box, which { $finds }
 pages-desktop-search-opens-start = { $opens } { $start }
 pages-desktop-flip-note = { $keys } shows them; Glass only.
 pages-desktop-overview-keys = { $keys } shows this desktop's windows side by side.
@@ -446,7 +446,7 @@ pages-input-options = &Options:
 pages-input-model-default = (Default)
 # A keyboard model whose description another model shares, told apart by its xkb code: "Logitech Internet 350 (logii350)".
 pages-input-model-with-code = { $model } ({ $code })
-pages-input-options-hint = Options: xkb names, comma-separated (ctrl:nocaps).
+pages-input-options-hint = Options: key settings, with commas (ctrl:nocaps).
 pages-input-repeat-rate = &Repeat rate:
 pages-input-a-second = a second
 pages-input-delay = Dela&y:
@@ -460,12 +460,12 @@ pages-input-show-caps-lock = Show &Caps Lock
 pages-input-show-num-lock = Show &Num Lock
 pages-input-show-layout = Show the keyboard layou&t when it is switched
 pages-input-on-screen-keyboard = On-screen keyboard
-# "squeekboard" is a program's name, docs/install.md a file in Reprise's GitHub repository. It has one line.
-pages-input-osk-note = Install squeekboard; see docs/install.md on GitHub.
+# "squeekboard" is a program's name, "Help and Support" the Start menu row. It has one line.
+pages-input-osk-note = Install squeekboard; Help and Support says how.
 # In the same place once squeekboard is installed. "Startup" is the page with the same name.
-pages-input-osk-add = Add squeekboard in Startup; see docs/install.md on GitHub.
+pages-input-osk-add = Add squeekboard in Startup; Help and Support says how.
 # In the same place once squeekboard is installed and on the Startup page.
-pages-input-osk-starts = squeekboard starts at log on; see docs/install.md on GitHub.
+pages-input-osk-starts = squeekboard starts at log on; more in Help and Support.
 pages-input-select-a-pointer-speed = Select a &pointer speed:
 pages-input-slow = Slow
 pages-input-fast = Fast
@@ -653,8 +653,8 @@ pages-system-show-recently-used-files-in-menus = Show recently used &files in me
 pages-system-paste-with-ctrl-shift-v-into = Paste with { $keys } &into:
 pages-system-screen-sharing = Screen Sharing
 pages-system-show-a-red-border-around-what = Show a red &border around what is being shared
-pages-system-export-saves-these-in-one-file = Export saves these in one file; Import puts them back:
-pages-system-not-included-the-programs-a-session = Not included: the programs a session reopens, the Run and clipboard histories, and the location answers given on this computer.
+pages-system-export-saves-these-in-one-file = Export saves these settings in one file; Import puts them back:
+pages-system-not-included-the-programs-a-session = Your own files, such as letters and pictures, are not saved. Nor are the programs a session reopens, the Run and clipboard histories, and location answers.
 pages-system-export = &Export...
 pages-system-import = &Import...
 pages-system-coming-from-gnome-or-plasma = Coming from GNOME or Plasma?
@@ -687,18 +687,18 @@ pages-system-play-sounds-for-desktop-events = Play sounds for desktop e&vents
 pages-system-volume = Volume
 pages-system-allow-volume-above-100 = Allow volume a&bove 100%
 pages-system-sliders-and-the-volume-keys-go = Sliders and the volume keys go on to 150%.
-pages-system-balloons = Balloons
+pages-system-balloons = Notifications
 pages-system-play-a-sound-for-notifications = &Play a sound for notifications
-pages-system-balloon-style = Balloon st&yle:
-pages-system-only-glass-draws-balloons-in-a = Only Glass draws balloons in a style.
+pages-system-balloon-style = Notification st&yle:
+pages-system-only-glass-draws-balloons-in-a = Only Glass draws notifications in a style.
 pages-system-do-not-disturb = Do Not Disturb
-pages-system-hold-balloons-during-full-screen-and = Hold balloons during &full screen and screen sharing
-pages-system-hold-balloons-during-quiet-hours = Hold balloons during &quiet hours
+pages-system-hold-balloons-during-full-screen-and = Hold notifications during &full screen and screen sharing
+pages-system-hold-balloons-during-quiet-hours = Hold notifications during &quiet hours
 pages-system-from = F&rom:
 pages-system-to = &To:
-pages-system-held-balloons-show-afterwards-critical-ones = Held balloons show afterwards; critical ones always show.
+pages-system-held-balloons-show-afterwards-critical-ones = Held ones show afterwards; critical ones always show.
 pages-system-program-notifications = Program Notifications
-pages-system-show-balloons = Show &balloons
+pages-system-show-balloons = Show &notifications
 pages-system-play-sounds-2 = Play s&ounds
 pages-system-add = A&dd...
 pages-system-remove = &Remove
@@ -825,7 +825,7 @@ capturepage-record-note-short = { $keys } or Screen Recorder under Accessories r
 
 ## backgroundpage.rs
 backgroundpage-all-desktops = All desktops
-backgroundpage-all-monitors = All monitors
+backgroundpage-all-monitors = All displays
 backgroundpage-everywhere = Everywhere
 backgroundpage-variant-named = { $cap } ({ $v })
 backgroundpage-variant-glass = { $cap } (glass color)
@@ -846,7 +846,7 @@ backgroundpage-system-meter = System Me&ter
 backgroundpage-desktop-icons = Desktop icons
 backgroundpage-documents = Docume&nts
 backgroundpage-computer = Co&mputer
-backgroundpage-show-the-files-in-desktop = &Show the files in ~/Desktop
+backgroundpage-show-the-files-in-desktop = &Show the desktop's files
 backgroundpage-file-name-extensions = File name e&xtensions:
 backgroundpage-change-picture-every = Change picture &every:
 backgroundpage-shuffle = Sh&uffle
@@ -924,7 +924,7 @@ appearancepage-blur = &Blur:
 appearancepage-dark-hours = Dark &hours:
 appearancepage-dark-until = Dark until
 appearancepage-dark-color-scheme = Da&rk color scheme:
-appearancepage-preview = Preview:
+appearancepage-preview = Preview only:
 appearancepage-preview-light = &Light
 appearancepage-preview-dark = Dar&k
 appearancepage-preview-light-name = Preview light
@@ -967,7 +967,7 @@ displaypage-on = On
 displaypage-full-screen-windows-only = Full-screen windows only
 displaypage-none = None
 displaypage-default = Default
-displaypage-the-compositor-has-listed-no-monitors = The compositor has listed no monitors.
+displaypage-the-compositor-has-listed-no-monitors = No displays were found.
 displaypage-use-as-the-primary-display = Use as the &primary display
 displaypage-identify = &Identify
 displaypage-screen-resolution = &Screen resolution
@@ -1045,9 +1045,9 @@ menupage-frequent-programs = Number of &frequent programs:
 menupage-clear-recent-items = C&lear Recent Items
 
 ## notifypage.rs
-notifypage-no-balloons = No balloons
+notifypage-no-balloons = No notifications
 notifypage-no-sounds = No sounds
-notifypage-no-balloons-or-sounds = No balloons or sounds
+notifypage-no-balloons-or-sounds = No notifications or sounds
 
 ## quickpage.rs
 quickpage-quick-launch = Quick Launch
@@ -1071,7 +1071,7 @@ regionpage-same-as-the-language = Same as the language
 regionpage-changes-take-effect-the-next-time = Changes take effect the next time you log on.
 regionpage-applied-takes-effect-the-next-time = Changes, the clock's too, take effect when you next log on.
 # Names how to add a language or formats the lists do not offer.
-regionpage-add-a-locale = To add a language, run locale-gen as root: name it on Ubuntu, or enable it in /etc/locale.gen on Arch.
+regionpage-add-a-locale = An administrator can add a language that is not listed. Help and Support says how.
 regionpage-ask-an-administrator-to-change-the = Ask an administrator to change the system's language.
 regionpage-the-systems-language-cannot-be-read = The system's language cannot be read: systemd-localed does not answer.
 regionpage-changing-the-systems-language = Changing the system's language...
@@ -1132,9 +1132,9 @@ saverpage-minutes-0-is-off = minutes (0 is off)
 saverpage-lock-after = &Lock after:
 saverpage-fade-before-lock = &Fade before lock:
 saverpage-lock-the-computer-when-it-goes = Lock the computer when it goes to &sleep
-saverpage-lock-when-this-device-disconnects = Loc&k when this device disconnects:
+saverpage-lock-when-this-device-disconnects = Loc&k when this Bluetooth device is out of reach:
 saverpage-after = Aft&er:
-saverpage-now-playing = &Now playing:
+saverpage-now-playing = Show for &music:
 saverpage-none = (None)
 
 ## providerpage.rs
@@ -1253,7 +1253,7 @@ clipaccess-loading = Loading...
 clipaccess-not-installed = not installed
 
 ## displayflow.rs
-displayflow-this-monitor-did-not-accept-variable = This monitor did not accept variable refresh rate.
+displayflow-this-monitor-did-not-accept-variable = This display did not accept variable refresh rate.
 displayflow-the-old-display-settings-could-not = The old display settings could not be put back.
 displayflow-the-display-settings-could-not-be = The display settings could not be applied.
 
@@ -1501,7 +1501,7 @@ lib-import = Import
 lib-add-layout = Add Layout
 lib-add-item = Add Item
 lib-rename = Rename
-lib-monitor-settings = Monitor Settings
+lib-monitor-settings = Display Settings
 lib-config-unreadable =
     config.toml could not be read: { $why }.
     The sheet shows the defaults.

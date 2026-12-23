@@ -758,7 +758,7 @@ notify-action-open = Open
 notify-action-reply = Reply
 # { $count } balloons from the app { $app }.
 notify-burst-title = { $count } new from { $app }
-notify-program-no-balloons = Don't Show &Balloons
+notify-program-no-balloons = Don't Show &Notifications
 notify-program-no-sounds = No &Sounds
 notify-program-clear = &Clear
 dnd-menu-on = &Do not disturb

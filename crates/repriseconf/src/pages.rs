@@ -892,7 +892,7 @@ mod tests {
         assert_eq!(Page::Background.control_label("browse"), Some("Browse"));
         assert_eq!(
             Page::Notifications.control_label("quiet_hours"),
-            Some("Hold balloons during quiet hours")
+            Some("Hold notifications during quiet hours")
         );
         assert_eq!(Page::Keyboard.control_label("nothing"), None);
     }
@@ -932,10 +932,24 @@ mod tests {
             ),
             ("onyx", &[Page::Appearance]),
             ("on-screen keyboard", &[Page::Keyboard]),
+            ("make text bigger", &[Page::TextKeys, Page::Display]),
         ] {
             for p in pages {
                 assert!(p.find(q).is_some(), "{q}: {}", p.label());
             }
+        }
+    }
+
+    #[test]
+    fn everyday_words_find_the_programs_settings_opens() {
+        for (q, id) in [
+            ("uninstall", "reprise-updates.desktop"),
+            ("remove programs", "reprise-updates.desktop"),
+            ("set the clock", "reprise-datetime.desktop"),
+            ("set the time", "reprise-datetime.desktop"),
+        ] {
+            let p = program(id).unwrap();
+            assert!(p.find(q, &p.label()).is_some(), "{q}");
         }
     }
 
