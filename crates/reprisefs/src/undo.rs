@@ -22,6 +22,7 @@ use crate::zipwrite::ZipUndo;
 
 mod store;
 pub use store::{Heads, Hold, Running, SharedUndo, Turning};
+pub(crate) use store::{LARGEST_ENTRY, moded_bytes};
 
 #[derive(Clone, Debug)]
 pub enum Undoable {
@@ -93,6 +94,12 @@ pub enum Undoable {
         left: u64,
         dates: Dates,
     },
+    /// The modes Properties gave the item at `path`, or it and what is inside. Undoing it gives
+    /// each its mode back, and names those changed since.
+    Allowed {
+        path: PathBuf,
+        items: Arc<[crate::rights::Moded]>,
+    },
     Batch(Vec<Undoable>),
 }
 
@@ -154,10 +161,11 @@ pub enum Label {
     New,
     Restore,
     Rotate,
+    Rights,
 }
 
 impl Label {
-    pub const ALL: [Label; 8] = [
+    pub const ALL: [Label; 9] = [
         Label::Move,
         Label::Rename,
         Label::Delete,
@@ -166,6 +174,7 @@ impl Label {
         Label::New,
         Label::Restore,
         Label::Rotate,
+        Label::Rights,
     ];
 
     /// The Fluent selector key a host's Undo or Redo message picks its wording by.
@@ -179,6 +188,7 @@ impl Label {
             Label::New => "new",
             Label::Restore => "restore",
             Label::Rotate => "rotate",
+            Label::Rights => "rights",
         }
     }
 }
@@ -201,6 +211,7 @@ impl Undoable {
             Undoable::New(..) => Label::New,
             Undoable::Merged { .. } => Label::Restore,
             Undoable::Turned { .. } => Label::Rotate,
+            Undoable::Allowed { .. } => Label::Rights,
             // Restores, with any file they sent to the bin ([`crate::removal`]).
             Undoable::Batch(items) if items.iter().any(|i| matches!(i, Undoable::Restored(..))) => {
                 Label::Restore
@@ -236,6 +247,7 @@ impl Undoable {
             | Undoable::New(..)
             | Undoable::Folder(..)
             | Undoable::Turned { .. }
+            | Undoable::Allowed { .. }
             | Undoable::InZip { .. } => Vec::new(),
             Undoable::Batch(items) => items.iter().flat_map(Undoable::restores).collect(),
         }
@@ -273,7 +285,9 @@ impl Undoable {
             | Undoable::Extracted(p, _)
             | Undoable::Restored(p, _)
             | Undoable::New(p, _) => near(p),
-            Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => near(p),
+            Undoable::InZip { zip: p, .. }
+            | Undoable::Turned { path: p, .. }
+            | Undoable::Allowed { path: p, .. } => near(p),
             Undoable::Batch(items) => items.iter().any(|i| i.touches(path)),
         }
     }
@@ -307,7 +321,9 @@ impl Undoable {
             | Undoable::Restored(p, _)
             | Undoable::Folder(p, _)
             | Undoable::New(p, _) => vec![p],
-            Undoable::InZip { zip: p, .. } | Undoable::Turned { path: p, .. } => vec![p],
+            Undoable::InZip { zip: p, .. }
+            | Undoable::Turned { path: p, .. }
+            | Undoable::Allowed { path: p, .. } => vec![p],
             Undoable::Merged { from, rel, .. } => {
                 let at = from.bin.original.join(rel);
                 if let Some(dir) = at.parent()
@@ -457,6 +473,15 @@ impl Undoable {
                 let (undo, replaced) = crate::turn::turn_back(path, *cw, *left, *dates)?;
                 out.replaced.push(replaced);
                 out.inverses.push(undo);
+                Ok(())
+            }
+            Undoable::Allowed { path, items } => {
+                let (back, changed) = crate::rights::take_back(path, items)?;
+                out.unmerged.extend(changed);
+                out.inverses.push(Undoable::Allowed {
+                    path: path.clone(),
+                    items: back.into(),
+                });
                 Ok(())
             }
             Undoable::Rename { from, to, id } => {

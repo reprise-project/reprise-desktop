@@ -438,6 +438,7 @@ impl Explorer {
                 let facts = rights_facts(rights, &p.names);
                 filesheet::fill_rights(p.general_mut(), &facts);
             }
+            p.start_rights();
         }
         // A sheet read again stays on the tab it was on, found by its label.
         let was = (self.props.as_ref()).map(|p| &p.sheet.tabs.labels[p.sheet.tabs.open]);
@@ -551,6 +552,7 @@ impl Explorer {
             checksums: Default::default(),
             walk: Default::default(),
             names: Default::default(),
+            asked: Default::default(),
             opened: 0,
             sheet,
         }
@@ -605,6 +607,7 @@ impl Explorer {
             checksums: Default::default(),
             walk: Default::default(),
             names: Default::default(),
+            asked: Default::default(),
             opened: 0,
             sheet,
         }
@@ -669,6 +672,7 @@ impl Explorer {
             checksums: Default::default(),
             walk: Default::default(),
             names: Default::default(),
+            asked: Default::default(),
             opened: 0,
             sheet,
         }
@@ -793,6 +797,7 @@ impl Explorer {
             checksums: Default::default(),
             walk: Default::default(),
             names: Default::default(),
+            asked: Default::default(),
             opened: 0,
             info,
             sheet,
@@ -905,6 +910,7 @@ impl Explorer {
             checksums: Default::default(),
             walk: Default::default(),
             names: Default::default(),
+            asked: Default::default(),
             opened: 0,
             set: Some(set),
             sheet,
@@ -1084,6 +1090,10 @@ impl Explorer {
                 None => propsheet::Event::None,
             },
         };
+        if p.follow_rights() {
+            let on = p.dirty();
+            p.sheet.set_apply_enabled(on);
+        }
         let reply = self.props_outcome(out, ctx).with_clipboard(clip);
         reply.and(self.checksums_opened(ctx))
     }
@@ -1259,10 +1269,11 @@ impl Explorer {
         }
         let info = p.info.clone();
         let (path, name) = (p.info.path.clone(), p.info.name.clone());
-        let look_inside = (!attrs.is_empty() || hidden.is_some()) && p.info.is_dir;
-        let at = path.clone();
+        let look_inside = (attrs.boxes() || hidden.is_some()) && p.info.is_dir;
+        let (at, moves) = (path.clone(), attrs.clone());
         let work = move |gate: &Gate| -> Result<bool, String> {
-            if !gate.change(&at) {
+            // The write that follows says what another item under this name means.
+            if !gate.change(&at) || moves.check(&at).is_err() {
                 return Ok(false);
             }
             // The description goes first, while the file is where the sheet found it; the rest
@@ -1354,8 +1365,9 @@ impl Explorer {
             return Reply::none();
         }
         let looked = paths.clone();
+        let asks = attrs.boxes() || hidden.is_some();
         let work = move |_: &Gate| {
-            looked
+            asks && looked
                 .iter()
                 .any(|p| reprisefs::props::is_real_dir(p) && folder_has_contents(p))
         };
@@ -1403,6 +1415,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let was = paths.clone();
+        let picked = attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
                 return None;
@@ -1420,28 +1433,33 @@ impl Explorer {
                 let moved = (w.renames.iter())
                     .filter_map(|(from, to, id)| ex.after_rename(from, to, *id, ctx))
                     .fold(Reply::none(), Reply::and);
-                let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
-                // Raised before Apply reads the sheet again, which keeps its boxes; after OK
-                // closed it, the box covers the folder window.
-                let shown = match &failed {
-                    Some(text) if !close => ex.message_over(
-                        Some(sheet),
-                        &tr!("props-write-set-props-properties"),
-                        text.clone(),
-                        ctx,
-                    ),
-                    _ => Reply::none(),
-                };
-                let reply = ex.finish_set_props(w.now, &was, close, sheet, ctx);
-                match failed {
-                    Some(text) if close => reply.and(ex.message_box(
-                        &tr!("props-write-set-props-properties"),
-                        text,
-                        ctx,
-                    )),
-                    _ => reply.and(shown),
+                let undos = w.allowed;
+                if !undos.is_empty() {
+                    ex.record_undos(ctx, move |all| all.push_all(undos));
                 }
-                .and(moved)
+                ex.allow_inside(w.whole, picked, ctx);
+                let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
+                let kept = reprisefs::rights::kept_box(&w.kept);
+                let tell = move |ex: &mut Explorer, ctx: &mut Ctx| {
+                    let title = tr!("props-write-set-props-properties");
+                    let failed = failed.map(|text| ex.message_over(Some(sheet), &title, text, ctx));
+                    let kept =
+                        kept.map(|(title, text)| ex.warning_over(Some(sheet), &title, text, ctx));
+                    failed.unwrap_or_default().and(kept.unwrap_or_default())
+                };
+                // Raised before Apply reads the sheet again, which keeps its boxes; after OK
+                // closed it, a box covers the folder window.
+                let reply = match close {
+                    true => {
+                        let reply = ex.finish_set_props(w.now, &was, close, sheet, ctx);
+                        reply.and(tell(ex, ctx))
+                    }
+                    false => {
+                        let shown = tell(ex, ctx);
+                        (ex.finish_set_props(w.now, &was, close, sheet, ctx)).and(shown)
+                    }
+                };
+                reply.and(moved)
             },
         )
     }
@@ -1510,9 +1528,13 @@ impl Explorer {
         let old = info.file_name();
         let to = new_name.map(|name| info.path.with_file_name(name));
         let from = info.path.clone();
+        let picked = attrs.allow.clone();
         let work = move |gate: &Gate| -> Option<Result<_, String>> {
             if !gate.change(&from) {
                 return None;
+            }
+            if let Err(e) = attrs.check(&from) {
+                return Some(Ok((None, from, Err(e), (None, false))));
             }
             // Carries the item's `.hidden` line over to the new name.
             if let Some(to) = &to
@@ -1522,15 +1544,18 @@ impl Explorer {
             }
             let id = to.as_deref().and_then(reprisefs::undo::file_id);
             let path = to.clone().unwrap_or(from);
+            let before = attrs.before(&path);
             let write = reprisefs::props::write_item(&path, &attrs, hidden, tree);
-            Some(Ok((to.map(|to| (to, id)), path, write)))
+            let undo = before.and_then(|b| b.undo(&path));
+            let whole = attrs.whole(&path);
+            Some(Ok((to.map(|to| (to, id)), path, write, (undo, whole))))
         };
         self.act(
             ctx,
             Action::changes(tr!("props-write-props-properties")).of(sheet),
             work,
             move |ex, done, ctx| {
-                let (renamed, path, write) = match done {
+                let (renamed, path, write, (undo, whole)) = match done {
                     None => return Reply::none(),
                     Some(Err(text)) => {
                         return ex.message_over(
@@ -1544,10 +1569,46 @@ impl Explorer {
                 };
                 let moved = (renamed.as_ref())
                     .and_then(|(to, id)| ex.after_rename(&info.path, to, *id, ctx));
+                if let Some(undo) = undo {
+                    ex.record_undos(ctx, move |undos| undos.push(undo));
+                }
+                if whole && write.is_ok() {
+                    ex.allow_inside(vec![path.clone()], picked, ctx);
+                }
                 let written = ex.attrs_written(write, &path, &info.path, close, sheet, ctx);
                 moved.unwrap_or_default().and(written)
             },
         )
+    }
+
+    /// Changes who can open the folders `whole` and everything in them, on a job.
+    fn allow_inside(
+        &mut self,
+        whole: Vec<PathBuf>,
+        picked: Option<reprisefs::rights::Picked>,
+        ctx: &mut Ctx,
+    ) {
+        let Some(picked) = picked else { return };
+        let from = self.place.title_in(&self.shares.shares);
+        let room = Some(reprisefs::rights::Room::default());
+        let job = crate::removing::PendingRemoval::allow(whole, picked, room, from);
+        self.remove(job, ctx);
+    }
+
+    /// The job of [`Explorer::allow_inside`] for `paths` ended: a sheet showing them, with nothing
+    /// typed or picked since, is read again.
+    pub(crate) fn rights_written(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
+        let Some(p) = self.props.as_ref().filter(|p| !p.dirty()) else {
+            return Reply::none();
+        };
+        let (sheet, one) = (p.id(), p.info.path.clone());
+        match p.set.as_ref().map(|s| s.paths.clone()) {
+            Some(all) if all.iter().any(|a| paths.contains(a)) => {
+                self.finish_set_props(all.clone(), &all, false, sheet, ctx)
+            }
+            None if paths.contains(&one) => self.finish_props(&one, &one, false, sheet, ctx),
+            _ => Reply::none(),
+        }
     }
 
     pub(crate) fn attrs_confirmed(&mut self, a: AttrConfirm, ctx: &mut Ctx) -> Reply {
@@ -1596,6 +1657,7 @@ impl Explorer {
             };
             p.general_mut().set_check_state(filesheet::HIDDEN, hidden);
             p.adv = None;
+            p.follow_rights();
             let on = p.dirty();
             p.sheet.set_apply_enabled(on);
         }

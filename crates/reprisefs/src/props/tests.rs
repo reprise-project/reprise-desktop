@@ -1903,3 +1903,87 @@ fn a_twin_standing_in_for_a_parent_types_default_is_one_the_parent_keeps() {
     let removed = |id: &apps::DesktopId| removed_in_lists(&lists, &tree, &at, id);
     assert_eq!(apps::listed_as(&apps, &[1, 2], 0, &removed), 2);
 }
+
+#[test]
+fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
+    use crate::rights::{Access, Change, Kept};
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let paths = [".netrc", ".ssh", "Music", "song"].map(|n| t.path().join(n));
+    let [netrc, ssh, music, song] = &paths;
+    for dir in [ssh, music] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    for file in [netrc, song] {
+        std::fs::write(file, "x").unwrap();
+    }
+    let chmod = |p: &Path| std::fs::set_permissions(p, PermissionsExt::from_mode(0o700)).unwrap();
+    paths.iter().for_each(|p| chmod(p));
+    let modes = || {
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        paths.each_ref().map(|p| mode(p))
+    };
+    let read = paths.each_ref().map(|p| Rights::read(p));
+    let rights = Rights::shared(read.iter().map(Option::as_ref)).unwrap();
+    let change = Change {
+        group: None,
+        others: Some(Access::Open),
+    };
+    let picked = |inside| rights.choices().map(|c| c.picked(change, inside));
+    let moves = |inside| AttrMoves {
+        allow: picked(inside).map(|p| p.at_home(t.path())),
+        ..Default::default()
+    };
+    let hidden: [(PathBuf, Kept); 2] =
+        [netrc, ssh].map(|p| (p.file_name().unwrap().into(), Kept::Hidden));
+    let w = write_set(paths.to_vec(), moves(true), None, false);
+    assert_eq!(w.kept, hidden);
+    assert!(w.failed.is_empty(), "{w:?}");
+    assert_eq!(
+        w.whole,
+        std::slice::from_ref(music),
+        "with everything inside, later"
+    );
+    assert_eq!(modes(), [0o700, 0o700, 0o700, 0o705]);
+    let w = write_set(paths.to_vec(), moves(false), None, false);
+    assert_eq!((w.kept, w.whole), (hidden.into(), vec![]));
+    assert_eq!(modes(), [0o700, 0o700, 0o705, 0o705]);
+    let w = write_set(vec![netrc.clone()], moves(false), None, false);
+    assert_eq!(w.kept, []);
+    assert_eq!(modes(), [0o705, 0o700, 0o705, 0o705], "chosen by itself");
+}
+
+#[test]
+fn an_item_left_alone_among_others_stays_read_only_with_its_note() {
+    use crate::rights::{Access, Change, Kept};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let t = tempfile::tempdir().unwrap();
+    let paths = [".netrc", "keys", "song"].map(|n| t.path().join(n));
+    let mode = |p: &PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    for path in &paths {
+        std::fs::write(path, "x").unwrap();
+        std::fs::set_permissions(path, PermissionsExt::from_mode(0o660)).unwrap();
+        set_read_only(path, true).unwrap();
+    }
+    symlink("keys", t.path().join(".keys")).unwrap();
+    let note = || paths.each_ref().map(|p| crate::readonly::gives_back(p));
+    let noted = note();
+    let read = paths.each_ref().map(|p| Rights::read(p));
+    let rights = Rights::shared(read.iter().map(Option::as_ref)).unwrap();
+    let change = Change {
+        group: None,
+        others: Some(Access::Change),
+    };
+    let picked = rights.choices().unwrap().picked(change, false);
+    let moves = AttrMoves {
+        read_only: Some(false),
+        allow: Some(picked.at_home(t.path())),
+        ..Default::default()
+    };
+    let w = write_set(paths.to_vec(), moves, None, false);
+    let kept = [(".netrc", Kept::Hidden), ("keys", Kept::LinkedAtHome)];
+    assert_eq!(w.kept, kept.map(|(name, why)| (name.into(), why)));
+    assert_eq!(paths.each_ref().map(mode)[..2], [0o440; 2]);
+    assert_eq!(note()[..2], noted[..2]);
+    assert_eq!(mode(&paths[2]) & 0o606, 0o606);
+}

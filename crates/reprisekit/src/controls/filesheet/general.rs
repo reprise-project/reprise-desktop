@@ -1,15 +1,16 @@
 //! The General page: its rows, its form and what a host reads back from it.
 
 use super::{
-    ADVANCED, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE, CHECK_DY, CHECK_PITCH, CHECK_X, COUNT,
-    EXECUTABLE, Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
-    HIDDEN_NOTE, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS, ROW_BUTTON_DY,
-    ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT, SEP_TO_ROW,
-    SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check_enabled, name_edit,
-    sep, tick,
+    ADVANCED, ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE,
+    CHECK_DY, CHECK_PITCH, CHECK_X, CHOICE_NOTES, COUNT, Choice, ChoiceFacts, EXECUTABLE,
+    Executable, FIELD, FIELD_TO_SEP, FILE_ADVANCED_RIGHT, FILE_HIDDEN_X, Facts, HIDDEN,
+    HIDDEN_NOTE, HOME_ROWS, ICON_PX, ICON_Y, LABEL_X, NAME, PAGE_BOTTOM, READ_ONLY, RIGHTS,
+    ROW_BUTTON_DY, ROW_BUTTON_RIGHT, ROW_BUTTON_W, ROW_PITCH, RightsFacts, Row, SEP_IDS, SEP_RIGHT,
+    SEP_TO_ROW, SET_SHEET_H, SetFacts, Subject, TAIL_INLINE, TAIL_STACKED, button, check_enabled,
+    name_edit, sep, tick,
 };
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
-use crate::controls::form::{Form, Item};
+use crate::controls::form::{Control, Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
@@ -175,6 +176,14 @@ fn rights_rows(facts: RightsFacts) -> [Row; 2] {
 
 /// The permissions' lines stand this far right of the label over them.
 const RIGHTS_INDENT: i32 = 12;
+/// The choices' fields, wide enough for the longest of their rows; the labels take the rest.
+const CHOICE_X: i32 = 166;
+const CHOICE_PITCH: i32 = 25;
+/// A choice's label stands this far under the top of its field.
+const CHOICE_DY: i32 = 4;
+const CHOICE_IDS: [&str; 2] = [ALLOW_GROUP, ALLOW_OTHERS];
+const V_HOME: &str = "v_home";
+const V_NOTES: [&str; CHOICE_NOTES] = ["v_note0", "v_note1"];
 const V_OWNER: &str = "v_owner";
 pub(super) const V_RIGHTS: [&str; RIGHTS] = [
     "v_right0", "v_right1", "v_right2", "v_right3", "v_right4", "v_right5", "v_right6",
@@ -190,6 +199,58 @@ pub fn fill_rights(page: &mut Form, facts: &RightsFacts) {
             it.keep = *keep;
         }
     }
+    for (id, (label, _)) in CHOICE_IDS.into_iter().zip(facts.lines.iter().skip(1)) {
+        if let Some(it) = page.item_mut(id) {
+            it.name = Some(label.clone());
+        }
+    }
+}
+
+/// Puts `choice` into the combo `id` of the General `page`, [`ALLOW_GROUP`] or [`ALLOW_OTHERS`].
+pub fn set_choice(page: &mut Form, id: &str, choice: &Choice) {
+    page.set_combo_rows(id, &choice.rows, choice.selected, choice.rows.len());
+}
+
+/// Whether the box that takes the choices of the General `page` to everything inside is `live`: one
+/// that is not stands for nothing, so it is empty.
+pub fn set_inside(page: &mut Form, live: bool) {
+    page.set_enabled(ALLOW_INSIDE, live);
+    if !live {
+        page.set_check_state(ALLOW_INSIDE, CheckState::Off);
+    }
+}
+
+/// Puts `lines`, what the General `page` says of the home folder's hidden items, in their place.
+pub fn set_home(page: &mut Form, lines: &[String]) {
+    page.set_lines(V_HOME, lines);
+}
+
+/// The choices' fields beside their labels, whose first stands at `y`; where the next line goes.
+fn choice_rows(
+    items: &mut Vec<Item>,
+    facts: &ChoiceFacts,
+    labels: &[(String, usize)],
+    y: i32,
+) -> i32 {
+    let mut y = y;
+    let x = LABEL_X + RIGHTS_INDENT;
+    let choices = [&facts.group, &facts.others];
+    for (((id, field), choice), (label, keep)) in
+        (V_RIGHTS[1..].iter().zip(CHOICE_IDS).zip(choices)).zip(labels)
+    {
+        let line = Item::label_at(id, x, y, CHOICE_X - x, &escape_mnemonic(label));
+        items.push(line.keeps(*keep));
+        let rows: Vec<&str> = choice.rows.iter().map(String::as_str).collect();
+        let w = SEP_RIGHT - CHOICE_X;
+        let mut combo = Item::combo(field, CHOICE_X, y - CHOICE_DY, w, &rows, rows.len());
+        if let Control::Combo(c) = &mut combo.control {
+            c.selected = choice.selected;
+            c.enabled = choice.enabled;
+        }
+        items.push(combo.named(label.clone()));
+        y += CHOICE_PITCH;
+    }
+    y - LINE_H
 }
 
 /// A set's 32 px picture at `s` device px a px; [`SET_ICON`] names its small icon.
@@ -264,21 +325,53 @@ pub fn general_page(
             }
             Row::Rights(facts) => {
                 let (label, w) = (tr!("filesheet-general-owner"), value_x - LABEL_X);
-                items.push(Item::label_at("l_owner", LABEL_X, y, w, &label));
-                let ((owner, keep), w) = (&facts.owner, SEP_RIGHT - value_x);
-                let owner = Item::label_at(V_OWNER, value_x, y, w, &escape_mnemonic(owner));
-                items.push(owner.keeps(*keep));
-                y += ROW_PITCH;
+                let (owner, keep) = &facts.owner;
+                if !owner.is_empty() {
+                    items.push(Item::label_at("l_owner", LABEL_X, y, w, &label));
+                    let w = SEP_RIGHT - value_x;
+                    let owner = Item::label_at(V_OWNER, value_x, y, w, &escape_mnemonic(owner));
+                    items.push(owner.keeps(*keep));
+                    y += ROW_PITCH;
+                }
                 if facts.lines.is_empty() {
                     continue;
                 }
                 let (label, w) = (tr!("filesheet-general-permissions"), SEP_RIGHT - LABEL_X);
                 items.push(Item::label_at("l_rights", LABEL_X, y, w, &label));
                 let (x, w) = (LABEL_X + RIGHTS_INDENT, w - RIGHTS_INDENT);
-                for (id, (line, keep)) in V_RIGHTS.into_iter().zip(&facts.lines) {
+                for (i, (id, (line, keep))) in V_RIGHTS.into_iter().zip(&facts.lines).enumerate() {
+                    if let Some(choices) = &facts.choices
+                        && (1..3).contains(&i)
+                    {
+                        if i == 1 {
+                            let top = y + LINE_H + 2 * CHOICE_DY;
+                            y = choice_rows(&mut items, choices, &facts.lines[1..], top);
+                        }
+                        continue;
+                    }
                     y += LINE_H;
                     let line = Item::label_at(id, x, y, w, &escape_mnemonic(line));
                     items.push(line.keeps(*keep));
+                }
+                if let Some(choices) = &facts.choices {
+                    if let Some(live) = choices.inside {
+                        y += CHECK_PITCH;
+                        let label = tr!("filesheet-general-allow-inside");
+                        let off = CheckState::Off;
+                        items.push(check_enabled(ALLOW_INSIDE, x, y, &label, off, live));
+                        y += 2 * CHOICE_DY;
+                    }
+                    if let Some(lines) = &choices.home {
+                        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                        let rect = Rect::new(x, y + LINE_H, w, HOME_ROWS * LINE_H);
+                        items.push(Item::lines(V_HOME, rect, &lines));
+                        y += rect.height;
+                    }
+                    for (id, (note, keep)) in V_NOTES.into_iter().zip(&choices.notes) {
+                        y += LINE_H;
+                        let note = Item::label_at(id, x, y, w, &escape_mnemonic(note));
+                        items.push(note.keeps(*keep));
+                    }
                 }
                 y += ROW_PITCH;
             }
@@ -397,6 +490,10 @@ pub fn typed_name(page: &Form) -> &str {
 
 pub fn read_only(page: &Form) -> CheckState {
     page.check_state(READ_ONLY).unwrap_or_default()
+}
+
+pub fn set_read_only(page: &mut Form, state: CheckState) {
+    page.set_check_state(READ_ONLY, state);
 }
 
 pub fn hidden(page: &Form) -> bool {

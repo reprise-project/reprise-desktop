@@ -40,7 +40,50 @@ pub(crate) fn set(held: &File, on: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Notes that setting takes `taken` from `held`, or that it takes nothing but the owner's bit. A
+/// Gives the file or folder `held`, which `at` leads to, the mode `mode`, and has a note of what
+/// setting took stay good for it, but for the bits of `drop`.
+pub(crate) fn change_mode(held: &File, at: &Path, mode: u32, drop: u32) -> io::Result<()> {
+    let was = held.metadata()?;
+    let now = was.mode() & 0o7777;
+    let has_note = match meta::get(at, TAKEN) {
+        // One its owner can't read may be good again under a later mode, so it goes.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => true,
+        note => note.is_ok_and(|n| n.is_some()),
+    };
+    let taken = match has_note {
+        true => noted(held, at, (now, was.gid())),
+        false => None,
+    };
+    if mode != now {
+        std::fs::set_permissions(at, Permissions::from_mode(mode))?;
+    }
+    let left = match mode & 0o200 {
+        0 => taken.unwrap_or(0) & !drop,
+        _ => 0,
+    };
+    if !has_note || mode == now && taken == Some(left) {
+        return Ok(());
+    }
+    note(held, at, left, (mode, was.gid()))
+}
+
+/// The write bits besides the owner's that clearing Read-only gives the item at `path` back.
+pub(crate) fn gives_back(path: &Path) -> u32 {
+    use std::os::unix::fs::OpenOptionsExt;
+    let held = (std::fs::OpenOptions::new().read(true))
+        .custom_flags(libc::O_PATH)
+        .open(path);
+    let Ok((held, now)) = held.and_then(|h| h.metadata().map(|m| (h, m))) else {
+        return 0;
+    };
+    let at = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
+    match now.mode() & 0o200 {
+        0 => noted(&held, &at, (now.mode() & 0o7777, now.gid())).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// Notes that setting took `taken` from `held`, or that it took nothing but the owner's bit. A
 /// drive without `user.` attributes keeps no note; an older note that can't be taken away is an
 /// error, as it may give back more.
 fn note(held: &File, at: &Path, taken: u32, left: (u32, u32)) -> io::Result<()> {

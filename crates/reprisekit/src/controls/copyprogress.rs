@@ -38,6 +38,8 @@ pub enum Kind {
     Shortcut,
     /// Pictures turned in their files.
     Rotate,
+    /// Who can open everything inside a folder.
+    Rights,
     /// A zip written again with a password added, removed or changed.
     Password(Lock),
 }
@@ -238,6 +240,10 @@ pub fn ended_note(
             tr!("copyprogress-done-rotate", items = items),
             tr!("copyprogress-done-rotate-body", what = named, from = from),
         ),
+        Kind::Rights => (
+            tr!("copyprogress-done-rights", items = items),
+            tr!("copyprogress-done-rights-body", what = named, from = from),
+        ),
         Kind::Password(lock) => (
             tr!("copyprogress-done-password", doing = lock.word()),
             to.to_string(),
@@ -283,6 +289,7 @@ impl CopyProgress {
             Kind::Compress => tr!("copyprogress-title-compress"),
             Kind::Shortcut => tr!("copyprogress-title-shortcut"),
             Kind::Rotate => tr!("copyprogress-title-rotate"),
+            Kind::Rights => tr!("copyprogress-title-rights"),
             Kind::Password(lock) => tr!("copyprogress-title-password", doing = lock.word()),
         }
     }
@@ -453,6 +460,7 @@ impl CopyProgress {
             Kind::Compress => tr!("copyprogress-verb-compress"),
             Kind::Shortcut => tr!("copyprogress-verb-shortcut"),
             Kind::Rotate => tr!("copyprogress-verb-rotate"),
+            Kind::Rights => tr!("copyprogress-verb-rights"),
             Kind::Password(lock) => tr!("copyprogress-verb-password", doing = lock.word()),
         }
     }
@@ -472,6 +480,7 @@ impl CopyProgress {
                     | Kind::Compress
                     | Kind::Shortcut
                     | Kind::Rotate
+                    | Kind::Rights
                     | Kind::Password(_)
             ),
             stage: match self.status.phase {
@@ -491,6 +500,7 @@ impl CopyProgress {
                 | Kind::Compress
                 | Kind::Shortcut
                 | Kind::Rotate
+                | Kind::Rights
                 | Kind::Password(_) => End::Folder,
                 Kind::Delete => End::Bin,
                 Kind::Erase | Kind::Empty => End::Gone,
@@ -625,6 +635,7 @@ impl CopyProgress {
             (Phase::Preparing, Kind::Compress) => tr!("copyprogress-preparing-compress"),
             (Phase::Preparing, Kind::Shortcut) => tr!("copyprogress-preparing-shortcut"),
             (Phase::Preparing, Kind::Rotate) => tr!("copyprogress-preparing-rotate"),
+            (Phase::Preparing, Kind::Rights) => tr!("copyprogress-preparing-rights"),
             (Phase::Preparing, Kind::Password(_)) => tr!("copyprogress-preparing-password"),
             (Phase::Preparing, _) => tr!("copyprogress-preparing-delete"),
             _ => self.status.current.clone(),
@@ -1132,6 +1143,7 @@ mod tests {
             Kind::Extract,
             Kind::Compress,
             Kind::Rotate,
+            Kind::Rights,
             Kind::Empty,
         ] {
             let cp = CopyProgress::new(kind, "Sub", "Sub", SKY);

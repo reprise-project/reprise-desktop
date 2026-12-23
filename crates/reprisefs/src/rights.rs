@@ -9,9 +9,18 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod change;
+pub use change::{
+    Access, Allowed, Before, Change, Choices, Kept, Moded, Picked, Room, Shown, allow, kept_box,
+};
+pub(crate) use change::{allow_inside, take_back};
+
 const READ: u8 = 4;
 const WRITE: u8 = 2;
 const EXEC: u8 = 1;
+
+/// The lines of the group and of everyone else.
+const CHOICES: std::ops::Range<usize> = 1..3;
 
 /// Entries of an ACL's named accounts and groups shown before the rest are counted.
 const NAMED: usize = 3;
@@ -39,11 +48,15 @@ enum Who {
 pub struct Rights {
     owner: Option<u32>,
     lines: Option<Vec<(Who, String)>>,
+    /// None for links alone.
+    choices: Option<Choices>,
+    /// The drive keeps no modes, or an item's could not be told from the others'.
+    unkept: bool,
 }
 
 impl Rights {
     /// Those of the item at `path`: of a link its owner alone, as it has no permissions of its own.
-    /// None when they cannot be read, and on a drive that makes them up.
+    /// None when they cannot be read; on a drive that makes them up, a line that says so.
     pub fn read(path: &Path) -> Option<Rights> {
         use std::os::unix::fs::MetadataExt;
         let meta = std::fs::symlink_metadata(path).ok()?;
@@ -52,23 +65,38 @@ impl Rights {
             return keeps_modes(path.parent()?).then(|| Rights {
                 owner: Some(meta.uid()),
                 lines: Some(Vec::new()),
+                choices: None,
+                unkept: false,
             });
         }
         if !keeps_modes(path) {
-            return None;
+            return Some(Rights {
+                owner: None,
+                lines: None,
+                choices: None,
+                unkept: true,
+            });
         }
-        let acl = match crate::meta::get_bytes(path, "system.posix_acl_access") {
-            Err(e) if e.raw_os_error() != Some(libc::EOPNOTSUPP) => return None,
-            acl => acl.ok().flatten(),
-        };
-        Rights::new((meta.uid(), meta.gid()), meta.mode(), acl.as_deref())
+        let acl = own_list(path).ok()?;
+        let rights = Rights::new((meta.uid(), meta.gid()), meta.mode(), acl.as_deref())?;
+        Some(Rights {
+            choices: Some(Choices::read(path, &meta, acl.as_deref())),
+            ..rights
+        })
     }
 
-    /// Those of `mode` with `acl`, the kernel's `system.posix_acl_access` attribute: a `u32`
-    /// version, 2, then for each entry its tag, rights and id, all little endian.
+    /// Whether the drive keeps permissions to show.
+    pub fn kept(&self) -> bool {
+        !self.unkept
+    }
+
+    pub fn choices(&self) -> Option<&Choices> {
+        self.choices.as_ref()
+    }
+
+    /// Those of `mode` with `acl`, as [`own_list`] read it.
     fn new((uid, gid): (u32, u32), mode: u32, acl: Option<&[u8]>) -> Option<Rights> {
         const USER: u16 = 0x02;
-        const GROUP_OBJ: u16 = 0x04;
         const GROUP: u16 = 0x08;
         let bits = |shift: u32| (mode >> shift & 7) as u8;
         // With an ACL the mode's group bits are its mask, and the kernel skips an ACL whose mask
@@ -77,14 +105,9 @@ impl Rights {
         let mut group = mask;
         let mut named = Vec::new();
         if let Some(acl) = acl.filter(|_| mask != 0) {
-            let (entries, rest) = acl.strip_prefix(&2u32.to_le_bytes())?.as_chunks::<8>();
-            if !rest.is_empty() {
-                return None;
-            }
-            for e in entries {
-                let id = u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
-                let given = e[2] & mask;
-                match u16::from_le_bytes([e[0], e[1]]) {
+            for (tag, rights, id) in entries(acl)? {
+                let given = rights & mask;
+                match tag {
                     USER => named.push((Account::User(id), given)),
                     GROUP => named.push((Account::Group(id), given)),
                     GROUP_OBJ => group = given,
@@ -108,6 +131,8 @@ impl Rights {
         Some(Rights {
             owner: Some(uid),
             lines: Some(lines),
+            choices: None,
+            unkept: false,
         })
     }
 
@@ -118,6 +143,12 @@ impl Rights {
         let first = items.next()??.clone();
         items.try_fold(first, |all, one| {
             let one = one?;
+            if all.unkept || one.unkept {
+                return Some(Rights {
+                    unkept: true,
+                    ..all
+                });
+            }
             let lines = match (all.lines, &one.lines) {
                 (Some(l), one) if l.is_empty() => one.clone(),
                 (Some(l), Some(one)) if one.is_empty() || l == *one => Some(l),
@@ -126,6 +157,11 @@ impl Rights {
             Some(Rights {
                 owner: all.owner.filter(|_| all.owner == one.owner),
                 lines,
+                choices: match (all.choices, one.choices.clone()) {
+                    (Some(all), Some(one)) => Some(all.with(&one)),
+                    (all, one) => all.or(one).map(Choices::beside_a_link),
+                },
+                unkept: false,
             })
         })
     }
@@ -134,6 +170,7 @@ impl Rights {
     pub fn accounts(&self) -> Vec<Account> {
         let lines = self.lines.iter().flatten().take(3 + NAMED);
         let mut accounts: Vec<Account> = self.owner.map(Account::User).into_iter().collect();
+        accounts.extend(self.choices.as_ref().and_then(Choices::group));
         for (who, _) in lines {
             if let Who::Named(a) = who
                 && !accounts.contains(a)
@@ -157,10 +194,19 @@ impl Rights {
         }
     }
 
-    /// Each line, with its kept bytes as [`Rights::owner`] has them.
+    /// Each line, with its kept bytes as [`Rights::owner`] has them. With [`Rights::choices`], the
+    /// lines at [`CHOICES`] are those choices' labels.
     pub fn lines(&self, names: &Names) -> Vec<(String, usize)> {
+        if self.unkept {
+            return vec![(tr!("rights-drive"), 0)];
+        }
+        let labels = (self.choices.as_ref()).map(|c| c.labels(names));
         let Some(all) = &self.lines else {
-            return vec![(tr!("rights-differ"), 0)];
+            let differ = (tr!("rights-differ"), 0);
+            return [differ]
+                .into_iter()
+                .chain(labels.into_iter().flatten())
+                .collect();
         };
         let line = |(who, rights): &(Who, String)| {
             let rights = rights.as_str();
@@ -183,10 +229,41 @@ impl Rights {
             kept_after(&name, line)
         };
         let mut lines: Vec<_> = all.iter().take(3 + NAMED).map(line).collect();
+        if let (Some(labels), Some(rows)) = (labels, lines.get_mut(CHOICES)) {
+            rows.clone_from_slice(&labels);
+        }
         if let Some(more) = all.len().checked_sub(3 + NAMED).filter(|n| *n > 0) {
             lines.push((tr!("rights-more", count = more), 0));
         }
         lines
+    }
+}
+
+const GROUP_OBJ: u16 = 0x04;
+
+/// The entries of `acl`, the kernel's `system.posix_acl_access` attribute: a `u32` version, 2, then
+/// for each entry its tag, rights and id, all little endian.
+fn entries(acl: &[u8]) -> Option<impl Iterator<Item = (u16, u8, u32)>> {
+    let (entries, rest) = acl.strip_prefix(&2u32.to_le_bytes())?.as_chunks::<8>();
+    rest.is_empty().then(|| {
+        entries.iter().map(|e| {
+            let id = u32::from_le_bytes([e[4], e[5], e[6], e[7]]);
+            (u16::from_le_bytes([e[0], e[1]]), e[2], id)
+        })
+    })
+}
+
+/// What `acl` gives the item's own group before its mask.
+fn group_entry(acl: &[u8]) -> Option<u8> {
+    let group = entries(acl)?.find(|(tag, ..)| *tag == GROUP_OBJ);
+    group.map(|(_, rights, _)| rights)
+}
+
+/// The ACL of `path`, None without one: the mode says it all.
+fn own_list(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match crate::meta::get_bytes(path, "system.posix_acl_access") {
+        Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => Ok(None),
+        acl => acl,
     }
 }
 
@@ -510,8 +587,9 @@ mod tests {
             assert_eq!(link.lines(&Names::new()), []);
         }
         for items in [[&root, &file, &broken], [&file, &broken, &root]] {
-            let shared = Rights::shared(items.map(Option::as_ref));
-            assert_eq!(shared, file);
+            let shared = Rights::shared(items.map(Option::as_ref)).expect("they share a drive");
+            let file = file.as_ref().expect("the file has rights");
+            assert_eq!((shared.owner, &shared.lines), (file.owner, &file.lines));
         }
         assert_eq!(Rights::shared([root.as_ref(), broken.as_ref()]), root);
     }

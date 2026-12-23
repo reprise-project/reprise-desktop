@@ -11,12 +11,14 @@ const RO_TRUE: reprisefs::props::AttrMoves = reprisefs::props::AttrMoves {
     backup: None,
     index: None,
     executable: None,
+    allow: None,
 };
 const RO_FALSE: reprisefs::props::AttrMoves = reprisefs::props::AttrMoves {
     read_only: Some(false),
     backup: None,
     index: None,
     executable: None,
+    allow: None,
 };
 use reprisekit::controls::form::Item;
 use reprisekit::raster::Canvas;
@@ -252,6 +254,7 @@ fn props(info: FileInfo) -> Props {
         checksums: Default::default(),
         walk: Default::default(),
         names: Default::default(),
+        asked: Default::default(),
         opened: 0,
         info,
         sheet,
@@ -342,14 +345,14 @@ fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
 
     ex.open_properties(&paths[0], "a.txt", "a.txt", &mut ctx);
     assert_eq!(row_value(&ex, "v_owner"), format!("{} (you)", meta.uid()));
-    let line = |group: &str| format!("Group {group}: open");
+    let line = |group: &str| format!("Group {group}:");
     assert_eq!(row_value(&ex, "v_right1"), line(&meta.gid().to_string()));
     let size = ex.props.as_ref().map(|p| p.size());
     ex.finish_puts(&mut ctx);
     assert_eq!(row_value(&ex, "v_owner"), format!("{user} (you)"));
     assert_eq!(row_value(&ex, "v_right0"), "Owner: open and change");
     assert_eq!(row_value(&ex, "v_right1"), line(&group));
-    assert_eq!(row_value(&ex, "v_right2"), "Everyone else: no access");
+    assert_eq!(row_value(&ex, "v_right2"), "Everyone else:");
     assert_eq!(ex.props.as_ref().map(|p| p.size()), size);
 
     ex.read_sheet_again(&paths[0], &mut ctx);
@@ -362,7 +365,7 @@ fn a_sheet_goes_up_with_numbers_and_the_names_take_their_places() {
     ex.finish_puts(&mut ctx);
     assert_eq!(row_value(&ex, "v_owner"), format!("{user} (you)"));
     assert_eq!(row_value(&ex, "v_right0"), "Differs between the items");
-    assert_eq!(row_value(&ex, "v_right1"), "");
+    assert_eq!(row_value(&ex, "v_right1"), line(&group));
 }
 
 /// A folder's sheet opens before its walk: Size, Size on disk and Contains
@@ -3024,4 +3027,272 @@ fn a_broken_links_sheet_marks_its_icon_and_finds_no_target() {
     assert_eq!(kind, "Not found");
     reprisekit::art::brokenmark::put_on(&mut whole);
     assert!(broken.iter().all(|c| c.pixels == whole.pixels));
+}
+
+/// The rows of the choices none of whose items differ.
+const NO_ACCESS: usize = 0;
+const CAN_OPEN: usize = 1;
+const CAN_CHANGE: usize = 2;
+
+fn with_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).expect("chmod");
+}
+
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).expect("stat").mode() & 0o7777
+}
+
+/// The sheet of the item at `path`, whose mode it reads.
+fn rights_sheet(path: &Path) -> Props {
+    let mut p = props(FileInfo {
+        read_only: mode_of(path) & 0o200 == 0,
+        rights: Rights::read(path),
+        ..info(path.is_dir())
+    });
+    p.start_rights();
+    p
+}
+
+#[test]
+fn the_choices_and_read_only_show_one_truth() {
+    use reprisekit::controls::filesheet::{ALLOW_GROUP, ALLOW_OTHERS, set_read_only};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("Budget.txt");
+    std::fs::write(&file, "1").expect("write");
+    with_mode(&file, 0o664);
+    let shown = |p: &Props| {
+        let row = |id| p.general().combo_selected(id).expect("a choice");
+        (row(ALLOW_GROUP), row(ALLOW_OTHERS))
+    };
+    let mut p = rights_sheet(&file);
+    assert_eq!(shown(&p), (CAN_CHANGE, CAN_OPEN));
+    assert!(!p.follow_rights() && !p.dirty());
+
+    set_read_only(p.general_mut(), CheckState::On);
+    assert!(p.follow_rights());
+    assert_eq!(shown(&p), (CAN_OPEN, CAN_OPEN));
+    let allowed = |p: &Props| p.attrs().allow.map(|a| a.change);
+    assert_eq!(allowed(&p), None, "nothing was picked");
+
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_CHANGE);
+    p.follow_rights();
+    assert_eq!(p.read_only(), None, "Can open and change clears Read-only");
+    assert_eq!(shown(&p), (CAN_CHANGE, CAN_CHANGE));
+    let others = |access| {
+        Some(Change {
+            others: Some(access),
+            group: None,
+        })
+    };
+    assert_eq!(allowed(&p), others(Access::Change));
+
+    set_read_only(p.general_mut(), CheckState::On);
+    p.follow_rights();
+    assert_eq!(shown(&p), (CAN_OPEN, CAN_OPEN));
+    p.general_mut().set_combo(ALLOW_OTHERS, NO_ACCESS);
+    p.follow_rights();
+    assert_eq!(p.read_only(), Some(true), "No access leaves Read-only");
+    assert_eq!(allowed(&p), others(Access::None));
+
+    with_mode(&file, 0o444);
+    let mut locked = rights_sheet(&file);
+    locked.general_mut().set_combo(ALLOW_GROUP, CAN_CHANGE);
+    locked.follow_rights();
+    assert_eq!(locked.read_only(), Some(false));
+    locked.general_mut().set_combo(ALLOW_GROUP, CAN_OPEN);
+    locked.follow_rights();
+    assert_eq!(locked.read_only(), None, "back, it is read-only again");
+    assert!(!locked.dirty());
+}
+
+#[test]
+fn several_items_write_only_the_choice_that_was_made() {
+    use reprisekit::controls::filesheet::{ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let paths = ["a", "b"].map(|n| dir.path().join(n));
+    for (path, mode) in paths.iter().zip([0o664, 0o640]) {
+        std::fs::write(path, "1").expect("write");
+        with_mode(path, mode);
+    }
+    let rights = paths.each_ref().map(|p| Rights::read(p));
+    let mut p = props(FileInfo {
+        rights: Rights::shared(rights.iter().map(Option::as_ref)),
+        ..info(false)
+    });
+    p.start_rights();
+    let differs = |p: &Props, id| p.general().combo_selected(id) == Some(0);
+    assert!(differs(&p, ALLOW_GROUP) && differs(&p, ALLOW_OTHERS));
+    assert!(p.general().item(ALLOW_INSIDE).is_none());
+    p.general_mut().set_combo(ALLOW_OTHERS, 1 + CAN_OPEN);
+    p.follow_rights();
+    let moves = p.attrs();
+    let change = moves
+        .allow
+        .as_ref()
+        .map(|a| (a.change.group, a.change.others));
+    assert_eq!(change, Some((None, Some(Access::Open))));
+    let w = reprisefs::props::write_set(paths.to_vec(), moves, None, false);
+    assert!(
+        w.failed.is_empty() && w.allowed.len() == 1,
+        "one had it already"
+    );
+    assert_eq!(paths.each_ref().map(|p| mode_of(p)), [0o664, 0o644]);
+    p.general_mut().set_combo(ALLOW_OTHERS, 0);
+    p.follow_rights();
+    assert!(
+        p.attrs().allow.is_none(),
+        "the row of what differs changes nothing"
+    );
+}
+
+#[test]
+fn a_folders_choice_goes_to_everything_inside_on_a_job_and_undo_takes_it_back() {
+    use crate::place::Place;
+    use reprisekit::controls::filesheet::{ALLOW_INSIDE, ALLOW_OTHERS};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let full = dir.path().join("Reports");
+    let file = full.join("2026/plan.txt");
+    std::fs::create_dir_all(full.join("2026")).expect("mkdir");
+    std::fs::write(&file, "1").expect("write");
+    let all = [full.clone(), full.join("2026"), file];
+    let modes = || all.each_ref().map(|p| mode_of(p));
+    all.iter().for_each(|p| with_mode(p, 0o700));
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.open_properties(&full, "Reports", "Reports", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_mut().expect("the sheet");
+    let live = |p: &Props| {
+        let inside = p.general().item(ALLOW_INSIDE).expect("the box");
+        matches!(inside.control, Control::Check { enabled: true, .. })
+    };
+    assert!(!live(p), "nothing is picked for it to take inside");
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    assert!(live(p));
+    p.general_mut()
+        .set_check_state(ALLOW_INSIDE, CheckState::On);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "the box says how far it reaches");
+    assert_eq!(modes(), [0o705; 3]);
+    assert!(ex.props.is_none());
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rights));
+    ex.reverse_last(false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(modes(), [0o700; 3]);
+}
+
+#[test]
+fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
+    use crate::place::Place;
+    use reprisekit::controls::filesheet::ALLOW_OTHERS;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (plan, diary) = (dir.path().join("plan.txt"), dir.path().join("diary.txt"));
+    for path in [&plan, &diary] {
+        std::fs::write(path, "1").expect("write");
+        with_mode(path, 0o600);
+    }
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.open_properties(&plan, "plan.txt", "plan.txt", &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let p = ex.props.as_mut().expect("the sheet");
+    p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
+    p.follow_rights();
+    std::fs::rename(&diary, &plan).expect("rename");
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(mode_of(&plan), 0o600);
+    let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box says why");
+    };
+    assert_eq!(
+        *text,
+        "Cannot change plan.txt: another item has this name now"
+    );
+    let p = ex.props.as_ref().expect("the sheet, read again");
+    assert_eq!(p.general().combo_selected(ALLOW_OTHERS), Some(NO_ACCESS));
+}
+
+#[test]
+fn a_change_undo_has_no_room_for_asks_first_and_then_goes_without() {
+    use crate::place::Place;
+    use reprisekit::controls::{dlgtemplate, form};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let full = dir.path().join("Reports");
+    std::fs::create_dir(&full).expect("mkdir");
+    std::fs::write(full.join("plan.txt"), "1").expect("write");
+    let modes = || [&full, &full.join("plan.txt")].map(|p| mode_of(p));
+    with_mode(&full, 0o700);
+    with_mode(&full.join("plan.txt"), 0o600);
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let change = Change {
+        others: Some(Access::Open),
+        group: None,
+    };
+    let ask = |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx, button: usize| {
+        let rights = Rights::read(&full).expect("rights");
+        let picked = rights.choices().expect("choices").picked(change, true);
+        let room = Some(reprisefs::rights::Room::of(10));
+        let paths = vec![full.clone()];
+        let job = crate::removing::PendingRemoval::allow(paths, picked, room, "here".into());
+        ex.remove(job, ctx);
+        ex.finish_puts(ctx);
+        let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("a question");
+        };
+        assert_eq!(c.default_button(), 1, "No");
+        assert_eq!(modes(), [0o700, 0o600], "nothing is changed yet");
+        ex.dialog_outcome(form::Event::Pressed(dlgtemplate::BUTTON_IDS[button]), ctx);
+        ex.finish_puts(ctx);
+        assert!(ex.dialog().is_none());
+    };
+    ask(&mut ex, &mut ctx, 1);
+    assert_eq!(modes(), [0o700, 0o600]);
+    ask(&mut ex, &mut ctx, 0);
+    assert_eq!(modes(), [0o705, 0o604]);
+    assert_eq!(ex.undo, None);
+
+    // Its folder window closed while it counted.
+    with_mode(&full, 0o700);
+    let rights = Rights::read(&full).expect("rights");
+    let picked = rights.choices().expect("choices").picked(change, true);
+    let room = Some(reprisefs::rights::Room::of(10));
+    let job = crate::removing::PendingRemoval::allow(vec![full.clone()], picked, room, "".into());
+    ex.remove(job, &ctx);
+    assert!(!ex.close(&mut ctx).quit);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    assert!(!ex.closed_out(&mut ctx).quit, "the question stays up");
+    ex.dialog_outcome(form::Event::Pressed(dlgtemplate::BUTTON_IDS[0]), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(mode_of(&full), 0o705);
+    assert!(ex.closed_out(&mut ctx).quit);
+}
+
+#[test]
+fn a_choice_that_opens_the_home_folder_says_what_others_can_then_open() {
+    use reprisekit::controls::filesheet::ALLOW_OTHERS;
+    // The test session's own.
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("a home folder"));
+    let mut p = rights_sheet(&home);
+    let lines = |p: &Props| match &p.general().item("v_home").expect("the lines").control {
+        Control::Lines(lines) => lines.len(),
+        other => panic!("lines, not {other:?}"),
+    };
+    assert_eq!(lines(&p), 1);
+    let rows = match &p.general().item(ALLOW_OTHERS).expect("the choice").control {
+        Control::Combo(choice) => choice.items.len(),
+        other => panic!("a drop-down, not {other:?}"),
+    };
+    assert_eq!(rows, 2, "others can't get to change the home folder itself");
+    for (row, want) in [(NO_ACCESS, 1), (CAN_OPEN, 2)] {
+        p.general_mut().set_combo(ALLOW_OTHERS, row);
+        p.follow_rights();
+        assert_eq!(lines(&p), want);
+        assert_eq!(p.general().combo_selected(ALLOW_OTHERS), Some(row));
+    }
 }

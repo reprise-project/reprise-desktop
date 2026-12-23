@@ -65,7 +65,7 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 /// How long a take waits for `.run`: long enough to outlast another process's `held` probe.
 const TAKE_PATIENCE: Duration = Duration::from_millis(20);
 
-const MAGIC: &[u8] = b"reprise-undo 8";
+const MAGIC: &[u8] = b"reprise-undo 9";
 
 /// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
 /// these, since an older or newer process reads the same file.
@@ -79,6 +79,7 @@ fn label_field(label: Label) -> &'static [u8] {
         Label::New => b"Undo New",
         Label::Restore => b"Undo Restore",
         Label::Rotate => b"Undo Rotate",
+        Label::Rights => b"Undo Rights",
     }
 }
 
@@ -98,6 +99,16 @@ const MAX_NESTING: usize = 2;
 /// Far past what [`super::CAP`] entries of real batches take. A bigger file is unreadable, so
 /// [`encode`] drops the oldest entries to stay within it.
 const MAX_SIZE: u64 = 64 << 20;
+
+/// What the steps of an action may take of it, so that its entry and what is around it still fit.
+pub(crate) const LARGEST_ENTRY: u64 = MAX_SIZE - (1 << 20);
+
+/// What `it` takes in the history.
+pub(crate) fn moded_bytes(it: &crate::rights::Moded) -> u64 {
+    let mut out = Out(Vec::new(), None);
+    out.moded(it);
+    out.0.len() as u64
+}
 
 /// The history and the file it lives in, read again whenever another process rewrote it. A clone
 /// is another handle on the same history whose edits wait on nothing the original holds, so a
@@ -1021,6 +1032,17 @@ impl Out {
         }))
     }
 
+    fn moded(&mut self, it: &crate::rights::Moded) {
+        match it.rel.as_os_str().is_empty() {
+            true => self.field(b"."),
+            false => self.path(&it.rel),
+        }
+        self.id(Some(it.id));
+        self.num(it.group);
+        self.num(it.was);
+        self.num(it.left);
+    }
+
     fn trashed(&mut self, t: &Trashed) {
         self.path(&t.original);
         self.field(t.name.as_bytes());
@@ -1140,6 +1162,12 @@ impl Out {
                     self.num(nanos);
                 }
             }
+            Undoable::Allowed { path, items } => {
+                self.field(b"allowed");
+                self.path(path);
+                self.num(items.len());
+                items.iter().for_each(|it| self.moded(it));
+            }
             Undoable::InZip {
                 zip,
                 rewrote,
@@ -1212,9 +1240,18 @@ impl<'b> In<'_, 'b> {
 
     /// A relative path of plain names.
     fn inner(&mut self) -> Option<PathBuf> {
-        let p = PathBuf::from(OsString::from_vec(self.field()?.to_vec()));
+        self.inside().filter(|p| !p.as_os_str().is_empty())
+    }
+
+    /// [`Fields::inner`], or empty for the folder itself, written as `.`.
+    fn inside(&mut self) -> Option<PathBuf> {
+        let p = match self.field()? {
+            b"." => PathBuf::new(),
+            b"" => return None,
+            p => PathBuf::from(OsString::from_vec(p.to_vec())),
+        };
         let plain = (p.components()).all(|c| matches!(c, std::path::Component::Normal(_)));
-        (plain && !p.as_os_str().is_empty()).then_some(p)
+        plain.then_some(p)
     }
 
     /// `Some(None)` for `-`.
@@ -1380,6 +1417,21 @@ impl<'b> In<'_, 'b> {
                     left: (self.num()?, self.num()?),
                 },
             },
+            b"allowed" => {
+                let path = self.path()?;
+                let count = self.num::<usize>()?;
+                let item = |_| {
+                    Some(crate::rights::Moded {
+                        rel: self.inside()?,
+                        id: self.id()??,
+                        group: self.num()?,
+                        was: self.num()?,
+                        left: self.num()?,
+                    })
+                };
+                let items = (0..count).map(item).collect::<Option<Vec<_>>>()?.into();
+                Undoable::Allowed { path, items }
+            }
             b"inzip" => Undoable::InZip {
                 zip: self.path()?,
                 rewrote: self.rewrote()?,
@@ -1635,6 +1687,18 @@ mod tests {
                         left: (i64::MAX, 3),
                     },
                 },
+                Undoable::Allowed {
+                    path: "/a/d".into(),
+                    items: ["", "in/x.txt"]
+                        .map(|rel| crate::rights::Moded {
+                            rel: rel.into(),
+                            id: (1, u64::MAX),
+                            group: 100,
+                            was: 0o640,
+                            left: 0o644,
+                        })
+                        .into(),
+                },
                 Undoable::Extracted(
                     "/a/e".into(),
                     Landed {
@@ -1744,7 +1808,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 8",
+                "reprise-undo 9",
                 "Undo Delete",
                 "0:1",
                 "-",
@@ -1776,7 +1840,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
             let mut fields = [
-                "reprise-undo 8",
+                "reprise-undo 9",
                 "Undo New",
                 "0:1",
                 "-",
@@ -2147,7 +2211,7 @@ mod tests {
     #[test]
     fn each_label_reads_back_from_the_field_the_history_has_always_held() {
         let fields = Label::ALL.map(label_field);
-        let held: [&[u8]; 8] = [
+        let held: [&[u8]; 9] = [
             b"Undo Move",
             b"Undo Rename",
             b"Undo Delete",
@@ -2156,6 +2220,7 @@ mod tests {
             b"Undo New",
             b"Undo Restore",
             b"Undo Rotate",
+            b"Undo Rights",
         ];
         assert_eq!(fields, held);
         for label in Label::ALL {

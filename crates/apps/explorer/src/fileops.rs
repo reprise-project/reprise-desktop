@@ -2117,7 +2117,8 @@ impl Explorer {
     }
 
     /// Keeps the boxes the closed window owes, up with no folder window till answered: an error,
-    /// a kept sheet's question, or the replace prompt of a Restore started from one. Any other
+    /// a kept sheet's question, the replace prompt of a Restore started from one, or the question
+    /// before a change of permissions that Undo has no room for. Any other
     /// question raised since the close is dismissed unasked, and a paste it held up asks next.
     fn owe_boxes(&mut self, ctx: &mut Ctx) -> Reply {
         let kept = self.kept_sheets();
@@ -2125,6 +2126,7 @@ impl Explorer {
             d.shows()
                 && !matches!(d, Dialog::Message { .. })
                 && !matches!(d, Dialog::Replace(r) if r.pending.after_close())
+                && !matches!(d, Dialog::Confirm(c) if c.no_undo.is_some())
                 && !d.sheet().is_some_and(|s| kept.contains(&s))
         };
         for d in self.dialogs.withdraw(question) {

@@ -73,7 +73,7 @@ desk-menu-refresh = R&efresh
 desk-menu-paste = &Paste
 desk-menu-paste-shortcut = Paste &Shortcut
 desk-menu-undo = &Undo
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate or restore.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file) or restore.
 desk-menu-undo-kind = { $kind ->
     [move] &Undo Move
     [rename] &Undo Rename
@@ -82,6 +82,7 @@ desk-menu-undo-kind = { $kind ->
     [extract] &Undo Extract
     [new] &Undo New
     [rotate] &Undo Rotate
+    [rights] &Undo Permissions
    *[restore] &Undo Restore
 }
 desk-menu-reprise-settings = Reprise Se&ttings

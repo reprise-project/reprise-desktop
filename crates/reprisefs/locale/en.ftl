@@ -251,6 +251,15 @@ undo-move-stopped =
 
     { $items }
 undo-kept-taken = { $path } (an item of that name is there already)
+# $items is one line per item: its path, a colon and undo-rights-changed or another reason.
+undo-rights-part =
+    Undo put the permissions back, except for these:
+
+    { $items }
+# After an item's name and a colon, or after "Cannot undo: ", so with no full stop.
+undo-rights-changed = It has changed since
+# In the place of undo-rights-changed, for an item moved, renamed or deleted since.
+undo-rights-gone = It is no longer there
 # An Undo of a Restore that merged a folder into the folder holding its name. $items is one line
 # per item, from undo-restore-stays, undo-restore-binned-stays, undo-restore-binned-gone or
 # undo-restore-held-kept.
@@ -929,3 +938,69 @@ rights-folder-all = open, add and delete items
 rights-folder-all-own = open, add, delete own items
 rights-folder-unseen = add and delete, see no names
 rights-folder-unseen-own = add, delete own, see no names
+# The three rows of the group's choice and everyone else's. In a folder, "open" means list and enter,
+# and "change" means add and delete items.
+rights-choice-none = No access
+rights-choice-open = Can open
+rights-choice-change = Can open and change
+# In front of the choices. A $name too long for the line is cut at its end.
+rights-choice-group = Group { $name }:
+# For several items of different groups.
+rights-choice-groups = Their groups:
+rights-choice-others = Everyone else:
+# In place of the permissions, on a FAT drive or a share.
+rights-drive = This drive keeps no permissions.
+# Under the greyed choices.
+rights-fixed-owner = Only the owner can change this.
+rights-fixed-read-only = This drive is read-only.
+# A program or folder that acts with its group's rights.
+rights-fixed-set-group = Only someone in its group can change this.
+# Only the group's choice is greyed: it would change what those people can do too. They are in the
+# lines above it: "User anna: open".
+rights-fixed-list = This item has rules for single people or groups.
+# For several items, one of them a link.
+rights-fixed-link = A link among them has no permissions of its own.
+# Under "Also for everything inside" of the home folder or of a folder above it. "Do" stands for "get
+# new rights". Four lines at most, rights-home-opens with it.
+rights-home = Hidden items directly in your home folder get no new rights; only those in other folders do.
+# After rights-home, once a choice that lets others open the folder is picked.
+rights-home-opens = Others can then also open hidden items inside that only this folder kept closed.
+# Under the choices, when a folder above the item, such as a home folder, is closed. $folder is its name.
+rights-closed = Folder { $folder } above lets no one else in anyway.
+# The same when that folder's group gets in, and it is not the item's group.
+rights-closed-but-own = Folder { $folder } above keeps all but its own group out.
+# The same when that folder's group gets in, and it is the item's group too.
+rights-closed-others = Folder { $folder } above keeps everyone else out anyway.
+# The same when that folder lets everyone in but its group.
+rights-closed-group = Folder { $folder } above keeps this group out anyway.
+# After "Cannot change NAME: ", with no full stop: NAME was replaced while its Properties were open.
+rights-another = another item has this name now
+
+## The box after a change of who can open everything inside a folder
+rights-kept-title = Some Items Keep Their Permissions
+# $items is one line per item, its path, a colon and one of the reasons below, or a rights-kept-many
+# line over the names of those that share a reason.
+rights-kept =
+    { $count ->
+        [one] 1 item was not changed, or only in part:
+       *[other] { $count } items were not changed, or only in part:
+    }
+
+    { $items }
+rights-kept-many =
+    { $count ->
+        [one] 1 item: { $why }
+       *[other] { $count } items: { $why }
+    }
+# The folder "snap" in the home folder.
+rights-kept-programs = Programs keep their own data in it
+rights-kept-linked-at-home = A link among the hidden items in your home folder leads to it
+rights-kept-owner = Only its owner can change it
+rights-kept-drive = It is on another drive
+rights-kept-list = It has rules for single people or groups, which the group's choice would change
+rights-kept-linked = It is also in another folder, and others can put files here
+rights-kept-linked-maybe-hidden = It has a second name, which may be among the hidden items
+rights-kept-set-group = You are not in its group, so it would lose its set-group right
+rights-kept-moved = It was moved meanwhile
+# The same box says this first, or this alone.
+rights-spared = Hidden items directly in your home folder stay as they are; only those in other folders change.
