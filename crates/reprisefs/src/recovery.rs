@@ -1,9 +1,12 @@
-//! Recovery files: unsaved work a program's `emergency` leaves in its folder under
-//! `$XDG_STATE_HOME/reprise`, named `recovery-<pid>-<stem>.<ext>`, for its next start to offer.
+//! Recovery files: unsaved work a program leaves in its folder under `$XDG_STATE_HOME/reprise`,
+//! as it ends ([`write`]) or while it runs ([`keep`]), named `recovery-<number>-<stem>.<ext>`, for
+//! its next start to offer.
 
 use std::path::{Path, PathBuf};
 
 const PREFIX: &str = "recovery-";
+/// How long the temp file of a write no process finished stays: far longer than any write takes.
+const TEMP_LEFT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// `$XDG_STATE_HOME/reprise/<program>`.
 pub fn dir(program: &str) -> Option<PathBuf> {
@@ -19,23 +22,81 @@ pub fn write(
     ext: &str,
     bytes: &[u8],
 ) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    let path = named(dir, &pid.to_string(), stem, ext);
+    put(dir, &path, |mut f| f.write_all(bytes))?;
+    Ok(path)
+}
+
+/// Writes `bytes`, for the user alone to read, over the recovery file `held` claims, else to a new
+/// one named as [`write`] does but numbered by `pid` and the millisecond: a pid comes again after a
+/// restart, and the file kept under it before may still wait to be offered. What it wrote is
+/// claimed before it has its name, so no other instance is ever offered it.
+pub fn keep(
+    dir: &Path,
+    pid: u32,
+    stem: &str,
+    ext: &str,
+    bytes: &[u8],
+    held: Option<&Claim>,
+) -> std::io::Result<Claim> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let held = held.filter(|c| c.lock.is_some() || claim(&c.path).is_some());
+    let path = held.map_or_else(
+        || {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            let number = format!("{pid}{:013}", now.unwrap_or_default().as_millis());
+            named(dir, &number, stem, ext)
+        },
+        |c| c.path.clone(),
+    );
+    let mut lock = None;
+    put(dir, &path, |mut f| {
+        // The folder is private where a drive keeps no modes.
+        let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+        let locked = f.try_clone();
+        lock = locked
+            .and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX))
+            .ok();
+        f.write_all(bytes)
+    })?;
+    Ok(match (lock, held) {
+        (Some(lock), _) => Claim {
+            path,
+            lock: Some(std::sync::Arc::new(lock)),
+        },
+        // Rewritten in place, the file is still under the lock it was held by.
+        (None, Some(held)) => held.clone(),
+        (None, None) => Claim::unlocked(&path),
+    })
+}
+
+fn named(dir: &Path, number: &str, stem: &str, ext: &str) -> PathBuf {
+    let around = format!("{PREFIX}{number}-.{ext}").len();
+    let room = crate::names::NAME_MAX.saturating_sub(around);
+    let stem = crate::names::cut_str(stem, room);
+    dir.join(format!("{PREFIX}{number}-{stem}.{ext}"))
+}
+
+/// Writes what `fill` does to `path` in `dir`, made 0700 if missing.
+fn put(
+    dir: &Path,
+    path: &Path,
+    fill: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
-    let around = format!("{PREFIX}{pid}-.{ext}").len();
-    let room = crate::names::NAME_MAX.saturating_sub(around);
-    let stem = crate::names::cut_str(stem, room);
-    let path = dir.join(format!("{PREFIX}{pid}-{stem}.{ext}"));
     // A name left beside a Recycle Bin copy shares its inode, which a write in place would change.
-    if std::fs::symlink_metadata(&path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
+    if std::fs::symlink_metadata(path).is_ok_and(|m| std::os::unix::fs::MetadataExt::nlink(&m) > 1)
     {
-        drop_strays(dir, &path);
-        std::fs::remove_file(&path)?;
+        drop_strays(dir, path);
+        std::fs::remove_file(path)?;
     }
-    crate::ops::write_document(&path, bytes)?;
-    Ok(path)
+    crate::ops::write_document_with(path, fill)
 }
 
 /// The stem a recovery file was written under: `notes` for `recovery-42-notes.txt`.
@@ -59,13 +120,36 @@ pub fn found(dir: &Path, ext: &str) -> Vec<PathBuf> {
 }
 
 /// The recovery files in `dir` ending in `.<ext>` that no other running instance holds, by name,
-/// each claimed ([`claim`]); a link a crash left beside one mid-decline is removed.
+/// each claimed ([`claim`]); a link a crash left beside one mid-decline is removed, and so is the
+/// temp file of a write cut short.
 pub fn claim_found(dir: &Path, ext: &str) -> Vec<Claim> {
+    drop_temps(dir);
     let claims: Vec<Claim> = listed(dir, ext).iter().filter_map(|f| claim(f)).collect();
     for c in &claims {
         drop_strays(dir, &c.path);
     }
     claims
+}
+
+/// Removes the temp files of recovery files in `dir` that nothing wrote to for [`TEMP_LEFT`].
+fn drop_temps(dir: &Path) {
+    let start = format!(".{PREFIX}");
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let temp = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(&start) && n.ends_with(".tmp"));
+        let left = || {
+            let written = e.metadata().and_then(|m| m.modified()).ok()?;
+            Some(written.elapsed().ok()? > TEMP_LEFT)
+        };
+        if temp
+            && left() == Some(true)
+            && let Err(err) = std::fs::remove_file(e.path())
+        {
+            log::warn!("{} stays: {err}", e.path().display());
+        }
+    }
 }
 
 fn listed(dir: &Path, ext: &str) -> Vec<PathBuf> {
@@ -92,7 +176,7 @@ fn listed(dir: &Path, ext: &str) -> Vec<PathBuf> {
 #[derive(Clone, Debug)]
 pub struct Claim {
     path: PathBuf,
-    _lock: Option<std::sync::Arc<crate::flock::Locked>>,
+    lock: Option<std::sync::Arc<crate::flock::Locked>>,
 }
 
 impl Claim {
@@ -100,7 +184,7 @@ impl Claim {
     pub fn unlocked(file: &Path) -> Claim {
         Claim {
             path: file.to_path_buf(),
-            _lock: None,
+            lock: None,
         }
     }
 
@@ -122,7 +206,10 @@ impl Eq for Claim {}
 /// it is still offered.
 pub fn claim(file: &Path) -> Option<Claim> {
     use std::os::unix::fs::MetadataExt;
-    let open = crate::ops::open_regular_nofollow(file).ok()?;
+    // On a network mount an exclusive lock asks for a file open for writing.
+    let open = crate::ops::open_regular_nofollow_as(file, true)
+        .or_else(|_| crate::ops::open_regular_nofollow(file))
+        .ok()?;
     let lock = match crate::flock::Locked::try_new(open, libc::LOCK_EX) {
         Ok(lock) => lock,
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return None,
@@ -137,7 +224,7 @@ pub fn claim(file: &Path) -> Option<Claim> {
     let named = file.symlink_metadata().ok()?;
     ((held.dev(), held.ino()) == (named.dev(), named.ino())).then(|| Claim {
         path: file.to_path_buf(),
-        _lock: Some(std::sync::Arc::new(lock)),
+        lock: Some(std::sync::Arc::new(lock)),
     })
 }
 
@@ -352,6 +439,62 @@ mod tests {
         assert!(claim(&file).is_none());
         drop(first);
         assert_eq!(claim_found(tmp.path(), "png").len(), 1);
+    }
+
+    #[test]
+    fn a_kept_file_is_offered_to_no_other_instance_until_its_claim_drops() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("notepad");
+        let first = keep(&dir, 42, "notes", "txt", b"one", None).unwrap();
+        assert!(claim_found(&dir, "txt").is_empty());
+        let again = keep(&dir, 42, "notes", "txt", b"two", Some(&first)).unwrap();
+        assert_eq!(again, first, "the same file is written over");
+        drop(first);
+        assert!(claim_found(&dir, "txt").is_empty(), "the new file is held");
+        assert_eq!(stem(again.path()), Some("notes"));
+        assert_eq!(std::fs::read(again.path()).unwrap(), b"two");
+        let mode = std::fs::metadata(again.path())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        drop(again);
+        assert_eq!(claim_found(&dir, "txt").len(), 1);
+    }
+
+    #[test]
+    fn a_file_kept_under_the_same_pid_before_a_restart_or_held_by_another_is_not_written_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = write(tmp.path(), 42, "notes", "txt", b"old").unwrap();
+        let others = claim(&old).unwrap();
+        for held in [None, Some(Claim::unlocked(&old))] {
+            let kept = keep(tmp.path(), 42, "notes", "txt", b"new", held.as_ref()).unwrap();
+            assert_ne!(kept.path(), old);
+            assert_eq!(std::fs::read(&old).unwrap(), b"old");
+        }
+        drop(others);
+        let mine = Claim::unlocked(&old);
+        let kept = keep(tmp.path(), 42, "notes", "txt", b"new", Some(&mine)).unwrap();
+        assert_eq!(kept.path(), old, "a file nobody holds is its reader's");
+    }
+
+    #[test]
+    fn the_temp_file_of_a_write_cut_short_goes_after_an_hour() {
+        let tmp = tempfile::tempdir().unwrap();
+        let temp = |name: &str, age: u64| {
+            let path = tmp.path().join(name);
+            let f = std::fs::File::create(&path).unwrap();
+            let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            f.set_modified(when).unwrap();
+            path
+        };
+        let left = temp(".recovery-42-notes.txt.0123456789abcdef.tmp", 2 * 60 * 60);
+        let new = temp(".recovery-43-notes.txt.0123456789abcdef.tmp", 60);
+        let other = temp("notes.tmp", 2 * 60 * 60);
+        assert!(claim_found(tmp.path(), "txt").is_empty());
+        assert!(!left.exists());
+        assert!(new.exists() && other.exists());
     }
 
     #[test]

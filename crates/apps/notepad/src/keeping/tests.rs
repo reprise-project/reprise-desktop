@@ -1,0 +1,226 @@
+use super::*;
+use crate::document::recovered_in;
+use crate::tests::{stop_home, test_ctx};
+
+/// A Notepad that keeps its text in `dir`.
+fn keeper(dir: &Path) -> Notepad {
+    let mut np = Notepad::new(None);
+    np.rescue_dir = Some(dir.to_path_buf());
+    np
+}
+
+fn paste(np: &mut Notepad, text: &str) {
+    np.event(MAIN, Event::Pasted(text.into()), &mut test_ctx());
+}
+
+/// The loop at `now`, and again once the write that was due then ended.
+fn at(np: &mut Notepad, now: Instant) {
+    np.keep_text(now);
+    np.home().send(|| ()).recv();
+    np.keep_text(now);
+}
+
+fn kept(dir: &Path) -> Vec<String> {
+    let read = |f: &PathBuf| std::fs::read_to_string(f).expect("read");
+    recovered_in(dir).iter().map(read).collect()
+}
+
+/// The text the next Notepad's boxes offer from `dir`.
+fn offered(dir: &Path) -> Vec<String> {
+    let mut next = keeper(dir);
+    next.offer_recovered();
+    let file = |ask: &Ask| match ask {
+        Ask::Recovered(claim, _) => std::fs::read_to_string(claim.path()).ok(),
+        _ => None,
+    };
+    next.asks.iter().filter_map(|(_, ask)| file(ask)).collect()
+}
+
+#[test]
+fn unsaved_text_is_in_its_recovery_file_once_it_rests_and_offered_after_a_kill() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    paste(&mut np, "one");
+    at(&mut np, start + REST / 2);
+    assert!(kept(&dir).is_empty(), "the text has not rested");
+    at(&mut np, start + REST * 2);
+    assert_eq!(kept(&dir), ["one"]);
+    assert!(offered(&dir).is_empty(), "this Notepad still runs");
+
+    paste(&mut np, " two");
+    at(&mut np, start + REST * 4);
+    assert_eq!(kept(&dir), ["one two"], "one file follows the text");
+    assert!(offered(&dir).is_empty(), "this Notepad still runs");
+    // SIGKILL runs nothing: only the claim goes, with the process.
+    drop(np);
+    assert_eq!(offered(&dir), ["one two"]);
+}
+
+#[test]
+fn steady_typing_is_kept_every_half_minute_and_an_unchanged_text_is_not_written_again() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    for step in 0..=6u32 {
+        np.edit.paste("x");
+        // Never a rest: each change comes before the last one's is over.
+        np.keep_text(start + REST * step - REST / 10 * step);
+        assert!(np.keeping.writing.is_none(), "step {step}");
+    }
+    np.edit.paste("y");
+    at(&mut np, start + LATEST + REST / 10);
+    assert_eq!(kept(&dir), ["xxxxxxxy"]);
+
+    let inode = |dir: &Path| recovered_in(dir)[0].metadata().expect("stat").ino();
+    let wrote = inode(&dir);
+    at(&mut np, start + LATEST * 10);
+    assert_eq!(inode(&dir), wrote);
+}
+
+#[test]
+fn the_recovery_file_goes_once_the_text_is_saved_undone_emptied_or_discarded() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let file = tmp.path().join("a.txt");
+    std::fs::write(&file, "old").expect("write");
+    let undo = |np: &mut Notepad| {
+        while np.edit.modified() {
+            np.edit.edit_key(EditKey::Undo);
+        }
+    };
+    let empty = |np: &mut Notepad| {
+        np.edit.select_all();
+        np.edit.edit_key(EditKey::Backspace { word: false });
+    };
+    let discard = |np: &mut Notepad| {
+        np.confirm_then(PendingAction::New);
+        let (_, ask) = np.asks.up().expect("Save changes");
+        let Ask::SaveChanges(asked) = ask else {
+            panic!("another box");
+        };
+        let asked = asked.clone();
+        np.savechanges_answered(asked, Some(1));
+    };
+    type End<'a> = (&'a str, &'a dyn Fn(&mut Notepad));
+    let ends: [End; 4] = [
+        ("saved", &|np| assert!(np.save())),
+        ("undone", &undo),
+        ("emptied", &empty),
+        ("discarded", &discard),
+    ];
+    for (how, end) in ends {
+        for out in [false, true] {
+            let mut np = keeper(&dir);
+            np.open_file(file.clone(), None, opening::Missing::New);
+            let start = Instant::now();
+            paste(&mut np, "new ");
+            at(&mut np, start + REST * 2);
+            assert_eq!(kept(&dir).len(), 1, "{how}");
+            let held = out.then(|| {
+                let held = stop_home(&mut np);
+                paste(&mut np, "newer ");
+                np.keep_text(start + REST * 4);
+                assert!(np.keeping.writing.is_some(), "{how}: a write is out");
+                held
+            });
+            end(&mut np);
+            np.keep_text(start + REST * 6);
+            drop(held);
+            np.home().send(|| ()).recv();
+            np.keep_text(start + REST * 60);
+            assert_eq!(kept(&dir), [""; 0], "{how}, a write out: {out}");
+            std::fs::write(&file, "old").expect("write");
+        }
+    }
+}
+
+#[test]
+fn a_recovered_text_worked_on_stays_in_the_file_it_came_from() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let file = document::write_recovery(&dir, 1, "notes", &["old"], Format::default());
+    let file = file.expect("write");
+    let mut np = keeper(&dir);
+    np.open_recovered(file.clone(), None);
+    let start = Instant::now();
+    at(&mut np, start + REST * 2);
+    assert!(np.keeping.changed.is_none(), "the file holds the text");
+    paste(&mut np, "new ");
+    at(&mut np, start + REST * 4);
+    assert_eq!(recovered_in(&dir), [file]);
+    assert_eq!(kept(&dir), ["new old"]);
+}
+
+#[test]
+fn a_write_that_fails_raises_no_box_and_is_tried_again() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    std::fs::write(&dir, "no folder").expect("write");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    paste(&mut np, "text");
+    at(&mut np, start + REST * 2);
+    assert!(np.asks.is_empty());
+    assert!(np.keeping.failed);
+    std::fs::remove_file(&dir).expect("remove");
+    at(&mut np, start + REST * 4);
+    assert!(kept(&dir).is_empty(), "the next try waits");
+    at(&mut np, start + REST * 2 + LATEST);
+    assert_eq!(kept(&dir), ["text"]);
+    assert!(!np.keeping.failed);
+}
+
+#[test]
+fn a_large_text_is_written_less_often() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    paste(&mut np, &"x".repeat(LARGE));
+    let first = start + REST * 2;
+    at(&mut np, first);
+    paste(&mut np, "y");
+    at(&mut np, first + REST);
+    at(&mut np, first + LATEST * 2);
+    assert_eq!(kept(&dir)[0].len(), LARGE);
+    at(&mut np, first + LARGE_APART);
+    assert_eq!(kept(&dir)[0].len(), LARGE + 1);
+}
+
+#[test]
+fn a_rescue_past_a_write_that_does_not_end_keeps_the_newest_text_in_a_file_of_its_own() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    paste(&mut np, "one");
+    at(&mut np, start + REST * 2);
+    let held = stop_home(&mut np);
+    paste(&mut np, " two");
+    np.keep_text(start + REST * 4);
+    paste(&mut np, " three");
+    np.rescue_within(Duration::from_secs(3));
+    drop(held);
+    np.home().send(|| ()).recv();
+    let mut texts = kept(&dir);
+    texts.sort();
+    assert_eq!(texts, ["one two", "one two three"]);
+}
+
+#[test]
+fn a_rescue_writes_over_the_file_the_text_is_kept_in() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let mut np = keeper(&dir);
+    let start = Instant::now();
+    paste(&mut np, "one");
+    np.keep_text(start + REST * 2);
+    assert!(np.keeping.writing.is_some());
+    paste(&mut np, " two");
+    np.rescue();
+    assert_eq!(kept(&dir), ["one two"]);
+}
