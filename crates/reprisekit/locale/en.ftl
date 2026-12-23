@@ -529,9 +529,9 @@ key-forward-button = Forward Button
 # A mouse button past the named ones, by its number.
 key-button = Button { NUMBER($n, useGrouping: "false") }
 ## The last page of the welcome wizard
-welcome-ready-start-hold = Press { $super_key } for the Start menu, or hold it a second to see every shortcut.
-welcome-ready-start = Press { $super_key } for the Start menu.
-welcome-ready-launcher = { $keys } opens the launcher: type a few letters of a program and press { $enter }.
+welcome-ready-start-hold = Press the { $super_key } key, the one with a logo beside { $alt }, for the Start menu. Hold it a second to see every shortcut.
+welcome-ready-start = Press the { $super_key } key, the one with a logo beside { $alt }, for the Start menu.
+welcome-ready-launcher = { $keys } opens a search box: type a few letters of a program and press { $enter }.
 welcome-ready-clipboard = { $keys } brings back what you copied.
 welcome-ready-settings = Everything you picked here, and much more, is in Settings.
 

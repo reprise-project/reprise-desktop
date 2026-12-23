@@ -443,9 +443,17 @@ impl Welcome {
         let k = &self.keys;
         let paragraphs = [
             Some(if k.overlay {
-                tr!("welcome-ready-start-hold", super_key = shown_chord("Super"))
+                tr!(
+                    "welcome-ready-start-hold",
+                    super_key = shown_chord("Super"),
+                    alt = shown_chord("Alt")
+                )
             } else {
-                tr!("welcome-ready-start", super_key = shown_chord("Super"))
+                tr!(
+                    "welcome-ready-start",
+                    super_key = shown_chord("Super"),
+                    alt = shown_chord("Alt")
+                )
             }),
             (k.launcher.as_ref()).map(|c| {
                 tr!(
@@ -1095,8 +1103,13 @@ mod tests {
             panic!("the keys paragraphs");
         };
         let all = lines.join(" ");
-        assert!(all.starts_with("Press Super for the Start menu. "), "{all}");
-        assert!(all.contains("Ctrl+Alt+L opens the launcher"), "{all}");
+        assert!(
+            all.starts_with(
+                "Press the Super key, the one with a logo beside Alt, for the Start menu. "
+            ),
+            "{all}"
+        );
+        assert!(all.contains("Ctrl+Alt+L opens a search box"), "{all}");
         assert!(!all.contains("copied"), "{all}");
     }
 
