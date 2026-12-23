@@ -1,7 +1,7 @@
 //! The Rename dialog for several items: find and replace, a text in front of every name, a numbered
-//! base name or the date a photo was taken, the extensions kept or not, and a preview of every old and new name. The host plans
-//! the names from [`fields`] and hands the rows back through [`set_preview`], or says why there are
-//! none yet through [`set_status`].
+//! base name, the date a photo was taken or any file was changed, the extensions kept or not, and a
+//! preview of every old and new name. The host plans the names from [`fields`] and hands the rows
+//! back through [`set_preview`], or says why there are none yet through [`set_status`].
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
@@ -20,6 +20,8 @@ pub const BASE: &str = "base";
 /// Every number as long as the last.
 pub const ZEROS: &str = "zeros";
 pub const DATE: &str = "date";
+/// The scheme that names any file by the date it was changed.
+pub const CHANGED: &str = "changed";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
@@ -30,7 +32,7 @@ pub const CANCEL: &str = "cancel";
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.
-pub const CLIENT: (i32, i32) = (450, 458);
+pub const CLIENT: (i32, i32) = (450, 480);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
@@ -42,7 +44,7 @@ const FRONT_Y: i32 = 104;
 const FRONT_X: i32 = 172;
 const NUMBER_Y: i32 = 130;
 const DATE_Y: i32 = 198;
-const LIST_Y: i32 = DATE_Y + 66;
+const LIST_Y: i32 = DATE_Y + 88;
 const LIST_H: i32 = 108;
 const STATUS_Y: i32 = LIST_Y + LIST_H + 4;
 const NOTE_ROW: i32 = 16;
@@ -57,7 +59,10 @@ pub enum Scheme {
     Replace,
     Front,
     Number,
+    /// The date a photo was taken.
     Date,
+    /// The date any file was changed.
+    Changed,
 }
 
 /// What the dialog's controls hold.
@@ -147,6 +152,12 @@ pub fn form(f: &Fields) -> Form {
         &tr!("batchrename-date-taken"),
         Scheme::Date,
     ));
+    items.push(radio(
+        CHANGED,
+        DATE_Y + 22,
+        &tr!("batchrename-date-modified"),
+        Scheme::Changed,
+    ));
     items.push(
         Item::check(
             KEEP_EXT,
@@ -206,6 +217,7 @@ fn scheme(form: &Form) -> Scheme {
         (FRONT, Scheme::Front),
         (NUMBER, Scheme::Number),
         (DATE, Scheme::Date),
+        (CHANGED, Scheme::Changed),
     ];
     (others.into_iter().find(|(id, _)| picked(id))).map_or(Scheme::Replace, |(_, scheme)| scheme)
 }
@@ -233,7 +245,7 @@ pub fn follow(form: &mut Form) {
     for id in ["baselabel", BASE, ZEROS] {
         form.set_enabled(id, scheme == Scheme::Number);
     }
-    form.set_enabled(KEEP_EXT, scheme != Scheme::Date);
+    form.set_enabled(KEEP_EXT, !matches!(scheme, Scheme::Date | Scheme::Changed));
 }
 
 /// Lists `rows` as `old -> new`, each problem or note in a column at the right and the first problem
@@ -293,7 +305,7 @@ pub fn set_files(form: &mut Form, along: usize, left: usize) {
         }
     };
     if along > 0 {
-        note(tr!("sortphotos-go-along", count = along as i64));
+        note(tr!("batchrename-go-along", count = along as i64));
     }
     if left > 0 {
         note(tr!("batchrename-left", count = left as i64));
@@ -403,7 +415,7 @@ mod tests {
     fn the_form_reads_back_what_it_was_built_from() {
         let f = form(&sample());
         assert_eq!(fields(&f), sample());
-        for scheme in [Scheme::Front, Scheme::Number, Scheme::Date] {
+        for scheme in [Scheme::Front, Scheme::Number, Scheme::Date, Scheme::Changed] {
             let other = Fields {
                 scheme,
                 zeros: false,
@@ -435,10 +447,13 @@ mod tests {
         assert!(!enabled(&f, FIND) && !enabled(&f, "withlabel") && !enabled(&f, IGNORE_CASE));
         assert!(enabled(&f, BASE) && enabled(&f, ZEROS) && !enabled(&f, FRONT_TEXT));
         f.set_check(NUMBER, false);
-        f.set_check(DATE, true);
-        follow(&mut f);
-        assert!(!enabled(&f, FIND) && !enabled(&f, BASE));
-        assert!(!enabled(&f, KEEP_EXT), "a date always keeps the extension");
+        for date in [DATE, CHANGED] {
+            f.set_check(date, true);
+            follow(&mut f);
+            assert!(!enabled(&f, FIND) && !enabled(&f, BASE));
+            assert!(!enabled(&f, KEEP_EXT), "a date always keeps the extension");
+            f.set_check(date, false);
+        }
     }
 
     #[test]

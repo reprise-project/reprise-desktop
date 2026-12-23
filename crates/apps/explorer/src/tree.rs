@@ -2,7 +2,7 @@ use crate::fileops::PasteTo;
 use crate::foldertree::{self, Fill, Inputs, Kids};
 use crate::menus;
 use crate::place::Place;
-use crate::sortphotos::Photos;
+use crate::sortphotos::Files;
 use crate::window::Popup;
 use crate::{Explorer, Follow, LIST_WAIT, TREE_WAIT};
 use repriseapp::iconjobs::IconWaits;
@@ -613,7 +613,7 @@ impl Explorer {
             Verb::OpenInNewWindow => self.followed(Place::Folder(dir), Follow::NewWindow, ctx),
             Verb::DiskUsage => crate::commands::disk_usage(dir),
             Verb::OpenTerminal => self.open_terminal(&dir),
-            Verb::SortPhotos => self.begin_sort_photos(Some(Photos::In(dir)), ctx),
+            Verb::SortPhotos => self.begin_sort_photos(Some(Files::In(dir)), ctx),
             Verb::Compress => self.zip_paths(vec![dir], ctx),
             Verb::Paste => {
                 self.menu_paste = Some(PasteTo::Folder(dir));
