@@ -507,6 +507,18 @@ pub fn localized<'a>(
     Some(plain)
 }
 
+/// An entry's `name` as every list, icon and title draws it, on one line: a space for the line
+/// breaks and other control characters in it, which fonts draw as boxes. The joiners that
+/// [`crate::names::shown_line`] drops stay, as some languages spell with them.
+fn one_line(name: &str) -> String {
+    if !name.contains(char::is_control) {
+        return name.to_string();
+    }
+    let words = name.split(char::is_control).map(str::trim);
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    words.join(" ")
+}
+
 /// Whether the UI is English in `locale`: C, POSIX or language `en`.
 fn english_ui(locale: &str) -> bool {
     reprisekit::i18n::is_posix(locale) || locale.split(['_', '.', '@']).next() == Some("en")
@@ -521,8 +533,7 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
     ids.into_iter()
         .filter_map(|id| {
             let kv = reprisexdg::keyfile::group(text, &format!("[Desktop Action {id}]"));
-            let name = localized(&kv, "Name", locales).filter(|n| !n.is_empty())?;
-            let name = name.to_string();
+            let name = one_line(localized(&kv, "Name", locales).filter(|n| !n.is_empty())?);
             let exec_line = kv.get("Exec")?.trim().to_string();
             if exec_argv(&exec_line).is_empty() {
                 return None;
@@ -574,14 +585,14 @@ fn parse_desktop_on(
         return None;
     }
     let plain_name = get("Name")?;
-    let name = localized(&kv, "Name", locales)?;
+    let name = one_line(localized(&kv, "Name", locales)?);
     let exec_line = get("Exec")?.to_string();
     if exec_argv(&exec_line).is_empty() {
         return None;
     }
     Some(AppEntry {
-        name: name.to_string(),
         plain_name: (name != plain_name).then(|| plain_name.to_string()),
+        name,
         exec_line,
         terminal: get("Terminal") == Some("true"),
         id: id.clone(),
@@ -852,9 +863,7 @@ fn parse_link_in(text: &str, locales: &[String]) -> Option<LinkEntry> {
     // scheme would hand xdg-open something other than a browser.
     let url = get("URL").filter(|u| crate::dropdata::is_web_url(u))?;
     Some(LinkEntry {
-        name: localized(&kv, "Name", locales)
-            .filter(|n| !n.is_empty())?
-            .to_string(),
+        name: Some(one_line(localized(&kv, "Name", locales)?)).filter(|n| !n.is_empty())?,
         url: url.to_string(),
         icon: get("Icon").map(str::to_string),
     })

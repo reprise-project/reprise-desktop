@@ -2848,6 +2848,25 @@ fn an_english_or_posix_locale_without_its_own_value_takes_the_plain_key() {
 }
 
 #[test]
+fn a_name_of_many_lines_shows_on_one() {
+    let joined = "\u{646}\u{631}\u{645}\u{200c}\u{627}\u{641}\u{632}\u{627}\u{631}";
+    for (written, shown) in [
+        (r"Tool\n\nIt is safe.", "Tool It is safe."),
+        (r"\tTwo \r\n words\n", "Two words"),
+        (joined, joined),
+    ] {
+        let app = format!(
+            "[Desktop Entry]\nType=Application\nName={written}\nExec=tool %c\nActions=a;\n\
+             [Desktop Action a]\nName={written}\nExec=tool -a\n"
+        );
+        let app = parse_desktop(&app, &"tool.desktop".parse().unwrap()).unwrap();
+        assert_eq!((&*app.name, &*app.actions[0].name), (shown, shown));
+        let link = format!("[Desktop Entry]\nType=Link\nName={written}\nURL=https://a.example/\n");
+        assert_eq!(parse_link(&link).unwrap().name, shown);
+    }
+}
+
+#[test]
 fn a_translation_without_the_plain_key_is_none() {
     let kv = desktop_entry_kv("[Desktop Entry]\nComment[de]=Nur Deutsch\n");
     assert_eq!(localized(&kv, "Comment", &locales(&["de"])), None);
