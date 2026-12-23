@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 
 const PREFIX: &str = "recovery-";
+/// The xattr that holds what [`keep`] was given as `origin`.
+const ORIGIN: &str = "user.reprise.recovery";
 /// How long the temp file of a write no process finished stays: far longer than any write takes.
 const TEMP_LEFT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
@@ -29,13 +31,16 @@ pub fn write(
 }
 
 /// Writes `bytes`, for the user alone to read, over the recovery file `held` claims, else to a new
-/// one, and claims it before it has its name, so no other instance is ever offered it.
+/// one, and claims it before it has its name, so no other instance is ever offered it. `origin`
+/// says in the program's own words what document the work belongs to, and [`origin`] gives it
+/// back; a drive that keeps no xattrs loses it.
 pub fn keep(
     dir: &Path,
     pid: u32,
     stem: &str,
     ext: &str,
     bytes: &[u8],
+    origin: Option<&[u8]>,
     held: Option<&Claim>,
 ) -> std::io::Result<Claim> {
     use std::io::Write;
@@ -58,6 +63,7 @@ pub fn keep(
         lock = locked
             .and_then(|f| crate::flock::Locked::try_new(f, libc::LOCK_EX))
             .ok();
+        note_origin(f, origin);
         f.write_all(bytes)
     })?;
     Ok(match (lock, held) {
@@ -69,6 +75,38 @@ pub fn keep(
         (None, Some(held)) => held.clone(),
         (None, None) => Claim::unlocked(&path),
     })
+}
+
+/// Marks `f` with `origin` alone: a rewrite carries over the mark of the file it replaces.
+fn note_origin(f: &std::fs::File, origin: Option<&[u8]>) {
+    use std::os::fd::AsRawFd;
+    let name = std::ffi::CString::new(ORIGIN).expect("no NUL in it");
+    // SAFETY: the fd is open, `name` is NUL-terminated and `value` is valid for its length.
+    let set = |value: &[u8]| unsafe {
+        libc::fsetxattr(
+            f.as_raw_fd(),
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+        )
+    };
+    let Some(origin) = origin else {
+        // SAFETY: the fd is open and `name` is NUL-terminated.
+        unsafe { libc::fremovexattr(f.as_raw_fd(), name.as_ptr()) };
+        return;
+    };
+    if set(origin) != 0 {
+        let e = std::io::Error::last_os_error();
+        log::info!("a recovery file does not say what it belongs to: {e}");
+        // SAFETY: as above.
+        unsafe { libc::fremovexattr(f.as_raw_fd(), name.as_ptr()) };
+    }
+}
+
+/// What [`keep`] was told of the document the work in recovery file `file` belongs to.
+pub fn origin(file: &Path) -> Option<Vec<u8>> {
+    crate::meta::get_bytes(file, ORIGIN).ok().flatten()
 }
 
 fn named(dir: &Path, number: &str, stem: &str, ext: &str) -> PathBuf {
@@ -451,9 +489,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("notepad");
-        let first = keep(&dir, 42, "notes", "txt", b"one", None).unwrap();
+        let first = keep(&dir, 42, "notes", "txt", b"one", None, None).unwrap();
         assert!(claim_found(&dir, "txt").is_empty());
-        let again = keep(&dir, 42, "notes", "txt", b"two", Some(&first)).unwrap();
+        let again = keep(&dir, 42, "notes", "txt", b"two", None, Some(&first)).unwrap();
         assert_eq!(again, first, "the same file is written over");
         drop(first);
         assert!(claim_found(&dir, "txt").is_empty(), "the new file is held");
@@ -469,18 +507,33 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_file_says_what_it_belongs_to_as_of_its_last_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |origin, held| keep(tmp.path(), 42, "a", "txt", b"a", origin, held).unwrap();
+        let kept = write(Some(b"/\xFF one".as_slice()), None);
+        assert_eq!(
+            origin(kept.path()).as_deref(),
+            Some(b"/\xFF one".as_slice())
+        );
+        let kept = write(Some(b"two".as_slice()), Some(&kept));
+        assert_eq!(origin(kept.path()).as_deref(), Some(b"two".as_slice()));
+        let kept = write(None, Some(&kept));
+        assert_eq!(origin(kept.path()), None);
+    }
+
+    #[test]
     fn a_file_kept_under_the_same_pid_before_a_restart_or_held_by_another_is_not_written_over() {
         let tmp = tempfile::tempdir().unwrap();
         let old = write(tmp.path(), 42, "notes", "txt", b"old").unwrap();
         let others = claim(&old).unwrap();
         for held in [None, Some(Claim::unlocked(&old))] {
-            let kept = keep(tmp.path(), 42, "notes", "txt", b"new", held.as_ref()).unwrap();
+            let kept = keep(tmp.path(), 42, "notes", "txt", b"new", None, held.as_ref()).unwrap();
             assert_ne!(kept.path(), old);
             assert_eq!(std::fs::read(&old).unwrap(), b"old");
         }
         drop(others);
         let mine = Claim::unlocked(&old);
-        let kept = keep(tmp.path(), 42, "notes", "txt", b"new", Some(&mine)).unwrap();
+        let kept = keep(tmp.path(), 42, "notes", "txt", b"new", None, Some(&mine)).unwrap();
         assert_eq!(kept.path(), old, "a file nobody holds is its reader's");
     }
 

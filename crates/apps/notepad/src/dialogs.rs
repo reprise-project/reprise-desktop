@@ -2,6 +2,7 @@
 //! dialogs share.
 
 use super::*;
+use crate::file::MeantFor;
 
 /// What a box in `Notepad::asks` asks, and what its answer acts on.
 pub(crate) enum Ask {
@@ -291,10 +292,12 @@ impl Notepad {
         }
     }
 
-    /// `ev` for the box up in `win`, or for the text when it is typing under the recovery box.
+    /// `ev` for the box up in `win`, or for the text when it goes on typing begun before the box.
     pub(crate) fn ask_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if self.types_under(win, &ev, std::time::Instant::now()) {
-            return self.main_event(ev, ctx).and(Reply::redraw_all());
+        match self.meant_for(win, &ev, std::time::Instant::now()) {
+            MeantFor::Text => return self.main_event(ev, ctx).and(Reply::redraw_all()),
+            MeantFor::Nobody => return Reply::none(),
+            MeantFor::Box => {}
         }
         match self.asks.event(win, &ev, &self.dialog_text, &self.forms) {
             Answer::None => Reply::none(),

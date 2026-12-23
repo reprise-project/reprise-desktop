@@ -3305,7 +3305,13 @@ fn with_alt(ev: Event) -> Event {
 
 /// A Notepad offering the recovered text "kept", its box given the keyboard, and the box's window.
 fn offering(tmp: &Path) -> (Notepad, WinId, PathBuf) {
-    let mut np = recovering(tmp);
+    offering_over(tmp, None)
+}
+
+/// [`offering`] by a Notepad showing the file `open`.
+fn offering_over(tmp: &Path, open: Option<PathBuf>) -> (Notepad, WinId, PathBuf) {
+    let mut np = Notepad::new(open);
+    np.rescue_dir = Some(tmp.join("recovery"));
     let dir = np.rescue_dir.clone().expect("dir");
     let kept = write_recovery(&dir, 1, "a", &["kept"], Format::default()).expect("write");
     np.offer_recovered();
@@ -3339,104 +3345,222 @@ fn typing_as_the_recovery_box_comes_up_goes_to_the_text_and_answers_nothing() {
 }
 
 #[test]
-fn a_letter_types_under_the_recovery_box_and_only_alt_makes_it_an_answer() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    for text in ["first line", "Notes for Monday", "yesterday"] {
-        let (mut np, prompt, _) = offering(tmp.path());
-        np.typing = file::Typing::Over;
-        typing_under_the_box(&mut np, prompt, text);
-        assert_eq!(np.edit.text(), text);
-        assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+fn a_letter_pressed_for_the_recovery_box_answers_it_and_never_reaches_the_text() {
+    for (key, yes) in [(insert('n'), false), (insert('Y'), true)] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let _bin = reprisefs::trash::TempBin::at(tmp.path());
+        let open = tmp.path().join("open.txt");
+        std::fs::write(&open, "open").expect("write");
+        let (mut np, prompt, kept) = offering_over(tmp.path(), Some(open));
+        np.typing.keys = rested();
+        let reply = np.event(prompt, key, &mut test_ctx());
+        assert!(np.asks.is_empty(), "the letter answered");
+        assert_eq!(np.edit.text(), "open");
+        assert_eq!(!reply.spawn.is_empty(), yes);
+        assert_eq!(kept.exists(), yes, "No sends it to the Recycle Bin");
     }
+}
 
+/// A box that got the keyboard long enough ago to take its keys.
+fn rested() -> file::Keys {
+    file::Keys::Rest(std::time::Instant::now() - file::TYPING_REST)
+}
+
+#[test]
+fn a_line_typed_under_the_first_recovery_box_goes_to_the_text_whole() {
+    for (text, after_a_pause) in [
+        ("Notes for Monday", false),
+        ("yesterday", false),
+        ("Dear Anna", true),
+        ("first line", true),
+    ] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("recovery");
+        write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
+        let (mut np, prompt, _) = offering(tmp.path());
+        if after_a_pause {
+            np.typing.keys = rested();
+        }
+        typing_under_the_box(&mut np, prompt, text);
+        np.event(prompt, typed(keysym::RETURN, None, false), &mut test_ctx());
+        assert_eq!(np.edit.text(), format!("{text}\n"));
+        assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+        assert_eq!(np.asks.len(), 2);
+    }
+}
+
+#[test]
+fn a_line_that_begins_with_an_answer_answers_only_the_first_recovery_box() {
+    let tmp = tempfile::tempdir().expect("tempdir");
     let _bin = reprisefs::trash::TempBin::at(tmp.path());
-    let (mut np, prompt, kept) = offering(tmp.path());
-    np.event(prompt, with_alt(insert('n')), &mut test_ctx());
-    assert!(np.asks.is_empty(), "No");
-    assert!(!kept.exists());
+    let dir = tmp.path().join("recovery");
+    let second = write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
+    let (mut np, prompt, first) = offering(tmp.path());
+    np.typing.keys = rested();
+    typing_under_the_box(&mut np, prompt, "N");
+    assert!(!first.exists(), "No");
+    let next = box_win(&np);
+    np.event(next, Event::Focus(true), &mut test_ctx());
+    typing_under_the_box(&mut np, next, "otes for Monday");
+    assert_eq!(np.asks.win(), Some(next), "the second box still asks");
+    assert!(second.exists());
     assert_eq!(np.edit.text(), "");
 }
 
 #[test]
-fn a_paste_under_the_recovery_box_goes_to_the_text() {
+fn a_paste_as_the_recovery_box_comes_up_goes_to_the_text() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
     let mut ctx = test_ctx();
-    np.typing = file::Typing::Over;
-    let ctrl_v = Event::Key(KeyInput {
-        sym: 'v' as u32,
-        utf8: None,
-        mods: repriseapp::Mods {
-            ctrl: true,
-            ..Default::default()
-        },
-        edit: Some(EditKey::Paste),
-    });
-    assert!(np.event(prompt, ctrl_v, &mut ctx).paste);
-    np.typing = file::Typing::Over;
+    let ctrl_v = || {
+        Event::Key(KeyInput {
+            sym: 'v' as u32,
+            utf8: None,
+            mods: repriseapp::Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+            edit: Some(EditKey::Paste),
+        })
+    };
+    assert!(np.event(prompt, ctrl_v(), &mut ctx).paste);
     np.event(prompt, Event::Pasted("pasted".into()), &mut ctx);
     typing_under_the_box(&mut np, prompt, " on");
     assert_eq!(np.edit.text(), "pasted on", "a paste starts the typing");
     assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+
+    np.typing = file::Typing {
+        answered: true,
+        keys: rested(),
+    };
+    assert!(!np.event(prompt, ctrl_v(), &mut ctx).paste);
 }
 
 #[test]
-fn typing_as_the_next_recovery_box_comes_up_goes_to_the_text_too() {
+fn every_enter_pressed_in_a_row_answers_one_recovery_box_and_none_reaches_a_text() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let _bin = reprisefs::trash::TempBin::at(tmp.path());
     let dir = tmp.path().join("recovery");
+    for (pid, stem) in [(2, "b"), (3, "c"), (4, "d")] {
+        write_recovery(&dir, pid, stem, &[stem], Format::default()).expect("write");
+    }
+    let (mut np, _, _) = offering(tmp.path());
+    let files = recovered_in(&dir);
+    let mut ctx = test_ctx();
+    for left in (0..files.len()).rev() {
+        let win = box_win(&np);
+        np.event(win, Event::Focus(true), &mut ctx);
+        np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+        assert_eq!(np.asks.len(), left + 1, "a double press answers one box");
+        np.typing.keys = rested();
+        let reply = np.event(win, typed(keysym::RETURN, None, false), &mut ctx);
+        assert_eq!(np.asks.len(), left, "one box for each Enter");
+        let opened: Vec<_> = files[1..].iter().map(|f| file::recovered_argv(f)).collect();
+        match left {
+            0 => assert_eq!(reply.spawn, opened, "the other texts, after the last box"),
+            _ => assert!(
+                reply.spawn.is_empty(),
+                "no window comes up over the next box"
+            ),
+        }
+    }
+    assert_eq!(np.edit.text(), "kept");
+    for file in &files[1..] {
+        assert!(
+            reprisefs::recovery::claim(file).is_some(),
+            "free for the Notepad that opens it"
+        );
+    }
+}
+
+#[test]
+fn a_text_answered_yes_opens_though_the_next_box_is_closed_and_waits_for_the_next_start_else() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("recovery");
+    let open = tmp.path().join("open.txt");
+    std::fs::write(&open, "open").expect("write");
     write_recovery(&dir, 2, "b", &["b"], Format::default()).expect("write");
-    let (mut np, prompt, _) = offering(tmp.path());
-    np.event(prompt, with_alt(insert('n')), &mut test_ctx());
-    let next = box_win(&np);
-    np.event(next, Event::Focus(true), &mut test_ctx());
-    typing_under_the_box(&mut np, next, " x");
-    assert_eq!(np.edit.text(), " x");
-    assert_eq!(np.asks.win(), Some(next), "the box still asks");
+    let (mut np, _, first) = offering_over(tmp.path(), Some(open.clone()));
+    assert!(np.answer_box(Some(0)).spawn.is_empty());
+    assert!(
+        reprisefs::recovery::claim(&first).is_none(),
+        "no other Notepad offers it meanwhile"
+    );
+    assert_eq!(np.answer_box(None).spawn, [file::recovered_argv(&first)]);
+    assert_eq!(recovered_in(&dir).len(), 2);
+
+    drop(np);
+    let (mut np, _, first) = offering_over(tmp.path(), Some(open));
+    assert!(np.answer_box(Some(0)).spawn.is_empty());
+    drop(np);
+    assert!(
+        reprisefs::recovery::claim(&first).is_some(),
+        "a Notepad that ended first leaves it to be offered again"
+    );
 }
 
 #[test]
 fn a_pause_in_a_sentence_leaves_space_and_enter_to_the_text_while_the_recovery_box_is_up() {
-    use std::time::{Duration, Instant};
+    use file::MeantFor;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
-    let (at, later) = (Instant::now(), Duration::from_secs(600));
-    assert!(np.types_under(prompt, &insert('n'), at));
-    assert!(!np.types_under(prompt, &Event::Focus(false), at));
-    for key in [insert(' '), typed(keysym::RETURN, None, false)] {
-        assert!(np.types_under(prompt, &key, at + later), "{key:?}");
+    let at = std::time::Instant::now();
+    assert_eq!(np.meant_for(prompt, &insert('N'), at), MeantFor::Text);
+    let later = at + file::TYPING_REST * 10;
+    for key in [insert(' '), typed(keysym::RETURN, None, false), insert('n')] {
+        assert_eq!(np.meant_for(prompt, &key, later), MeantFor::Text, "{key:?}");
     }
     for answers in [
         with_alt(insert('y')),
         with_alt(insert('n')),
         typed(keysym::ESCAPE, None, false),
     ] {
-        assert!(!np.types_under(prompt, &answers, at + later));
+        assert_eq!(np.meant_for(prompt, &answers, later), MeantFor::Box);
     }
-    np.event(prompt, typed(keysym::ESCAPE, None, false), &mut test_ctx());
-    assert!(np.asks.is_empty(), "Escape closes the box");
 }
 
 #[test]
-fn the_recovery_box_takes_keys_once_the_keys_rest_or_it_is_clicked_or_left() {
-    use std::time::{Duration, Instant};
+fn a_later_recovery_box_takes_keys_once_none_came_for_a_while() {
+    use file::MeantFor;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (mut np, prompt, _) = offering(tmp.path());
-    let (at, long) = (Instant::now(), Duration::from_secs(61));
-    let key = insert(' ');
-    assert!(!np.types_under(MAIN, &key, at), "only the box's own keys");
-    assert!(np.types_under(prompt, &key, at + long / 2));
-    assert!(
-        np.types_under(prompt, &key, at + long),
-        "each key starts it again"
-    );
-    let shift = typed(keysym::SHIFT_L, None, true);
-    let escape = typed(keysym::ESCAPE, None, false);
-    for other in [shift, escape] {
-        assert!(!np.types_under(prompt, &other, at + long));
+    np.typing = file::Typing {
+        answered: true,
+        keys: file::Keys::New,
+    };
+    let (at, rest) = (std::time::Instant::now(), file::TYPING_REST);
+    np.meant_for(prompt, &Event::Focus(true), at);
+    let last = at + rest / 2;
+    assert_eq!(np.meant_for(prompt, &insert('n'), last), MeantFor::Nobody);
+    let soon = last + rest * 3 / 4;
+    assert_eq!(np.meant_for(prompt, &insert('d'), soon), MeantFor::Nobody);
+    for key in [insert('d'), insert('n'), insert(' ')] {
+        assert_eq!(np.meant_for(prompt, &key, soon + rest), MeantFor::Box);
     }
-    assert!(!np.types_under(prompt, &key, at + long * 2));
+}
 
+#[test]
+fn a_key_as_the_recovery_box_comes_up_neither_answers_nor_types_until_a_letter_does() {
+    use file::MeantFor;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (mut np, prompt, _) = offering(tmp.path());
+    let mut ctx = test_ctx();
+    for key in [insert(' '), typed(keysym::RETURN, None, false)] {
+        assert_eq!(
+            np.meant_for(MAIN, &key, std::time::Instant::now()),
+            MeantFor::Box,
+            "only the box's own keys"
+        );
+        np.event(prompt, key, &mut ctx);
+        assert_eq!(np.asks.win(), Some(prompt), "the box still asks");
+        assert_eq!(np.edit.text(), "");
+    }
+    typing_under_the_box(&mut np, prompt, "a b");
+    assert_eq!(np.edit.text(), "a b");
+}
+
+#[test]
+fn the_recovery_box_takes_every_key_once_it_is_clicked_or_left() {
+    use file::MeantFor;
     let press = Event::Pointer(PointerInput::Press {
         x: 0,
         y: 0,
@@ -3447,9 +3571,13 @@ fn the_recovery_box_takes_keys_once_the_keys_rest_or_it_is_clicked_or_left() {
     for ends in [press, Event::Focus(false)] {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (mut np, prompt, _) = offering(tmp.path());
-        assert!(!np.types_under(prompt, &ends, at));
-        np.types_under(prompt, &Event::Focus(true), at);
-        assert!(!np.types_under(prompt, &key, at), "{ends:?}");
+        let at = std::time::Instant::now();
+        assert_eq!(np.meant_for(prompt, &insert('a'), at), MeantFor::Text);
+        assert_eq!(np.meant_for(prompt, &ends, at), MeantFor::Box);
+        np.meant_for(prompt, &Event::Focus(true), at);
+        for key in [insert('n'), insert(' ')] {
+            assert_eq!(np.meant_for(prompt, &key, at), MeantFor::Box, "{ends:?}");
+        }
     }
 }
 
@@ -4095,7 +4223,7 @@ impl Notepad {
     /// Answers the box up with `button`, `None` for Escape and the close box.
     pub(crate) fn answer_box(&mut self, button: Option<usize>) -> Reply {
         let ask = self.asks.close().expect("a box is up");
-        self.answered(ask, button)
+        self.answered(ask, button).and(self.open_accepted())
     }
 }
 

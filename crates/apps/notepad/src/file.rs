@@ -473,35 +473,60 @@ impl Notepad {
         }
     }
 
-    /// Whether `ev`, for window `win` at `now`, is typing under the recovery box and goes to the
-    /// text: a letter or a paste always, Space, Enter, Tab and the caret keys as [`Typing`] says.
-    pub(crate) fn types_under(&mut self, win: WinId, ev: &Event, now: Instant) -> bool {
+    /// Whom `ev`, for window `win` at `now`, is for. The recovery box has its keys, but who types as
+    /// the first one comes up may not have seen it: a letter it has no button for, or any within
+    /// [`TYPING_REST`], starts typing in the text, and then only a click, Escape, Alt with a letter
+    /// or losing the keyboard ends that.
+    pub(crate) fn meant_for(&mut self, win: WinId, ev: &Event, now: Instant) -> MeantFor {
         if !self.offers_in(win) {
-            return false;
+            return MeantFor::Box;
         }
-        let starts = match ev {
-            Event::Key(k) => starts_typing(k),
-            Event::Pasted(_) => true,
-            _ => false,
-        };
-        let goes_on = match self.typing {
-            Typing::Begun => true,
-            Typing::Since(t) => now.saturating_duration_since(t) < TYPING_REST,
-            Typing::Offered | Typing::Over => false,
-        };
-        let typed = starts || (goes_on && matches!(ev, Event::Key(k) if types(k)));
+        let Typing { answered, keys } = self.typing;
+        let since = |t| now.saturating_duration_since(t);
+        let resting = matches!(keys, Keys::Rest(t) if since(t) < TYPING_REST);
         match ev {
-            _ if starts || self.typing == Typing::Begun => self.typing = Typing::Begun,
-            _ if typed => self.typing = Typing::Since(now),
-            Event::Focus(true) if self.typing == Typing::Offered => {
-                self.typing = Typing::Since(now);
+            Event::Key(k) if types(k) => {
+                let starts = !answered && starts_typing(k) && (resting || !self.answers(k));
+                if starts || keys == Keys::Text {
+                    self.typing.keys = Keys::Text;
+                    return MeantFor::Text;
+                }
+                if !resting {
+                    return MeantFor::Box;
+                }
+                // Typing that runs on into a later box must not come to answer it.
+                if answered {
+                    self.typing.keys = Keys::Rest(now);
+                }
+                MeantFor::Nobody
+            }
+            // The box asks for no paste, so this is the one a Ctrl+V in the text asked for.
+            Event::Pasted(_) => MeantFor::Text,
+            Event::Focus(true) if keys == Keys::New => {
+                self.typing.keys = Keys::Rest(now);
+                MeantFor::Box
             }
             Event::Focus(false) | Event::Pointer(PointerInput::Press { .. }) => {
-                self.typing = Typing::Over;
+                self.typing.keys = Keys::Box;
+                MeantFor::Box
             }
-            _ => {}
+            _ => MeantFor::Box,
         }
-        typed
+    }
+
+    /// Whether `k` is the underlined letter of a button of the box up.
+    fn answers(&self, k: &KeyInput) -> bool {
+        let Some(EditKey::Insert(typed)) = &k.edit else {
+            return false;
+        };
+        // The box takes no longer text, as an input method commits it, for a letter.
+        let mut chars = typed.chars();
+        let (Some(letter), None) = (chars.next(), chars.next()) else {
+            return false;
+        };
+        let letter = letter.to_lowercase().next();
+        let buttons = self.asks.up().map(|(b, _)| &b.fields.buttons);
+        buttons.is_some_and(|b| b.iter().any(|label| access_key(label) == letter))
     }
 
     /// Whether the recovery box is up in `win`.
@@ -524,29 +549,30 @@ impl Notepad {
         .sounding(repriseapp::sound::Event::Warning)
     }
 
-    /// Yes opens the text of the file `claim` holds as an unsaved Untitled document: here over an
-    /// untouched Untitled, else in a Notepad of its own, which claims it in turn, so the document
-    /// open stays. No sends the file to the Recycle Bin, or says it stays when the bin refuses it.
-    /// After either the next file is offered. Closing the prompt keeps the files for the next
-    /// start.
+    /// Yes opens the text of the file `claim` holds as an unsaved document of the file it belongs
+    /// to ([`document::Origin`]), else as an Untitled one: here over an untouched Untitled, else in
+    /// a Notepad of its own ([`Notepad::open_accepted`]), so the document open stays. No sends the
+    /// file to the Recycle Bin, or says it stays when the bin refuses it. After either the next
+    /// file is offered. Closing the prompt keeps the files not answered for the next start.
     pub(crate) fn recovered_answered(
         &mut self,
         claim: Claim,
         name: String,
         answer: Option<usize>,
     ) -> Reply {
-        self.typing = Typing::Offered;
+        self.typing = Typing {
+            answered: true,
+            keys: Keys::New,
+        };
         match answer {
             Some(0) => {
                 let file = claim.path().to_path_buf();
                 let opening = self.opening() || self.recovering.is_some();
                 if self.path.is_some() || self.dirty() || opening {
-                    return Reply {
-                        spawn: vec![recovered_argv(&file)],
-                        ..Reply::redraw_all()
-                    };
+                    self.accepted.push(claim);
+                } else {
+                    self.open_recovered(file, Some(claim));
                 }
-                self.open_recovered(file, Some(claim));
             }
             Some(_) => self.recycle(claim, name),
             None => {
@@ -554,6 +580,20 @@ impl Notepad {
             }
         }
         Reply::redraw_all()
+    }
+
+    /// Opens the texts answered Yes that this window has no room for, each in a Notepad of its own,
+    /// which claims its file in turn. They wait for the last box: a window that came up before
+    /// would cover the next question and take the keys meant for it.
+    pub(crate) fn open_accepted(&mut self) -> Reply {
+        if !self.asks.is_empty() {
+            return Reply::none();
+        }
+        let accepted = std::mem::take(&mut self.accepted);
+        Reply {
+            spawn: accepted.iter().map(|c| recovered_argv(c.path())).collect(),
+            ..Reply::none()
+        }
     }
 
     /// The worker that reads and writes Notepad's files under home, waking the loop after each
@@ -607,7 +647,7 @@ impl Notepad {
         !refused.is_empty()
     }
 
-    /// Opens recovery file `file`, directly in the recovery dir and not a link, as Untitled text,
+    /// Opens recovery file `file`, directly in the recovery dir and not a link, as unsaved text,
     /// read on [`Notepad::home`] and claimed there unless `claim` holds it already; past
     /// [`RECOVERY_WAIT`], [`Notepad::take_recovering`] opens it.
     pub(crate) fn open_recovered(&mut self, file: PathBuf, claim: Option<Claim>) {
@@ -641,14 +681,12 @@ impl Notepad {
                 (Claim::unlocked(file), Some(Err(interrupted)))
             }
         };
-        let (file, _) = self.recovering.take()?;
+        self.recovering = None;
         if self.path.is_some() || self.dirty() || self.opening() {
-            return Some(Reply {
-                spawn: vec![recovered_argv(&file)],
-                ..Reply::redraw_all()
-            });
+            self.accepted.push(claim);
+        } else {
+            self.recovered_read(claim, read, false);
         }
-        self.recovered_read(claim, read, false);
         Some(Reply::redraw_all())
     }
 
@@ -664,8 +702,12 @@ impl Notepad {
             return;
         };
         match read {
-            Ok(Recovered::Whole(text, format)) => {
+            Ok(Recovered::Whole(text, format, None)) => {
                 self.show_document(&text, format, None, None);
+                self.recovered_shown(claim);
+            }
+            Ok(Recovered::Whole(text, _, Some(of))) => {
+                self.show_document(&text, of.format, Some(of.path), of.stamp);
                 self.recovered_shown(claim);
             }
             Ok(Recovered::Paged(opened)) => {
@@ -926,14 +968,15 @@ pub(crate) type Rescue = (Claim, RecoveredRead);
 
 /// A recovery file's text, or one too large to read whole opened a page at a time.
 pub(crate) enum Recovered {
-    Whole(String, Format),
+    /// With the file it belongs to.
+    Whole(String, Format, Option<document::Origin>),
     Paged(Box<crate::paged::Opened>),
 }
 
 /// Reads recovery file `file` whole, or opens it a page at a time when it is too large to.
 fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
     match read_recovered(file, MAX_RECOVERED_BYTES) {
-        Ok((text, format)) => Ok(Recovered::Whole(text, format)),
+        Ok((text, format)) => Ok(Recovered::Whole(text, format, document::Origin::of(file))),
         Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => Ok(Recovered::Paged(Box::new(
             crate::paged::page_recovered(file),
         ))),
@@ -957,21 +1000,37 @@ pub(crate) const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
     repriseapp::listjob::WAIT
 };
 
-/// Typing under the recovery box ([`Notepad::types_under`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum Typing {
-    /// The box up, or the next to come up, has not had the keyboard yet.
-    #[default]
-    Offered,
-    /// When the box got the keyboard, or the last Space, Enter or caret key went to the text.
-    Since(Instant),
-    /// A letter or a paste went to the text.
-    Begun,
-    Over,
+/// Where the keys go while a recovery box is up ([`Notepad::meant_for`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Typing {
+    /// A box was answered, so whoever did it knows of the next: no key starts typing under it.
+    pub(crate) answered: bool,
+    pub(crate) keys: Keys,
 }
 
-/// The pause after which the recovery box takes keys. Tests type as slowly as they run.
-const TYPING_REST: std::time::Duration = if cfg!(test) {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Keys {
+    /// The box has not had the keyboard yet.
+    #[default]
+    New,
+    /// The box got the keyboard then: within [`TYPING_REST`] no key answers.
+    Rest(Instant),
+    Text,
+    Box,
+}
+
+/// Whom an event for a box's window is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MeantFor {
+    Box,
+    Text,
+    /// Too soon after the box came up to answer it, and no typing either.
+    Nobody,
+}
+
+/// How long after a recovery box came up a key is still not an answer. Tests type as slowly as
+/// they run.
+pub(crate) const TYPING_REST: std::time::Duration = if cfg!(test) {
     std::time::Duration::from_secs(60)
 } else {
     form::CONSENT_ARM
@@ -984,7 +1043,7 @@ fn types(k: &KeyInput) -> bool {
     !k.mods.alt && (entered || edits)
 }
 
-/// Whether `k` types a character or pastes; a Space presses the box's button.
+/// Whether `k` types a character or pastes; a Space alone is no typing yet.
 fn starts_typing(k: &KeyInput) -> bool {
     let starts = match &k.edit {
         Some(EditKey::Insert(s)) => s != " ",

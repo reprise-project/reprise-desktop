@@ -224,3 +224,121 @@ fn a_rescue_writes_over_the_file_the_text_is_kept_in() {
     np.rescue();
     assert_eq!(kept(&dir), ["one two"]);
 }
+
+/// The text of the one recovery file in `dir`, opened by the next Notepad.
+fn recovered(dir: &Path) -> Notepad {
+    let mut next = keeper(dir);
+    next.offer_recovered();
+    next.answer_box(Some(0));
+    assert!(next.asks.is_empty());
+    next
+}
+
+#[test]
+fn a_recovered_text_is_saved_to_its_file_as_the_file_was_written() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (dir, file) = (
+        tmp.path().join("recovery"),
+        tmp.path().join("caf\u{e9}.txt"),
+    );
+    std::fs::write(&file, b"caf\xe9\r\ntea").expect("write");
+    let mut np = Notepad::new(None);
+    np.open_file(
+        file.clone(),
+        Some(document::Encoding::Cp1252),
+        opening::Missing::Fails,
+    );
+    np.rescue_dir = Some(dir.clone());
+    let start = Instant::now();
+    paste(&mut np, "my ");
+    at(&mut np, start + REST * 2);
+    drop(np);
+
+    let mut next = recovered(&dir);
+    assert_eq!(next.edit.lines(), ["my caf\u{e9}", "tea"]);
+    assert_eq!(next.path.as_deref(), Some(file.as_path()));
+    assert!(next.dirty());
+    paste(&mut next, "own ");
+    at(&mut next, Instant::now() + REST * 2);
+    drop(next);
+
+    let mut next = recovered(&dir);
+    assert!(next.save(), "nobody else wrote the file");
+    assert_eq!(
+        std::fs::read(&file).expect("read"),
+        b"own my caf\xe9\r\ntea"
+    );
+    assert!(!next.dirty());
+    assert!(kept(&dir).is_empty());
+}
+
+#[test]
+fn saving_a_recovered_text_over_a_file_written_since_asks_first() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let file = tmp.path().join("list.txt");
+    for (before, since) in [
+        (Some("milk"), Some("milk, eggs")),
+        (None, Some("eggs")),
+        (Some("milk"), None),
+    ] {
+        let dir = tmp.path().join("recovery");
+        let _ = std::fs::remove_file(&file);
+        if let Some(text) = before {
+            std::fs::write(&file, text).expect("write");
+        }
+        let mut np = Notepad::new(Some(file.clone()));
+        np.rescue_dir = Some(dir.clone());
+        paste(&mut np, "bread, ");
+        np.rescue();
+        drop(np);
+        match since {
+            Some(text) => std::fs::write(&file, text).expect("write"),
+            None => std::fs::remove_file(&file).expect("remove"),
+        }
+
+        let mut next = recovered(&dir);
+        assert!(!next.save());
+        assert!(matches!(next.asks.up(), Some((_, Ask::Changed))));
+        assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), since);
+        assert!(next.dirty());
+        assert_eq!(kept(&dir).len(), 1, "kept until it is saved");
+        next.answer_box(Some(0));
+        let saved = std::fs::read_to_string(&file).expect("read");
+        assert_eq!(saved, format!("bread, {}", before.unwrap_or_default()));
+        assert!(kept(&dir).is_empty());
+    }
+}
+
+#[test]
+fn a_damaged_texts_copy_has_no_file_to_save_over() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (dir, file) = (tmp.path().join("recovery"), tmp.path().join("a.txt"));
+    std::fs::write(&file, b"\xFF\xFEa\0").expect("write");
+    let mut np = Notepad::new(Some(file));
+    np.rescue_dir = Some(dir.clone());
+    paste(&mut np, "b");
+    np.rescue();
+    drop(np);
+    let written = std::fs::File::options()
+        .append(true)
+        .open(&recovered_in(&dir)[0]);
+    std::io::Write::write_all(&mut written.expect("open"), b"\x00\xD8").expect("damage");
+
+    let mut next = keeper(&dir);
+    next.offer_recovered();
+    next.answer_box(Some(0));
+    assert!(matches!(next.asks.up(), Some((_, Ask::Lossy(..)))));
+    next.answer_box(Some(0));
+    assert_eq!(
+        (next.edit.text().as_str(), &next.path),
+        ("ba\u{FFFD}", &None)
+    );
+    paste(&mut next, "c");
+    at(&mut next, Instant::now() + REST * 2);
+    drop(next);
+    let again = recovered(&dir);
+    assert_eq!(
+        (again.edit.text().as_str(), &again.path),
+        ("cba\u{FFFD}", &None)
+    );
+}
