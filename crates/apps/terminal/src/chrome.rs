@@ -17,7 +17,7 @@ use reprisekit::{kit_tr, tr};
 use crate::Terminal;
 use crate::newtab::{self, Choice};
 use crate::pointer::TipOn;
-use crate::{cwd, links, sshhosts};
+use crate::{links, sshhosts};
 
 pub const NEW: &str = "new";
 pub const COPY: &str = "copy";
@@ -581,20 +581,19 @@ impl Terminal {
         self.open_grid_menu(None, selected, at, ctx, true)
     }
 
-    /// Open the grid's menu at `at`: the rows of the link `uri` first when the press is on one
+    /// Open the grid's menu at `at`: the rows of the `link` first when the press is on one
     /// (Open Link greys for a link a click does not open), then the edit rows, Copy greyed
     /// without a selection; `by_key` lights its first row.
     pub(crate) fn open_grid_menu(
         &mut self,
-        uri: Option<String>,
+        link: Option<links::Found>,
         selected: bool,
         at: (i32, i32),
         ctx: &Ctx,
         by_key: bool,
     ) -> Reply {
         let mut rows = Vec::new();
-        if let Some(uri) = uri {
-            let target = links::target(&uri, &cwd::hostname());
+        if let Some(links::Found { uri, target }) = link {
             rows.push((
                 ctxmenu::item(&tr!("link-open"), target.is_some()),
                 target.map(Pick::Open),

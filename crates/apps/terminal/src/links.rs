@@ -63,6 +63,13 @@ pub enum Target {
     File(PathBuf),
 }
 
+/// A link or URL in the grid.
+pub struct Found {
+    pub uri: String,
+    /// What a click on it opens.
+    pub target: Option<Target>,
+}
+
 /// What a click on `uri` opens: an http, https or mailto URI as it is, a `file://` one on this
 /// machine (`host`) as its path. None for any other scheme or host.
 pub fn target(uri: &str, host: &str) -> Option<Target> {

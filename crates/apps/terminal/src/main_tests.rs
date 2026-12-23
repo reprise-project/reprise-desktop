@@ -2573,6 +2573,55 @@ fn the_right_click_menu_over_a_link_copies_its_address() {
     assert!(t.w.chrome.menu.is_none());
 }
 
+#[test]
+fn the_right_click_menu_over_a_printed_address_opens_and_copies_it() {
+    let mut ctx = test_ctx();
+    let mut t = printed("see http://0.0.0.0:8000/ there", &mut ctx);
+    t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
+    let mut pick = |col: i32, downs: usize| {
+        let (x, y) = cell_point(&mut t, &ctx, col, 0, false);
+        t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);
+        let first = menu_rows(&mut t, &ctx).remove(0).0;
+        for _ in 0..downs {
+            t.event(MAIN, key(keysym::DOWN, false, false), &mut ctx);
+        }
+        let r = t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
+        (first, r)
+    };
+    let (first, r) = pick(8, 1);
+    assert_eq!(first, "Open Link");
+    assert_eq!(r.spawn, [["xdg-open", "http://0.0.0.0:8000/"]]);
+    let (_, r) = pick(8, 2);
+    assert_eq!(r.copy.as_deref(), Some("http://0.0.0.0:8000/"));
+    assert_eq!(pick(1, 1).0, "Copy", "off the address");
+}
+
+/// The address at each end of a long line and in the row it wraps to is the whole of it, wide
+/// characters (two cells each) included.
+#[test]
+fn an_address_over_two_rows_or_with_wide_characters_is_whole() {
+    let mut ctx = test_ctx();
+    let long = format!("https://example.org/{}/end", "a".repeat(80));
+    let wide = "http://example.org/写真/a";
+    let script = format!("printf 'see {long} now\\n{wide} x'; exec cat");
+    let mut t = terminal(&["sh", "-c", &script]);
+    t.follow_scale(MAIN, 1, &mut ctx);
+    t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
+    until("the long line takes two rows", || {
+        row_text(&t, 2).starts_with("http://example.org/写")
+    });
+    t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
+    let uri = |cell| t.address_at(cell).map(|found| found.uri);
+    for cell in [(4, 0), (t.w.snap.cols - 1, 0), (0, 1)] {
+        assert_eq!(uri(cell).as_deref(), Some(&*long), "{cell:?}");
+    }
+    assert_eq!(uri((0, 0)), None, "the word before it");
+    for col in [0, 19, 20, 22, 24] {
+        assert_eq!(uri((col, 2)).as_deref(), Some(wide), "column {col}");
+    }
+    assert_eq!(uri((26, 2)), None, "the word past it");
+}
+
 /// The open menu's rows: label and whether it is live.
 fn menu_rows(t: &mut Terminal, ctx: &Ctx) -> Vec<(String, bool)> {
     use reprisekit::access::accesskit::Role;
