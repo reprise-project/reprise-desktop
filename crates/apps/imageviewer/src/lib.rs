@@ -80,6 +80,9 @@ struct Viewer {
     folder: Folder,
     /// The order the folder goes in: the launch's, until another picture is opened.
     order: folder::Order,
+    /// The pictures are the ones a search found, handed over at the launch, and the shown
+    /// picture's folder is not listed.
+    found: bool,
     /// The compressed folder's pictures, when the viewer was opened on a copy out of one.
     walk: Option<walk::Walk>,
     picture: Option<Picture>,
@@ -124,11 +127,11 @@ struct Viewer {
     context: Option<Popup<(usize, usize)>>,
     /// File > Page Setup and Print, and the job last sent.
     printing: Printing,
+    /// Page Setup laid the sheet the other way than the picture shown.
+    sheet_picked: bool,
     status_bar: bool,
     /// File > Menu Bar keeps the menu bar shown in a look with a command bar.
     menu_kept: bool,
-    /// Page Setup laid the sheet the other way than the picture shown.
-    sheet_picked: bool,
     /// Full screen as asked of the compositor: no menu bar or status bar, a black ground.
     full: bool,
     /// Device px per logical px of the main window's last draw.
@@ -210,6 +213,7 @@ impl Viewer {
             walk: path.as_deref().and_then(walk::Walk::of),
             folder: path.map(Folder::of).unwrap_or_default(),
             order: folder::BY_NAME,
+            found: false,
             picture: None,
             blank: Blank::Nothing,
             watch: None,
@@ -333,6 +337,33 @@ impl Viewer {
             }),
             None => self.send(Job::Open { generation, path }),
         }
+        if self.found {
+            self.watch_folder();
+        }
+    }
+
+    /// Steps through `pictures`, which a search found, when the one opened is among them.
+    fn step_through(&mut self, pictures: Vec<PathBuf>) {
+        let at = (pictures.iter()).position(|p| Some(p.as_path()) == self.folder.current());
+        if let Some(at) = at {
+            self.folder = Folder { pictures, at };
+            self.found = true;
+        }
+    }
+
+    /// Whether Next and Previous go along the shown picture's folder.
+    fn in_folder(&self) -> bool {
+        self.walk.is_none() && !self.found
+    }
+
+    /// Reports changes in the shown picture's folder from here on.
+    fn watch_folder(&mut self) {
+        if let Some(dir) = self.folder.current().and_then(Path::parent)
+            && let Some(w) = &mut self.watch
+        {
+            let add = w.watch(dir);
+            std::thread::spawn(move || add.run());
+        }
     }
 
     fn list_folder(&mut self) {
@@ -343,11 +374,10 @@ impl Viewer {
         }
         if let Some(dir) = self.folder.current().and_then(Path::parent) {
             let dir = dir.to_path_buf();
-            if let Some(w) = &mut self.watch {
-                let add = w.watch(&dir);
-                std::thread::spawn(move || add.run());
+            self.watch_folder();
+            if !self.found {
+                self.send(Job::List(dir, self.order));
             }
-            self.send(Job::List(dir, self.order));
         }
     }
 
@@ -396,26 +426,29 @@ impl Viewer {
     fn show(&mut self, path: PathBuf) {
         self.opening = Some(path.clone());
         self.walk = walk::Walk::of(&path);
+        self.found = false;
         self.folder = Folder::of(path);
         self.order = folder::BY_NAME;
         self.load_current();
         self.list_folder();
     }
 
-    /// Shows `path`, which Save As wrote. In the folder being browsed Next and Previous keep
-    /// their order.
+    /// Shows `path`, which Save As wrote. Among the pictures being stepped through, the folder's or
+    /// the ones a search found, Next and Previous keep their order.
     fn show_saved(&mut self, path: PathBuf) {
-        if self.walk.is_none() {
+        if self.in_folder() {
             self.folder.add(&path);
-            if let Some(at) = self.folder.pictures.iter().position(|p| *p == path) {
+        }
+        let at = self.folder.pictures.iter().position(|p| *p == path);
+        match at.filter(|_| self.walk.is_none()) {
+            Some(at) => {
                 self.folder.at = at;
                 self.opening = Some(path);
                 self.load_current();
                 self.list_folder();
-                return;
             }
+            None => self.show(path),
         }
-        self.show(path);
     }
 
     fn handle(&mut self, msg: Msg) -> bool {
@@ -454,7 +487,7 @@ impl Viewer {
                     Err(e) => self.blank = Blank::Failed(e),
                 }
                 if self.slide_due.is_some() {
-                    let every = self.slides.pace.every();
+                    let every = self.slides.kept.pace.every();
                     let hold = match self.picture {
                         Some(_) => every,
                         None => every.min(SLIDE_FAILED),
@@ -543,14 +576,14 @@ impl Viewer {
     fn due(&mut self) {
         let now = self.now();
         if self.slide_due.is_some_and(|at| at <= now) {
-            self.slide_due = Some(now + self.slides.pace.every());
+            self.slide_due = Some(now + self.slides.kept.pace.every());
             if !self.blank_loading() && !self.asking() && !self.turn_unsaved() {
                 if self
                     .slides
                     .advance(&mut self.folder, self.walk.as_ref(), false)
                 {
                     self.load_current();
-                } else if !self.slides.looping {
+                } else if !self.slides.kept.looping {
                     self.slide_due = None;
                 }
             }
@@ -596,7 +629,7 @@ impl Viewer {
             return Reply::none();
         }
         if self.slide_due.is_some() {
-            self.slide_due = Some(self.now() + self.slides.pace.every());
+            self.slide_due = Some(self.now() + self.slides.kept.pace.every());
         }
         self.load_current();
         Reply::redraw()
@@ -620,7 +653,7 @@ impl Viewer {
     fn slideshow(&mut self, on: bool) -> Reply {
         self.slides.on = on;
         self.slides.restart();
-        self.slide_due = on.then(|| self.now() + self.slides.pace.every());
+        self.slide_due = on.then(|| self.now() + self.slides.kept.pace.every());
         self.arm();
         if on {
             self.full_screen(true)
@@ -1001,23 +1034,52 @@ const DESKTOP: &str = "reprise-imageviewer.desktop";
 /// The flag that starts a slideshow of the named picture's folder.
 const SLIDESHOW: &str = "--slideshow";
 
-/// The picture a command line names, the order its folder goes in (the sort Explorer names,
-/// [`Field::from_sort_arg`], else by name) and whether it starts a slideshow ([`SLIDESHOW`]).
-fn launch(args: Vec<std::ffi::OsString>) -> (Option<PathBuf>, folder::Order, bool) {
+/// The flag before the pictures a search found, in its order, which the viewer steps through in
+/// place of the named picture's folder.
+const FOUND: &str = "--found";
+
+/// What a command line asks for.
+#[derive(Debug, PartialEq)]
+struct Launch {
+    path: Option<PathBuf>,
+    /// The order the picture's folder goes in: the sort Explorer names
+    /// ([`Field::from_sort_arg`]), else by name.
+    order: folder::Order,
+    slideshow: bool,
+    /// The pictures after [`FOUND`].
+    found: Vec<PathBuf>,
+}
+
+fn launch(mut args: Vec<std::ffi::OsString>) -> Launch {
+    let found = match args.iter().position(|a| a == FOUND) {
+        Some(at) => args
+            .split_off(at)
+            .into_iter()
+            .skip(1)
+            .map(PathBuf::from)
+            .collect(),
+        None => Vec::new(),
+    };
     let sort = |a: &std::ffi::OsString| a.to_str().and_then(Field::from_sort_arg);
     let order = args.iter().find_map(sort).unwrap_or(folder::BY_NAME);
     let slideshow = args.iter().any(|a| a == SLIDESHOW);
     let path = (args.into_iter()).find(|a| sort(a).is_none() && a != SLIDESHOW);
-    (path.map(PathBuf::from), order, slideshow)
+    Launch {
+        path: path.map(PathBuf::from),
+        order,
+        slideshow,
+        found,
+    }
 }
 
 /// Runs the program; `args` are the command line after the program's name ([`launch`]).
 pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
-    let (path, order, slideshow) = launch(args);
-    let mut viewer = Viewer::new(path);
-    viewer.order = order;
-    viewer.slideshow_at_start = slideshow;
+    let launch = launch(args);
+    let mut viewer = Viewer::new(launch.path);
+    viewer.order = launch.order;
+    viewer.slideshow_at_start = launch.slideshow;
+    viewer.step_through(launch.found);
     viewer.forms = repriseapp::start_forms();
     let state = repriseconf::statefile::path("imageviewer");
     viewer.slides.restore(state);

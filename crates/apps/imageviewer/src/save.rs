@@ -561,7 +561,7 @@ impl Viewer {
     fn saved_beside(&mut self, path: &Path) {
         self.slide_due = None;
         self.end_crop();
-        if self.walk.is_none() {
+        if self.in_folder() {
             self.folder.add(path);
             self.list_folder();
         }
@@ -609,7 +609,7 @@ impl Viewer {
                     Some(to @ (Leave::Step(_) | Leave::Show(_))) => {
                         let before = self.folder.current().map(Path::to_path_buf);
                         let stepping = matches!(to, Leave::Step(_));
-                        if self.walk.is_none() {
+                        if self.in_folder() {
                             self.folder.add(&path);
                             if self.order != crate::folder::BY_NAME {
                                 self.list_folder();
