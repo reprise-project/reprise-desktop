@@ -699,51 +699,68 @@ pub fn zip_flags_encryption(file: &Path) -> bool {
         .is_some_and(|(any, _)| any)
 }
 
+/// Whether the zip `file` has its end records and its central directory where they say, as one cut
+/// short has not. An error when that can't be read.
+pub(crate) fn zip_whole(file: &std::fs::File) -> std::io::Result<bool> {
+    let start = directory_in(file, Some(4))?;
+    Ok(start.is_some_and(|d| d.is_empty() || d == b"PK\x01\x02"))
+}
+
 /// [`zip_directory`], or with `most` its first `most` bytes whatever its size.
 fn zip_directory_upto(file: &Path, most: Option<u64>) -> Option<Vec<u8>> {
-    use std::io::{Seek, SeekFrom};
+    directory_in(&regular(file)?, most).ok()?
+}
+
+/// [`zip_directory_upto`] of an open file, a failed read told apart from a file that is no whole zip.
+fn directory_in(f: &std::fs::File, most: Option<u64>) -> std::io::Result<Option<Vec<u8>>> {
+    use std::os::unix::fs::FileExt;
     const EOCD: usize = 22;
-    let mut f = regular(file)?;
-    let len = f.metadata().ok()?.len();
-    let mut magic = [0u8; 4];
-    f.read_exact(&mut magic).ok()?;
+    let len = f.metadata()?.len();
+    let read = |at: u64, n: u64| -> std::io::Result<Option<Vec<u8>>> {
+        if at.checked_add(n).is_none_or(|end| end > len) {
+            return Ok(None);
+        }
+        let mut bytes = vec![0; n as usize];
+        f.read_exact_at(&mut bytes, at)?;
+        Ok(Some(bytes))
+    };
     // An empty zip is its end record alone.
-    if magic != *b"PK\x03\x04" && magic != *b"PK\x05\x06" {
-        return None;
+    let starts = [*b"PK\x03\x04", *b"PK\x05\x06"];
+    if !read(0, 4)?.is_some_and(|magic| starts.iter().any(|s| magic == s)) {
+        return Ok(None);
     }
     let tail_len = len.min((EOCD + 0xffff) as u64);
-    let mut tail = vec![0; tail_len as usize];
-    f.seek(SeekFrom::Start(len - tail_len)).ok()?;
-    f.read_exact(&mut tail).ok()?;
-    let end = (0..=tail.len().checked_sub(EOCD)?)
-        .rev()
-        .find(|&i| tail[i..i + 4] == *b"PK\x05\x06")?;
-    let (mut size, mut offset) = (le(&tail, end + 12, 4)?, le(&tail, end + 16, 4)?);
-    if size == 0xffff_ffff || offset == 0xffff_ffff {
-        let locator = end.checked_sub(20)?;
-        if tail.get(locator..locator + 4)? != b"PK\x06\x07" {
-            return None;
-        }
-        let mut record = [0u8; 56];
-        f.seek(SeekFrom::Start(le(&tail, locator + 8, 8)?)).ok()?;
-        f.read_exact(&mut record).ok()?;
-        if record[..4] != *b"PK\x06\x06" {
-            return None;
-        }
-        (size, offset) = (le(&record, 40, 8)?, le(&record, 48, 8)?);
-    }
-    if offset.checked_add(size)? > len {
-        return None;
-    }
-    let size = match most {
-        Some(most) => size.min(most),
-        None if size > MAX_ZIP_DIRECTORY => return None,
-        None => size,
+    let Some(tail) = read(len - tail_len, tail_len)? else {
+        return Ok(None);
     };
-    let mut dir = vec![0; size as usize];
-    f.seek(SeekFrom::Start(offset)).ok()?;
-    f.read_exact(&mut dir).ok()?;
-    Some(dir)
+    let Some(end) = (0..(tail.len() + 1).saturating_sub(EOCD))
+        .rev()
+        .find(|&i| tail[i..i + 4] == *b"PK\x05\x06")
+    else {
+        return Ok(None);
+    };
+    let mut place = le(&tail, end + 12, 4).zip(le(&tail, end + 16, 4));
+    if place.is_some_and(|(size, offset)| size == 0xffff_ffff || offset == 0xffff_ffff) {
+        let record = (end.checked_sub(20))
+            .filter(|&at| tail[at..at + 4] == *b"PK\x06\x07")
+            .and_then(|at| le(&tail, at + 8, 8));
+        let record = match record {
+            Some(at) => read(at, 56)?.filter(|r| r[..4] == *b"PK\x06\x06"),
+            None => None,
+        };
+        place = record.and_then(|r| le(&r, 40, 8).zip(le(&r, 48, 8)));
+    }
+    let Some((size, offset)) = place else {
+        return Ok(None);
+    };
+    if offset.checked_add(size).is_none_or(|end| end > len) {
+        return Ok(None);
+    }
+    match most {
+        Some(most) => read(offset, size.min(most)),
+        None if size > MAX_ZIP_DIRECTORY => Ok(None),
+        None => read(offset, size),
+    }
 }
 
 /// One entry's record in a zip's central directory.

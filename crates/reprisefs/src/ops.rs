@@ -35,9 +35,11 @@ pub use fileio::{
     write_atomic, write_document, write_document_making_folders, write_document_with,
     write_private,
 };
+#[cfg(test)]
+pub(crate) use fileio::{MODE_FAILS, REFILL_FAILS, RENAME_FAILS};
 pub(crate) use fileio::{
     create_temp_ending, gadget_folder, gvfs_root, on_a_drive, open_regular_nofollow_as, read_held,
-    read_opened, temp_part,
+    read_opened, rename_over, take_mode, temp_part,
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};

@@ -72,7 +72,7 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     let copied = io::copy(&mut from, &mut to).and_then(|_| {
         let mode = (to.metadata()?.mode() & 0o777) | 0o600;
         let exec = meta.mode() & ((mode & 0o444) >> 2);
-        to.set_permissions(std::fs::Permissions::from_mode(mode | exec))
+        crate::ops::take_mode(&to, std::fs::Permissions::from_mode(mode | exec))
     });
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&path);
@@ -190,6 +190,19 @@ mod tests {
         let script = make(&program, &dest).unwrap();
         assert_eq!(mode(&script) & 0o7000, 0, "no setuid, setgid or sticky bit");
         assert_eq!(mode(&script) & 0o100, 0o100, "the owner may run it");
+    }
+
+    #[test]
+    fn a_share_that_keeps_no_modes_takes_a_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let dest = t.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let template = t.path().join("Letter.txt");
+        fs::write(&template, "Dear").unwrap();
+        crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
+        let made = make(&template, &dest);
+        crate::ops::MODE_FAILS.set(None);
+        assert_eq!(fs::read_to_string(made.unwrap()).unwrap(), "Dear");
     }
 
     #[test]

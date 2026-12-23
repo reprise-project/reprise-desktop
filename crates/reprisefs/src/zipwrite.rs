@@ -1445,7 +1445,8 @@ fn keep_copy(
 /// Puts the temp file `tmp` (the file `ours`, by device and inode) in the place of `zip` while
 /// `unchanged` holds for what `zip` names: the two swapped in one step and swapped back when what
 /// came out fails it, so nothing renamed over the zip after the check is lost. A file system that
-/// cannot swap gets a rename instead, right after one more check.
+/// cannot swap gets a save's rename instead ([`crate::ops::rename_over`]), right after one more
+/// check.
 fn replace(
     (tmp, ours): (Temp, (u64, u64)),
     zip: &Path,
@@ -1457,9 +1458,9 @@ fn replace(
         Ok(()) => {}
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
             unchanged(&std::fs::symlink_metadata(zip).map_err(io)?)?;
-            std::fs::rename(&tmp.0, zip).map_err(io)?;
+            let put = crate::ops::rename_over(&tmp.0, zip);
             std::mem::forget(tmp);
-            return Ok(());
+            return put.map_err(io);
         }
         Err(e) => return Err(io(e)),
     }
@@ -1484,10 +1485,7 @@ fn replace(
 /// is not the zip it read, cannot go back: that file renamed beside the zip under a free name the
 /// sweep leaves alone, or else left where it is.
 fn kept_apart(tmp: Temp, zip: &Path) -> String {
-    let dir = zip.parent().unwrap_or(Path::new("."));
-    let name = zip.file_name().unwrap_or_default();
-    let taken = |n: &OsStr| dir.join(n).symlink_metadata().is_ok();
-    let kept = match rename_free(&tmp.0, (dir, name), taken) {
+    let kept = match rename_beside(&tmp.0, zip) {
         Ok(free) => free,
         Err(e) => {
             log::error!("reprisefs: cannot rename {}: {e}", tmp.0.display());
@@ -1499,6 +1497,14 @@ fn kept_apart(tmp: Temp, zip: &Path) -> String {
         "archive-update-kept",
         kept = kept.to_string_lossy().into_owned()
     )
+}
+
+/// Renames `from`, in the folder of `zip`, to the first free name numbered from `zip`'s: that name.
+fn rename_beside(from: &Path, zip: &Path) -> std::io::Result<OsString> {
+    let dir = zip.parent().unwrap_or(Path::new("."));
+    let name = zip.file_name().unwrap_or_default();
+    let taken = |n: &OsStr| dir.join(n).symlink_metadata().is_ok();
+    rename_free(from, (dir, name), taken)
 }
 
 /// Renames `from` to the first name in `dir` numbered from `name` that `taken` leaves free and
@@ -1526,6 +1532,10 @@ fn rename_free(
 
 /// Swaps what the names `a` and `b` of one folder name, in one step (`RENAME_EXCHANGE`).
 fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if tests::NO_SWAP.get() {
+        return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
+    }
     let a = crate::ops::at::c_path(a)?;
     let b = crate::ops::at::c_path(b)?;
     // SAFETY: both names are NUL-terminated and outlive the call.
@@ -1661,7 +1671,7 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
             // SAFETY: the fd is open and the name is NUL-terminated.
             unsafe { libc::fremovexattr(out.as_raw_fd(), c"system.posix_acl_access".as_ptr()) };
         }
-        out.set_permissions(Permissions::from_mode(mode))?;
+        crate::ops::take_mode(&out, Permissions::from_mode(mode))?;
         Ok(out)
     })();
     match made {
@@ -1673,9 +1683,11 @@ fn temp_beside(zip: &Path, before: &std::fs::Metadata) -> std::io::Result<(Locke
     }
 }
 
-/// Removes what rewrites whose process died left in the folder `dir` of `zip`: this user's
-/// `.<name>.<tag>.zipwrite` files, of `zip` (its name cut as a long one is in its temp names) or of
-/// any `.zip`, that no rewrite holds locked and nothing wrote to for `stale`.
+/// Clears away what rewrites left in the folder `dir` of `zip` as their process died or the drive
+/// went away: this user's `.<name>.<tag>.zipwrite` files, of `zip` (its name cut as a long one is in
+/// its temp names) or of any `.zip`, that no rewrite holds locked and nothing wrote to for `stale`.
+/// A whole zip may be the only copy of its changes, so it gets a free name anyone sees, and stays
+/// where that or reading it fails; one cut short is removed.
 fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let own = (zip.file_name())
@@ -1690,9 +1702,11 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
         let Some(of) = file.to_str().and_then(temp_of) else {
             continue;
         };
-        if Some(of) != own.as_deref() && !of.to_ascii_lowercase().ends_with(".zip") {
-            continue;
-        }
+        let zip = match Some(of) == own.as_deref() {
+            true => zip.to_path_buf(),
+            false if of.to_ascii_lowercase().ends_with(".zip") => dir.join(of),
+            false => continue,
+        };
         let path = kid.path();
         if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
             continue;
@@ -1711,13 +1725,27 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
         if !meta.is_file() || meta.uid() != me || idle.is_none_or(|t| t < stale) {
             continue;
         }
-        let Ok(_f) = Locked::try_new(f, libc::LOCK_EX) else {
+        let Ok(f) = Locked::try_new(f, libc::LOCK_EX) else {
             continue;
         };
+        let whole = archive::zip_whole(&f);
         let same = std::fs::symlink_metadata(&path)
             .is_ok_and(|now| (now.dev(), now.ino()) == (meta.dev(), meta.ino()));
-        if same && std::fs::remove_file(&path).is_ok() {
-            log::info!("reprisefs: removed {} left by a rewrite", path.display());
+        if !same {
+            continue;
+        }
+        let shown = path.display();
+        let done = whole.and_then(|whole| match whole {
+            true => rename_beside(&path, &zip).map(Some),
+            false => std::fs::remove_file(&path).map(|()| None),
+        });
+        match done {
+            Ok(Some(free)) => log::info!(
+                "reprisefs: {shown} left by a rewrite is {} now",
+                free.display()
+            ),
+            Ok(None) => log::info!("reprisefs: removed {shown} left by a rewrite"),
+            Err(e) => log::warn!("reprisefs: {shown} left by a rewrite stays: {e}"),
         }
     }
 }
@@ -2131,6 +2159,11 @@ mod tests {
     static HOOKS: Mutex<Hooks> = Mutex::new(Vec::new());
 
     static REFUSED: Mutex<Vec<(PathBuf, i32)>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        /// Whether this thread's file systems cannot swap two names, as a share can't.
+        pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 
     /// The error a test makes `flock` give on `zip`.
     pub(super) fn lock_refused(zip: &Path) -> Option<i32> {
@@ -2559,6 +2592,140 @@ mod tests {
     }
 
     #[test]
+    fn a_rewrite_on_a_share_that_keeps_no_modes_and_swaps_no_names_lands_like_a_save() {
+        let share = |fails: &'static [(i32, bool)], gone_in_place: bool| {
+            let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+            crate::ops::MODE_FAILS.set(Some(libc::EOPNOTSUPP));
+            NO_SWAP.set(true);
+            crate::ops::RENAME_FAILS.set(fails);
+            crate::ops::REFILL_FAILS.set(gone_in_place);
+            let out = paste(&zip, &["b.txt"]);
+            crate::ops::MODE_FAILS.set(None);
+            NO_SWAP.set(false);
+            crate::ops::RENAME_FAILS.set(&[]);
+            crate::ops::REFILL_FAILS.set(false);
+            let temps = (std::fs::read_dir(zip.parent().unwrap()).unwrap())
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.to_string_lossy().ends_with(TEMP_SUFFIX))
+                .collect::<Vec<_>>();
+            (t, zip, out.map(drop), temps)
+        };
+        let both = ["a.txt", "b.txt"];
+        let (_t, zip, out, temps) = share(&[], false);
+        assert_eq!((out, temps.len()), (Ok(()), 0));
+        assert_eq!(held(&zip), both);
+
+        let (_t, zip, out, temps) = share(&[(libc::EEXIST, false)], false);
+        assert_eq!((out, temps.len()), (Ok(()), 0), "rewritten in place");
+        assert_eq!(held(&zip), both);
+
+        let (_t, zip, out, temps) = share(&[(libc::EIO, false)], false);
+        assert!(out.is_err() && temps.is_empty(), "{out:?} {temps:?}");
+        assert_eq!(held(&zip), ["a.txt"]);
+
+        let lost = share(&[(libc::EIO, true), (libc::EIO, false)], false);
+        let torn = share(&[(libc::EEXIST, false)], true);
+        assert!(!lost.1.exists() && std::fs::read(&torn.1).unwrap().is_empty());
+        for ((_t, zip, out, temps), kept) in [(lost, "a.zip"), (torn, "a (2).zip")] {
+            let [temp] = &temps[..] else {
+                panic!("{temps:?}");
+            };
+            let name = temp.file_name().unwrap().to_string_lossy();
+            assert!(
+                out.unwrap_err().contains(&*name),
+                "the error names the only copy"
+            );
+            assert_eq!(held(temp), both);
+
+            age(temp);
+            sweep_beside(&zip);
+            assert!(!temp.exists());
+            assert_eq!(held(&zip.with_file_name(kept)), both);
+        }
+    }
+
+    fn age(temp: &Path) {
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let f = std::fs::File::open(temp).unwrap();
+        f.set_modified(hour_ago).unwrap();
+    }
+
+    /// The sweep of a write into another zip in the folder of `zip`.
+    fn sweep_beside(zip: &Path) {
+        let other = zip.with_file_name("other.zip");
+        sweep_temps(zip.parent().unwrap(), &other, Duration::from_secs(60));
+    }
+
+    /// An idle temp file of a rewrite of `zip`, holding `bytes`.
+    fn left_by_a_rewrite(zip: &Path, bytes: &[u8]) -> PathBuf {
+        let (mut f, temp) = crate::ops::create_temp_ending(zip, None, TEMP_SUFFIX).unwrap();
+        f.write_all(bytes).unwrap();
+        age(&temp);
+        temp
+    }
+
+    #[test]
+    fn a_whole_zip_a_rewrite_left_gets_a_free_name_and_is_never_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let old = std::fs::read(&zip).unwrap();
+        paste(&zip, &["b.txt"]).unwrap();
+        let newer = std::fs::read(&zip).unwrap();
+
+        // The older copy put back under the zip's name, and a file under the next one.
+        std::fs::write(&zip, &old).unwrap();
+        std::fs::write(t.path().join("a (2).zip"), "other").unwrap();
+        let temp = left_by_a_rewrite(&zip, &newer);
+        sweep_beside(&zip);
+        assert!(!temp.exists());
+        let bytes = |name: &str| std::fs::read(t.path().join(name)).unwrap();
+        assert_eq!(bytes("a.zip"), old);
+        assert_eq!(bytes("a (2).zip"), b"other");
+        assert_eq!(bytes("a (3).zip"), newer);
+
+        let temp = left_by_a_rewrite(&zip, &newer);
+        std::fs::set_permissions(t.path(), Permissions::from_mode(0o555)).unwrap();
+        sweep_beside(&zip);
+        std::fs::set_permissions(t.path(), Permissions::from_mode(0o755)).unwrap();
+        assert!(temp.exists(), "it stays where the rename fails");
+
+        let long = zip.with_file_name("z".repeat(236) + ".zip");
+        std::fs::rename(&zip, &long).unwrap();
+        let temp = left_by_a_rewrite(&long, &newer);
+        sweep_temps(t.path(), &long, Duration::from_secs(60));
+        assert!(!temp.exists());
+        assert_eq!(bytes(&("z".repeat(236) + " (2).zip")), newer);
+    }
+
+    #[test]
+    fn a_password_zip_a_rewrite_left_keeps_its_password() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let lock = ["--options", "zip:encryption=aes256", "--passphrase", "pw"];
+        by_hand(&zip, &lock);
+        let locked = std::fs::read(&zip).unwrap();
+        left_by_a_rewrite(&zip, &locked);
+        sweep_beside(&zip);
+        let kept = zip.with_file_name("a (2).zip");
+        assert!(archive::zip_sealed(&kept));
+        assert_eq!(std::fs::read(kept).unwrap(), locked);
+    }
+
+    #[test]
+    fn a_half_zip_a_rewrite_left_is_removed_though_its_zip_is_gone() {
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let whole = std::fs::read(&zip).unwrap();
+        for gone in [false, true] {
+            if gone {
+                std::fs::rename(&zip, zip.with_file_name("renamed.zip")).unwrap();
+            }
+            let half = left_by_a_rewrite(&zip, &whole[..whole.len() - 1]);
+            sweep_beside(&zip);
+            assert!(!half.exists());
+        }
+        assert!(!zip.exists() && !t.path().join("a (2).zip").exists());
+    }
+
+    #[test]
     fn a_wait_on_a_held_lock_is_no_stall() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
@@ -2672,6 +2839,7 @@ mod tests {
         drop(f);
         sweep_temps(long.parent().unwrap(), &long, Duration::from_secs(1));
         assert!(!left.exists(), "{}", left.display());
+        assert_eq!(held(&long), ["a.txt", "b.txt"]);
     }
 
     #[test]

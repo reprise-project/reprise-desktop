@@ -4272,6 +4272,22 @@ fn a_save_whose_drive_went_away_between_its_two_steps_names_the_file_with_the_ne
 }
 
 #[test]
+fn a_save_in_place_that_leaves_neither_text_whole_names_the_file_with_the_new_one() {
+    let (tmp, doc) = old_doc(0o644);
+    super::fileio::RENAME_FAILS.set(&[(libc::EEXIST, false)]);
+    super::fileio::REFILL_FAILS.set(true);
+    let failed = write_document(&doc, b"new").expect_err("the drive is gone");
+    super::fileio::REFILL_FAILS.set(false);
+    assert_eq!(failed.kind(), io::ErrorKind::NotConnected);
+    let mut left = texts(tmp.path());
+    assert_eq!(left.remove("doc.txt").as_deref(), Some(""));
+    let said = failed.to_string();
+    let (named, other): (Vec<_>, Vec<_>) = left.iter().partition(|(n, _)| said.contains(*n));
+    assert_eq!(named.iter().map(|(_, t)| *t).collect::<Vec<_>>(), ["new"]);
+    assert_eq!(other.iter().map(|(_, t)| *t).collect::<Vec<_>>(), ["old"]);
+}
+
+#[test]
 fn a_save_whose_drive_removed_the_old_file_and_then_failed_still_lands_the_new_one() {
     let (tmp, doc) = old_doc(0o644);
     super::fileio::RENAME_FAILS.set(&[(libc::EIO, true)]);
