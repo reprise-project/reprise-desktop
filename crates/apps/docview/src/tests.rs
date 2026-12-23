@@ -50,6 +50,14 @@ fn scripted(replies: &[&[u8]], then: &str, dir: &tempfile::TempDir) -> Program {
     }
 }
 
+/// Ends a renderer of a 4-byte file with no password once it has read its first ask: ending
+/// sooner breaks the pipe the ask goes to.
+fn exits_on_ask() -> String {
+    let hello = proto::hello(4, &Password::default()).len();
+    let read = hello + 4 + ASK.to_bytes().len();
+    format!("head -c {read} >/dev/null; exit 0")
+}
+
 fn starts(dir: &tempfile::TempDir) -> usize {
     let read = std::fs::read_to_string(dir.path().join("starts"));
     read.map_or(0, |s| s.lines().count())
@@ -234,12 +242,8 @@ fn prints_first_page(program: Program) -> bool {
 #[test]
 fn print_starts_a_spent_renderer_again_and_not_one_its_page_brought_down() {
     let dir = tempfile::tempdir().unwrap();
-    let exits_on_ask = "head -c 14 >/dev/null; exit 0";
-    assert!(!prints_first_page(scripted(
-        &[&opened_of(2)],
-        exits_on_ask,
-        &dir
-    )));
+    let program = scripted(&[&opened_of(2)], &exits_on_ask(), &dir);
+    assert!(!prints_first_page(program));
     assert_eq!(starts(&dir), 1, "the page's own crash is not retried");
 
     let dir = tempfile::tempdir().unwrap();
@@ -304,10 +308,7 @@ fn the_worker_starts_a_lost_renderer_again_for_the_next_picture() {
     let dir = tempfile::tempdir().unwrap();
     let mut reply = opened_reply();
     reply.extend(picture());
-    // It exits once the first ask comes, past the 9-byte hello and the 4-byte file: a renderer
-    // replies only to an ask it has read, and exiting sooner breaks the pipe the ask goes to.
-    let exits_on_ask = "head -c 14 >/dev/null; exit 0";
-    let (w, rx) = worker_on(scripted(&[&reply], exits_on_ask, &dir), &dir);
+    let (w, rx) = worker_on(scripted(&[&reply], &exits_on_ask(), &dir), &dir);
     w.want(vec![want(1), want(2), want(3)], 0);
     assert_eq!(next_drawn(&rx).2, Ok(vec![7, 7]));
     let (_, key, lost) = next_drawn(&rx);
