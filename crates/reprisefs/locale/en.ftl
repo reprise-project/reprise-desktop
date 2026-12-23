@@ -286,6 +286,18 @@ undo-item-gone = '{ $name }' was moved or deleted since
 undo-item-replaced = a different item has the name '{ $name }' now
 
 ## What a copy left out, or a move left where it was
+# Files a put left out because the files there had the same contents, where one of the two changed
+# before the put ended.
+same-changed-title = Some Files May Differ
+same-changed = { $path } was skipped because the folder holds a file with the same contents, but one of the two has changed since they were compared.
+# Over the names of the files.
+same-changed-many =
+    { $count ->
+        [one] 1 file was skipped because the folder holds a file with the same contents, but one of the two has changed since they were compared
+       *[other] { $count } files were skipped because the folder holds files with the same contents, but they have changed since they were compared
+    }
+# A drive or server stopped answering while the job looked at those files again at its end.
+same-unchecked = Files were skipped because the folder holds files with the same contents. A drive or server stopped responding before all of them could be looked at again, so some may have changed since they were compared.
 left-out-move-title = Some Items Stay Where They Were
 left-out-copy-title = Some Items Were Not Copied
 # $items is one line per item, from the left-out-* messages below, or a left-out-*-many line over

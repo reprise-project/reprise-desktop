@@ -200,6 +200,8 @@ pub enum Reason {
     RotateAll(String),
     /// Unfinished copies a put could not remove.
     Unfinished,
+    /// Files skipped as the same as the ones there, which are no longer so.
+    Differs,
     Left(Why),
 }
 
@@ -220,6 +222,7 @@ impl Reason {
             Reason::Rotate(why) => tr!("not-turned-many", count = count, why = why.as_str()),
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
+            Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Left(why) => why.heading(count),
         }
     }
@@ -435,6 +438,14 @@ impl Told {
     /// The line of the last item the job failed at, for a balloon, which has no room for the box's.
     pub fn last_failed(&self) -> Option<&str> {
         self.last_failed.as_deref()
+    }
+
+    /// Takes in `src`, a file skipped as the same as the one there, which is no longer so
+    /// ([`crate::jobs::PutEvent::Differs`]).
+    pub fn differs(&mut self, src: &Path) {
+        let path = crate::netshare::shown_path(src);
+        let line = tr!("same-changed", path = path.as_str());
+        self.failed((tr!("same-changed-title"), line), &path, Reason::Differs);
     }
 
     /// The box's title, the first it was given, and text; None with nothing to tell.

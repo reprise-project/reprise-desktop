@@ -21,6 +21,7 @@ use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
 use reprisefs::undo::{Hold, Undoable};
+use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
 use reprisekit::controls::openwith::{Check, OpenWith, Program};
@@ -187,6 +188,21 @@ pub struct PendingPut {
     /// The listing of the zip `dir` names and the folder of it the items go into, when they go
     /// into a zip ([`Explorer::put_in_zip`]).
     pub(crate) zip: Option<crate::intozip::IntoZip>,
+    /// The files left out as the ones there hold the same contents ([`Asker::skip_same`]).
+    same: Vec<replace::Same>,
+    /// What its progress says it does, also once every item is skipped.
+    kind: Kind,
+}
+
+/// What a put of `items` does.
+fn kind_of(items: &[PutItem]) -> Kind {
+    let all = |op| items.iter().all(|it| it.op == op);
+    match () {
+        _ if items.is_empty() => Kind::Copy,
+        _ if all(DropOp::Move) => Kind::Move,
+        _ if all(DropOp::Shortcut) => Kind::Shortcut,
+        _ => Kind::Copy,
+    }
 }
 
 impl PendingPut {
@@ -197,12 +213,14 @@ impl PendingPut {
         zip: Option<crate::intozip::IntoZip>,
     ) -> PendingPut {
         PendingPut {
+            kind: kind_of(&items),
             items,
             folders,
             dir,
             select_landed: true,
             cut: None,
             zip,
+            same: Vec::new(),
         }
     }
 
@@ -245,6 +263,9 @@ impl PendingPut {
         for (it, folder) in beside {
             self.items.push(it);
             self.folders.push(folder);
+        }
+        if !self.items.is_empty() {
+            self.kind = kind_of(&self.items);
         }
     }
 }
@@ -315,6 +336,27 @@ impl Pending {
             Pending::Put(p) => p.items[index].sub.as_deref(),
             Pending::Restore(_) => None,
         }
+    }
+
+    /// The file `at` coming in and the one it asks about.
+    pub(crate) fn files(&self, (index, inside): &replace::FileAt) -> [PathBuf; 2] {
+        let (item, landing) = (self.incoming(*index), self.landing(*index));
+        match inside {
+            Some(under) => [item.join(under), landing.join(under)],
+            None => [item.to_path_buf(), landing],
+        }
+    }
+
+    /// The check box that skips the later files with the same contents, where a file question of
+    /// `asker` has later ones to compare: not in a zip, whose files are packed, nor in a Restore.
+    fn skip_same(&self, asker: &Asker) -> Option<replacebox::SkipSame> {
+        let Pending::Put(p) = self else {
+            return None;
+        };
+        (p.zip.is_none() && !asker.skips_same() && asker.repeats()).then(|| replacebox::SkipSame {
+            ticked: false,
+            moves: p.items.iter().any(|it| it.op == DropOp::Move),
+        })
     }
 
     /// What Cancel at a question of the prompt stops, `inside` a merge or about an item of its own:
@@ -1273,12 +1315,9 @@ impl Explorer {
             })
             .collect();
         let pending = PendingPut {
-            items,
-            folders,
-            dir,
             select_landed,
             cut,
-            zip: None,
+            ..PendingPut::new(items, folders, dir, None)
         };
         self.ask_replace(Pending::Put(pending), Asker::new(c.clashes), ctx)
     }
@@ -1316,22 +1355,20 @@ impl Explorer {
                 clash,
                 inside,
             } => {
-                let (item, landing) = (pending.incoming(index), pending.landing(index));
-                let (src, dest) = match &inside {
-                    Some(under) => (item.join(under), landing.join(under)),
-                    None => (item.to_path_buf(), landing.clone()),
-                };
                 let folder = match inside.as_deref() {
-                    Some(under) => Some(replace::merge_folder(&landing, under)),
+                    Some(under) => Some(replace::merge_folder(&pending.landing(index), under)),
                     None => pending.sub(index).map(String::from),
                 };
+                let merging = inside.is_some();
+                let [src, dest] = pending.files(&(index, inside));
                 let held = pending.zip().cloned();
                 let ask = Asking {
                     pending,
                     asker,
                     name: file_label(&dest),
                     folder,
-                    inside: inside.is_some(),
+                    inside: merging,
+                    focus: None,
                 };
                 let read = move || {
                     let is_12h = reprisefs::locale::is_12h();
@@ -1370,13 +1407,14 @@ impl Explorer {
                     }
                 };
                 pending.apply(&verdicts);
+                pending.same = asker.into_skipped();
                 if pending.zip.is_some() {
                     if !pending.items.is_empty() {
                         self.start_zip_add(pending, ctx);
                     }
                     return Reply::none();
                 }
-                if !pending.items.is_empty() {
+                if !pending.items.is_empty() || !pending.same.is_empty() {
                     if self.put.is_some() {
                         self.put_queue.push_back(pending);
                     } else {
@@ -1422,6 +1460,9 @@ impl Explorer {
             Pending::Restore(_) => replacebox::Op::Restore,
         };
         let cancels = ask.pending.cancels(ask.inside);
+        let skip_same = (sides.is_some())
+            .then(|| ask.pending.skip_same(&ask.asker))
+            .flatten();
         let fields = replacebox::Fields {
             op,
             name: ask.name,
@@ -1429,6 +1470,8 @@ impl Explorer {
             subject,
             icon: folder.icon(),
             for_all: ask.asker.repeats().then_some(false),
+            skip_same,
+            comparing: None,
             cancels,
             keep_both: ask.asker.takes_both(),
             pictures,
@@ -1439,8 +1482,9 @@ impl Explorer {
             icons: (folder, sides),
             asker: ask.asker,
             pending: ask.pending,
-            focus: None,
+            focus: ask.focus,
             look,
+            comparing: None,
         })))
     }
 
@@ -1482,29 +1526,25 @@ impl Explorer {
     }
 
     pub(crate) fn start_put(&mut self, pending: PendingPut, ops: Vec<ItemOp>, ctx: &Ctx) {
-        use reprisekit::controls::copyprogress::Kind;
         let wake = ctx.wake.clone();
+        let from = (ops.first().map(|(src, ..)| src))
+            .or(pending.same.first().map(|s| &s.src))
+            .and_then(|src| src.parent())
+            .map(|p| self.title_of(&Place::from_path(p)))
+            .unwrap_or_default();
+        let batch = reprisefs::jobs::Batch {
+            items: pending.items,
+            same: pending.same,
+        };
         let job = PutJob::start_asking(
-            pending.items,
+            batch,
             pending.dir.clone(),
             self.action_deadline,
             move || wake.wake(),
         );
         wake_to_show(ctx);
-        let kind = if ops.iter().all(|(_, op, ..)| *op == DropOp::Move) {
-            Kind::Move
-        } else if ops.iter().all(|(_, op, ..)| *op == DropOp::Shortcut) {
-            Kind::Shortcut
-        } else {
-            Kind::Copy
-        };
-        let from = ops
-            .first()
-            .and_then(|(src, ..)| src.parent())
-            .map(|p| self.title_of(&Place::from_path(p)))
-            .unwrap_or_default();
         let to = self.title_of(&Place::from_path(&pending.dir));
-        let progress = crate::copydlg::Progress::new(job.meter().clone(), kind, from, to);
+        let progress = crate::copydlg::Progress::new(job.meter().clone(), pending.kind, from, to);
         self.put = Some(Put {
             job,
             dir: pending.dir,
@@ -1696,6 +1736,10 @@ impl Explorer {
                 PutEvent::Unflushed { error } => {
                     let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
                     put.failed.get_or_insert(op.unflushed(&error));
+                }
+                PutEvent::Differs { src } => put.left_out.differs(&src),
+                PutEvent::Unchecked => {
+                    put.failed.get_or_insert(DropOp::unchecked());
                 }
                 PutEvent::Unfinished { paths } => put.left_out.unfinished(&paths),
                 PutEvent::Finished => finished = true,
@@ -3470,6 +3514,8 @@ pub(crate) struct Asking {
     folder: Option<String>,
     /// Whether it asks about a file inside a folder merge.
     inside: bool,
+    /// What has the focus once the prompt is up, in place of Yes.
+    pub(crate) focus: Option<&'static str>,
 }
 
 impl Asking {
