@@ -9,8 +9,8 @@ use reprisekit::i18n::Separators;
 use reprisekit::names::fold;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reprisebus::searchprovider::Meta;
@@ -18,11 +18,15 @@ use repriseconf::pages::{Hit, PROGRAMS, Page};
 use repriseconf::search::word_starts;
 use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisekit::controls::launcher::FoundRow;
+use reprisekit::powerpanel::Choice;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
 
 use crate::compositor::State;
+use crate::desktop::Target;
+use crate::dialog::Dialog;
+use crate::startmenu::StartRow;
 
 pub mod providers;
 pub use providers::Provider;
@@ -130,8 +134,8 @@ fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
 /// A query shorter than this finds no program by its desktop file id.
 const ID_MIN_QUERY: usize = 3;
 
-/// What else a search finds `a` by besides its names: its generic names and keywords, then
-/// (`with_id`) its desktop file id as [`id_words`] gives it.
+/// What else a search finds `a` by besides its names: its generic names and keywords, the words for
+/// its kind ([`JOBS`]), then (`with_id`) its desktop file id as [`id_words`] gives it.
 fn terms<'a>(
     a: &'a AppEntry,
     file: Option<&'a EntryFile>,
@@ -143,7 +147,7 @@ fn terms<'a>(
             .chain(&f.keywords)
             .map(String::as_str)
     });
-    words.chain(with_id.then(|| id_words(&a.id)))
+    (words.chain(job_words(a))).chain(with_id.then(|| id_words(&a.id)))
 }
 
 /// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
@@ -198,9 +202,10 @@ pub fn windows_first(best_window: Option<u32>, best_app: Option<u32>) -> bool {
     }
 }
 
-/// Whether the settings rows go above the program rows: `query` finds the first of `settings` by
-/// its own name, and finds none of `programs` by name, only by a keyword, generic name or id. A
-/// query that asks to uninstall and nothing more finds [`Setting::Uninstall`] above all programs.
+/// Whether the settings rows go above the program rows: the first of `settings` is an [`Act`], the
+/// Recycle Bin or found by its own name, and `query` finds none of `programs` by name, only by a
+/// keyword, generic name or id. A query that asks to uninstall and nothing more finds
+/// [`Setting::Uninstall`] above all programs.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
@@ -210,12 +215,38 @@ pub fn settings_first(
     let named = match settings.first() {
         Some(Setting::Uninstall) if is_uninstall(query) => return true,
         Some(Setting::Uninstall) => true,
+        Some(Setting::Act(_) | Setting::Bin) => true,
         Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
         Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
             .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
         _ => false,
     };
     named && !(programs.iter()).any(|&i| apps[i].search_names().any(|n| word_starts(query, n)))
+}
+
+/// The `Categories` a program has all of, and the words for it.
+type Job = (&'static [&'static str], fn() -> String);
+
+/// Everyday words for what a kind of program is for, by the `Categories` that make it one: "movie"
+/// finds a video player though no entry says so.
+const JOBS: [Job; 5] = [
+    (&["Game"], || tr!("start-search-words-game")),
+    (&["Email"], || tr!("start-search-words-email")),
+    (&["Player", "Video"], || tr!("start-search-words-video")),
+    (&["Player", "Audio"], || tr!("start-search-words-audio")),
+    (&["WordProcessor"], || tr!("start-search-words-writing")),
+];
+
+/// The words of [`JOBS`] that fit `a`.
+fn job_words(a: &AppEntry) -> impl Iterator<Item = &str> {
+    static WORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let split = |(_, words): &Job| repriseconf::pages::split_keywords(&words());
+        JOBS.iter().map(split).collect()
+    });
+    (JOBS.iter().zip(words))
+        .filter(|((kind, _), _)| kind.iter().all(|c| a.in_category(c)))
+        .flat_map(|(_, words)| words.iter().map(String::as_str))
 }
 
 const SETTINGS_MIN_CHARS: usize = 2;
@@ -240,6 +271,64 @@ pub enum Setting {
     App(usize),
     /// The list of what can be uninstalled, for a query that asks ([`asks_uninstall`]).
     Uninstall,
+    Act(Act),
+    /// The Recycle Bin, which is no program entry.
+    Bin,
+}
+
+/// What Start's Shut down options do, offered to a query that is all of what people type for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Restart,
+    ShutDown,
+    LogOff,
+    Lock,
+    SwitchUser,
+}
+
+impl Act {
+    const ALL: [Act; 5] = [
+        Act::Restart,
+        Act::ShutDown,
+        Act::LogOff,
+        Act::Lock,
+        Act::SwitchUser,
+    ];
+
+    fn label(self) -> String {
+        let label = match self {
+            Act::Restart => tr!("start-restart"),
+            Act::ShutDown => tr!("start-shut-down"),
+            Act::LogOff => tr!("start-log-off"),
+            Act::Lock => tr!("start-lock"),
+            Act::SwitchUser => tr!("start-switch-user"),
+        };
+        reprisekit::text::split_mnemonic(&label).0
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Act::Restart | Act::ShutDown => "system-shutdown",
+            Act::LogOff => "system-log-out",
+            Act::Lock => "system-lock-screen",
+            Act::SwitchUser => "system-users",
+        }
+    }
+
+    /// Whether `query` is its label or one of its phrases, whole: Lock and Switch User act on Enter
+    /// at once, so the start of a word finds nothing.
+    fn asked(self, query: &str) -> bool {
+        let phrases = match self {
+            Act::Restart => tr!("start-search-words-restart"),
+            Act::ShutDown => tr!("start-search-words-shut-down"),
+            Act::LogOff => tr!("start-search-words-log-off"),
+            Act::Lock => tr!("start-search-words-lock"),
+            Act::SwitchUser => tr!("start-search-words-switch-user"),
+        };
+        let typed = fold(&query.split_whitespace().collect::<Vec<_>>().join(" "));
+        fold(&self.label()) == typed
+            || (repriseconf::pages::split_keywords(&phrases).iter()).any(|p| fold(p) == typed)
+    }
 }
 
 impl Setting {
@@ -248,6 +337,8 @@ impl Setting {
             Setting::Page(p) | Setting::Control(p, _) => p.label().to_string(),
             Setting::App(i) => apps[i].name.clone(),
             Setting::Uninstall => tr!("start-search-uninstall"),
+            Setting::Act(a) => a.label(),
+            Setting::Bin => tr!("desk-recycle-bin"),
         }
     }
 
@@ -256,6 +347,8 @@ impl Setting {
             Setting::Page(_) | Setting::Control(..) => Some(PAGE_ICON.to_string()),
             Setting::App(i) => apps[i].icon.clone(),
             Setting::Uninstall => Some(UNINSTALL_ICON.to_string()),
+            Setting::Act(a) => Some(a.icon().to_string()),
+            Setting::Bin => Some("user-trash".to_string()),
         }
     }
 
@@ -268,6 +361,7 @@ impl Setting {
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
+            Setting::Act(_) | Setting::Bin => None,
             Setting::Uninstall => return Some(tr!("start-search-uninstall-detail")),
         };
         found.map(String::from)
@@ -286,6 +380,7 @@ const UNINSTALL_MIN_CHARS: usize = 4;
 /// asks for something else.
 const LIST_WORDS: [&str; 2] = ["programs", "installed"];
 const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
+const BIN_MIN_CHARS: usize = 3;
 const UNINSTALL_ICON: &str = "system-software-install";
 
 /// Whether `query` asks how to uninstall a program or what is installed: from
@@ -311,6 +406,33 @@ fn is_uninstall(query: &str) -> bool {
 fn plain_words(query: &str) -> String {
     let words: Vec<_> = query.split_whitespace().collect();
     words.join(" ").to_lowercase()
+}
+
+/// Whether `query` starts a word of the Recycle Bin's name or of what else people call it.
+fn asks_bin(query: &str) -> bool {
+    let words = tr!("start-search-words-recycle-bin");
+    query.trim().chars().count() >= BIN_MIN_CHARS
+        && [tr!("desk-recycle-bin"), words]
+            .iter()
+            .any(|w| word_starts(query, w))
+}
+
+/// The rows of the Settings group, at most `max`: the [`Act`]s `query` asks for, Switch User only
+/// when `switch_user`, the Recycle Bin, then what [`rank_settings`] finds.
+pub fn found_settings(
+    query: &str,
+    apps: &[AppEntry],
+    programs: &[usize],
+    max: usize,
+    switch_user: bool,
+) -> Vec<Setting> {
+    (Act::ALL.into_iter())
+        .filter(|a| a.asked(query) && (switch_user || *a != Act::SwitchUser))
+        .map(Setting::Act)
+        .chain(asks_bin(query).then_some(Setting::Bin))
+        .chain(rank_settings(query, apps, programs, max))
+        .take(max)
+        .collect()
 }
 
 /// The settings pages and programs `query` finds, at most `max`: [`Setting::Uninstall`] when it
@@ -371,7 +493,25 @@ pub fn calc_row(query: &str) -> Option<(String, String)> {
     calc_row_in(query, reprisekit::i18n::separators())
 }
 
+/// Whether `query` is a month or a day as people name files (`2026-12`, `2026-12-23`), which also
+/// reads as a sum.
+fn is_date(query: &str) -> bool {
+    let number = |p: &str, digits: usize, of: std::ops::RangeInclusive<u32>| {
+        let plain = p.len() == digits && p.bytes().all(|b| b.is_ascii_digit());
+        plain && p.parse().is_ok_and(|n| of.contains(&n))
+    };
+    let month = |y: &str, m: &str| number(y, 4, 1900..=2099) && number(m, 2, 1..=12);
+    match *query.trim().split('-').collect::<Vec<_>>() {
+        [y, m] => month(y, m),
+        [y, m, d] => month(y, m) && number(d, 2, 1..=31),
+        _ => false,
+    }
+}
+
 fn calc_row_in(query: &str, seps: &Separators) -> Option<(String, String)> {
+    if is_date(query) {
+        return None;
+    }
     let query = calc::ungrouped(query, seps)?;
     let (row, copy) = match calc::answer(&query) {
         Some(answer) => (format!("= {answer}"), answer),
@@ -514,8 +654,8 @@ impl Found {
         }
     }
 
-    /// What its row is called: the file's name, the result's.
-    pub fn name(&self) -> String {
+    /// What it is called: the file's name, the result's. A row shows [`FileSearch::name`].
+    pub(crate) fn name(&self) -> String {
         match self {
             Found::Path(p) => (p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
@@ -801,6 +941,16 @@ pub(crate) fn file_row_icon(
 }
 
 impl FileSearch {
+    /// What row `f` is called: a shortcut goes without its `.desktop`, but one still to be allowed
+    /// to launch keeps it.
+    pub(crate) fn name(&self, f: &Found) -> String {
+        let name = f.name();
+        let shortcut = (f.path().and_then(|p| self.facts.get(p)))
+            .is_some_and(|f| matches!(f.target, Target::Launch(_) | Target::Uri(_)));
+        let short = shortcut.then(|| DesktopId::from_file_name(&name)).flatten();
+        short.map_or(name, |id| id.stem().to_string())
+    }
+
     /// Row `f` of `source`'s section as the launcher shows it, its icon at `px`.
     pub(crate) fn row(
         &self,
@@ -812,7 +962,7 @@ impl FileSearch {
         px: i32,
     ) -> FoundRow {
         FoundRow {
-            name: f.name(),
+            name: self.name(f),
             detail: f.detail(home),
             icon: self.icon(source, f, mime, icons, px),
         }
@@ -854,7 +1004,25 @@ impl State {
                 }
             }
             Setting::Uninstall => self.spawn_argv_activated(&UNINSTALL_ARGV.map(String::from)),
+            Setting::Act(a) => self.run_act(a),
+            Setting::Bin => self.spawn_argv_activated(&["reprise-explorer", "Recycle Bin"]),
         }
+    }
+
+    /// Runs `a`. What closes the programs opens its box with that choice picked, so a word typed
+    /// into the search ends no session without a second Enter.
+    fn run_act(&mut self, a: Act) {
+        let (d, choice) = match a {
+            Act::Lock => return self.start_row(StartRow::Lock),
+            Act::SwitchUser => return self.start_row(StartRow::SwitchUser),
+            Act::LogOff => {
+                let leave = crate::console::leave_offered(self);
+                (Dialog::log_off(leave), Choice::LogOff)
+            }
+            Act::ShutDown => (self.turn_off_dialog(), Choice::TurnOff),
+            Act::Restart => (self.turn_off_dialog(), Choice::Restart),
+        };
+        self.open_dialog(d.picking(choice));
     }
 
     /// A new search box's sections ([`FileSearch::new`]) with the sources turned on.
@@ -1065,6 +1233,22 @@ mod tests {
     }
 
     #[test]
+    fn a_found_shortcut_loses_its_ending_only_when_it_opens_as_one() {
+        let dir = crate::harness::scratch();
+        let entry = "[Desktop Entry]\nType=Application\nName=Letter\nExec=xdg-open /x/a.txt\n";
+        let own = dir.join("Shortcut to Letter.txt.desktop");
+        reprisefs::apps::write_launcher(&own, entry).expect("write");
+        let strange = dir.join("Report.pdf.desktop");
+        std::fs::write(&strange, entry).expect("write");
+        let mut f = FileSearch::new(false, Vec::new());
+        for p in [&own, &strange] {
+            f.facts.insert(p.clone(), crate::desktop::file_facts(p));
+        }
+        assert_eq!(f.name(&Found::Path(own)), "Shortcut to Letter.txt");
+        assert_eq!(f.name(&Found::Path(strange)), "Report.pdf.desktop");
+    }
+
+    #[test]
     fn a_found_rows_icon_asks_no_stat() {
         let theme = reprisekit::icontheme::IconTheme::load("test", &[]);
         let icons = reprisekit::icontheme::IconCache::new(theme);
@@ -1186,6 +1370,120 @@ mod tests {
         assert_eq!(first("file manager").as_deref(), Some("reprise-explorer"));
         assert_eq!(first("text editor").as_deref(), Some("reprise-notepad"));
         assert_eq!(first("system monitor").as_deref(), Some("reprise-taskmgr"));
+        assert_eq!(first("write").as_deref(), Some("reprise-notepad"));
+        assert_eq!(first("letter").as_deref(), Some("reprise-notepad"));
+    }
+
+    #[test]
+    fn a_program_is_found_by_the_everyday_words_for_its_kind() {
+        let of = |name: &str, categories: &[&str]| AppEntry {
+            categories: categories.iter().map(|c| c.to_string()).collect(),
+            ..app(name, true)
+        };
+        let apps = [
+            of("Mines", &["GNOME", "Game", "LogicGame"]),
+            of("Thunderbird", &["Network", "Email"]),
+            of("mpv", &["AudioVideo", "Audio", "Video", "Player"]),
+            of("Kdenlive", &["AudioVideo", "Video"]),
+            of("Writer", &["Office", "WordProcessor"]),
+        ];
+        let found = |query: &str| -> Vec<&str> {
+            let ranked = rank_apps(query, &apps, &HashMap::new(), 8);
+            ranked.into_iter().map(|i| &*apps[i].name).collect()
+        };
+        assert_eq!(found("game"), ["Mines"]);
+        assert_eq!(found("email"), ["Thunderbird"]);
+        assert_eq!(found("movie"), ["mpv"], "an editor plays none");
+        assert_eq!(found("music"), ["mpv"]);
+        assert_eq!(found("letter"), ["Writer"]);
+        assert!(
+            rank_settings("letter", &[], &[], 8).is_empty(),
+            "no settings page"
+        );
+        let email = rank_settings("email", &[], &[], 8);
+        assert_eq!(
+            email.first(),
+            Some(&Setting::Page(Page::DefaultPrograms)),
+            "where no program is one"
+        );
+    }
+
+    #[test]
+    fn a_session_action_is_found_by_its_whole_words_only() {
+        let first = |q: &str| found_settings(q, &[], &[], 8, true).first().copied();
+        for (q, act) in [
+            ("restart", Act::Restart),
+            (" Restart  Computer", Act::Restart),
+            ("reboot", Act::Restart),
+            ("shut down", Act::ShutDown),
+            ("Turn off", Act::ShutDown),
+            ("log off", Act::LogOff),
+            ("Log out", Act::LogOff),
+            ("lock", Act::Lock),
+            ("switch user", Act::SwitchUser),
+        ] {
+            assert_eq!(first(q), Some(Setting::Act(act)), "{q}");
+            assert!(settings_first(q, &[], &[], &[Setting::Act(act)]), "{q}");
+        }
+        for q in [
+            "restar",
+            "re",
+            "shut",
+            "turn",
+            "loc",
+            "log",
+            "restart notes",
+        ] {
+            assert!(!matches!(first(q), Some(Setting::Act(_))), "{q}");
+        }
+        let alone = found_settings("switch user", &[], &[], 8, false);
+        assert!(!alone.contains(&Setting::Act(Act::SwitchUser)));
+        assert_eq!(Setting::Act(Act::LogOff).name(&[]), "Log off");
+    }
+
+    #[test]
+    fn a_word_that_ends_the_session_opens_its_box_with_the_choice_picked() {
+        use crate::dialog::Outcome;
+        use reprisekit::controls::endsession::Goal;
+        use reprisekit::controls::form::Key;
+        for look in ["classic", "blue", "glass"] {
+            let config = format!("[appearance]\ninterface = \"{look}\"\n");
+            let mut h = crate::harness::Harness::with_config(
+                crate::config::Config::parse(&config).unwrap(),
+            );
+            h.output("TEST-1", 1024, 768);
+            let power = h.state.config.power.clone();
+            for (act, does) in [
+                (
+                    Act::Restart,
+                    Outcome::EndSession(Goal::Restart, power.reboot),
+                ),
+                (
+                    Act::ShutDown,
+                    Outcome::EndSession(Goal::TurnOff, power.poweroff),
+                ),
+                (Act::LogOff, Outcome::Act(crate::config::Action::Exit)),
+            ] {
+                (h.state).run_search_pick(Picked::Setting(Setting::Act(act)), "");
+                let [view] = &mut h.state.dialogs.views[..] else {
+                    panic!("{look} {act:?}: one box");
+                };
+                assert_eq!(view.dialog.clone().key(Key::Escape), Outcome::Close);
+                assert_eq!(view.dialog.key(Key::Enter), does, "{look} {act:?}");
+                h.state.apply_dialog(Outcome::Close);
+            }
+        }
+    }
+
+    #[test]
+    fn the_recycle_bin_is_found_by_its_name_and_what_others_call_it() {
+        let first = |q: &str| found_settings(q, &[], &[], 8, true).first().copied();
+        for q in ["recycle", "Recycle Bin", "trash", "bin"] {
+            assert_eq!(first(q), Some(Setting::Bin), "{q}");
+        }
+        for q in ["tr", "binary", "rec yes"] {
+            assert_ne!(first(q), Some(Setting::Bin), "{q}");
+        }
     }
 
     #[test]
@@ -1424,7 +1722,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{p:?} is listed for {q:?}"))
                 .rank(),
             Setting::App(_) => panic!("no programs installed"),
-            Setting::Uninstall => panic!("{q:?} does not ask to uninstall"),
+            s => panic!("{q:?} does not ask for {s:?}"),
         };
         assert!(rank("repeat delay").contains(&Setting::Control(Page::Keyboard, "repeat_delay")));
         for q in ["keyboard", "hours", "dis"] {
@@ -1532,6 +1830,17 @@ mod tests {
         assert_eq!(calc_row("2+3*4"), Some(("= 14".into(), "14".into())));
         assert_eq!(calc_row("42"), None);
         assert_eq!(calc_row("notes"), None);
+        for date in ["2026-12", "2026-12-23"] {
+            assert_eq!(calc_row(date), None, "{date} names a file");
+        }
+        for (sum, answer) in [
+            ("2026 - 12", "2014"),
+            ("2026-13", "2013"),
+            ("2026-1", "2025"),
+            ("2000-10-500", "1490"),
+        ] {
+            assert_eq!(calc_row(sum).map(|r| r.1).as_deref(), Some(answer));
+        }
         assert_eq!(
             calc_row("5 km in mi"),
             Some(("5 km = 3.10686 mi".into(), "3.10686".into()))

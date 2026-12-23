@@ -601,7 +601,7 @@ fn keyword_for<'k>(query: &str, name: &str, keywords: &[&'k str]) -> Option<&'k 
 }
 
 /// The keywords in a `page-*-keywords` message: comma separated, each trimmed.
-fn split_keywords(text: &str) -> Vec<String> {
+pub fn split_keywords(text: &str) -> Vec<String> {
     (text.split(','))
         .map(str::trim)
         .filter(|k| !k.is_empty())

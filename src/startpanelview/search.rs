@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::search::{
-    Found, Picked, SearchOwner, calc_icon, calc_row, rank_programs, rank_settings, settings_first,
+    Found, Picked, SearchOwner, calc_icon, calc_row, found_settings, rank_programs, settings_first,
     with_terms,
 };
 
@@ -138,6 +138,7 @@ impl State {
         };
         let query = v.model.query().to_string();
         self.file_query_changed(SearchOwner::StartPanel, &query, SEARCH_ROWS);
+        let live = crate::loginlink::desk_offers(self);
         let State {
             start_panel,
             app_index,
@@ -147,7 +148,8 @@ impl State {
         if let Some(v) = start_panel.as_mut() {
             // Entries sharing a name all show here, told apart by their second line.
             v.result_apps = panel_matches(&query, app_index, app_files, SEARCH_ROWS);
-            v.result_settings = rank_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS);
+            v.result_settings =
+                found_settings(&query, app_index, &v.result_apps, SEARCH_SETTINGS, live);
             v.settings_first =
                 settings_first(&query, app_index, &v.result_apps, &v.result_settings);
             v.answer = calc_row(&query);
@@ -230,6 +232,16 @@ impl State {
         let rows = groups.iter_mut().flat_map(|g| g.rows.iter_mut());
         for (row, icon) in rows.zip(icon_rows) {
             row.icon = icon;
+        }
+        for (group, kind) in groups.iter_mut().zip(&v.result_kinds) {
+            let ResultKind::Found(s) = *kind else {
+                continue;
+            };
+            for (r, row) in group.rows.iter_mut().enumerate() {
+                if let Some(f) = v.search.found(s, r) {
+                    row.name = v.search.name(f);
+                }
+            }
         }
         v.model.set_results(groups);
     }
