@@ -332,7 +332,7 @@ fn the_choices_stand_beside_their_labels_and_fit() {
         let mut long = rights_page(true, long).0;
         let home = [
             "Hidden items directly in your home folder get no new rights; only those in other folders do.",
-            "Others can then also open hidden items inside that only this folder kept closed.",
+            "Others can then open Documents, Pictures and hidden items too, if only this folder kept them closed.",
         ];
         set_folder_note(&mut long, &home.map(String::from));
         long.drawn_with(&theme.paint());

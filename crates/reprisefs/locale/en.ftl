@@ -1041,7 +1041,7 @@ rights-fixed-link = A link among them has no permissions of its own.
 # new rights". Four lines at most, rights-home-opens with it.
 rights-home = Hidden items directly in your home folder get no new rights; only those in other folders do.
 # After rights-home, once a choice that lets others open the folder is picked.
-rights-home-opens = Others can then also open hidden items inside that only this folder kept closed.
+rights-home-opens = Others can then open Documents, Pictures and hidden items too, if only this folder kept them closed.
 # After rights-home-opens, where new items would not get the choice by themselves. "The box" is "Also for
 # everything inside". Six lines at most, all three together.
 rights-home-new = With the box ticked, what is made later in the folders inside gets the same rights.
