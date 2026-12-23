@@ -13,7 +13,7 @@ use reprisefs::apps::MimeDb;
 use reprisefs::bydate::{self, Beside, By, Move, Photo};
 use reprisefs::jobs::{PutItem, With};
 use reprisefs::ops::DropOp;
-use reprisefs::replace::{self, Asker, Found};
+use reprisefs::replace::{self, Asker, Clashes, Found};
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::sortphotos as sortbox;
 use reprisekit::tr;
@@ -318,6 +318,8 @@ impl Explorer {
                 let at = dir.clone();
                 let check = move || -> JobDone {
                     let found = clashes(&dir, &moves);
+                    let sources = moves.iter().map(|m| (m.path.as_path(), DropOp::Move));
+                    let found = Clashes::read(found, sources, |i| dir.join(&moves[i].folder));
                     Box::new(move |ex, ctx| ex.sort_photos(dir, moves, found, ctx))
                 };
                 let sorting = self.check_put(&at, &title(), check, ctx);
@@ -332,11 +334,11 @@ impl Explorer {
         &mut self,
         dir: PathBuf,
         moves: Vec<Move>,
-        found: Vec<Option<Found>>,
+        found: Clashes,
         ctx: &mut Ctx,
     ) -> Reply {
         let along = moves.iter().map(|m| m.with.is_some()).collect();
-        let asker = Asker::new(found).together(along);
+        let asker = Asker::new(found.found).together(along).losing(found.gone);
         let items = moves
             .into_iter()
             .map(|m| PutItem {
@@ -351,7 +353,7 @@ impl Explorer {
                 with: m.with.map(With::Photo),
             })
             .collect();
-        let pending = Pending::Put(PendingPut::sorting(items, dir));
+        let pending = Pending::Put(PendingPut::sorting(items, dir, found.bins));
         self.ask_replace(pending, asker, ctx)
     }
 }
@@ -479,7 +481,7 @@ pub(crate) mod tests {
         assert_eq!(listed(t.path()), BEFORE, "nothing moves before Sort");
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Move)
+            ex.undo == Some(reprisefs::undo::Label::Sort)
         });
         assert_eq!(
             listed(t.path()),
@@ -530,7 +532,7 @@ pub(crate) mod tests {
         );
         ex.dialog_outcome(form::Event::Pressed(replacebox::KEEP_BOTH), &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Move)
+            ex.undo == Some(reprisefs::undo::Label::Sort)
         });
         let names = listed(&t.path().join("2024"));
         assert_eq!(names, ["a.jpg", "b (2).jpg", "b.jpg"]);
@@ -673,7 +675,7 @@ pub(crate) mod tests {
         );
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Move)
+            ex.undo == Some(reprisefs::undo::Label::Sort)
         });
         assert_eq!(listed(&t.path().join("2023")), ["c.jpg", "c.xmp"]);
         assert!(t.path().join("a.jpg").exists() && t.path().join("a.xmp").exists());
@@ -824,6 +826,7 @@ pub(crate) mod tests {
 
     #[test]
     fn skip_and_yes_are_for_a_photo_and_its_files_alike() {
+        let _turn = reprisebus::mutex::lock(&crate::tests::TRASH_ENV);
         let files = ["DSC_1.JPG", "DSC_1.NEF", "b.jpg", "b.xmp"];
         for (button, moved) in [
             (replacebox::NO, &["b.jpg", "b.xmp"][..]),
@@ -842,10 +845,7 @@ pub(crate) mod tests {
                 after.insert(format!("2024/{n}"), bytes);
             }
             assert_eq!(held(t.path()), after);
-            match button {
-                replacebox::NO => undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx),
-                _ => assert_eq!(ex.undo, None, "a file was replaced"),
-            }
+            undone_and_redone(&mut ex, t.path(), [&before, &after], &mut ctx);
         }
     }
 
@@ -1038,7 +1038,11 @@ pub(crate) mod tests {
                 folder: "2024".into(),
                 with: (n != "a.jpg").then(|| t.path().join("a.jpg")),
             });
-            ex.sort_photos(t.path().into(), moves.into(), vec![None; 4], &mut ctx);
+            let found = Clashes {
+                found: vec![None; 4],
+                ..Clashes::default()
+            };
+            ex.sort_photos(t.path().into(), moves.into(), found, &mut ctx);
             ex.put.as_mut().unwrap().job = PutJob::replaying(4, events);
             wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
             let Some(Dialog::Message { title, text, .. }) = ex.dialog() else {
@@ -1123,7 +1127,7 @@ pub(crate) mod tests {
             sub: Some("elsewhere".into()),
             with: None,
         };
-        let pending = PendingPut::sorting(vec![item], t.path().into());
+        let pending = PendingPut::sorting(vec![item], t.path().into(), None);
         let ops = pending.ops();
         ex.start_put(pending, ops, &ctx);
         std::fs::create_dir(&sub).unwrap();
@@ -1144,13 +1148,14 @@ pub(crate) mod tests {
                 overtaken: false,
                 unlisted: Default::default(),
                 left: Default::default(),
+                over: Default::default(),
                 relinked: Default::default(),
             },
         ];
         ex.put.as_mut().unwrap().job = PutJob::replaying(1, events);
         ex.poll_put(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| {
-            ex.undo == Some(reprisefs::undo::Label::Move)
+            ex.undo == Some(reprisefs::undo::Label::Sort)
         });
         ex.take_up();
         ex.run(Command::Undo, &mut ctx);

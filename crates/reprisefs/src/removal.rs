@@ -9,7 +9,7 @@ use crate::progress::{self, Cause, Clock, Decision, Meter, Phase, Snapshot, Tota
 use crate::replace::Replacing;
 use crate::rights;
 use crate::trash::{self, Bins, Trashed};
-use crate::undo::{Since, Undoable};
+use crate::undo::Undoable;
 use reprisekit::tr;
 use std::io;
 use std::path::PathBuf;
@@ -58,14 +58,8 @@ pub enum Removal {
         picked: rights::Picked,
         room: Option<rights::Room>,
     },
-    /// One step of an undo ([`crate::undo::Undo::steps`]); `erase` removes for good what its
-    /// Recycle Bin refuses; `since` is how a copied item it takes away got there
-    /// ([`crate::undo::Undo::since`]).
-    Undo {
-        step: Undoable,
-        erase: bool,
-        since: Since,
-    },
+    /// One step of an undo ([`crate::undo::Undo::run`]).
+    Undo(Box<crate::undo::Step>),
 }
 
 /// What became of an item.
@@ -146,23 +140,31 @@ impl Removal {
                 path.clone()
             }
             Removal::Turn { .. } => return Some(Totals { bytes: 0, items: 1 }),
-            Removal::Undo { step, .. } => {
+            Removal::Undo(undo) => {
+                let step = &undo.step;
                 let (path, back) = match step {
                     Undoable::Move { from, to, .. } | Undoable::Rename { from, to, .. } => {
                         (to, from.parent())
                     }
-                    Undoable::Trash(t) => (&t.files, t.original.parent()),
+                    Undoable::Trash(t) | Undoable::Binned { old: t, .. } => {
+                        (&t.files, t.original.parent())
+                    }
                     Undoable::Copied(p, _)
                     | Undoable::Extracted(p, _)
                     | Undoable::Restored(p, _)
                     | Undoable::New(p, _) => (p, None),
                     // A rename into the bin, which refuses another drive.
                     Undoable::Merged { .. } => return Some(Totals { bytes: 0, items: 1 }),
-                    Undoable::Turned { .. } | Undoable::Allowed { .. } | Undoable::Folder(..) => {
+                    Undoable::Turned { .. }
+                    | Undoable::Allowed { .. }
+                    | Undoable::Folder(..)
+                    | Undoable::Emptied(..) => {
                         return Some(Totals { bytes: 0, items: 1 });
                     }
                     // The zip's rewrite counts itself.
-                    Undoable::InZip { .. } | Undoable::Batch(_) => return Some(Totals::default()),
+                    Undoable::InZip { .. } | Undoable::Batch(_) | Undoable::Named(..) => {
+                        return Some(Totals::default());
+                    }
                 };
                 if back.is_some_and(|dir| crate::ops::same_device(path, dir)) {
                     return Some(Totals { bytes: 0, items: 1 });
@@ -189,19 +191,20 @@ impl Removal {
             } => return std::ffi::OsStr::new(&t.name),
             Removal::EraseTrashed { files, .. } | Removal::Restore { files, .. } => files,
             Removal::Empty(root) => root,
-            Removal::Undo { step, .. } => match step {
+            Removal::Undo(undo) => match &undo.step {
                 Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to,
-                Undoable::Trash(t) => &t.original,
+                Undoable::Trash(t) | Undoable::Binned { old: t, .. } => &t.original,
                 Undoable::Merged { rel, .. } => rel,
                 Undoable::Copied(p, _)
                 | Undoable::Extracted(p, _)
                 | Undoable::Restored(p, _)
                 | Undoable::Folder(p, _)
+                | Undoable::Emptied(p, _)
                 | Undoable::New(p, _) => p,
                 Undoable::InZip { zip: p, .. }
                 | Undoable::Turned { path: p, .. }
                 | Undoable::Allowed { path: p, .. } => p,
-                Undoable::Batch(_) => return std::ffi::OsStr::new(""),
+                Undoable::Batch(_) | Undoable::Named(..) => return std::ffi::OsStr::new(""),
             },
         };
         path.file_name().unwrap_or(path.as_os_str())
@@ -224,10 +227,9 @@ impl Removal {
                 let original = record.clone().or_else(read)?.original;
                 (files, original.parent()?.into())
             }
-            Removal::Empty(_)
-            | Removal::Turn { .. }
-            | Removal::Allow { .. }
-            | Removal::Undo { .. } => return None,
+            Removal::Empty(_) | Removal::Turn { .. } | Removal::Allow { .. } | Removal::Undo(_) => {
+                return None;
+            }
         };
         Some((path.clone(), folder))
     }
@@ -286,8 +288,12 @@ impl Removal {
                 let restored =
                     || Undoable::Restored(back.to.clone(), crate::undo::landed(&back.to));
                 let undo = match back.replaced.clone() {
-                    Some(held) if back.left.is_empty() => {
-                        Some(Undoable::Batch(vec![Undoable::Trash(held), restored()]))
+                    Some(old) if back.left.is_empty() => {
+                        let at = back.to.clone();
+                        Some(Undoable::Batch(vec![
+                            Undoable::Binned { old, at },
+                            restored(),
+                        ]))
                     }
                     None if !back.merge && back.left.is_empty() => Some(restored()),
                     _ => (!merged.is_empty()).then_some(Undoable::Batch(merged)),
@@ -311,10 +317,9 @@ impl Removal {
                 room => rights::allow_inside(path, picked, room.is_some(), m)
                     .map(|done| Removed::Allowed(Box::new(done))),
             },
-            Removal::Undo { step, erase, since } => {
+            Removal::Undo(step) => {
                 let mut out = crate::undo::Reversed::default();
-                step.reverse(bins, *erase, *since, &mut out)
-                    .map(|()| Removed::Undone(out))
+                step.reverse(bins, &mut out).map(|()| Removed::Undone(out))
             }
         }
     }
@@ -440,7 +445,16 @@ impl RemoveJob {
                 let mut done = Totals::default();
                 let mut index = 0;
                 while let Some(it) = items.get(index) {
-                    if m.hold().is_err() {
+                    // A Cancel, or a pause, waits for the steps that belong together.
+                    let amid = matches!(it, Removal::Undo(step) if step.amid);
+                    if matches!(it, Removal::Undo(_)) {
+                        m.put_off_cancel(amid);
+                    }
+                    let stops = match amid {
+                        true => m.cancel.load(Ordering::Acquire),
+                        false => m.hold().is_err(),
+                    };
+                    if stops {
                         break;
                     }
                     m.set_at(index);
@@ -795,11 +809,9 @@ mod tests {
         crate::testfs::slow::set(&copy, Duration::ZERO);
         let (wtx, woke) = channel();
         let job = RemoveJob::start(
-            vec![Removal::Undo {
-                step: crate::undo::Undoable::Copied(copy.clone(), landed),
-                erase: false,
-                since: Since::Copied,
-            }],
+            vec![Removal::Undo(Box::new(crate::undo::Step::alone(
+                crate::undo::Undoable::Copied(copy.clone(), landed),
+            )))],
             Some(Bins::new(root, Vec::new())),
             move || {
                 let _ = wtx.send(());
@@ -844,11 +856,9 @@ mod tests {
         let m = Arc::new(Meter::default());
         let (wtx, woke) = channel();
         let job = RemoveJob::start_metered(
-            vec![Removal::Undo {
-                step: crate::undo::Undoable::Copied(copy.clone(), landed),
-                erase: false,
-                since: Since::Copied,
-            }],
+            vec![Removal::Undo(Box::new(crate::undo::Step::alone(
+                crate::undo::Undoable::Copied(copy.clone(), landed),
+            )))],
             Some(Bins::new(root, Vec::new())),
             m.clone(),
             Duration::from_secs(30),
@@ -869,6 +879,60 @@ mod tests {
             "a cancelled Undo undoes nothing: {got:?}"
         );
         assert!(copy.exists(), "the copy stays");
+    }
+
+    /// A Cancel as the new file has left its name waits for the old one to take it.
+    #[test]
+    fn a_cancelled_undo_leaves_no_name_empty() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        let bins = Bins::new(p("Trash"), Vec::new());
+        std::fs::create_dir(p("src")).unwrap();
+        std::fs::create_dir(p("dest")).unwrap();
+        let mut batch = Vec::new();
+        for n in ["a", "b"] {
+            let at = p("dest").join(n);
+            std::fs::write(&at, "old").unwrap();
+            let old = bins.trash_only(&at).unwrap();
+            std::fs::write(&at, "new").unwrap();
+            batch.push(Undoable::Binned {
+                old,
+                at: at.clone(),
+            });
+            batch.push(Undoable::Move {
+                from: p("src").join(n),
+                id: crate::undo::file_id(&at),
+                to: at,
+                listed: false,
+                left: None,
+                link: None,
+            });
+        }
+        let mut u = crate::undo::UndoStack::default();
+        u.push_all(batch);
+        let steps = u.take().unwrap().run(false).into_iter();
+        let m = Arc::new(Meter::default());
+        let (wtx, woke) = channel();
+        let cancels = m.clone();
+        let job = RemoveJob::start_metered(
+            steps.map(|step| Removal::Undo(Box::new(step))).collect(),
+            Some(bins),
+            m,
+            Duration::from_secs(30),
+            Clock::Real,
+            move || {
+                cancels.cancel();
+                let _ = wtx.send(());
+            },
+        );
+        let got = run(job, woke);
+        assert_eq!(got.len(), 3, "both steps of b, then the end: {got:?}");
+        let read = |n: &str| std::fs::read_to_string(p(n)).unwrap_or_default();
+        assert_eq!(
+            (read("src/b"), read("dest/b")),
+            ("new".into(), "old".into())
+        );
+        assert_eq!((read("src/a"), read("dest/a")), ("".into(), "new".into()));
     }
 
     /// An undo of a two-item move runs its steps last item first; once a step fails the rest
@@ -896,11 +960,7 @@ mod tests {
         u.push_all(vec![moved("a.txt"), moved("b.txt"), moved("c.txt")]);
         let undo = u.take().expect("the batch");
         let items = (undo.steps().iter().cloned())
-            .map(|step| Removal::Undo {
-                step,
-                erase: false,
-                since: Since::Copied,
-            })
+            .map(|step| Removal::Undo(Box::new(crate::undo::Step::alone(step))))
             .collect();
         let (wtx, woke) = channel();
         let job = RemoveJob::start(items, None, move || {
@@ -918,7 +978,10 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert!(from.join("c.txt").exists() && !to.join("c.txt").exists());
 
-        u.push(undo.left(1, Some(error)).expect("the rest stays"));
+        u.push(
+            undo.left(1, Some(error), Vec::new())
+                .expect("the rest stays"),
+        );
         let left = u.take().expect("the rest");
         assert_eq!(left.dirs(), [from.clone(), to.clone()]);
         let names: Vec<_> = (left.steps().iter())

@@ -288,6 +288,18 @@ undo-restore-why-bin-gone = the Recycle Bin is gone or no longer yours
 undo-restore-why-failed = it could not be moved
 # Why an Undo of a Restore's merge waits, after "Cannot undo: "; it can be tried again.
 undo-restore-drive-away = the drive the restored folder is on is not connected
+# An Undo, or a Redo when $what is redo, that could not take back everything. $items is one line per
+# item, from undo-stays or undo-binned-stays.
+undo-part = { $what ->
+    [redo] Redo did everything but these again:
+   *[undo] Undo put everything back but these:
+}
+
+    { $items }
+# $path is the item's folder and name; $why says what kept it, with no full stop.
+undo-stays = { $path }: { $why }
+# A deleted or replaced file whose name another one holds.
+undo-binned-stays = { $path } stays in the Recycle Bin: an item of that name is there now
 undo-not-a-folder = '{ $name }' is no longer a folder
 # Why an Undo failed, each ending a sentence after "Cannot undo: ".
 undo-folder-not-empty = the folder is not empty
@@ -590,6 +602,9 @@ server-silent = The server { $server } no longer answers
 # The same, when the share is no longer connected. Two sentences, no full stop at the end. $address is
 # the share's address, such as sftp://ann@nas/, which Explorer's address bar connects to.
 server-lost = The connection to { $server } was lost. Open { $address } in a new Explorer window, then try again
+# Why a file could not be copied, after a colon ("Cannot copy photo.png: ..."). $size is a file size
+# ("2.10 GB"). Two sentences, no full stop at the end.
+drive-full-bin = The drive is full. Its Recycle Bin holds { $size }
 # A save whose drive went away halfway. $why is why the drive failed ("The server nas no longer
 # answers"), $file the name of a hidden file. No full stop at the end.
 save-left-under = { $why }. The new version is in the hidden file { $file } in the same folder

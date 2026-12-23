@@ -1,10 +1,48 @@
 use super::*;
 
 /// Two files and a folder pasted into `dest` where all three names are taken: the replace prompt comes up before anything is written.
+/// A temp dir that also holds the Recycle Bin, one test at a time.
+pub(super) struct OwnBin {
+    _home: DataHome,
+    _turn: std::sync::MutexGuard<'static, ()>,
+    dir: tempfile::TempDir,
+}
+
+impl OwnBin {
+    pub(super) fn new() -> OwnBin {
+        let turn = crate::tests::TRASH_ENV.lock();
+        let turn = turn.unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        OwnBin {
+            _home: DataHome::set(&dir.path().join("home")),
+            _turn: turn,
+            dir,
+        }
+    }
+
+    /// The names the bin lists.
+    fn names(&self) -> Vec<String> {
+        let files = self.path().join("home/Trash/files");
+        let mut names: Vec<_> = (std::fs::read_dir(files).into_iter().flatten())
+            .map(|e| e.expect("read").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl std::ops::Deref for OwnBin {
+    type Target = tempfile::TempDir;
+
+    fn deref(&self) -> &tempfile::TempDir {
+        &self.dir
+    }
+}
+
 pub(super) fn paste_onto_taken_names(
     ctx: &mut repriseapp::Ctx,
-) -> (tempfile::TempDir, std::path::PathBuf, Explorer) {
-    let t = tempfile::tempdir().expect("a temp dir");
+) -> (OwnBin, std::path::PathBuf, Explorer) {
+    let t = OwnBin::new();
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     for d in [&src, &dest] {
         std::fs::create_dir_all(d.join("Reports")).expect("mkdir");
@@ -499,7 +537,7 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
         "the merge replaced r.txt"
     );
     assert!(!dest.join("a (2).txt").exists() && !dest.join("Copy of a.txt").exists());
-    assert_eq!(ex.undo, None, "a replacement cannot be undone");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
 
 /// Writes `earlier.txt` in `dest` and puts an Undo Copy of it on the Undo list, as a copy made
@@ -515,20 +553,96 @@ fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathB
     earlier
 }
 
-/// A paste that replaced a file cannot be undone, so Ctrl+Z after it never reaches the copy before.
+/// One Undo of a paste that replaced a file and merged a folder brings back all it went over, and
+/// the copy made before it can be undone after that.
 #[test]
-fn a_paste_that_replaces_a_file_leaves_nothing_earlier_to_undo() {
+fn undo_of_a_paste_brings_back_the_files_it_replaced() {
     let mut ctx = test_ctx();
-    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
     let earlier = copied_earlier(&dest, &mut ex);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
+    for answer in ['y', 's', 'y', 'y'] {
+        assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if !r.fields.for_good));
+        ex.dialog_event(key_event_alt(answer), &mut ctx);
+    }
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
-        "new a"
-    );
+    let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
+    assert_eq!(read("a.txt"), "new a");
+    assert!(dest.join("Reports/mine.txt").exists(), "the folder merged");
+    assert_eq!(t.names(), ["a.txt", "r.txt"], "what they replaced");
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "asks");
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(ex.dialog().is_none(), "nothing stayed");
+    assert_eq!(read("a.txt"), "old");
+    assert!(read("Reports/r.txt").ends_with("dest"));
+    assert!(!dest.join("Reports/mine.txt").exists());
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy), "the earlier");
+    assert!(earlier.exists());
+}
+
+/// Before each, an item that nothing needs fills four fifths of the bin (1% of the drive here).
+#[test]
+fn a_paste_and_its_redo_each_make_room_in_the_bin() {
+    let mut ctx = test_ctx();
+    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    ex.undos = reprisefs::undo::SharedUndo::at(t.path().join("reprise-undo"));
+    for _ in 0..4 {
+        ex.dialog_event(key_event_alt('s'), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    t._home.recycle_bin("max_percent = 1\n");
+    let fifth = reprisefs::bincap::drive_size(t.path()) / 500;
+    let sized = |path: std::path::PathBuf, fifths: u64| {
+        let file = std::fs::File::create(&path).expect("create");
+        file.set_len(fifths * fifth).expect("a sparse file");
+        path
+    };
+    let fill = || {
+        let bins = reprisefs::trash::Bins::system().expect("a bin");
+        bins.trash(&sized(t.path().join("0older"), 4))
+            .expect("trashed");
+    };
+    sized(dest.join("a.txt"), 3);
+    fill();
+    let paths = vec![t.path().join("src/a.txt")];
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(FileClip { cut: true, paths }, &mut ctx);
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(t.names(), ["a.txt"]);
+    ex.run(Command::Undo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(t.names(), [""; 0], "it is back");
+    fill();
+    ex.run(Command::Redo, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert_eq!(t.names(), ["a.txt"]);
+}
+
+/// Where nothing goes to the Recycle Bin the box says that the file is gone for good, and Ctrl+Z
+/// after it never reaches the copy before.
+#[test]
+fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo() {
+    let mut ctx = test_ctx();
+    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    for _ in 0..4 {
+        ex.dialog_event(key_event_alt('s'), &mut ctx);
+    }
+    ex.finish_puts(&mut ctx);
+    t._home.recycle_bin("remove_immediately = true\n");
+    let earlier = copied_earlier(&dest, &mut ex);
+    let paths = vec![t.path().join("src/a.txt")];
+    ex.run(Command::Paste, &mut ctx);
+    ex.pasted(FileClip { cut: false, paths }, &mut ctx);
+    assert!(matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_good));
+    ex.dialog_event(key_event_alt('y'), &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let now = std::fs::read_to_string(dest.join("a.txt")).expect("read");
+    assert_eq!(now, "new a");
+    assert_eq!(t.names(), [""; 0]);
     assert_eq!((ex.undo, ex.redo), (None, None));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -536,30 +650,18 @@ fn a_paste_that_replaces_a_file_leaves_nothing_earlier_to_undo() {
     assert!(earlier.exists(), "the earlier copy stays");
 }
 
-/// A paste that merged into a folder of the same name cannot be undone either, though it replaced
-/// no file inside it.
+/// A put that failed after a file it replaced was gone for good leaves nothing earlier to undo, also
+/// when it fails after its job gave up on it; one that failed before that keeps the Undo before it.
 #[test]
-fn a_paste_that_merges_a_folder_leaves_nothing_earlier_to_undo() {
-    let mut ctx = test_ctx();
-    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    std::fs::write(t.path().join("src/Reports/mine.txt"), "mine").expect("write");
-    copied_earlier(&dest, &mut ex);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.dialog_event(key_event_alt('y'), &mut ctx);
-    ex.dialog_event(key_event_alt('s'), &mut ctx);
-    ex.finish_puts(&mut ctx);
-    assert!(dest.join("Reports/mine.txt").exists(), "the folder merged");
-    assert_eq!((ex.undo, ex.redo), (None, None));
-}
-
-/// A merge that failed after part of it merged keeps that part, so it too leaves nothing earlier
-/// to undo, also when it fails after its job gave up on it; one that failed before anything merged
-/// keeps the Undo before it.
-#[test]
-fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
+fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
     use reprisefs::jobs::{PutEvent, PutItem, PutJob};
-    use reprisefs::ops::PutError;
+    use reprisefs::ops::{Over, PutError};
+    let gone = || {
+        PutEvent::Did(Over {
+            gone: true,
+            ..Over::default()
+        })
+    };
     let failed = |merged: bool| PutEvent::Failed {
         index: 0,
         error: std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
@@ -575,6 +677,8 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
         let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
         copied_earlier(&dest, &mut ex);
         let pending = PendingPut {
+            label: None,
+            bins: None,
             items: vec![PutItem {
                 src: t.path().join("Reports"),
                 display_name: "Reports".into(),
@@ -601,7 +705,10 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
         assert!(ex.put.is_none(), "the put ended");
         ex.undo
     };
-    assert_eq!(undo_after(vec![failed(true), PutEvent::Finished]), None);
+    assert_eq!(
+        undo_after(vec![gone(), failed(true), PutEvent::Finished]),
+        None
+    );
     let gave_up = PutEvent::Failed {
         index: 0,
         error: PutError::NotResponding,
@@ -609,7 +716,7 @@ fn a_merge_that_fails_part_way_leaves_nothing_earlier_to_undo() {
         inside: false,
     };
     assert_eq!(
-        undo_after(vec![gave_up, PutEvent::Finished, failed(true)]),
+        undo_after(vec![gave_up, PutEvent::Finished, gone(), failed(true)]),
         None
     );
     assert_eq!(
@@ -886,7 +993,7 @@ fn the_prompt_names_the_work_cancel_stops() {
 #[test]
 fn cancel_puts_nothing() {
     let mut ctx = test_ctx();
-    let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
+    let (t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('a'), &mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.dialog_event(key_event_escape(), &mut ctx);
@@ -895,6 +1002,8 @@ fn cancel_puts_nothing() {
         std::fs::read_to_string(dest.join("a.txt")).expect("read"),
         "old"
     );
+    // It holds the bin the next one takes.
+    drop(t);
 
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('k'), &mut ctx);
@@ -1055,8 +1164,8 @@ fn merging_albums(
     names: &[&str],
     cut: bool,
     ctx: &mut repriseapp::Ctx,
-) -> (tempfile::TempDir, [std::path::PathBuf; 2], Explorer) {
-    let t = tempfile::tempdir().expect("a temp dir");
+) -> (OwnBin, [std::path::PathBuf; 2], Explorer) {
+    let t = OwnBin::new();
     let albums = ["src", "dest"].map(|d| t.path().join(d).join("Album"));
     for (d, first) in albums.iter().zip(["new", "old"]) {
         std::fs::create_dir_all(d).expect("mkdir");

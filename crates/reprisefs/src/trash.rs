@@ -346,6 +346,18 @@ impl Bins {
         self.drive_bin(top, make)
     }
 
+    /// The trash a file in the folder `dir` goes to when another is put over it
+    /// ([`Bins::trash_held`]), with its limit; None when none can.
+    pub(crate) fn room_in(&self, dir: &Path) -> Option<(PathBuf, u64)> {
+        if within_bin(dir) {
+            return None;
+        }
+        let root = self.bin_at(&dir.canonicalize().ok()?.join("-"), false)?;
+        let rule = self.rule_for(&root);
+        let cap = self.cap(&root);
+        (!rule.remove_immediately && recyclable_in(&root, dir)).then_some((root, cap))
+    }
+
     pub fn home_top(&self) -> Option<&Path> {
         let home = self.home.ancestors().find_map(|a| a.canonicalize().ok())?;
         self.topdir(&home)
@@ -370,7 +382,15 @@ impl Bins {
     }
 
     fn cap(&self, root: &Path) -> u64 {
-        self.rule_for(root).cap(bincap::drive_size(root))
+        self.limit(root).unwrap_or(0)
+    }
+
+    /// What the trash at `root` may hold; None when the size of its drive cannot be read.
+    fn limit(&self, root: &Path) -> Option<u64> {
+        match bincap::drive_size(root) {
+            0 => None,
+            size => Some(self.rule_for(root).cap(size)),
+        }
     }
 
     pub fn fate(&self, path: &Path) -> Fate {
@@ -461,7 +481,26 @@ impl Bins {
         path: &Path,
         known: Option<bincap::Measured>,
     ) -> io::Result<(Trashed, Vec<PathBuf>)> {
-        self.trash_capped(path, known)
+        let (root, t) = self.trash_capped(path, known)?;
+        let name = t.files.file_name().unwrap_or_default();
+        let purged = self.limit(&root).map_or_else(Vec::new, |limit| {
+            bincap::make_room(&root, limit, name, || Some(HashSet::new()))
+        });
+        Ok((t, purged))
+    }
+
+    /// [`Bins::trash`] erasing nothing to make room: the bin may be over its limit until
+    /// [`Bins::make_room`] or the next delete.
+    pub(crate) fn trash_only(&self, path: &Path) -> io::Result<Trashed> {
+        self.trash_capped(path, None).map(|(_, t)| t)
+    }
+
+    /// Erases the oldest items of the trash at `root` until it fits its limit, up to the first that
+    /// `needed` names ([`bincap::make_room`]). None goes when its drive's size cannot be read.
+    pub(crate) fn make_room(&self, root: &Path, needed: impl FnMut() -> Option<HashSet<PathBuf>>) {
+        if let Some(limit) = self.limit(root) {
+            bincap::make_room(root, limit, std::ffi::OsStr::new(""), needed);
+        }
     }
 
     /// Move `name` in the open folder `dir`, known as `path`, into the trash at `root`, never
@@ -471,10 +510,24 @@ impl Bins {
     pub(crate) fn trash_beneath(
         &self,
         root: &Path,
-        (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
         path: &Path,
         id: (u64, u64),
     ) -> io::Result<Trashed> {
+        let (t, ()) = self.trash_then(root, item, path, id, |_| ())?;
+        Ok(t)
+    }
+
+    /// [`Bins::trash_beneath`], with `then` run straight after the move, before the bin's sizes are
+    /// counted; it may put the item back.
+    pub(crate) fn trash_then<R>(
+        &self,
+        root: &Path,
+        item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        path: &Path,
+        id: (u64, u64),
+        then: impl FnOnce(&Trashed) -> R,
+    ) -> io::Result<(Trashed, R)> {
         if self.rule_for(root).remove_immediately {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -482,10 +535,13 @@ impl Bins {
             ));
         }
         let before = bincap::before(root);
-        let t = take_into(root, (dir, name), path, id)?;
-        let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
-        bincap::took(root, &t, size, before);
-        Ok(t)
+        let t = take_into(root, item, path, id)?;
+        let done = then(&t);
+        if std::fs::symlink_metadata(&t.files).is_ok() {
+            let size = bincap::item_size(&t.files, u64::MAX).unwrap_or(0);
+            bincap::took(root, &t, size, before);
+        }
+        Ok((t, done))
     }
 
     /// [`Bins::trash_beneath`] into the trash [`Bins::bin_for`] picks for `dir`, refusing an item
@@ -493,10 +549,23 @@ impl Bins {
     /// home trash records `path`; a drive trash records where `dir` is now.
     pub(crate) fn trash_held(
         &self,
-        (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        item: (std::os::fd::BorrowedFd, &std::ffi::CStr),
         path: &Path,
         id: (u64, u64),
     ) -> io::Result<Trashed> {
+        let (root, path) = self.place_for(item, path)?;
+        self.trash_beneath(&root, item, &path, id)
+            .map_err(off_drive)
+    }
+
+    /// Where [`Bins::trash_held`] sends the file `name` in the open folder `dir`, known as `path`:
+    /// the trash, made if need be, and the path to record there. Fails as that does when no trash
+    /// takes it.
+    pub(crate) fn place_for(
+        &self,
+        (dir, name): (std::os::fd::BorrowedFd, &std::ffi::CStr),
+        path: &Path,
+    ) -> io::Result<(PathBuf, PathBuf)> {
         let real = held_path((dir, name))?;
         let root = self.bin_at(&real, true).ok_or_else(no_bin)?;
         let size = crate::ops::at::stat_at(dir, name)?.st_size;
@@ -507,11 +576,13 @@ impl Bins {
             ));
         }
         let path = match root == self.home {
-            true => absolutize(path)?,
+            true => {
+                create_dir(&root)?;
+                absolutize(path)?
+            }
             false => real,
         };
-        self.trash_beneath(&root, (dir, name), &path, id)
-            .map_err(off_drive)
+        Ok((root, path))
     }
 
     /// [`Bins::trash_held`] of a file or a folder, recorded as deleted from `from`, where Restore
@@ -547,7 +618,7 @@ impl Bins {
         &self,
         path: &Path,
         known: Option<bincap::Measured>,
-    ) -> io::Result<(Trashed, Vec<PathBuf>)> {
+    ) -> io::Result<(PathBuf, Trashed)> {
         // Trashed again, an item would lose its record and the place it came from.
         if within_bin(path) {
             return Err(io::Error::new(
@@ -609,9 +680,7 @@ impl Bins {
             None => trash_in(&root, &path)?,
         };
         bincap::took(&root, &t, size, before);
-        let name = t.files.file_name().unwrap_or_default();
-        let purged = bincap::make_room(&root, cap, name);
-        Ok((t, purged))
+        Ok((root, t))
     }
 
     pub fn roots(&self) -> Vec<PathBuf> {
@@ -719,7 +788,7 @@ fn no_bin() -> io::Error {
 }
 
 /// `e`, or [`no_bin`] when it says the trash is on another drive.
-fn off_drive(e: io::Error) -> io::Error {
+pub(crate) fn off_drive(e: io::Error) -> io::Error {
     match e.raw_os_error() {
         Some(libc::EXDEV) => no_bin(),
         _ => e,
@@ -1030,7 +1099,7 @@ fn item_name(files: &Path) -> io::Result<&std::ffi::OsStr> {
 }
 
 /// The trash holding `files`, an entry of its `files/`.
-fn bin_root(files: &Path) -> io::Result<&Path> {
+pub(crate) fn bin_root(files: &Path) -> io::Result<&Path> {
     files.parent().and_then(Path::parent).ok_or_else(not_in_bin)
 }
 

@@ -1074,6 +1074,7 @@ pub fn page_desk(
             pictures: false,
             same: false,
             keep_both: true,
+            for_good: false,
         };
         let folder = replacebox::Fields {
             op: replacebox::Op::Put,
@@ -1089,17 +1090,20 @@ pub fn page_desk(
             pictures: false,
             same: false,
             keep_both: true,
+            for_good: false,
         };
         let restore = replacebox::Fields {
             op: replacebox::Op::Restore,
             for_all: None,
             cancels: None,
             keep_both: false,
+            for_good: false,
             ..folder.clone()
         };
         let restore_file = replacebox::Fields {
             op: replacebox::Op::Restore,
             keep_both: false,
+            for_good: false,
             ..file.clone()
         };
         // The folder restore's prompt sits under the window previews, the file restore's under

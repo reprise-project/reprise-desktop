@@ -14,6 +14,11 @@
 //! shares `reprise-undo.turning` till then ([`SharedUndo::hold_for_rotate`]), so no Undo reverses the
 //! entry below it. Without a runtime directory the history is the process's own.
 //!
+//! A put that replaces files shares `reprise-undo.putting` until its steps are in the history
+//! ([`SharedUndo::hold_for_put`]). The bins are cut back to their limits only while no put holds it
+//! and no undo runs, for the history does not name what those sent there; the file lists the bins
+//! that wait for it, and the last to end cuts all of them back ([`SharedUndo::make_room`]).
+//!
 //! An edit acts only on the history as it reread it under the lock, and counts only once written
 //! back. One the lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes
 //! nothing, and then:
@@ -37,6 +42,7 @@
 //! A history holding an entry of a kind the reader does not know is unreadable as a whole, so an
 //! older process left running beside a newer one starts over rather than reaching past it.
 
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -53,7 +59,7 @@ use super::{
 };
 use crate::flock::Locked;
 use crate::rights::Stand;
-use crate::trash::Trashed;
+use crate::trash::{Bins, Trashed};
 use crate::zipwrite::{Entries, ZipUndo};
 use reprisekit::tr;
 
@@ -66,7 +72,10 @@ const RETRY_FOR: Duration = Duration::from_secs(30);
 /// How long a take waits for `.run`: long enough to outlast another process's `held` probe.
 const TAKE_PATIENCE: Duration = Duration::from_millis(20);
 
-const MAGIC: &[u8] = b"reprise-undo 9";
+/// How long a put waits for `.putting`, held alone only while a history is read.
+const PUT_PATIENCE: Duration = Duration::from_secs(5);
+
+const MAGIC: &[u8] = b"reprise-undo 10";
 
 /// How the history's head and its Redo list write `label`. Only [`MAGIC`] changing may change
 /// these, since an older or newer process reads the same file.
@@ -81,6 +90,8 @@ fn label_field(label: Label) -> &'static [u8] {
         Label::Restore => b"Undo Restore",
         Label::Rotate => b"Undo Rotate",
         Label::Rights => b"Undo Rights",
+        Label::Shortcut => b"Undo Shortcut",
+        Label::Sort => b"Undo Sort",
     }
 }
 
@@ -184,6 +195,21 @@ pub struct Running {
 /// Held from a Rotate's start until its entry is in the history ([`SharedUndo::hold_for_rotate`]).
 pub struct Turning {
     _turning: Locked,
+}
+
+/// What a put or an undo sent to the bins, which [`SharedUndo::make_room`] takes once its steps are
+/// in the history. Dropping a put's lets go of its hold and clears nothing.
+#[derive(Debug, Default)]
+pub struct Filled {
+    /// Paths under a bin's `files/`.
+    items: HashSet<PathBuf>,
+    hold: Option<Locked>,
+}
+
+impl Filled {
+    pub(crate) fn add(&mut self, files: impl IntoIterator<Item = PathBuf>) {
+        self.items.extend(files);
+    }
 }
 
 /// What holds every Undo off ([`SharedUndo::held`]).
@@ -453,6 +479,98 @@ impl SharedUndo {
         }
     }
 
+    /// The bin items (`files/` paths) its entries put back, for making room in a bin to spare; None
+    /// when the history cannot be read.
+    pub(crate) fn needed(&self) -> Option<HashSet<PathBuf>> {
+        let mut seen = self.seen();
+        if let Some(file) = &self.file
+            && let Err(e) = seen.refresh(file, self.kept.as_deref())
+        {
+            self.warn("read", &e);
+            return None;
+        }
+        Some(seen.stack.needed())
+    }
+
+    /// Keeps every [`SharedUndo::make_room`] off for a put about to replace files, until it hands
+    /// what this collects to its own.
+    pub(crate) fn hold_for_put(&self) -> Filled {
+        let hold = self.file.as_ref().and_then(|file| {
+            hold_shared(&beside(file, ".putting"), Some(PUT_PATIENCE))
+                .inspect_err(|e| self.warn("a put does not hold the bins", e))
+                .ok()
+        });
+        Filled {
+            hold,
+            ..Filled::default()
+        }
+    }
+
+    /// Cuts the bins of `filled` and those left waiting back to their limits, oldest first, up to
+    /// the first item of `filled` or of what the history needs. While another put runs, or an undo,
+    /// they wait for the last of these to end. A process's own history knows of no other put, so it
+    /// leaves the room to the next Delete.
+    pub fn make_room(&self, bins: &Bins, filled: Filled) {
+        let Some(file) = &self.file else {
+            return;
+        };
+        let Filled { items, hold } = filled;
+        let waiting = (items.iter())
+            .filter_map(|files| crate::trash::bin_root(files).ok())
+            .map(Path::to_path_buf)
+            .collect();
+        self.wait_for_room(file, &waiting);
+        drop(hold);
+        // A long history is read here, and found unchanged under the holds.
+        self.needed();
+        while let Some(roots) = self.alone(file, take_waiting) {
+            let mut busy = BTreeSet::new();
+            for root in roots {
+                bins.make_room(&root, || {
+                    let needed = self.alone(file, |_| self.needed());
+                    if needed.is_none() {
+                        busy.insert(root.clone());
+                    }
+                    let mut needed = needed.flatten()?;
+                    needed.extend(items.iter().cloned());
+                    Some(needed)
+                });
+            }
+            if busy.is_empty() {
+                return;
+            }
+            self.wait_for_room(file, &busy);
+        }
+    }
+
+    /// Lists the bins `roots` in `.putting`, sharing it as [`SharedUndo::alone`] empties it.
+    fn wait_for_room(&self, file: &Path, roots: &BTreeSet<PathBuf>) {
+        if roots.is_empty() {
+            return;
+        }
+        let putting = beside(file, ".putting");
+        let mut lines = Vec::new();
+        for root in roots {
+            lines.extend_from_slice(root.as_os_str().as_bytes());
+            lines.push(0);
+        }
+        let listed = hold_shared(&putting, Some(PUT_PATIENCE)).and_then(|_shared| {
+            let mut f = OpenOptions::new().append(true).open(&putting)?;
+            f.write_all(&lines)
+        });
+        if let Err(e) = listed {
+            self.warn("left a bin over its limit", &e);
+        }
+    }
+
+    /// `f` on `.putting` while no put holds it and no undo runs; None when one does. It takes `.run`
+    /// first, so that of two that end together one gets both.
+    fn alone<R>(&self, file: &Path, f: impl FnOnce(&File) -> R) -> Option<R> {
+        let _run = hold(&beside(file, ".run"), Some(PATIENCE)).ok()?;
+        let putting = hold(&beside(file, ".putting"), None).ok()?;
+        Some(f(&putting))
+    }
+
     /// [`UndoStack::forget_gone`].
     pub fn forget_gone(&self, files: &[PathBuf]) {
         if !files.is_empty() {
@@ -603,9 +721,10 @@ impl SharedUndo {
     ) -> Option<EntryId> {
         let rewrote = std::mem::take(&mut reversed.rewrote);
         let replaced = std::mem::take(&mut reversed.replaced);
+        let passed = reversed.again();
         let turn = undo.turn(reversed);
         let mut copies = undo.copies(done);
-        let left = undo.leftover(done, error);
+        let left = undo.leftover(done, error, passed);
         if left.is_none() {
             copies.drain(..).for_each(|c| remove_copy(&c));
             if rewrote.is_empty() && replaced.is_empty() && turn.inverses.is_empty() && !turn.lost {
@@ -820,6 +939,20 @@ fn hold_for_clear(file: &Path) -> Running {
         _clearing: clearing.ok(),
         run: hold(&beside(file, ".run"), None).ok(),
     }
+}
+
+/// The bins `.putting` lists, off it.
+fn take_waiting(mut putting: &File) -> BTreeSet<PathBuf> {
+    let mut lines = Vec::new();
+    let taken = (putting.read_to_end(&mut lines)).and_then(|_| putting.set_len(0));
+    if let Err(e) = taken {
+        log::warn!("reprisefs: cannot read which bins are over their limits: {e}");
+        return BTreeSet::new();
+    }
+    (lines.split(|&b| b == 0))
+        .filter(|root| root.starts_with(b"/"))
+        .map(|root| PathBuf::from(OsString::from_vec(root.to_vec())))
+        .collect()
 }
 
 /// Whether another holder keeps `path` past `patience`.
@@ -1093,6 +1226,11 @@ impl Out {
                 self.field(b"trash");
                 self.trashed(t);
             }
+            Undoable::Binned { old, at } => {
+                self.field(b"held");
+                self.trashed(old);
+                self.path(at);
+            }
             Undoable::Merged { from, rel, step } => {
                 match &self.1 {
                     Some(last) if Arc::ptr_eq(last, from) => self.field(b"merged+"),
@@ -1198,8 +1336,19 @@ impl Out {
                     }
                 }
             }
+            Undoable::Emptied(p, mode) => {
+                self.field(b"emptied");
+                self.path(p);
+                self.num(mode);
+            }
             Undoable::Batch(items) => {
                 self.field(b"batch");
+                self.num(items.len());
+                items.iter().for_each(|i| self.item(i));
+            }
+            Undoable::Named(label, items) => {
+                self.field(b"named");
+                self.field(label_field(*label));
                 self.num(items.len());
                 items.iter().for_each(|i| self.item(i));
             }
@@ -1350,6 +1499,12 @@ impl<'b> In<'_, 'b> {
         Some(Undoable::Merged { from, rel, step })
     }
 
+    fn items(&mut self, depth: usize) -> Option<Vec<Undoable>> {
+        (0..self.num::<usize>()?)
+            .map(|_| self.item(depth + 1))
+            .collect()
+    }
+
     /// One entry, `depth` batches down.
     fn item(&mut self, depth: usize) -> Option<Undoable> {
         // A step refers only to a header of its own entry.
@@ -1387,6 +1542,10 @@ impl<'b> In<'_, 'b> {
                 id: self.id()?,
             },
             b"trash" => Undoable::Trash(self.trashed()?),
+            b"held" => Undoable::Binned {
+                old: self.trashed()?,
+                at: self.path()?,
+            },
             b"merged" => {
                 let from = Arc::new(MergedFrom {
                     bin: self.trashed()?,
@@ -1458,11 +1617,12 @@ impl<'b> In<'_, 'b> {
                     now: self.entries()?,
                 },
             },
-            b"batch" if depth < MAX_NESTING => Undoable::Batch(
-                (0..self.num::<usize>()?)
-                    .map(|_| self.item(depth + 1))
-                    .collect::<Option<_>>()?,
-            ),
+            b"emptied" => Undoable::Emptied(self.path()?, self.num()?),
+            b"batch" if depth < MAX_NESTING => Undoable::Batch(self.items(depth)?),
+            b"named" if depth < MAX_NESTING => {
+                let label = label_of(self.field()?)?;
+                Undoable::Named(label, self.items(depth)?)
+            }
             _ => return None,
         })
     }
@@ -1641,6 +1801,8 @@ mod tests {
                 info: "/T/info/t.txt.trashinfo".into(),
                 deleted: Some(-5),
             }),
+            Undoable::Emptied("/a/Reports".into(), 0o750),
+            Undoable::Named(Label::Sort, vec![Undoable::Emptied("/a/b".into(), 0o700)]),
             Undoable::Batch(vec![
                 merged(
                     &one,
@@ -1793,7 +1955,7 @@ mod tests {
         );
         assert_eq!(
             (read.nonce, read.epoch, read.pushed),
-            (written.nonce, 1, 10)
+            (written.nonce, 1, 14)
         );
         let Some((_, Undoable::Batch(items))) = read.entries.last() else {
             panic!("the batch last");
@@ -1818,7 +1980,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 9",
+                "reprise-undo 10",
                 "Undo Delete",
                 "0:1",
                 "-",
@@ -1850,7 +2012,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
             let mut fields = [
-                "reprise-undo 9",
+                "reprise-undo 10",
                 "Undo New",
                 "0:1",
                 "-",
@@ -2221,7 +2383,7 @@ mod tests {
     #[test]
     fn each_label_reads_back_from_the_field_the_history_has_always_held() {
         let fields = Label::ALL.map(label_field);
-        let held: [&[u8]; 9] = [
+        let held: [&[u8]; 11] = [
             b"Undo Move",
             b"Undo Rename",
             b"Undo Delete",
@@ -2231,6 +2393,8 @@ mod tests {
             b"Undo Restore",
             b"Undo Rotate",
             b"Undo Rights",
+            b"Undo Shortcut",
+            b"Undo Sort",
         ];
         assert_eq!(fields, held);
         for label in Label::ALL {
@@ -2294,6 +2458,129 @@ mod tests {
                 libc::waitpid(self.0, std::ptr::null_mut(), 0);
             }
         }
+    }
+
+    /// A Recycle Bin at its limit with `older`, the oldest, which nothing needs.
+    struct FullBin {
+        dir: PathBuf,
+        bins: Bins,
+        limit: u64,
+    }
+
+    impl FullBin {
+        fn new(dir: &Path) -> FullBin {
+            let mut bins = Bins::new(dir.join("Trash"), Vec::new());
+            bins.policy.global.max_percent = 1;
+            let limit = (bins.policy.global).cap(crate::bincap::drive_size(&bins.home));
+            let full = FullBin {
+                dir: dir.into(),
+                bins,
+                limit,
+            };
+            let info = full.trash("older").info;
+            let text = std::fs::read_to_string(&info).unwrap();
+            let (head, _) = text.split_once("DeletionDate=").unwrap();
+            let dated = format!("{head}DeletionDate=2001-01-01T00:00:00\n");
+            std::fs::write(&info, dated).unwrap();
+            full
+        }
+
+        fn file(&self, name: &str) -> PathBuf {
+            let path = self.dir.join(name);
+            let file = File::create(&path).unwrap();
+            file.set_len(self.limit).unwrap();
+            path
+        }
+
+        fn trash(&self, name: &str) -> Trashed {
+            self.bins.trash_only(&self.file(name)).unwrap()
+        }
+
+        fn names(&self) -> Vec<String> {
+            let files = std::fs::read_dir(self.dir.join("Trash/files")).unwrap();
+            let mut all: Vec<_> = files
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            all.sort();
+            all
+        }
+    }
+
+    /// The history names neither what the undo sent to the bin nor what the put did until each has
+    /// ended.
+    #[test]
+    fn of_a_put_and_an_undo_at_once_the_last_makes_room_in_the_bin() {
+        for put_ends_first in [true, false] {
+            let (t, a, b) = two_windows();
+            let bin = FullBin::new(t.path());
+            let copy = bin.file("copy");
+            a.push(Undoable::Copied(copy.clone(), crate::undo::landed(&copy)));
+            let mut put = b.hold_for_put();
+            let (undo, running) = a.take().unwrap();
+            let (done, error, reversed) = undo.reverse(Some(&bin.bins), false);
+            assert!(error.is_none(), "{error:?}");
+            let undone = reversed.filled();
+            let replaced = bin.trash("replaced");
+            put.add([replaced.files.clone()]);
+            let end_put = || {
+                b.push(Undoable::Trash(replaced));
+                b.make_room(&bin.bins, put);
+            };
+            let end_undo = || {
+                a.put_back(undo, running, done, None, reversed);
+                a.make_room(&bin.bins, undone);
+            };
+            let all = ["copy", "older", "replaced"];
+            if put_ends_first {
+                end_put();
+                assert_eq!(bin.names(), all, "the undo still runs");
+                end_undo();
+                assert_eq!(bin.names(), ["copy", "replaced"]);
+            } else {
+                end_undo();
+                assert_eq!(bin.names(), all, "the put still runs");
+                end_put();
+                // The put is a new action, so there is no Redo that needs the copy.
+                assert_eq!(bin.names(), ["replaced"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_put_whose_process_is_gone_no_longer_keeps_the_bins_from_making_room() {
+        let (t, a, _) = two_windows();
+        let bin = FullBin::new(t.path());
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        let other = options.open(t.path().join("reprise-undo.putting")).unwrap();
+        other.lock_shared().unwrap();
+        let child = Paused::fork();
+        // The child's copy of the open file keeps the lock.
+        drop(other);
+        let replaced = bin.trash("replaced");
+        let mut put = a.hold_for_put();
+        put.add([replaced.files.clone()]);
+        a.push(Undoable::Trash(replaced));
+        a.make_room(&bin.bins, put);
+        assert_eq!(bin.names(), ["older", "replaced"], "the child still runs");
+        drop(child);
+        // A child that another test forked meanwhile may hold the lock a little longer.
+        until("the next job makes the room that waited", || {
+            a.make_room(&bin.bins, Filled::default());
+            bin.names() == ["replaced"]
+        });
+    }
+
+    #[test]
+    fn a_bin_whose_drive_tells_no_size_keeps_everything() {
+        let (t, a, _) = two_windows();
+        let bin = FullBin::new(t.path());
+        let mut put = a.hold_for_put();
+        put.add([bin.trash("replaced").files]);
+        crate::bincap::SIZE_UNREAD.set(true);
+        a.make_room(&bin.bins, put);
+        crate::bincap::SIZE_UNREAD.set(false);
+        assert_eq!(bin.names(), ["older", "replaced"]);
     }
 
     #[test]

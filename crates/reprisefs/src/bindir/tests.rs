@@ -149,7 +149,9 @@ fn making_room_never_walks_a_linked_files() {
     let before = crate::bincap::before(&d.root);
     crate::bincap::took(&d.root, &keep, 4, before);
     assert_eq!(crate::bincap::used(&d.root), 4);
-    let _ = crate::bincap::make_room(&d.root, 1, std::ffi::OsStr::new(""));
+    let _ = crate::bincap::make_room(&d.root, 1, std::ffi::OsStr::new(""), || {
+        Some(Default::default())
+    });
     victim_whole(&d);
 }
 

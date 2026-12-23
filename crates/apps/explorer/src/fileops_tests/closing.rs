@@ -82,6 +82,8 @@ fn a_close_after_a_put_gave_up_waits_for_its_stuck_call_to_return() {
     let (release, gate) = std::sync::mpsc::channel::<()>();
     let gate = std::sync::Mutex::new(gate);
     let pending = PendingPut {
+        label: None,
+        bins: None,
         items: vec![PutItem {
             src: t.path().join("a.txt"),
             display_name: "a.txt".into(),

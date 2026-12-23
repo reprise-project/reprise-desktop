@@ -44,6 +44,8 @@ pub(crate) struct Undoing {
     dirs: Vec<PathBuf>,
     reversed: reprisefs::undo::Reversed,
     error: Option<std::io::Error>,
+    /// The steps passed over ([`reprisefs::undo::Reversed::passed`]), by index.
+    passed: Vec<usize>,
     /// Keeps every other window's Undo off until what this one leaves is back.
     running: Running,
 }
@@ -252,27 +254,24 @@ impl PendingRemoval {
         bins: Option<Bins>,
         shares: &[Share],
     ) -> Self {
-        let since = undo.since();
-        let (paths, items) = undo
-            .steps()
-            .iter()
+        let (paths, items) = (undo.run(erase).into_iter())
             .map(|step| {
-                let path = match step {
+                let path = match &step.step {
                     Undoable::Move { to, .. } | Undoable::Rename { to, .. } => to.clone(),
-                    Undoable::Trash(t) => t.files.clone(),
+                    Undoable::Trash(t) | Undoable::Binned { old: t, .. } => t.files.clone(),
                     Undoable::Merged { from, rel, .. } => from.bin.original.join(rel),
                     Undoable::Copied(p, _)
                     | Undoable::Extracted(p, _)
                     | Undoable::Restored(p, _)
                     | Undoable::Folder(p, _)
+                    | Undoable::Emptied(p, _)
                     | Undoable::New(p, _) => p.clone(),
                     Undoable::InZip { zip: p, .. }
                     | Undoable::Turned { path: p, .. }
                     | Undoable::Allowed { path: p, .. } => p.clone(),
-                    Undoable::Batch(_) => PathBuf::new(),
+                    Undoable::Batch(_) | Undoable::Named(..) => PathBuf::new(),
                 };
-                let step = step.clone();
-                (path, Removal::Undo { step, erase, since })
+                (path, Removal::Undo(Box::new(step)))
             })
             .unzip();
         let title = |p: &std::path::Path| p.parent().map(|d| Place::from_path(d).title_in(shares));
@@ -282,7 +281,7 @@ impl PendingRemoval {
             }
             Some(Undoable::Turned { path, .. }) => (Kind::Rotate, title(path), None),
             Some(Undoable::Allowed { path, .. }) => (Kind::Rights, title(path), None),
-            Some(Undoable::Trash(t)) => (
+            Some(Undoable::Trash(t) | Undoable::Binned { old: t, .. }) => (
                 Kind::Restore,
                 Some(Place::RecycleBin.title()),
                 title(&t.original),
@@ -326,6 +325,7 @@ impl PendingRemoval {
                 undo,
                 reversed: Default::default(),
                 error: None,
+                passed: Vec::new(),
                 running,
             }),
             after_close: false,
@@ -479,9 +479,11 @@ impl Explorer {
                             r.done -= 1;
                             r.no_undo = Some(picked);
                         }
-                        Removed::Undone(mut done) => {
-                            r.gone.append(&mut done.purged);
+                        Removed::Undone(done) => {
                             if let Some(u) = r.undo.as_mut() {
+                                if !done.passed.is_empty() {
+                                    u.passed.push(index);
+                                }
                                 u.reversed.extend(done);
                             }
                         }
@@ -598,10 +600,13 @@ impl Explorer {
         let mut restored = Vec::new();
         let mut moved = None;
         if let Some(u) = &undo {
-            let steps = &u.undo.steps()[..r.done.min(u.undo.steps().len())];
+            let steps = u.undo.steps().iter().take(r.done).enumerate();
+            let steps: Vec<&Undoable> = (steps.filter(|(i, _)| !u.passed.contains(i)))
+                .map(|(_, step)| step)
+                .collect();
             // A step undoing a rename moves `to` back to `from`; its nodes follow before their
             // folders read again.
-            for step in steps {
+            for step in &steps {
                 if let Undoable::Rename { from, to, .. } = step {
                     moved = self.follow_rename(to, from, ctx).or(moved);
                 }
@@ -609,7 +614,7 @@ impl Explorer {
             for d in &u.dirs {
                 self.refill_tree_node(&Place::from_path(d), ctx);
             }
-            restored = (steps.iter().flat_map(Undoable::restores))
+            restored = (steps.iter().flat_map(|step| step.restores()))
                 .map(PathBuf::from)
                 .collect();
         }
@@ -625,6 +630,7 @@ impl Explorer {
             self.after_rotate = None;
         }
         let turning = r.turning;
+        let filled = undo.as_ref().map(|u| u.reversed.filled());
         self.edit_undos(ctx, move |undos| {
             if emptied {
                 undos.retain_non_trash();
@@ -670,6 +676,9 @@ impl Explorer {
                 warned.or(failed).unwrap_or_else(Reply::redraw)
             })
         });
+        if let Some(filled) = filled {
+            self.make_room(filled, ctx);
+        }
         let mut reply = moved.unwrap_or_else(|| self.refresh(ctx));
         if r.purpose == Purpose::Rights {
             reply = reply.and(self.rights_written(&r.paths, ctx));

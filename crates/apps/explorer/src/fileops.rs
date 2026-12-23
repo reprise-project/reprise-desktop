@@ -20,7 +20,8 @@ use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
-use reprisefs::undo::{Hold, Undoable};
+use reprisefs::trash::Bins;
+use reprisefs::undo::{Hold, Label, Undoable};
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
@@ -71,9 +72,11 @@ pub(crate) struct Put {
     pub(crate) dir: PathBuf,
     pub(crate) ops: Vec<ItemOp>,
     batch: Vec<Undoable>,
-    /// An item replaced a file or merged into a folder: the put cannot be undone, and its end
-    /// leaves nothing earlier to undo.
-    replaced: bool,
+    /// A file an item replaced is gone for good: the put cannot be undone, and its end leaves
+    /// nothing earlier to undo.
+    gone: bool,
+    /// What Undo calls the put, where its steps do not tell.
+    label: Option<Label>,
     /// The cut read the batch pastes ([`PendingPut::cut`]).
     cut: Option<CutId>,
     /// The cut's files a move took whole from their source, which the job's end takes off the
@@ -105,6 +108,8 @@ pub(crate) struct Unsettled {
     pub(crate) job: PutJob,
     dir: PathBuf,
     ops: Vec<ItemOp>,
+    /// [`Put::label`].
+    label: Option<Label>,
 }
 
 /// The Folders tree nodes to read again once a folder landed in `dir`: `dir`, and the folders the
@@ -117,33 +122,6 @@ fn tree_refills<'a>(dir: &Path, moved: impl IntoIterator<Item = &'a Path>) -> Ve
         }
     }
     dirs
-}
-
-/// The undo of `op` on `src`, landed at `dest`; `link` is what a moved link said before.
-fn landed_undo(
-    (src, op): (&Path, DropOp),
-    dest: PathBuf,
-    unlisted: bool,
-    id: Option<reprisefs::undo::FileId>,
-    copied: Option<reprisefs::undo::Landed>,
-    stayed: reprisefs::ops::Stayed,
-    link: Option<PathBuf>,
-) -> Undoable {
-    use reprisefs::ops::Stayed;
-    match (op, stayed) {
-        (DropOp::Move, Stayed::Nothing | Stayed::Part(_)) => Undoable::Move {
-            from: src.to_path_buf(),
-            to: dest,
-            listed: unlisted,
-            id,
-            left: match stayed {
-                Stayed::Part(id) => Some(id),
-                _ => None,
-            },
-            link,
-        },
-        _ => Undoable::Copied(dest, copied),
-    }
 }
 
 pub(crate) type JobDone = Box<dyn FnOnce(&mut Explorer, &mut Ctx) -> Reply + Send>;
@@ -192,6 +170,17 @@ pub struct PendingPut {
     same: Vec<replace::Same>,
     /// What its progress says it does, also once every item is skipped.
     kind: Kind,
+    label: Option<Label>,
+    /// Where the files it replaces go, as read with its clashes.
+    bins: Option<Box<Bins>>,
+}
+
+/// `batch` as the history takes it, under `label` where its steps do not tell what was done.
+fn named(label: Option<Label>, batch: Vec<Undoable>) -> Vec<Undoable> {
+    match label {
+        Some(label) if !batch.is_empty() => vec![Undoable::Named(label, batch)],
+        _ => batch,
+    }
 }
 
 /// What a put of `items` does.
@@ -212,8 +201,10 @@ impl PendingPut {
         dir: PathBuf,
         zip: Option<crate::intozip::IntoZip>,
     ) -> PendingPut {
+        let kind = kind_of(&items);
         PendingPut {
-            kind: kind_of(&items),
+            label: matches!(kind, Kind::Shortcut).then_some(Label::Shortcut),
+            kind,
             items,
             folders,
             dir,
@@ -221,14 +212,21 @@ impl PendingPut {
             cut: None,
             zip,
             same: Vec::new(),
+            bins: None,
         }
     }
 
     /// The photos `items` moving into folders of `dir` by date, each a [`PutItem::sub`].
-    pub(crate) fn sorting(items: Vec<PutItem>, dir: PathBuf) -> PendingPut {
+    pub(crate) fn sorting(
+        items: Vec<PutItem>,
+        dir: PathBuf,
+        bins: Option<Box<Bins>>,
+    ) -> PendingPut {
         let folders = vec![false; items.len()];
         PendingPut {
             select_landed: false,
+            label: Some(Label::Sort),
+            bins,
             ..PendingPut::new(items, folders, dir, None)
         }
     }
@@ -423,7 +421,7 @@ impl Pending {
 /// batch.
 pub struct Checked {
     puts: Vec<CheckedPut>,
-    clashes: Vec<Option<replace::Found>>,
+    clashes: replace::Clashes,
     into_itself: Option<usize>,
 }
 
@@ -1246,12 +1244,15 @@ impl Explorer {
                 .collect();
             let into_itself = (puts.iter())
                 .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, p.op, p.is_app));
+            let clashes = replace::clashes(
+                puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)),
+                &into,
+            );
+            let sources = puts.iter().map(|p| (p.src.as_path(), p.op));
+            let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
             Checked {
                 into_itself,
-                clashes: replace::clashes(
-                    puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)),
-                    &into,
-                ),
+                clashes,
                 puts,
             }
         };
@@ -1372,9 +1373,11 @@ impl Explorer {
         let pending = PendingPut {
             select_landed,
             cut,
+            bins: c.clashes.bins,
             ..PendingPut::new(items, folders, dir, None)
         };
-        self.ask_replace(Pending::Put(pending), Asker::new(c.clashes), ctx)
+        let asker = Asker::new(c.clashes.found).losing(c.clashes.gone);
+        self.ask_replace(Pending::Put(pending), asker, ctx)
     }
 
     /// Whether `pending`'s clashes answer No unasked: the window closed on it, and no one is
@@ -1555,6 +1558,7 @@ impl Explorer {
             comparing: None,
             cancels,
             keep_both: asker.takes_both(),
+            for_good: asker.for_good(),
             pictures,
             same: false,
         };
@@ -1621,6 +1625,8 @@ impl Explorer {
         let batch = reprisefs::jobs::Batch {
             items: pending.items,
             same: pending.same,
+            bins: pending.bins.map(|b| *b),
+            history: Some(self.undos.clone()),
         };
         let job = PutJob::start_asking(
             batch,
@@ -1636,7 +1642,8 @@ impl Explorer {
             dir: pending.dir,
             ops,
             batch: Vec::new(),
-            replaced: false,
+            gone: false,
+            label: pending.label,
             cut: pending.cut,
             cut_moved: Vec::new(),
             landed: Vec::new(),
@@ -1657,7 +1664,7 @@ impl Explorer {
     }
 
     /// Tells each item an unsettled put landed after all, and records its undo, or clears the
-    /// history for a merge that failed after part of it merged; lets go of the puts that settled.
+    /// history where it left a file gone for good; lets go of the puts that settled.
     fn poll_unsettled(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut told = Vec::new();
         // What did not land as it should have, in one box.
@@ -1665,12 +1672,15 @@ impl Explorer {
         let mut batch = Vec::new();
         let mut replaced_any = false;
         let mut folders = Vec::new();
+        let mut filled = Vec::new();
         self.unsettled.retain_mut(|u| {
             // Settled read first: everything the thread sent is in by then.
             let settled = u.job.settled();
+            let before = batch.len();
             for ev in u.job.late() {
-                if let PutEvent::Failed { merged: true, .. } = ev {
-                    replaced_any = true;
+                if let PutEvent::Did(over) = ev {
+                    replaced_any |= over.gone;
+                    batch.extend(over.steps);
                     continue;
                 }
                 match &ev {
@@ -1700,10 +1710,11 @@ impl Explorer {
                     landed,
                     id,
                     copied,
-                    replaced,
+                    replaced: _,
                     overtaken,
                     unlisted,
                     left,
+                    over,
                     relinked,
                 } = ev
                 else {
@@ -1727,10 +1738,11 @@ impl Explorer {
                         }
                     }
                 }
-                replaced_any |= replaced;
-                if !replaced && !overtaken {
-                    batch.push(landed_undo(
-                        (src, *op),
+                replaced_any |= over.gone;
+                batch.extend(over.steps);
+                if !over.merge && !overtaken {
+                    batch.push(Undoable::landed(
+                        (src, *op == DropOp::Move),
                         dest,
                         unlisted,
                         id,
@@ -1740,16 +1752,25 @@ impl Explorer {
                     ));
                 }
             }
+            let own = batch.split_off(before);
+            batch.extend(named(u.label, own));
+            if settled {
+                filled.extend(u.job.filled());
+            }
             !settled
         });
         told.extend(amiss.into_box());
-        if told.is_empty() && batch.is_empty() && !replaced_any {
-            return None;
-        }
+        let nothing = told.is_empty() && batch.is_empty() && !replaced_any;
         if replaced_any {
             self.record_undos(ctx, |undos| undos.clear());
         } else if !batch.is_empty() {
             self.record_undos(ctx, move |undos| undos.push_all(batch));
+        }
+        for filled in filled {
+            self.make_room(filled, ctx);
+        }
+        if nothing {
+            return None;
         }
         for d in folders {
             self.refill_tree_node(&Place::from_path(&d), ctx);
@@ -1777,10 +1798,11 @@ impl Explorer {
                     landed,
                     id,
                     copied,
-                    replaced,
+                    replaced: _,
                     overtaken,
                     unlisted,
                     left,
+                    over,
                     relinked,
                 } => {
                     let dest = put.dir.join(&landed);
@@ -1795,12 +1817,13 @@ impl Explorer {
                         let told = op.left_out(name, &left);
                         put.left_out.left_out(told, name, &left, failed);
                     }
-                    put.replaced |= replaced;
-                    if replaced || overtaken {
+                    put.gone |= over.gone;
+                    put.batch.extend(over.steps);
+                    if over.merge || overtaken {
                         continue;
                     }
-                    put.batch.push(landed_undo(
-                        (src, *op),
+                    put.batch.push(Undoable::landed(
+                        (src, *op == DropOp::Move),
                         dest,
                         unlisted,
                         id,
@@ -1809,13 +1832,16 @@ impl Explorer {
                         relinked,
                     ));
                 }
+                PutEvent::Did(over) => {
+                    put.gone |= over.gone;
+                    put.batch.extend(over.steps);
+                }
                 PutEvent::Failed {
                     index,
                     error,
-                    merged,
+                    merged: _,
                     inside,
                 } => {
-                    put.replaced |= merged;
                     let (_, op, name, _) = &put.ops[index];
                     let failure = op.failure(name, &error);
                     let why = Reason::Put(*op, error.to_string());
@@ -1875,6 +1901,7 @@ impl Explorer {
             job: put.job,
             dir: put.dir.clone(),
             ops: put.ops.clone(),
+            label: put.label,
         });
         let failed = put.failed.take();
         let failed = failed.map(|(title, text)| (title, reprisefs::ops::on_a_line(&text)));
@@ -1886,8 +1913,8 @@ impl Explorer {
         let told = failed.as_ref().map(|(t, x)| (&**t, &**x));
         put.progress.ended(&first, put.landed.len(), told);
         self.publish_task_progress();
-        let batch = std::mem::take(&mut put.batch);
-        match put.replaced {
+        let batch = named(put.label, std::mem::take(&mut put.batch));
+        match put.gone {
             true => self.record_undos(ctx, |undos| undos.clear()),
             false => self.record_undos(ctx, move |undos| undos.push_all(batch)),
         }
@@ -1994,6 +2021,27 @@ impl Explorer {
             edit(undos);
             Box::new(|ex: &mut Explorer, _: &mut Ctx| {
                 ex.sync_undo();
+                Reply::redraw()
+            })
+        });
+    }
+
+    /// Cuts the bins that a put or an undo `filled` back to their limits, off the loop, once every
+    /// edit queued before is in the history ([`reprisefs::undo::SharedUndo::make_room`]).
+    pub(crate) fn make_room(&mut self, filled: reprisefs::undo::Filled, ctx: &Ctx) {
+        self.edit_undos(ctx, move |undos| {
+            let undos = undos.clone();
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                ex.sync_undo();
+                ex.spawn_job(ctx, move || {
+                    if let Some(bins) = reprisefs::trash::Bins::system() {
+                        undos.make_room(&bins, filled);
+                    }
+                    Box::new(|ex: &mut Explorer, _: &mut Ctx| {
+                        ex.sync_undo();
+                        Reply::redraw()
+                    })
+                });
                 Reply::redraw()
             })
         });
@@ -2495,8 +2543,20 @@ impl Explorer {
                 let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
                 let kind = ConfirmKind::of(paths.len(), is_dir);
                 let erase = mode.erases();
+                // Said of the shortcuts, as what they open may be selected in the window under it.
+                let shortcuts = undo.is_some() && ex.undo == Some(Label::Shortcut) && !erase;
+                let shortcuts = shortcuts.then(|| {
+                    tr!(
+                        "fileops-undo-shortcuts",
+                        count = paths.len(),
+                        name = name.as_str()
+                    )
+                });
                 let mut c =
                     ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
+                if let Some(text) = shortcuts {
+                    c.text = text;
+                }
                 c.erase_each = mode.erase;
                 c.undo = undo.map(|entry| (entry, erase));
                 ex.raise(Dialog::Confirm(c))

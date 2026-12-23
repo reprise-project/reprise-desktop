@@ -889,6 +889,61 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     assert_eq!(ex.undo, None, "the copy of the erased file went with it");
 }
 
+/// Undo of Create Shortcut asks about the shortcuts by that word, as what they open may be what is
+/// selected, and keeps its name on the Undo and Redo rows.
+#[test]
+fn undo_of_create_shortcut_asks_about_the_shortcuts() {
+    use reprisefs::undo::Label;
+    let _guard = lock(&TRASH_ENV);
+    let home = tempfile::tempdir().expect("a temp dir");
+    let _data_home = DataHome::set(home.path());
+    let dir = home.path().join("folder");
+    std::fs::create_dir(&dir).expect("mkdir");
+    let bills = ["a.txt", "b.txt"].map(|n| dir.join(n));
+    bills
+        .iter()
+        .for_each(|b| std::fs::write(b, "1").expect("write"));
+    let shortcuts = || {
+        let there = std::fs::read_dir(&dir).expect("read").flatten();
+        there
+            .filter(|e| e.path().extension() == Some("desktop".as_ref()))
+            .count()
+    };
+    let mut ctx = test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
+    for (picked, asks) in [
+        (
+            &bills[..],
+            "Are you sure you want to send these 2 shortcuts to the Recycle Bin? What they open stays where it is.",
+        ),
+        (
+            &bills[..1],
+            "Are you sure you want to send the shortcut 'Shortcut to a.txt' to the Recycle Bin? What it opens stays where it is.",
+        ),
+    ] {
+        match picked.len() {
+            1 => ex.sv.selection.set_only(Some(0)),
+            _ => drop(ex.run(Command::SelectAll, &mut ctx)),
+        }
+        ex.run(Command::CreateShortcut, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!(
+            (shortcuts(), ex.undo),
+            (picked.len(), Some(Label::Shortcut))
+        );
+        ex.run(Command::Undo, &mut ctx);
+        ex.finish_puts(&mut ctx);
+        let Some(Dialog::Confirm(c)) = ex.dialog() else {
+            panic!("the question is up")
+        };
+        assert_eq!(c.text, asks);
+        ex.dialog_event(key_event_alt('y'), &mut ctx);
+        ex.finish_puts(&mut ctx);
+        assert_eq!((shortcuts(), ex.redo), (0, Some(Label::Shortcut)));
+        assert!(bills.iter().all(|b| b.exists()));
+    }
+}
+
 /// Undo of a copy asks what Delete of the copies asks: closing the box keeps them and the Undo
 /// row, Yes sends them to the Recycle Bin. With the confirmation off it asks nothing.
 #[test]

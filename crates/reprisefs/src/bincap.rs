@@ -4,7 +4,7 @@
 use crate::bindir::BinDir;
 use reprisebus::mutex::lock;
 use reprisekit::tr;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -264,7 +264,18 @@ pub enum Plan {
     Trash(Option<Measured>),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: whether [`drive_size`] on this thread can read no drive.
+    pub(crate) static SIZE_UNREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The bytes the drive of the trash at `root` holds; 0 when that cannot be read.
 pub fn drive_size(root: &Path) -> u64 {
+    #[cfg(test)]
+    if SIZE_UNREAD.get() {
+        return 0;
+    }
     root.ancestors()
         .find(|a| a.exists())
         .and_then(crate::places::statvfs_totals)
@@ -553,9 +564,16 @@ pub(crate) fn gone(files: &Path) {
 }
 
 /// Erase the trash at `root`'s oldest items but `keep`, never through a link, until it holds at
-/// most `cap`; returns each erased item's `files/` path. An item it cannot erase ends the purge
-/// with the trash over its cap.
-pub(crate) fn make_room(root: &Path, cap: u64, keep: &OsStr) -> Vec<PathBuf> {
+/// most `cap` or the next is one that `needed` names (`files/` paths); returns each erased item's
+/// `files/` path. `needed` is asked after the items are listed, and None from it erases no more: an
+/// item that comes later is on no list, so it needs no naming. An item it cannot erase ends the
+/// purge with the trash over its cap.
+pub(crate) fn make_room(
+    root: &Path,
+    cap: u64,
+    keep: &OsStr,
+    mut needed: impl FnMut() -> Option<HashSet<PathBuf>>,
+) -> Vec<PathBuf> {
     let mut purged = Vec::new();
     if used(root) <= cap {
         return purged;
@@ -576,6 +594,9 @@ pub(crate) fn make_room(root: &Path, cap: u64, keep: &OsStr) -> Vec<PathBuf> {
         }) if Some(stamp) == seen => (items, false),
         _ => (dated(&bin, root), true),
     };
+    let Some(mut spared) = needed() else {
+        return purged;
+    };
     let mut used: u64 = items.iter().map(|(_, h)| h.size).sum();
     // Every name whose `directorysizes` line goes; an erase that fails may have left part of a
     // folder, so its size is read again too.
@@ -588,6 +609,10 @@ pub(crate) fn make_room(root: &Path, cap: u64, keep: &OsStr) -> Vec<PathBuf> {
             at += 1;
             continue;
         }
+        let files = root.join("files").join(&h.name);
+        if spared.contains(&files) {
+            break;
+        }
         // `files/` can change under a kept list without its stamp moving (another program
         // within the same timestamp tick): a name that is now another file lists the trash again.
         if bin.stat(&h.name).map(|st| id(&st)) != Some(h.id) {
@@ -598,12 +623,16 @@ pub(crate) fn make_room(root: &Path, cap: u64, keep: &OsStr) -> Vec<PathBuf> {
             seen = stamp(root);
             whole = true;
             items = dated(&bin, root);
+            let Some(again) = needed() else {
+                stale = true;
+                break;
+            };
+            spared = again;
             used = items.iter().map(|(_, h)| h.size).sum();
             relisted = true;
             at = 0;
             continue;
         }
-        let files = root.join("files").join(&h.name);
         unlined.push(h.name.clone());
         whole &= stamp(root) == seen;
         let erased = bin.erase(&h.name, &files, None);
@@ -1195,7 +1224,7 @@ mod tests {
         put(&root, "new", 40, "2025-12-01T00:00:00", false);
 
         // 131 held, cap 100: 31 gone, the undated one and the oldest, the new one kept.
-        let purged = make_room(&root, 100, OsStr::new("new"));
+        let purged = make_room(&root, 100, OsStr::new("new"), || Some(HashSet::new()));
         assert_eq!(
             purged,
             [root.join("files/undated"), root.join("files/oldest")]
@@ -1215,7 +1244,7 @@ mod tests {
         }
         assert_eq!(used(&root), 100);
 
-        assert!(make_room(&root, 100, OsStr::new("new")).is_empty());
+        assert!(make_room(&root, 100, OsStr::new("new"), || Some(HashSet::new())).is_empty());
     }
 
     #[test]
@@ -1226,7 +1255,10 @@ mod tests {
         put(&root, "b", 30, "2026-02-01T00:00:00", false);
         put(&root, "c", 30, "2026-03-01T00:00:00", false);
         let _batch = batch();
-        assert_eq!(make_room(&root, 60, OsStr::new("")), [root.join("files/a")]);
+        assert_eq!(
+            make_room(&root, 60, OsStr::new(""), || Some(HashSet::new())),
+            [root.join("files/a")]
+        );
 
         // Another program puts a newer item in place of b within the same timestamp tick.
         fs::write(root.join("files/b.new"), [0u8; 30]).unwrap();
@@ -1243,7 +1275,10 @@ mod tests {
         kept.stamp = now;
         drop(totals);
 
-        assert_eq!(make_room(&root, 30, OsStr::new("")), [root.join("files/c")]);
+        assert_eq!(
+            make_room(&root, 30, OsStr::new(""), || Some(HashSet::new())),
+            [root.join("files/c")]
+        );
         assert!(root.join("files/b").exists(), "the newer b is kept");
         assert_eq!(used(&root), 30);
     }

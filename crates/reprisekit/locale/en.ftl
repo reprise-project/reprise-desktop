@@ -1208,6 +1208,8 @@ replacebox-would-you-like-to-replace-the = { $op ->
    *[put] Would you like to replace the existing file
 }
 replacebox-with-this-one = with this one?
+# Under the question, where the existing file does not go to a Recycle Bin: its drive has none, or one too small for it and the others replaced with it, or too little room to keep it, or it is in a zip.
+replacebox-for-good = The existing file is deleted permanently. This and earlier actions cannot be undone.
 
 ## The window switchers (Alt+Tab's panel and the 3D stack)
 # What a screen reader calls the list of windows to switch to.

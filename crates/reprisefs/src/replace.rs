@@ -138,6 +138,20 @@ pub struct Replacing {
     pub beside: BTreeSet<PathBuf>,
     /// The files inside a merge answered No, by path under the folder.
     pub skipped: BTreeSet<PathBuf>,
+    /// Those of `files` whose question said that the one there is deleted for good, by path under
+    /// the folder ("" the item itself): every other one goes to the Recycle Bin, or stays.
+    pub gone: BTreeSet<PathBuf>,
+}
+
+impl Replacing {
+    /// This, with everything it goes over gone for good.
+    pub(crate) fn for_good(&self) -> Replacing {
+        let files = self.files.keys().cloned();
+        Replacing {
+            gone: files.chain([PathBuf::new()]).collect(),
+            ..self.clone()
+        }
+    }
 }
 
 /// Whether a put asks before it lands. `same_dir`: a put into the source's own
@@ -330,9 +344,236 @@ pub enum Step {
     Cancelled,
 }
 
+/// What a batch clashes with, as read before its first question.
+#[derive(Debug, Default)]
+pub struct Clashes {
+    pub found: Vec<Option<Found>>,
+    /// The files a Yes deletes for good ([`Asker::losing`]).
+    pub gone: BTreeSet<FileAt>,
+    /// Where the others a Yes is about go.
+    pub bins: Option<Box<crate::trash::Bins>>,
+}
+
+impl Clashes {
+    /// With `found` for `items`, each a source and how it is put, `into` the folder item `i` goes to.
+    pub fn read<'a>(
+        found: Vec<Option<Found>>,
+        items: impl IntoIterator<Item = (&'a Path, DropOp)>,
+        into: impl Fn(usize) -> PathBuf,
+    ) -> Clashes {
+        if found.iter().all(Option::is_none) {
+            return Clashes {
+                found,
+                ..Clashes::default()
+            };
+        }
+        let bins = crate::trash::Bins::system();
+        let puts: Vec<Put> = (items.into_iter().enumerate())
+            .map(|(i, (src, op))| {
+                let dest = into(i).join(src.file_name().unwrap_or_default());
+                (src, op, dest)
+            })
+            .collect();
+        let free = |dir: &Path| crate::places::statvfs_totals(dir).map(|(_, free)| free);
+        Clashes {
+            gone: gone_for_good(&found, &puts, bins.as_ref(), free, COUNT_WITHIN),
+            found,
+            bins: bins.map(Box::new),
+        }
+    }
+}
+
+/// Every file of `clashes`, for a put to a place without a Recycle Bin, such as a zip.
+pub fn every_file(clashes: &[Option<Found>]) -> BTreeSet<FileAt> {
+    let files = clashes.iter().enumerate().filter_map(|(i, found)| {
+        let found = found.as_ref()?;
+        Some(files_of(i, found).map(|(at, ..)| at))
+    });
+    files.flatten().collect()
+}
+
+/// The files of clash `i` that a Yes is about, each with its path under the item and what is there.
+fn files_of(i: usize, found: &Found) -> impl Iterator<Item = (FileAt, PathBuf, Seen)> + '_ {
+    let own = (found.clash == Clash::File).then(|| ((i, None), PathBuf::new(), found.seen));
+    let inside = (found.inside.iter())
+        .map(move |(under, seen)| ((i, Some(under.clone())), under.clone(), *seen));
+    own.into_iter().chain(inside)
+}
+
+/// How long the plan counts what a batch writes. The questions wait for it, and their check has
+/// [`crate::deadline::ACTION_DEADLINE`] in all.
+const COUNT_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// An item's source, how it is put, and the path it takes.
+type Put<'a> = (&'a Path, DropOp, PathBuf);
+
+/// Which files of `clashes`, one per item of `puts`, a Yes deletes for good: those whose drive has
+/// no Recycle Bin or one too small for them, and, in the order of the batch, the rest from the one on
+/// that takes the bin past its limit with those before it, or its drive past its `free` room. That
+/// room is taken to be enough when it is not counted `within` that time.
+fn gone_for_good(
+    clashes: &[Option<Found>],
+    puts: &[Put],
+    bins: Option<&crate::trash::Bins>,
+    free: impl Fn(&Path) -> Option<u64>,
+    within: std::time::Duration,
+) -> BTreeSet<FileAt> {
+    let mut found_bins: BTreeMap<PathBuf, Option<(PathBuf, u64)>> = BTreeMap::new();
+    // What each bin still takes of this batch, once it takes a file at all.
+    let mut left: BTreeMap<PathBuf, u64> = BTreeMap::new();
+    let mut gone = BTreeSet::new();
+    let mut kept: Vec<(FileAt, Seen)> = Vec::new();
+    for (i, (found, (.., dest))) in clashes.iter().zip(puts).enumerate() {
+        for (at, under, seen) in found.iter().flat_map(|found| files_of(i, found)) {
+            let file = match under.as_os_str().is_empty() {
+                true => dest.clone(),
+                false => dest.join(under),
+            };
+            let dir = file.parent().unwrap_or(Path::new("."));
+            if !found_bins.contains_key(dir) {
+                found_bins.insert(dir.into(), bins.and_then(|b| b.room_in(dir)));
+            }
+            let stays = found_bins[dir].as_ref().is_some_and(|(root, cap)| {
+                if seen.len > *cap {
+                    return false;
+                }
+                let left = left.entry(root.clone()).or_insert(*cap);
+                let fits = left.checked_sub(seen.len);
+                // Nothing after the first that does not fit.
+                *left = fits.unwrap_or(0);
+                fits.is_some()
+            });
+            match stays {
+                true => kept.push((at, seen)),
+                false => drop(gone.insert(at)),
+            }
+        }
+    }
+    if !kept.is_empty() {
+        let lost: Vec<_> = (clashes.iter().enumerate())
+            .flat_map(|(i, found)| found.iter().flat_map(move |found| files_of(i, found)))
+            .filter(|(at, ..)| gone.contains(at))
+            .map(|(at, _, seen)| (at, seen))
+            .collect();
+        gone.extend(past_free_room(puts, &kept, &lost, free, within).unwrap_or_default());
+    }
+    gone
+}
+
+/// Those of the files `there`, which `puts` would send to the bin, that their drive has no `free`
+/// room to keep beside the new ones; None when that is not found out `within` the time given. Beside
+/// everything new that replaces nothing, a put that keeps no old file needs what the new ones are
+/// larger, and the largest once more while it is written. The files of `lost` give their room up.
+fn past_free_room(
+    puts: &[Put],
+    there: &[(FileAt, Seen)],
+    lost: &[(FileAt, Seen)],
+    free: impl Fn(&Path) -> Option<u64>,
+    within: std::time::Duration,
+) -> Option<Vec<FileAt>> {
+    let end = std::time::Instant::now() + within;
+    #[derive(Default)]
+    struct Drive {
+        needs: u64,
+        largest: u64,
+        free: Option<u64>,
+        /// What the old files kept so far need.
+        kept: u64,
+    }
+    let old: BTreeMap<&FileAt, u64> = (there.iter().chain(lost))
+        .map(|(at, seen)| (at, on_disk(seen.len)))
+        .collect();
+    let mut drives: BTreeMap<u64, Drive> = BTreeMap::new();
+    let mut costs: BTreeMap<FileAt, (u64, u64)> = BTreeMap::new();
+    for (i, (src, op, dest)) in puts.iter().enumerate() {
+        let folder = dest.ancestors().skip(1).find(|dir| dir.exists());
+        let Some((folder, dev)) = folder.and_then(|dir| Some((dir, Seen::of(dir)?.dev))) else {
+            continue;
+        };
+        let renamed =
+            || *op == DropOp::Move && !crate::ops::crosses_mounts(src, folder).unwrap_or(true);
+        if *op == DropOp::Shortcut || renamed() {
+            continue;
+        }
+        let drive = drives.entry(dev).or_insert_with(|| Drive {
+            free: free(folder),
+            ..Drive::default()
+        });
+        let counted = written(src, Path::new(""), end, &mut |under, new| {
+            let under = (!under.as_os_str().is_empty()).then(|| under.to_path_buf());
+            let at = (i, under);
+            drive.largest = drive.largest.max(new);
+            match old.get(&at) {
+                Some(old) => {
+                    drive.needs += new.saturating_sub(*old);
+                    costs.insert(at, (dev, new.min(*old)));
+                }
+                None => drive.needs += new,
+            }
+        });
+        if !counted {
+            log::info!("reprisefs: a put is not checked for room: counting it takes too long");
+            return None;
+        }
+    }
+    let mut gone = Vec::new();
+    for (at, _) in there {
+        let Some((dev, cost)) = costs.get(at) else {
+            continue;
+        };
+        let Some(drive) = drives.get_mut(dev) else {
+            continue;
+        };
+        // Counted for one that does not fit too: nothing after it is kept.
+        drive.kept += cost;
+        let needs = drive.needs + drive.largest + drive.kept;
+        if drive.free.is_some_and(|free| needs > free) {
+            gone.push(at.clone());
+        }
+    }
+    Some(gone)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: how long each look of [`written`] takes, as on a share.
+    static SLOW_LOOK: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// Tells `each` the path under the top, `under` it so far, and the room of `path` and of everything
+/// in it; false when `end` came before it was through.
+fn written(
+    path: &Path,
+    under: &Path,
+    end: std::time::Instant,
+    each: &mut impl FnMut(&Path, u64),
+) -> bool {
+    if std::time::Instant::now() >= end {
+        return false;
+    }
+    #[cfg(test)]
+    std::thread::sleep(SLOW_LOOK.get());
+    let Ok(m) = std::fs::symlink_metadata(path) else {
+        return true;
+    };
+    each(under, on_disk(if m.is_file() { m.len() } else { 0 }));
+    if !m.is_dir() || under.components().count() >= crate::ops::MAX_DEPTH {
+        return true;
+    }
+    let mut entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+    entries.all(|entry| written(&entry.path(), &under.join(entry.file_name()), end, each))
+}
+
+/// The room a file of `len` bytes takes, in the blocks most file systems use.
+fn on_disk(len: u64) -> u64 {
+    len.max(1).div_ceil(4096).saturating_mul(4096)
+}
+
 /// The questions of one batch. An answer for all ([`Asker::answer_all`]) stands for the batch's
 /// later questions of its kind, about files or about folders: never for the other kind, and never
-/// Keep both where the question does not take it. A file given to [`Asker::skip_same`] is left out
+/// Keep both where the question does not take it, nor a Yes to a question that said nothing of a file
+/// deleted for good where that is so ([`Asker::for_good`]). A file given to [`Asker::skip_same`] is left out
 /// before any of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asker {
@@ -352,6 +593,10 @@ pub struct Asker {
     /// The files [`Asker::skip_same`] leaves out, None before it, and those left out so far.
     same: Option<BTreeMap<FileAt, Same>>,
     skipped: Vec<Same>,
+    /// What [`Asker::losing`] was told.
+    gone: BTreeSet<FileAt>,
+    /// The Yes in `files` was given to a question that said the file there is deleted for good.
+    told: bool,
 }
 
 impl Asker {
@@ -366,11 +611,27 @@ impl Asker {
             alike: BTreeMap::new(),
             files: None,
             folders: None,
+            gone: BTreeSet::new(),
+            told: false,
             same: None,
             skipped: Vec::new(),
         };
         asker.settle();
         asker
+    }
+
+    /// With the files a Yes deletes for good ([`gone_for_good`]). For a batch nothing was asked of
+    /// yet.
+    pub fn losing(self, gone: BTreeSet<FileAt>) -> Asker {
+        Asker { gone, ..self }
+    }
+
+    /// Whether a Yes to the question asked deletes a file for good.
+    pub fn for_good(&self) -> bool {
+        match (self.kind(), self.gone.is_empty()) {
+            (Some(Clash::File), false) => self.asked().iter().any(|at| self.gone.contains(at)),
+            _ => false,
+        }
     }
 
     pub fn keeping(self, keep: KeepBoth) -> Asker {
@@ -547,7 +808,12 @@ impl Asker {
                 Some(Clash::Folder) => self.folders,
                 _ => self.files,
             };
-            match standing.filter(|&a| a != Answer::KeepBoth || self.takes_both()) {
+            let stands = |&a: &Answer| match a {
+                Answer::KeepBoth => self.takes_both(),
+                Answer::Yes => self.told || !self.for_good(),
+                _ => true,
+            };
+            match standing.filter(stands) {
                 Some(a) => self.apply(a),
                 None => return,
             }
@@ -567,11 +833,24 @@ impl Asker {
         let Some(found) = clashing.next() else {
             return;
         };
+        let over = |i: usize, found: &Found| Replacing {
+            seen: found.seen,
+            gone: (self.gone.contains(&(i, None)))
+                .then(PathBuf::new)
+                .into_iter()
+                .collect(),
+            ..Replacing::default()
+        };
         let verdict = match &mut self.merging {
             Some((merge, k)) => {
                 let (path, seen) = &found.inside[*k];
                 match a {
-                    Answer::Yes => drop(merge.files.insert(path.clone(), *seen)),
+                    Answer::Yes => {
+                        if self.gone.contains(&(unit.start, Some(path.clone()))) {
+                            merge.gone.insert(path.clone());
+                        }
+                        merge.files.insert(path.clone(), *seen);
+                    }
                     Answer::KeepBoth => drop(merge.beside.insert(path.clone())),
                     Answer::No => drop(merge.skipped.insert(path.clone())),
                     Answer::Cancel => {}
@@ -588,18 +867,12 @@ impl Asker {
                         let Some(Some(found)) = self.clashes.get(i) else {
                             return Verdict::Put;
                         };
-                        Verdict::Replace(Replacing {
-                            seen: found.seen,
-                            ..Replacing::default()
-                        })
+                        Verdict::Replace(over(i, found))
                     }));
                     return;
                 }
                 Answer::Yes => {
-                    let over = Replacing {
-                        seen: found.seen,
-                        ..Replacing::default()
-                    };
+                    let over = over(unit.start, found);
                     if !found.inside.is_empty() {
                         self.merging = Some((over, 0));
                         return;
@@ -655,7 +928,10 @@ impl Asker {
         let taken = a != Answer::KeepBoth || self.takes_both();
         if taken && a != Answer::Cancel {
             match self.kind() {
-                Some(Clash::File) => self.files = Some(a),
+                Some(Clash::File) => {
+                    self.told = self.for_good();
+                    self.files = Some(a);
+                }
                 Some(Clash::Folder) => self.folders = Some(a),
                 None => {}
             }
@@ -852,6 +1128,7 @@ mod tests {
         files: BTreeMap::new(),
         beside: BTreeSet::new(),
         skipped: BTreeSet::new(),
+        gone: BTreeSet::new(),
     });
 
     /// A folder clash whose merge would put files `names` over files.
@@ -883,6 +1160,7 @@ mod tests {
                 .collect(),
             beside: BTreeSet::new(),
             skipped: no.iter().map(PathBuf::from).collect(),
+            gone: BTreeSet::new(),
         })
     }
 
@@ -1351,6 +1629,163 @@ mod tests {
             "the last file takes the answer that stands"
         );
         assert!(!Asker::new(batch).keeping(KeepBoth::Never).takes_both());
+    }
+
+    #[test]
+    fn a_yes_for_all_covers_a_file_gone_for_good_only_once_a_question_said_so() {
+        let files = || {
+            vec![
+                c(Clash::File),
+                c(Clash::File),
+                c(Clash::File),
+                c(Clash::File),
+            ]
+        };
+        let gone = BTreeSet::from([(1, None), (3, None)]);
+        let mut a = Asker::new(files()).losing(gone);
+        assert!(!a.for_good());
+        assert_eq!(a.answer_all(Answer::Yes), ask(1, Clash::File, None));
+        assert!(a.for_good());
+        let Step::Done(verdicts) = a.answer_all(Answer::Yes) else {
+            panic!("the rest is answered");
+        };
+        let said = verdicts.iter().map(|v| match v {
+            Verdict::Replace(over) => over.gone.contains(Path::new("")),
+            _ => panic!("{v:?}"),
+        });
+        assert_eq!(said.collect::<Vec<_>>(), [false, true, false, true]);
+    }
+
+    /// Two folders and a file of 8 KiB over older ones, `old` bytes each.
+    fn refresh(t: &Path, old: u64) -> (Vec<Option<Found>>, Vec<PathBuf>) {
+        let files = ["R/a", "R/in/b", "R/new", "S/c", "d"];
+        for (dir, len) in [("src", 8192), ("dest", old)] {
+            for name in files {
+                let path = t.join(dir).join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                if (dir, name) != ("dest", "R/new") {
+                    std::fs::File::create(path).unwrap().set_len(len).unwrap();
+                }
+            }
+        }
+        let srcs: Vec<_> = ["R", "S", "d"].map(|n| t.join("src").join(n)).into();
+        let items = srcs.iter().map(|p| (p.as_path(), DropOp::Copy, false));
+        (clashes(items, &t.join("dest")), srcs)
+    }
+
+    #[test]
+    fn what_a_batch_replaces_past_a_limit_is_gone_for_good_and_its_box_says_so() {
+        let at = |i: usize, under: &str| (i, (!under.is_empty()).then(|| PathBuf::from(under)));
+        let all = || vec![at(0, "a"), at(0, "in/b"), at(1, "c"), at(2, "")];
+        let t = tempfile::tempdir().unwrap();
+        let (found, srcs) = refresh(t.path(), 8192);
+        let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let cap = bins.room_in(t.path()).unwrap().1;
+        let puts = |op| {
+            let dest = |src: &Path| t.path().join("dest").join(src.file_name().unwrap());
+            let puts = srcs.iter().map(|src| (src.as_path(), op, dest(src)));
+            puts.collect::<Vec<Put>>()
+        };
+        // The files of a merge and the batch's others count together.
+        let sized = |len: u64| {
+            let mut found = found.clone();
+            for f in found.iter_mut().flatten() {
+                f.inside.iter_mut().for_each(|(_, seen)| seen.len = len);
+                f.seen.len = len;
+            }
+            found
+        };
+        for (len, kept) in [
+            (cap / 4, 4),
+            (cap / 3, 3),
+            (cap / 2, 2),
+            (cap, 1),
+            (cap + 1, 0),
+        ] {
+            let gone = gone_for_good(
+                &sized(len),
+                &puts(DropOp::Move),
+                Some(&bins),
+                |_| None,
+                COUNT_WITHIN,
+            );
+            assert_eq!(
+                gone,
+                BTreeSet::from_iter(all().split_off(kept)),
+                "{kept} fit the bin"
+            );
+        }
+        // 20 KiB for R/new and three folders (R, in, S), 8 KiB more while a file is written, and
+        // 8 KiB for each old file kept.
+        let free = |kib: u64| {
+            let room = move |_: &Path| Some(kib << 10);
+            gone_for_good(&found, &puts(DropOp::Copy), Some(&bins), room, COUNT_WITHIN)
+        };
+        for (kib, kept) in [(28 + 32, 4), (28 + 31, 3), (28 + 8, 1), (28 + 7, 0), (1, 0)] {
+            assert_eq!(
+                free(kib),
+                BTreeSet::from_iter(all().split_off(kept)),
+                "{kib} KiB free"
+            );
+        }
+        let renames = gone_for_good(
+            &found,
+            &puts(DropOp::Move),
+            Some(&bins),
+            |_| Some(0),
+            COUNT_WITHIN,
+        );
+        // Those past the limit of the bin give up their room, so only R/a is to be kept beside.
+        let (large, copies) = (sized(cap), puts(DropOp::Copy));
+        let beside = |free: u64| {
+            gone_for_good(&large, &copies, Some(&bins), |_| Some(free), COUNT_WITHIN).len()
+        };
+        assert_eq!((beside((28 + 8) << 10), beside((28 + 7) << 10)), (3, 4));
+
+        // A source that answers slowly is not waited for.
+        SLOW_LOOK.set(std::time::Duration::from_millis(50));
+        let started = std::time::Instant::now();
+        let within = std::time::Duration::from_millis(120);
+        let slow = gone_for_good(&found, &copies, Some(&bins), |_| Some(0), within);
+        SLOW_LOOK.set(std::time::Duration::ZERO);
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(400),
+            "of 9 looks"
+        );
+        assert_eq!(slow, [].into(), "there is taken to be room");
+
+        assert_eq!(renames, [].into(), "a rename needs no room");
+
+        let mut asker = Asker::new(found.clone()).losing(free(28 + 8));
+        asker.answer_all(Answer::Yes);
+        assert!(!asker.for_good(), "the first file goes to the bin");
+        asker.answer_all(Answer::Yes);
+        assert!(
+            asker.for_good(),
+            "a Yes for all stops at the next, whose box says so"
+        );
+        assert_eq!(
+            every_file(&found),
+            BTreeSet::from_iter(all()),
+            "in a zip each is"
+        );
+    }
+
+    #[test]
+    fn a_file_is_gone_for_good_where_its_drive_has_no_bin_or_one_too_small() {
+        let t = tempfile::tempdir().unwrap();
+        let puts = ["small", "big"].map(|n| (Path::new(n), DropOp::Copy, t.path().join(n)));
+        let clashes = [10, 1 << 50].map(|len| {
+            let found = c(Clash::File)?;
+            let seen = Seen { len, ..found.seen };
+            Some(Found { seen, ..found })
+        });
+        let mut bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let gone = |bins: Option<&_>| gone_for_good(&clashes, &puts, bins, |_| None, COUNT_WITHIN);
+        assert_eq!(gone(Some(&bins)), [(1, None)].into());
+        assert_eq!(gone(None), [(0, None), (1, None)].into());
+        bins.policy.global.remove_immediately = true;
+        assert_eq!(gone(Some(&bins)), [(0, None), (1, None)].into());
     }
 
     /// Cancel stops the batch whatever stands, and stands for nothing itself.
