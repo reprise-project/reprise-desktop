@@ -89,11 +89,15 @@ pub fn unfit(name: &str) -> Option<Unfit> {
 /// `e`, met as an entry took `name` in the folder `dir`, saying what the name holds when that is
 /// why the drive refused it.
 pub(crate) fn met(e: io::Error, name: &OsStr, dir: &Path) -> io::Error {
-    if e.raw_os_error() != Some(libc::EINVAL) {
+    // exFAT refuses bytes that are no Unicode text with EILSEQ.
+    if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::EILSEQ)) {
         return e;
     }
     let Some(unfit) = unfit(&name.to_string_lossy()) else {
-        return e;
+        return match name.to_str().is_none() && picky(dir).is_some() {
+            true => of_entry(io::ErrorKind::InvalidFilename, tr!("copy-unread-name")),
+            false => e,
+        };
     };
     let quoted: Vec<String> = (unfit.word().split(' '))
         .map(|c| tr!("copy-unfit-char", char = c))
@@ -120,7 +124,7 @@ mod tests {
     use super::super::put::FS_TYPE;
     use super::*;
 
-    fn said(name: &str, errno: i32, fs: u64) -> String {
+    fn said(name: impl AsRef<OsStr>, errno: i32, fs: u64) -> String {
         FS_TYPE.set(Some(fs));
         let e = met(
             io::Error::from_raw_os_error(errno),
@@ -155,6 +159,13 @@ mod tests {
             "This drive cannot hold a name that ends with a dot."
         );
         assert_eq!(fat("plain.txt"), "Invalid argument", "another cause");
+        let latin = <OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"Caf\xe9.txt");
+        assert_eq!(said(latin, libc::EINVAL, FAT), tr!("copy-unread-name"));
+        assert_eq!(
+            said(latin, libc::EILSEQ, 0x2011_bab0),
+            tr!("copy-unread-name")
+        );
+        assert_eq!(said(latin, libc::EINVAL, 0xef53), "Invalid argument");
         assert_eq!(
             said("a:b", libc::EINVAL, 0xef53),
             "Invalid argument",
