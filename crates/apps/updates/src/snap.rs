@@ -434,6 +434,8 @@ pub struct Info {
     /// Its size on disk, in bytes.
     pub size: Option<u64>,
     pub publisher: String,
+    /// It has a service, which runs in the background.
+    pub runs_by_itself: bool,
 }
 
 #[derive(Deserialize)]
@@ -444,11 +446,14 @@ struct Details {
     size: Option<u64>,
     #[serde(default)]
     publisher: Publisher,
+    #[serde(default)]
+    apps: Vec<HeldApp>,
 }
 
 fn parse_info(body: &[u8]) -> Result<Info, Error> {
     let d: Details = result(envelope(body)?)?;
     Ok(Info {
+        runs_by_itself: d.apps.iter().any(|a| a.daemon.is_some()),
         version: d.version,
         size: d.size,
         publisher: match d.publisher.display_name.is_empty() {
@@ -463,6 +468,64 @@ pub fn info(name: &str) -> Result<Info, Error> {
     let path = format!("/v2/snaps/{name}");
     let body = request(Path::new(SOCKET), "GET", &path, None, TIMEOUT).map_err(Error::Failed)?;
     parse_info(&body)
+}
+
+/// An installed snap that holds a program somebody starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub name: String,
+    pub title: String,
+    pub size: Option<u64>,
+    /// The desktop files snapd wrote for it.
+    pub files: Vec<PathBuf>,
+}
+
+#[derive(Deserialize)]
+struct Held {
+    name: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default, rename = "installed-size")]
+    size: Option<u64>,
+    #[serde(default)]
+    apps: Vec<HeldApp>,
+}
+
+#[derive(Deserialize)]
+struct HeldApp {
+    #[serde(default, rename = "desktop-file")]
+    file: Option<PathBuf>,
+    /// Set for a service.
+    #[serde(default)]
+    daemon: Option<String>,
+}
+
+/// The programs in `GET /v2/snaps`: snapd, its bases and what only serves other snaps are left out.
+fn parse_programs(body: &[u8]) -> Result<Vec<Program>, Error> {
+    let snaps: Vec<Held> = result(envelope(body)?)?;
+    Ok((snaps.into_iter())
+        .filter(|s| s.kind == "app" && s.apps.iter().any(|a| a.daemon.is_none()))
+        .map(|s| {
+            let title = if s.title.is_empty() {
+                &s.name
+            } else {
+                &s.title
+            };
+            Program {
+                title: reprisefs::names::shown_line(title, 60),
+                name: s.name,
+                size: s.size,
+                files: s.apps.into_iter().filter_map(|a| a.file).collect(),
+            }
+        })
+        .collect())
+}
+
+pub fn programs() -> Result<Vec<Program>, Error> {
+    let body = request(Path::new(SOCKET), "GET", "/v2/snaps", None, TIMEOUT);
+    parse_programs(&body.map_err(Error::Failed)?)
 }
 
 /// Remove snap `name`; snapd asks for a password through polkit. An answer after this gave up

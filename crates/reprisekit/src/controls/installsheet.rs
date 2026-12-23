@@ -18,6 +18,8 @@ pub const RUN: &str = "run";
 pub const CLEAN_UP: &str = "clean_up";
 /// The check box of [`Sheet::only_me`].
 pub const ONLY_ME: &str = "only_me";
+/// Takes the program's settings away too.
+pub const SETTINGS: &str = "settings";
 const HEAD: &str = "head";
 const OPEN: &str = "open";
 const NOTE: &str = "note";
@@ -99,6 +101,8 @@ pub struct Sheet {
     pub facts: Vec<(String, String)>,
     /// What else changes with it, or why it cannot go ahead.
     pub note: String,
+    /// The lines the note has room for: [`NOTE_LINES`], or more after [`Sheet::make_room`].
+    pub note_lines: usize,
     pub stage: Stage,
     /// For [`Verb::Install`] of a package file: what is installed of it.
     pub installed: Installed,
@@ -106,6 +110,9 @@ pub struct Sheet {
     pub shield: bool,
     /// "Only for me" while asking, and whether it is checked; None where it can't be picked.
     pub only_me: Option<bool>,
+    /// For [`Verb::Uninstall`]: "Its settings too" while asking, and whether it is checked; None
+    /// where they can't go with it. It greys while the program is open.
+    pub settings: Option<bool>,
     /// Run beside Close once it is installed, for a package that brought one program.
     pub run: bool,
     /// Clean Up beside Close once it is uninstalled, for shared parts that stay on the disk.
@@ -115,6 +122,8 @@ pub struct Sheet {
     pub open: Option<String>,
     /// The open program can save nothing once it is uninstalled: the line asks to save first.
     pub save_first: bool,
+    /// What runs goes on without the sheet, which has Close in place of Cancel meanwhile.
+    pub runs_on: bool,
 }
 
 impl Sheet {
@@ -186,6 +195,15 @@ impl Sheet {
         })
     }
 
+    /// Gives the note room for all its lines in `text` at `px` grown by `u`, up to
+    /// [`MOST_NOTE_LINES`]. The room never shrinks, so the buttons stay in place through the
+    /// stages.
+    pub fn make_room(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
+        let most = MOST_NOTE_LINES;
+        let lines = crate::text::wrap_capped(text, &self.note, u.len(COL_W), px, false, most);
+        self.note_lines = self.note_lines.max(lines.len());
+    }
+
     /// All that it asks, for a host to see that it asks something else; None while it can't go
     /// ahead.
     pub fn question(&self) -> Option<(String, Option<String>)> {
@@ -195,6 +213,7 @@ impl Sheet {
     /// Whether Close is the only way left.
     fn ended(&self) -> bool {
         matches!(self.stage, Stage::Done | Stage::Failed(_) | Stage::Refused)
+            || self.runs_on && matches!(self.stage, Stage::Running { .. })
     }
 
     /// The button a form event stands for. Enter presses the default button: Cancel while asking,
@@ -224,8 +243,9 @@ const HEAD_LINES: usize = 2;
 const FACTS_Y: i32 = 52;
 const FACT_H: i32 = 16;
 const LABEL_W: i32 = 64;
-/// The note's slot holds this many lines, or the step line and the bar under it.
-const NOTE_LINES: usize = 3;
+/// The least lines the note's slot holds, or the step line and the bar under it.
+pub const NOTE_LINES: usize = 4;
+const MOST_NOTE_LINES: usize = 12;
 const NOTE_GAP: i32 = 8;
 const BAR_GAP: i32 = 4;
 const BAR_H: i32 = 16;
@@ -236,14 +256,15 @@ fn note_y(s: &Sheet) -> i32 {
 }
 
 fn button_y(s: &Sheet) -> i32 {
-    note_y(s) + NOTE_LINES as i32 * LINE_H + BUTTON_GAP_Y
+    note_y(s) + s.note_lines as i32 * LINE_H + BUTTON_GAP_Y
 }
 
 fn bar_rect(s: &Sheet) -> Rect {
     Rect::new(TEXT_X, note_y(s) + LINE_H + BAR_GAP, COL_W, BAR_H)
 }
 
-/// The client size at 100%: it stays the same through every stage.
+/// The client size at 100%: it stays the same through every stage, but for a note that needs more
+/// room.
 pub fn client(s: &Sheet) -> (i32, i32) {
     (W, button_y(s) + BUTTON_H + MARGIN)
 }
@@ -318,7 +339,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
                 Stage::Failed(why) => why.as_str(),
                 _ => s.note.as_str(),
             };
-            items.push(wrapped(NOTE, y, body, NOTE_LINES, text, px, u));
+            items.push(wrapped(NOTE, y, body, s.note_lines, text, px, u));
         }
     }
     let by = button_y(s);
@@ -363,6 +384,11 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         if let (true, Some(on)) = (ready, s.only_me) {
             let y = by + (BUTTON_H - LINE_H) / 2;
             items.push(Item::check(ONLY_ME, MARGIN, y, &tr!("installsheet-only-me")).checked(on));
+        }
+        if let (true, Some(on)) = (ready, s.settings) {
+            let y = by + (BUTTON_H - LINE_H) / 2;
+            let check = Item::check(SETTINGS, MARGIN, y, &tr!("installsheet-settings"));
+            items.push(check.checked(on).enabled(s.open.is_none()));
         }
         items.push(Item::button(
             CANCEL,

@@ -142,14 +142,17 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
             ("Source:".into(), "Arch Linux packages".into()),
         ],
         note: "Uninstalling it also removes 1 package that needs it: foot-terminfo.".into(),
+        note_lines: installsheet::NOTE_LINES,
         stage,
         installed: installsheet::Installed::No,
         shield: false,
         only_me: None,
+        settings: None,
         run: false,
         clean_up: false,
         open: None,
         save_first: false,
+        runs_on: false,
     };
     let reinstall = Sheet {
         verb: Verb::Install,
@@ -186,6 +189,11 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
         },
         Sheet {
             open: Some("Foot Server".into()),
+            ..sheet(Stage::Asking { ready: true })
+        },
+        Sheet {
+            settings: Some(true),
+            shield: true,
             ..sheet(Stage::Asking { ready: true })
         },
         Sheet {

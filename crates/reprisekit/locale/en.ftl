@@ -1280,6 +1280,8 @@ installsheet-run = &Run
 # Opens the box that removes the shared parts an uninstall left on the disk.
 installsheet-clean-up = &Clean Up...
 installsheet-only-me = Only for &me
+# A check box beside Uninstall: the program's settings go as well.
+installsheet-settings = Its &settings too
 installsheet-reinstall = &Reinstall
 batchrename-undated =
     { $count ->

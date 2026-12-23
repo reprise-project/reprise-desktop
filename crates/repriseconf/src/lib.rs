@@ -616,6 +616,7 @@ fn lift_trailing(doc: &mut DocumentMut, path: &str) {
     doc.set_trailing("");
 }
 
+pub mod appforget;
 pub mod config;
 pub mod displays;
 pub mod fields;

@@ -269,11 +269,8 @@ start-search-calculator = Calculator
 start-search-programs = Programs ({ $count })
 start-search-settings = Settings ({ $count })
 start-search-uninstall = Uninstall a program
-# Where Start lists the programs: the Classic menu's Programs entry, or the other looks' All Programs.
-start-search-uninstall-detail = { $start ->
-    [menu] Right-click it in Programs
-   *[panel] Right-click it in All Programs
-}
+# Under "Uninstall a program": what opens.
+start-search-uninstall-detail = Lists what is installed
 # A found section's heading and its row count.
 start-search-found = { $heading } ({ $count })
 start-search-files = Files

@@ -81,16 +81,25 @@ pub fn said_name(app: &AppEntry) -> String {
 
 /// The desktop entries of the installed package `name`, as dpkg or pacman names it.
 pub fn of_package(name: &str, family: Family) -> Entries {
+    among(&files_of(name, family))
+}
+
+/// The files of the installed package `name`, one a line.
+pub fn files_of(name: &str, family: Family) -> String {
     let (program, list) = match family {
         Family::Debian => ("dpkg-query", "-L"),
         Family::Arch => ("pacman", "-Qlq"),
     };
     let files = output(program, &[list, "--", name].map(OsStr::new));
-    let files = files.unwrap_or_else(|why| {
+    files.unwrap_or_else(|why| {
         log::warn!("the files of {name}: {why}");
         String::new()
-    });
-    entries_in(&files, &apps::default_dirs())
+    })
+}
+
+/// The desktop entries among `files`, one a line.
+pub fn among(files: &str) -> Entries {
+    entries_in(files, &apps::default_dirs())
 }
 
 /// The entries among `files`, one a line, in the applications folders `dirs`.
@@ -130,6 +139,11 @@ pub fn of_app(at: Installation, app: &str) -> Entries {
 fn is_of_app(file: &Path, app: &str) -> bool {
     let text = apps::read_desktop_file(file);
     text.is_ok_and(|t| reprisefs::software::flatpak_app(&t, file).as_deref() == Some(app))
+}
+
+/// The desktop entries snapd wrote for the snap `name`.
+pub fn of_snap_named(name: &str) -> Entries {
+    of_snap(&Path::new(reprisefs::software::SNAP_APPS).join("-"), name)
 }
 
 /// The desktop entries of the snap `name`, in the folder snapd wrote the entry `file` of it to.

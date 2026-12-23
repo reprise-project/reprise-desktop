@@ -16,7 +16,7 @@ pub const OWN: [&str; 2] = ["reprise", "reprise-git"];
 /// What pacman.conf ships as HoldPkg, assumed when it sets none.
 const HOLD_DEFAULT: [&str; 2] = ["pacman", "glibc"];
 const PACMAN_CONF: &str = "/etc/pacman.conf";
-const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
+pub(crate) const PACMAN_LOCAL: &str = "/var/lib/pacman/local";
 const BASE: &str = "base";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -208,14 +208,23 @@ pub fn hold_pkg(text: &str) -> Vec<String> {
 pub(crate) struct Desc {
     pub name: String,
     pub version: String,
-    depends: Vec<String>,
+    pub depends: Vec<String>,
+    /// What it can use, without the reason it names.
+    pub optional: Vec<String>,
+    /// Somebody asked for it: it did not come for another package.
+    pub asked: bool,
+    /// Its installed size in bytes.
+    pub size: Option<u64>,
     groups: Vec<String>,
     pub provides: Vec<String>,
     pub conflicts: Vec<String>,
 }
 
 pub(crate) fn desc(text: &str) -> Desc {
-    let mut d = Desc::default();
+    let mut d = Desc {
+        asked: true,
+        ..Desc::default()
+    };
     let mut field = "";
     for line in text.lines() {
         if line.starts_with('%') && line.ends_with('%') {
@@ -230,9 +239,15 @@ pub(crate) fn desc(text: &str) -> Desc {
             "%VERSION%" => d.version = line.into(),
             "%PROVIDES%" => d.provides.push(line.into()),
             "%CONFLICTS%" => d.conflicts.push(line.into()),
-            "%DEPENDS%" => {
+            "%REASON%" => d.asked = line != "1",
+            "%SIZE%" => d.size = line.parse().ok(),
+            "%DEPENDS%" | "%OPTDEPENDS%" => {
                 let name = line.split(['<', '>', '=', ':']).next().unwrap_or(line);
-                d.depends.push(name.trim().into());
+                let to = match field {
+                    "%DEPENDS%" => &mut d.depends,
+                    _ => &mut d.optional,
+                };
+                to.push(name.trim().into());
             }
             "%GROUPS%" => d.groups.push(line.into()),
             _ => {}

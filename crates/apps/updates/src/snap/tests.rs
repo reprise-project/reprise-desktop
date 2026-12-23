@@ -432,13 +432,21 @@ fn an_uninstall_asks_snapd_to_remove_the_one_snap_and_follows_the_change() {
 #[test]
 fn an_installed_snap_tells_its_version_size_and_publisher() {
     let body = br#"{"type":"sync","result":{"name":"calc","version":"46.0","installed-size":4096,
-        "publisher":{"username":"canonical","display-name":"Canonical"}}}"#;
+        "publisher":{"username":"canonical","display-name":"Canonical"},"apps":[{"name":"calc"}]}}"#;
     let info = Info {
         version: "46.0".into(),
         size: Some(4096),
         publisher: "Canonical".into(),
+        runs_by_itself: false,
     };
     assert_eq!(parse_info(body), Ok(info));
+}
+
+#[test]
+fn a_snap_with_a_service_runs_by_itself() {
+    let body = br#"{"type":"sync","result":{"name":"cups",
+        "apps":[{"name":"lpstat"},{"name":"cupsd","daemon":"simple","enabled":true}]}}"#;
+    assert!(parse_info(body).unwrap().runs_by_itself);
 }
 
 #[test]
@@ -456,4 +464,24 @@ fn a_removal_whose_prompt_goes_unanswered_says_a_late_answer_still_removes() {
     };
     assert!(why.contains("still removes the snap"), "{why}");
     assert_eq!(lines, [tr!("snap-remove-asking")]);
+}
+
+#[test]
+fn only_snaps_with_a_program_somebody_starts_are_listed() {
+    let body = br#"{"type":"sync","status-code":200,"result":[
+        {"name":"kolourpaint","title":"KolourPaint","type":"app","installed-size":9,
+         "apps":[{"name":"kolourpaint","desktop-file":"/var/lib/snapd/desktop/applications/k.desktop"}]},
+        {"name":"plain","type":"app","apps":[{"name":"plain"},{"name":"d","daemon":"simple"}]},
+        {"name":"server","type":"app","apps":[{"name":"d","daemon":"simple"}]},
+        {"name":"gnome-46-2404","type":"app"},
+        {"name":"core24","type":"base"},{"name":"snapd","type":"snapd","apps":[{"name":"snap"}]}]}"#;
+    let got = parse_programs(body).unwrap();
+    let seen: Vec<_> = got
+        .iter()
+        .map(|p| (&*p.name, &*p.title, p.files.len()))
+        .collect();
+    assert_eq!(
+        seen,
+        [("kolourpaint", "KolourPaint", 1), ("plain", "plain", 0)]
+    );
 }
