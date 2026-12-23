@@ -979,15 +979,17 @@ fn a_window_maximized_through_many_sizes_restores_to_its_exact_place() {
 fn a_fullscreen_tab_shown_after_a_shrink_leaves_fullscreen_at_the_groups_place() {
     let mut h = Harness::new();
     let (mut c, mut s, _, [t, u], put) = group_above_the_taskbar(&mut h);
-    h.state.set_fullscreen(t.id, true);
+    let full = |h: &Harness, w| h.state.win(w).is_some_and(|w| w.fullscreen);
+    h.state.select_tab(u.id);
+    h.state.set_fullscreen(u.id, true);
     h.roundtrip(&mut c);
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    assert!(!full(&h, u.id), "b's full screen waits while a shows");
     resize_remote(&mut h, &mut s, &mut c, (1280, 720));
     h.state.select_tab(u.id);
     h.roundtrip(&mut c);
-    assert!(
-        h.state.win(u.id).is_some_and(|w| w.fullscreen),
-        "b took the full screen"
-    );
+    assert!(full(&h, u.id), "b is full screen again");
     resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
     h.state.set_fullscreen(u.id, false);
     h.roundtrip(&mut c);
@@ -996,6 +998,36 @@ fn a_fullscreen_tab_shown_after_a_shrink_leaves_fullscreen_at_the_groups_place()
         put,
         "back 100 px above the taskbar at the group's place"
     );
+}
+
+#[test]
+fn a_tab_shown_for_a_fullscreen_one_after_a_shrink_has_the_groups_place_on_a_grow() {
+    let mut h = Harness::new();
+    let (mut c, mut s, r, [t, u], put) = group_above_the_taskbar(&mut h);
+    let full = |h: &Harness, w| h.state.win(w).is_some_and(|w| w.fullscreen);
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    resize_remote(&mut h, &mut s, &mut c, (1280, 720));
+    h.state.select_tab(u.id);
+    h.roundtrip(&mut c);
+    assert!(!full(&h, u.id), "b shows as it was");
+    assert_eq!(
+        frame(&h, u.id).bottom(),
+        area(&h, &r).bottom(),
+        "at the group's place, which the shrink pressed onto the taskbar"
+    );
+    resize_remote(&mut h, &mut s, &mut c, (1920, 1080));
+    assert_eq!(
+        frame(&h, u.id),
+        put,
+        "grown back, b is 100 px above the taskbar"
+    );
+    h.state.select_tab(t.id);
+    h.roundtrip(&mut c);
+    assert!(full(&h, t.id), "a is full screen again");
+    h.state.set_fullscreen(t.id, false);
+    h.roundtrip(&mut c);
+    assert_eq!(frame(&h, t.id), put, "and leaves to the same place");
 }
 
 #[test]
