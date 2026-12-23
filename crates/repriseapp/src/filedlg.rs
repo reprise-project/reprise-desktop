@@ -749,6 +749,12 @@ type StartRead = Box<dyn Fn(&Path, bool) -> Job<Read>>;
 /// Runs a search as the last [`Host::search`] ran, keeping what it kept: its serial and text.
 type Rerun = Box<dyn Fn(&mut Host, &mut FileDlg, u64, &str)>;
 
+/// The folder a drop on the file list leads to, and the files dropped, the first of which is in it.
+struct Dropped {
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+}
+
 #[derive(Default)]
 pub struct Host {
     pub folders: FolderTable,
@@ -839,6 +845,11 @@ pub struct Host {
     forms: Option<Theme>,
     /// The paths dropped on the navigation pane, read for folders off the loop.
     dropped: Option<Job<Vec<PathBuf>>>,
+    /// Where the paths dropped on the file list lead, read off the loop; `Err` with the first of
+    /// them when they lead nowhere.
+    went: Option<Job<Result<Dropped, PathBuf>>>,
+    /// The names a drop on the file list fills in once this folder has listed.
+    dropped_names: Option<(FolderId, Vec<String>)>,
     /// The search Enter in the dialog's search field runs ([`Host::search`]).
     searching: Option<Searching>,
     search_run: Option<Runner>,
@@ -963,6 +974,7 @@ impl Host {
         self.folder = Some(self.folders.id(&dir));
         self.watched = None;
         self.unanswered = None;
+        (self.went, self.dropped_names) = (None, None);
         self.ask.drain();
         self.deleting = None;
         self.searching = None;
@@ -1238,6 +1250,68 @@ impl Host {
         }
     }
 
+    /// Paths dropped on the file list: the dialog goes to a dropped folder, or to a dropped file's
+    /// with its name in File name, and the drop accepts nothing. What they are is read off the
+    /// loop and lands through [`Host::take_thumbs`]. Files out of a compressed folder lead nowhere:
+    /// what is saved in their scratch folder is deleted with it.
+    pub(crate) fn go_to_dropped(&mut self, paths: &[PathBuf]) {
+        let Some(first) = paths.first().cloned() else {
+            return;
+        };
+        if paths.iter().any(|p| reprisefs::archive::is_copy(p)) {
+            return;
+        }
+        let paths = paths.to_vec();
+        self.went = Some(Job::spawn(self.wake.as_ref(), move || {
+            if first.is_dir() {
+                let (dir, files) = (first, Vec::new());
+                return Ok(Dropped { dir, files });
+            }
+            let files: Vec<PathBuf> = paths.into_iter().filter(|p| p.is_file()).collect();
+            match files
+                .first()
+                .and_then(|f| f.parent())
+                .map(Path::to_path_buf)
+            {
+                Some(dir) => Ok(Dropped { dir, files }),
+                None => Err(first),
+            }
+        }));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn goes_to_dropped(&self) -> bool {
+        self.went.is_some()
+    }
+
+    /// The folder a drop on the file list leads to starts to list, and its files are named once it
+    /// has ([`Host::show_read`]), so no name is left beside another folder. A drop that leads
+    /// nowhere says so in a box.
+    fn land_went(&mut self, dlg: &mut FileDlg) -> bool {
+        let Some(found) = self.went.as_ref().and_then(Job::take) else {
+            return false;
+        };
+        self.went = None;
+        let Dropped { dir, files } = match found {
+            Ok(found) => found,
+            Err(path) => {
+                self.tell(dlg.title(), reprisefs::dialogops::not_found_text(&path));
+                return true;
+            }
+        };
+        let names = match dlg.mode() {
+            DlgMode::Folder => Vec::new(),
+            _ => crate::fielddrop::file_names(&files, Some(&dir)),
+        };
+        let shown = dlg.folder().and_then(|id| self.folders.path(id)) == Some(&*dir);
+        if shown && self.reading.is_none() {
+            return dlg.set_dropped_names(&names);
+        }
+        self.dropped_names = Some((self.folders.id(&dir), names));
+        self.read_instead(dir);
+        false
+    }
+
     fn memory(&self) -> Option<Memory> {
         self.memory.clone().or_else(|| MEMORY.get().cloned())
     }
@@ -1451,11 +1525,12 @@ impl Host {
             None => false,
         };
         self.land_dropped();
+        let went = self.land_went(dlg);
         let pinned = self.follow_pins(dlg);
         let landed = self.icons_landed(dlg, cache) | self.box_landed(cache);
         let chevron = self.land_chevron(dlg) | self.land_device_name(dlg);
         let listed = self.take_listed(dlg, cache);
-        self.land_found(dlg, cache) || listed || stepped || pinned || landed || chevron
+        self.land_found(dlg, cache) || listed || stepped || pinned || landed || chevron || went
     }
 
     /// Asks the volume monitors for the name of the device at `folder`, once a visit: a monitor
@@ -2142,6 +2217,10 @@ impl Host {
         let Some(path) = self.folders.path(id).map(Path::to_path_buf) else {
             return;
         };
+        self.dropped_names.take_if(|(folder, _)| *folder != id);
+        if (self.again.as_ref()).is_none_or(|(last, ..)| last.id != id) {
+            self.went = None;
+        }
         let key = ReadKey::of(dlg, id, icons.scale());
         let start = {
             let (keep, scale, sizes) = (keep.clone(), key.scale, key.sizes);
@@ -2218,7 +2297,14 @@ impl Host {
         let Some(dir) = nearest else {
             return;
         };
-        let Some((key, _, start)) = self.again.take_if(|(_, shown, _)| *shown == from) else {
+        if (self.again.as_ref()).is_some_and(|(_, shown, _)| *shown == from) {
+            self.read_instead(dir);
+        }
+    }
+
+    /// Reads `dir` as the folder last listed was read, to show in its place.
+    fn read_instead(&mut self, dir: PathBuf) {
+        let Some((key, _, start)) = self.again.take() else {
             return;
         };
         let key = ReadKey {
@@ -2230,6 +2316,7 @@ impl Host {
     }
 
     fn show_read(&mut self, dlg: &mut FileDlg, id: FolderId, read: Read, icons: &mut IconCache) {
+        let dropped = self.dropped_names.take_if(|(folder, _)| *folder == id);
         if let Some(e) = &read.unread {
             log::info!("file dialog: listing {}: {e}", read.path.display());
             let shown = dlg.folder();
@@ -2353,6 +2440,9 @@ impl Host {
         self.wear_drives(dlg);
         self.mark_pinned(dlg);
         self.ask_thumbs(dlg);
+        if let Some((_, names)) = dropped {
+            dlg.set_dropped_names(&names);
+        }
     }
 
     /// The shown folder's `read` for a new icon theme: each entry still listed wears the icon

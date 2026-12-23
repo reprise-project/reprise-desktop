@@ -5169,6 +5169,10 @@ impl repriseapp::Extended for Lazy {
                 .sheet
                 .sheet
                 .open_mut(),
+            w if is_dialog(w) => match self.inner.as_mut()?.dialogs.up_mut()? {
+                Dialog::NewShortcut(w) if w.browse.is_none() => &mut w.wizard.wizard.form,
+                _ => return None,
+            },
             _ => return self.inner.as_mut()?.printing.drop_form(win),
         };
         Some(DropForm { form, px: None })

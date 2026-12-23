@@ -57,6 +57,38 @@ fn dropped_files_replace_file_name_quoted_only_where_several_are_picked() {
 }
 
 #[test]
+fn the_file_list_takes_a_drag_of_files_and_no_text() {
+    let (t, px) = (text(), Theme::default().fonts.size_px);
+    for mode in [DlgMode::Open, DlgMode::Save, DlgMode::Folder] {
+        let mut d = multi(mode, false);
+        d.set_file_name("old");
+        let points = || {
+            (0..R.height)
+                .step_by(4)
+                .flat_map(|y| (0..R.width).step_by(4).map(move |x| (x, y)))
+        };
+        let on = |d: &FileDlg, (x, y): (i32, i32)| d.hit(&t, px, R, x, y);
+        let list = points().find(|&p| matches!(on(&d, p), Some(Hit::Shell(_))));
+        let (x, y) = list.expect("the list shows");
+        assert!(!d.drag_over(&t, px, R, x, y), "text");
+        assert_eq!(d.land_drop(&t, px, R), None);
+        assert!(d.drag_files_over(&t, px, R, x, y));
+        assert_eq!(d.land_drop(&t, px, R), Some(NameLanding::List));
+        assert_eq!(d.land_drop(&t, px, R), None, "the drop ended the drag");
+        let button = points().find(|&p| on(&d, p) == Some(Hit::Accept));
+        let (bx, by) = button.expect("the button shows");
+        assert!(d.drag_files_over(&t, px, R, x, y));
+        assert!(!d.drag_files_over(&t, px, R, bx, by), "off the list again");
+        assert_eq!(d.land_drop(&t, px, R), None);
+        assert_eq!(
+            d.file_name(),
+            "old",
+            "nothing changes before the data comes"
+        );
+    }
+}
+
+#[test]
 fn a_drag_resting_at_file_names_edge_scrolls_it_and_draws_a_drop_caret() {
     let (t, theme) = (text(), Theme::default());
     let px = theme.fonts.size_px;

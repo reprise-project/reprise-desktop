@@ -236,6 +236,42 @@ impl Form {
         Some(FieldLanding { item, id, at: at? })
     }
 
+    /// Field `id` names one file: a file dropped on it takes the place of its text
+    /// ([`Form::drop_file`]).
+    pub fn names_a_file(&mut self, id: &'static str) {
+        self.file_field = Some(id);
+    }
+
+    /// The drag rests on the field that [`Form::names_a_file`].
+    pub fn drag_names_a_file(&self) -> bool {
+        let on = self.field_drop.as_ref().map(|d| self.items[d.item].id);
+        on.is_some() && on == self.file_field
+    }
+
+    /// The drop landed on the field that [`Form::names_a_file`].
+    pub fn lands_on_file_field(&self, landed: FieldLanding) -> bool {
+        self.file_field == Some(landed.id)
+    }
+
+    /// The path of a file dropped on the field that [`Form::names_a_file`], as one word in place
+    /// of its text; None on any other field. A path with a control character changes nothing, as
+    /// the field would keep only a part of it.
+    pub fn drop_file(&mut self, landed: FieldLanding, path: &std::path::Path) -> Option<Event> {
+        if !self.lands_on_file_field(landed) {
+            return None;
+        }
+        if path.to_string_lossy().contains(char::is_control) {
+            return Some(Event::None);
+        }
+        let line = crate::textedit::DropLine::Paths(crate::textedit::paths_line(&[path]));
+        if let Some(it) = (self.items.get_mut(landed.item)).filter(|it| it.id == landed.id)
+            && let Control::Edit { edit, .. } = &mut it.control
+        {
+            edit.set_selected("");
+        }
+        Some(self.drop_landed(landed, &line))
+    }
+
     /// `line` into the field a drop landed on, at the byte it landed at or the text's end, as
     /// [`TextEdit::drop_text`] puts it; the field takes the focus. `Changed` with the field's id,
     /// or `None` when the field is gone, no longer takes text, or nothing went in.
