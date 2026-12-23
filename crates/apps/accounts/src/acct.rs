@@ -671,39 +671,15 @@ async fn run(conn: &zbus::Connection, op: &Op, said: Said<'_>) -> Result<(), Fai
             password,
             expire: then_expire,
         } => {
-            let t = if *admin { TYPE_ADMIN } else { TYPE_STANDARD };
-            let path: OwnedObjectPath = interactive(
-                conn,
-                PATH,
-                IFACE,
-                "CreateUser",
-                &(login.as_str(), real_name.as_str(), t),
-                APPLY_TIMEOUT,
-            )
-            .await?;
-            // A new account is locked until SetPassword gives it one.
-            let path = path.as_str().to_string();
-            let unset = |why| {
-                Failure::Text(tr!(
-                    "account-made-password-unset",
-                    login = login.as_str(),
-                    why = and_why(why)
-                ))
+            let hash = passwd::crypt(password)?;
+            let account = helper::add::Add {
+                login: login.clone(),
+                admin: *admin,
+                expire: *then_expire,
+                full_name: real_name.clone(),
             };
-            let hash = passwd::crypt(password).map_err(|e| unset(e.into()))?;
-            user_call(conn, &path, "SetPassword", &(hash.as_str(), ""))
-                .await
-                .map_err(unset)?;
-            if *then_expire {
-                expire(login).map_err(|why| {
-                    Failure::Text(tr!(
-                        "account-made-not-expired",
-                        login = login.as_str(),
-                        why = and_why(why)
-                    ))
-                })?;
-            }
-            Ok(())
+            let made = pkexec_with(helper_command(&account.args()), Some(&hash), APPLY_TIMEOUT)?;
+            made.map_err(|(code, why)| not_made(login, code, why))
         }
         Op::LogOff { uid } => {
             reprisebus::sessions::terminate_user(*uid).map_err(|told| match told {
@@ -823,6 +799,19 @@ fn relinger(
             Failure::Dismissed => not_restored("unsure", String::new()),
         },
     }
+}
+
+/// What to tell of a new account `login` the helper ended with exit `code` and `why` on.
+fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
+    use helper::add::Reached;
+    let after = and_why(Failure::Text(why.clone()));
+    Failure::Text(match code.and_then(Reached::of_code) {
+        Some(Reached::Made) => tr!("account-made-password-unset", login = login, why = after),
+        Some(Reached::Password) => tr!("account-made-not-expired", login = login, why = after),
+        Some(Reached::Standard) => tr!("account-made-standard", login = login, why = after),
+        Some(Reached::HomeThere) => tr!("account-home-there", login = login, why = after),
+        Some(Reached::Nothing) | None => tr!("account-not-made", login = login, why = after),
+    })
 }
 
 /// `chage -d 0` through pkexec: the password stays, and PAM asks for a new one once it is
@@ -1054,16 +1043,35 @@ fn pkexec(c: Command) -> Result<Result<(), String>, Failure> {
     pkexec_within(c, APPLY_TIMEOUT)
 }
 
-fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, Failure> {
+fn pkexec_within(c: Command, limit: Duration) -> Result<Result<(), String>, Failure> {
+    Ok(pkexec_with(c, None, limit)?.map_err(|(_, why)| why))
+}
+
+/// [`pkexec`] with `stdin` as a line of the program's standard input, telling its exit code too.
+fn pkexec_with(
+    mut c: Command,
+    stdin: Option<&str>,
+    limit: Duration,
+) -> Result<Result<(), (Option<i32>, String)>, Failure> {
     let what = std::iter::once(c.get_program())
         .chain(c.get_args())
         .map(|a| a.to_string_lossy())
         .collect::<Vec<_>>()
         .join(" ");
     let hands_over = c.get_args().any(|a| a == helper::HAND_OVER);
+    if stdin.is_some() {
+        c.stdin(Stdio::piped());
+    }
     let ran = c
         .spawn()
-        .and_then(|child| finished(child, limit))
+        .and_then(|mut child| {
+            // A line fits the pipe before anything reads it. A pkexec that ended without reading
+            // it is told by its exit.
+            if let (Some(mut pipe), Some(line)) = (child.stdin.take(), stdin) {
+                let _ = std::io::Write::write_all(&mut pipe, format!("{line}\n").as_bytes());
+            }
+            finished(child, limit)
+        })
         .map_err(|e| format!("{PKEXEC}: {e}"))?;
     let Some(out) = ran else {
         log::warn!("{what}: stopped after {limit:?}");
@@ -1080,11 +1088,11 @@ fn pkexec_within(mut c: Command, limit: Duration) -> Result<Result<(), String>, 
         // The helper's 2: it refused its command line, in words meant for the log.
         Some(2) if hands_over => {
             log::error!("{what}: {}: {why}", out.status);
-            Ok(Err(tr!("account-hand-refused")))
+            Ok(Err((Some(2), tr!("account-hand-refused"))))
         }
-        _ => {
+        code => {
             log::error!("{what}: {}: {why}", out.status);
-            Ok(Err(why))
+            Ok(Err((code, why)))
         }
     }
 }

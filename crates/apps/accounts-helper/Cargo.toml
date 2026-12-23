@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "User Accounts' root helper: hands the files a deleted account left in the shared folders, and its kept home, to root, and sets who may log on remotely, under pkexec"
+description = "User Accounts' root helper: makes accounts, hands the files a deleted account left in the shared folders, and its kept home, to root, and sets who may log on remotely, under pkexec"
 
 [lints]
 workspace = true

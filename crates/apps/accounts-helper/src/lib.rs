@@ -13,7 +13,8 @@
 //! checks. A crontab or an at job of the account is removed too: cronie runs a crontab owned by
 //! root as the next account given its login name.
 //!
-//! [`remote`] holds its other task, letting an account log on from another computer or not.
+//! Its other tasks: [`add`] makes an account, [`remote`] lets one log on from another computer or
+//! not. [`numbers`] keeps the highest account number given out, which every run looks at.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -22,7 +23,12 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+pub mod add;
+mod command;
+pub mod numbers;
 pub mod remote;
+
+pub use command::run;
 
 /// Where the packages install the helper; both polkit actions name this path, and each its
 /// task's switch.
@@ -36,6 +42,7 @@ pub const HAND_OVER: &str = "--hand-over";
 pub enum Task {
     HandOver(Order),
     RemoteLogOn(remote::LogOn),
+    Add(add::Add),
 }
 
 impl Task {
@@ -45,6 +52,7 @@ impl Task {
         match switch.to_str() {
             Some(HAND_OVER) => Order::parse(rest).map(Task::HandOver),
             Some(remote::SWITCH) => remote::LogOn::parse(rest).map(Task::RemoteLogOn),
+            Some(add::SWITCH) => add::Add::parse(rest).map(Task::Add),
             _ => Err(usage()),
         }
     }
@@ -52,8 +60,10 @@ impl Task {
 
 fn usage() -> String {
     format!(
-        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, or {} LOGIN on|off",
-        remote::SWITCH
+        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, {} LOGIN on|off, or {} \
+         LOGIN standard|admin keep|expire NAME",
+        remote::SWITCH,
+        add::SWITCH
     )
 }
 

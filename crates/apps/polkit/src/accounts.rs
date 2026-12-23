@@ -1,10 +1,11 @@
-//! The box for the two actions of User Accounts' helper names the account the helper runs for. The
+//! The box for the actions of User Accounts' helper names the account the helper runs for. The
 //! agent reads it from pkexec's command line, trusted as `taskmgr` says, with the helper's own
 //! parser: a line the helper would refuse, or pkexec's options, leaves polkit's message.
 
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 
+use reprise_accounts_helper::add::Add;
 use reprise_accounts_helper::remote::LogOn;
 use reprise_accounts_helper::{Order, PATH, Task};
 
@@ -12,8 +13,12 @@ use crate::taskmgr::{MESSAGE_MAX, root_cmdline, shown};
 
 const HAND_OVER_ACTION: &str = "org.reprise.accounts.hand-over";
 const LOG_ON_ACTION: &str = "org.reprise.accounts.remote-log-on";
+const ADD_ACTION: &str = "org.reprise.accounts.add";
+/// The most characters of a full name the box shows.
+const NAME_MAX: usize = 60;
+const ACTIONS: [&str; 3] = [HAND_OVER_ACTION, LOG_ON_ACTION, ADD_ACTION];
 
-/// The text the box shows for `action_id`, one of User Accounts' two, in place of polkit's
+/// The text the box shows for `action_id`, one of [`ACTIONS`], in place of polkit's
 /// `message`, whose command line the caller wrote; None for any other action. `caller` is the pid
 /// polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
@@ -21,7 +26,7 @@ pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<St
 }
 
 fn message_in(proc: &Path, action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    if ![HAND_OVER_ACTION, LOG_ON_ACTION].contains(&action_id) {
+    if !ACTIONS.contains(&action_id) {
         return None;
     }
     let task = caller
@@ -40,6 +45,25 @@ fn message_in(proc: &Path, action_id: &str, message: &str, caller: Option<u32>) 
                 ..
             })),
         ) => crate::tr!("polkit-hand-over", account = login, uid = uid),
+        (
+            ADD_ACTION,
+            Some(Task::Add(Add {
+                login,
+                admin,
+                full_name,
+                ..
+            })),
+        ) => crate::tr!(
+            "polkit-add",
+            account = login,
+            kind = if admin { "admin" } else { "standard" },
+            named = if full_name.trim().is_empty() {
+                "no"
+            } else {
+                "yes"
+            },
+            name = shown(full_name.trim(), NAME_MAX)
+        ),
         _ => shown(message, MESSAGE_MAX),
     })
 }
@@ -77,7 +101,7 @@ mod tests {
         std::fs::write(caller.join("status"), status).unwrap();
         let shown = message_in(&proc, action, "Polkit's\nown.", Some(900));
         std::fs::remove_dir_all(proc).unwrap();
-        shown.expect("one of the two actions")
+        shown.expect("one of the helper's actions")
     }
 
     #[test]
@@ -104,6 +128,20 @@ mod tests {
     }
 
     #[test]
+    fn the_box_names_the_account_that_is_made_its_kind_and_its_owner() {
+        let ask =
+            |kind, name| shown_for(ADD_ACTION, &[PATH, "--add", "mia", kind, "keep", name], 0);
+        assert_eq!(
+            ask("standard", "Mia Long"),
+            "Add the Standard user account mia for Mia Long?"
+        );
+        assert_eq!(ask("admin", ""), "Add the Administrator account mia?");
+        assert_eq!(ask("admin", "Mia\nLong"), "Polkit's?own.");
+        let long = ask("admin", &"M".repeat(200));
+        assert!(long.len() < 120, "{long}");
+    }
+
+    #[test]
     fn a_request_the_helper_would_refuse_or_of_the_other_task_shows_polkits_message() {
         let on = [PATH, "--remote-log-on", "mia", "on"];
         let hand = [PATH, "--hand-over", "1001", "-", "-", "mia"];
@@ -126,9 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn the_policy_has_both_actions() {
+    fn the_policy_has_every_action() {
         let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.accounts.policy");
-        for action in [HAND_OVER_ACTION, LOG_ON_ACTION] {
+        for action in ACTIONS {
             assert!(policy.contains(&format!("<action id=\"{action}\">")));
         }
     }

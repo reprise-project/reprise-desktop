@@ -21,19 +21,36 @@
 //! 59999, spelled as passwd spells it. Takes no group: the name is its own. Exit codes: 0 the
 //! account stands as asked, 1 it does not (told on stderr), 2 refused arguments.
 //!
-//! Each task has a polkit action of its own, which its switch picks.
+//! `pkexec reprise-accounts-helper --add LOGIN standard|admin keep|expire NAME` makes an account
+//! with a uid and gid no account or group had before, reads its password's hash as crypt(3) gives
+//! it from stdin, and with `expire` has it ask for a new password at the first log on. Refuses a
+//! login or name passwd cannot hold, a login in use, a home whose path holds anything already, a
+//! hash that is not one, and to give out a number when the last one is not known. Exit codes: 0 the
+//! account stands as asked, 1 none was made, 2 refused arguments, 7 none was made for its home's
+//! path, 4 to 6 it was made and [`Reached`](reprise_accounts_helper::add::Reached) says how far it
+//! got.
+//!
+//! Each task has a polkit action of its own, which its switch picks. Every run first notes the
+//! highest account number the user databases show.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
 
 /// The most bytes of one line the helper writes to stderr.
 const MAX_LINE: usize = 512;
 
+use reprise_accounts_helper::add::{self, Add};
+use reprise_accounts_helper::numbers::{self, Numbers};
 use reprise_accounts_helper::remote::{LogOn, System};
 use reprise_accounts_helper::{
-    FOLDER_LIMIT, Order, SHARED, Task, Walk, lock_home, name_free, remove_crontabs, still_free,
+    Db, FOLDER_LIMIT, Order, SHARED, Task, Walk, free, lock_home, name_free, remote,
+    remove_crontabs, run, still_free,
 };
+
+/// Where the user databases are.
+const ETC: &str = "/etc";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -49,10 +66,55 @@ fn main() -> ExitCode {
         eprintln!("reprise-accounts-helper runs as root, through pkexec");
         return ExitCode::from(2);
     }
+    // The caller's umask must not open what a run makes.
+    // SAFETY: umask cannot fail.
+    unsafe { libc::umask(0o022) };
+    let numbers = Numbers::open(Path::new(numbers::FOLDER), 0);
+    let noted = (numbers.as_ref().map_err(String::clone)).and_then(|n| n.raise(ETC.as_ref(), 0));
     match task {
-        Task::HandOver(order) => hand_over(&order),
+        Task::HandOver(order) => {
+            drop(numbers);
+            hand_over(&order, noted.err())
+        }
         Task::RemoteLogOn(change) => log_on(&change),
+        Task::Add(account) => make(&account, numbers),
     }
+}
+
+fn make(account: &Add, numbers: Result<Numbers, String>) -> ExitCode {
+    let nothing = |why| (add::Reached::Nothing, why);
+    let debian = add::debian();
+    let done = hash_given().map_err(nothing).and_then(|hash| {
+        let system = add::System {
+            account: &remote::account,
+            number: &|| {
+                (numbers.as_ref().map_err(String::clone))?.next(ETC.as_ref(), 0, |id| {
+                    Ok(free(Db::Passwd, id)? && free(Db::Group, id)?)
+                })
+            },
+            run: &run,
+            debian,
+            base: add::base(debian).map_err(nothing)?,
+        };
+        account.run(&hash, &system)
+    });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((reached, why)) => {
+            eprintln!("{}", capped(&why));
+            ExitCode::from(reached.code())
+        }
+    }
+}
+
+/// The password's hash, a line of standard input.
+fn hash_given() -> Result<String, String> {
+    let mut hash = String::new();
+    // A hash cut at the limit is over the longest one taken.
+    (std::io::stdin().take(1024))
+        .read_to_string(&mut hash)
+        .map_err(|e| format!("the password's hash: {e}"))?;
+    Ok(hash.strip_suffix('\n').unwrap_or(&hash).to_string())
 }
 
 fn log_on(change: &LogOn) -> ExitCode {
@@ -65,13 +127,14 @@ fn log_on(change: &LogOn) -> ExitCode {
     }
 }
 
-fn hand_over(order: &Order) -> ExitCode {
+/// `unnoted` is why the deleted account's number could not be noted.
+fn hand_over(order: &Order, unnoted: Option<String>) -> ExitCode {
     let (uid, gid) = (order.uid, order.gid);
     if let Err(t) = still_free(uid, gid) {
         eprintln!("{}", capped(&t.0));
         return ExitCode::from(3);
     }
-    let mut left = Vec::new();
+    let mut left: Vec<String> = unnoted.into_iter().collect();
     if let Some(login) = &order.login {
         match name_free(login) {
             Ok(true) => left.extend(remove_crontabs(Path::new("/var/spool/cron"), login)),
