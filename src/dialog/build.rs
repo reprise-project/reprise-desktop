@@ -432,7 +432,50 @@ impl Dialog {
         open: reprisefs::program::ScriptOpen,
         q: &reprisefs::program::Question,
     ) -> Dialog {
-        let text = q.text(&path);
+        let shown = q.shown();
+        Dialog::allow_question(
+            &path,
+            open,
+            q,
+            Outcome::AllowRun {
+                path: path.clone(),
+                open,
+                shown,
+            },
+        )
+    }
+
+    /// The question `q` before the AppImage `image` opens `docs`: [`Dialog::ask_run`]'s, or
+    /// [`Dialog::ask_allow`]'s for one that lacks the execute bit.
+    pub fn ask_open_in(
+        image: std::path::PathBuf,
+        docs: Vec<std::path::PathBuf>,
+        q: &reprisefs::program::Question,
+    ) -> Dialog {
+        use reprisefs::program::Asked;
+        let run = |allow| Outcome::OpenIn {
+            image: image.clone(),
+            docs: docs.clone(),
+            allow,
+            how: q.answered(),
+        };
+        let open = Default::default();
+        match q.asked {
+            Asked::CannotRun { .. } => {
+                Dialog::error(&reprisefs::program::ask_title(), q.text(&image))
+            }
+            Asked::Allow => Dialog::allow_question(&image, open, q, run(Some(q.shown()))),
+            _ => Dialog::run_question(&image, q, open, |_| run(None)),
+        }
+    }
+
+    fn allow_question(
+        path: &std::path::Path,
+        open: reprisefs::program::ScriptOpen,
+        q: &reprisefs::program::Question,
+        allow: Outcome,
+    ) -> Dialog {
+        let text = q.text(path);
         let fields = reprisekit::controls::msgbox::Fields {
             text: text.clone(),
             // The column the dialog's own icon is drawn in.
@@ -441,8 +484,7 @@ impl Dialog {
             default: 1,
             ..Default::default()
         };
-        let shown = q.shown();
-        let answers = vec![Outcome::AllowRun { path, open, shown }, Outcome::Close];
+        let answers = vec![allow, Outcome::Close];
         Dialog {
             icon: Some("dialog-warning".into()),
             text,

@@ -1330,6 +1330,15 @@ pub fn mime_of_file(db: &MimeDb, path: &Path) -> Option<String> {
     })
 }
 
+/// The type a choice of program is kept under for `path`, whose name no type claims:
+/// `application/x-extension-` and its ending. None without an ending, or for one that is more than
+/// letters and digits.
+pub fn ending_type(path: &Path) -> Option<String> {
+    let ending = path.extension()?.to_str()?.to_lowercase();
+    let plain = ending.len() <= 32 && ending.bytes().all(|b| b.is_ascii_alphanumeric());
+    plain.then(|| format!("application/x-extension-{ending}"))
+}
+
 /// Read and parse the shared-mime-info `globs2` files that exist, the
 /// user's first. Every call reads them again, so a caller keeps the result
 /// (or a [`MimeGlobs`]).

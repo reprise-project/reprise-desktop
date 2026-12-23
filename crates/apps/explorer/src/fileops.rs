@@ -24,7 +24,7 @@ use reprisefs::undo::{Hold, Undoable};
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
 use reprisekit::controls::msgbox::Message;
-use reprisekit::controls::openwith::{Check, OpenWith, Program};
+use reprisekit::controls::openwith::{Check, OpenWith, Program, Target};
 use reprisekit::controls::replacebox;
 use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
@@ -3029,6 +3029,14 @@ impl Explorer {
         else {
             return Reply::none();
         };
+        if let Some(image) = reprisefs::appimage::of_entry(app) {
+            return self.open_in_image(
+                image,
+                vec![path],
+                reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts),
+                ctx,
+            );
+        }
         match reprisefs::apps::open_argv(app, &repriseconf::current().terminal, &path) {
             Ok(argv) => {
                 let (scope, dir, name) =
@@ -3157,7 +3165,8 @@ impl Explorer {
                 Some(_) => std::fs::canonicalize(&path).unwrap_or(path),
                 None => path,
             };
-            let mime = reprisefs::apps::mime_of_in(&globs, &path);
+            let mime = reprisefs::apps::mime_of_file(&globs, &path)
+                .or_else(|| reprisefs::apps::ending_type(&path));
             (path, mime)
         };
         let title = match sheet {
@@ -3221,6 +3230,9 @@ impl Explorer {
                 on: true,
                 enabled: false,
             };
+        } else if mime.is_none() {
+            ow.target = Target::Untyped;
+            ow.always.enabled = false;
         }
         let mut cp = ChooseProgram {
             path,
@@ -3268,22 +3280,43 @@ impl Explorer {
             && let Some(mime) = c.mime.clone()
         {
             let id = app.id.clone();
-            let shown = id.to_string();
+            let (shown, name) = (id.to_string(), app.name.clone());
             let written =
                 DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
             // A close waits for this job, so for the write, CLOSE_WAIT at most.
             self.spawn_job(ctx, move || {
-                match written.wait(repriseapp::CLOSE_WAIT) {
-                    Some(Ok(())) => {}
-                    Some(Err(e)) => log::warn!("explorer: cannot make {shown} the default: {e}"),
-                    None => log::warn!("explorer: making {shown} the default did not finish"),
-                }
-                Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none())
+                let why = match written.wait(repriseapp::CLOSE_WAIT) {
+                    Some(Ok(())) => return Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none()),
+                    Some(Err(e)) => e.to_string(),
+                    None => std::io::Error::from(std::io::ErrorKind::TimedOut).to_string(),
+                };
+                log::warn!("explorer: cannot make {shown} the default: {why}");
+                Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                    let text = tr!("fileops-default-not-kept", program = name, why = why);
+                    ex.warning_over(
+                        None,
+                        &tr!("fileops-choose-program-for-open-with"),
+                        text,
+                        ctx,
+                    )
+                })
             });
         }
         if let Some(sheet) = c.sheet {
             self.props_set_opens_with(sheet, app.name.clone(), app.icon.clone(), ctx);
             return Reply::redraw_all();
+        }
+        if let Some(image) = reprisefs::appimage::of_entry(&app) {
+            let opened = self.open_in_image(
+                image,
+                vec![c.path],
+                reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts),
+                ctx,
+            );
+            return Reply {
+                redraw_all: true,
+                ..opened
+            };
         }
         match reprisefs::apps::open_argv(&app, &repriseconf::current().terminal, &c.path) {
             Ok(argv) => Reply {

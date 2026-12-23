@@ -48,6 +48,8 @@ pub const PROGRAM_ICON: &str = "application-x-executable";
 pub enum Target {
     #[default]
     File,
+    /// A file no type or ending tells the kind of, so no choice of program can be kept for it.
+    Untyped,
     Link,
     /// A program to start at log on.
     Startup,
@@ -57,6 +59,7 @@ impl Target {
     fn key(self) -> &'static str {
         match self {
             Target::File => "file",
+            Target::Untyped => "untyped",
             Target::Link => "link",
             Target::Startup => "startup",
         }

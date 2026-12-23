@@ -4,6 +4,7 @@
 //! it (type 2) is read.
 
 use crate::apps::{self, Launch};
+use crate::program::{self, Asked, Confirm, Question, Shown};
 use crate::thumbnailers::{RunError, Runner, STDOUT_MAX, Thumbnailer};
 use crate::thumbnails::Thumbnails;
 use reprisekit::tr;
@@ -244,11 +245,46 @@ fn entry_stem(file: &Path) -> String {
 /// The AppImage whose Start menu entry [`add`] wrote as `entry`, which opens it still. Reads no
 /// file.
 pub fn of_entry(entry: &apps::AppEntry) -> Option<PathBuf> {
+    if !entry.id.stem().starts_with(ID_PREFIX) {
+        return None;
+    }
     let argv = apps::exec_argv(&entry.exec_line);
     let [_, file] = argv.as_slice() else {
         return None;
     };
     (entry.id.stem() == entry_stem(Path::new(file))).then(|| file.into())
+}
+
+/// What opening documents in an AppImage comes to ([`open_in`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenIn {
+    /// It asks first, as opening the AppImage itself does.
+    Ask(Question),
+    /// The command line to start while the answer still holds.
+    Run(Vec<OsString>, Confirm),
+}
+
+/// How the AppImage `image` opens `docs`, asking as `how` says and always for one that lacks the
+/// execute bit. Reads `image`, so a host calls it off its event loop.
+pub fn open_in(image: &Path, docs: &[PathBuf], how: Confirm) -> io::Result<OpenIn> {
+    how.holds(image)?;
+    std::fs::metadata(image)?;
+    if program::program_at(image).is_none() {
+        let asked =
+            Asked::opening(image, Some(MIME), None, how).ok_or(io::ErrorKind::InvalidData)?;
+        return Ok(OpenIn::Ask(Question::new(image, asked)));
+    }
+    if program::asks_first(image, how) {
+        return Ok(OpenIn::Ask(Question::new(image, Asked::Binary)));
+    }
+    let argv = std::iter::once(image).chain(docs.iter().map(PathBuf::as_path));
+    Ok(OpenIn::Run(argv.map(OsString::from).collect(), how))
+}
+
+/// [`open_in`] once Allow and Run is picked for `image` as the question showed it.
+pub fn allow_and_open_in(image: &Path, docs: &[PathBuf], shown: Shown) -> io::Result<OpenIn> {
+    let allowed = program::allow_running(image, shown)?;
+    open_in(image, docs, Confirm::Answered(allowed))
 }
 
 /// The Start menu entry [`add`] writes for the AppImage `file`.
@@ -543,5 +579,43 @@ mod tests {
         assert!(text.contains("Icon=application-x-executable\n"), "{text}");
         let odd = t.path().join("a\nb.AppImage");
         assert!(add_in(t.path(), &odd, &Inside::default(), &[]).is_err());
+    }
+
+    #[test]
+    fn an_appimage_opens_a_document_only_once_it_is_allowed_and_its_question_answered() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (image, doc) = (t.path().join("cad.AppImage"), t.path().join("clip.scad"));
+        std::fs::write(&image, elf(2, b"hsqs")).unwrap();
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let docs = [doc.clone()];
+        let asked = |how| match open_in(&image, &docs, how).unwrap() {
+            OpenIn::Ask(q) => q,
+            other => panic!("it starts unasked: {other:?}"),
+        };
+        let q = asked(Confirm::Skip);
+        assert_eq!(
+            q.asked,
+            Asked::Allow,
+            "no execute bit asks whatever the setting"
+        );
+        let run = |how| {
+            let argv = vec![image.clone().into_os_string(), doc.clone().into_os_string()];
+            OpenIn::Run(argv, how)
+        };
+        let OpenIn::Run(_, allowed) = allow_and_open_in(&image, &docs, q.shown()).unwrap() else {
+            panic!("Allow and Run asks again");
+        };
+        assert_eq!(open_in(&image, &docs, allowed).unwrap(), run(allowed));
+        assert_eq!(asked(Confirm::Ask).asked, Asked::Binary);
+        assert_eq!(
+            open_in(&image, &docs, Confirm::Skip).unwrap(),
+            run(Confirm::Skip)
+        );
+        std::fs::write(&image, b"other").unwrap();
+        assert!(
+            open_in(&image, &docs, allowed).is_err(),
+            "the answer was about another file"
+        );
     }
 }

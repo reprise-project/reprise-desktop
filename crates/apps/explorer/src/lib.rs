@@ -231,6 +231,10 @@ pub(crate) enum Opened {
     /// A file that raises this question first; a script runs as the [`ScriptOpen`] says once Run is
     /// picked.
     Ask(ScriptOpen, reprisefs::program::Question),
+    /// A document whose program is this AppImage of the Start menu, and how it asks.
+    InImage(PathBuf, Confirm),
+    /// The question before an AppImage opens these documents.
+    AskIn(Vec<PathBuf>, reprisefs::program::Question),
     Open(Result<reprisefs::props::Opening, reprisefs::apps::ExecRefused>),
     /// A file to open in the program that runs it, once its token is in and while the answer to
     /// its question holds.
@@ -254,6 +258,25 @@ pub(crate) enum Opened {
     Refused,
     /// Allow Launching failed, for this reason.
     NotAllowed(String),
+}
+
+impl Opened {
+    /// `how` opening `docs` in the AppImage `image` came out.
+    fn in_image(
+        image: &Path,
+        docs: Vec<PathBuf>,
+        how: std::io::Result<reprisefs::appimage::OpenIn>,
+    ) -> Opened {
+        use reprisefs::appimage::OpenIn;
+        match how {
+            Ok(OpenIn::Ask(question)) => Opened::AskIn(docs, question),
+            Ok(OpenIn::Run(argv, how)) => {
+                let name = image.file_name().unwrap_or_default().to_string_lossy();
+                Opened::Run(argv, reprisefs::apps::AppId::new(&name), how)
+            }
+            Err(e) => Opened::Ran(Err(e)),
+        }
+    }
 }
 
 /// How long a settings change waits to be written, gathering the changes made meanwhile.
@@ -3951,6 +3974,39 @@ impl Explorer {
         self.open_off_loop(at, allow, ctx)
     }
 
+    /// Opens `docs` in the AppImage `image` ([`reprisefs::appimage::open_in`]), read on a listing
+    /// thread.
+    pub(crate) fn open_in_image(
+        &mut self,
+        image: PathBuf,
+        docs: Vec<PathBuf>,
+        how: Confirm,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let at = image.clone();
+        let read = move || {
+            let how = reprisefs::appimage::open_in(&image, &docs, how);
+            Opened::in_image(&image, docs, how)
+        };
+        self.open_off_loop(at, read, ctx)
+    }
+
+    /// [`Explorer::open_in_image`] after Allow and Run on `image` as it was `shown`.
+    pub(crate) fn allow_and_open_in(
+        &mut self,
+        image: PathBuf,
+        docs: Vec<PathBuf>,
+        shown: reprisefs::program::Shown,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let at = image.clone();
+        let read = move || {
+            let how = reprisefs::appimage::allow_and_open_in(&image, &docs, shown);
+            Opened::in_image(&image, docs, how)
+        };
+        self.open_off_loop(at, read, ctx)
+    }
+
     /// What opening a file comes to, for a listing thread: [`Explorer::open_file`]'s reading of it,
     /// and with `exec` a launcher the person allowed launches and a folder a document shortcut
     /// names opens in Explorer.
@@ -4023,6 +4079,13 @@ impl Explorer {
                     .is_some_and(|m| reprisefs::archive::opens_as_folder(m, &apps))
                 {
                     return Opened::Browse;
+                }
+                if let Some(image) = app.and_then(reprisefs::appimage::of_entry) {
+                    let how = match how {
+                        Confirm::Answered(_) => Confirm::Ask,
+                        how => how,
+                    };
+                    return Opened::InImage(image, how);
                 }
                 let open = app
                     .map(|a| reprisefs::props::open_document(&doc, mime.as_deref(), a, &terminal));
@@ -4181,7 +4244,13 @@ impl Explorer {
                 }
             }
             Opened::Ran(Ok(())) => Reply::redraw(),
-            Opened::Ask(open, question) => self.ask_run(path, open, question, ctx),
+            Opened::Ask(open, question) => self.ask_run(path, Vec::new(), open, question, ctx),
+            Opened::InImage(image, how) => {
+                self.open_in_image(image, vec![path.to_path_buf()], how, ctx)
+            }
+            Opened::AskIn(docs, question) => {
+                self.ask_run(path, docs, ScriptOpen::Run, question, ctx)
+            }
             Opened::Launcher(ask) => self.ask_launcher(path, *ask, ctx),
             Opened::Refused => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();

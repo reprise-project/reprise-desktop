@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use reprisefs::appimage::OpenIn;
 use reprisefs::apps::AppEntry;
 use reprisefs::program::{Asked, Confirm, LauncherAsk, Program, Question, ScriptOpen, Shown};
 use reprisefs::undo::{SharedUndo, Undoable, file_id};
@@ -369,6 +370,17 @@ impl State {
                 let Some(app) = &with else {
                     return state.choose_program(&path);
                 };
+                if let Some(image) = reprisefs::appimage::of_entry(app) {
+                    let how = match how {
+                        Confirm::Answered(_) => Confirm::Ask,
+                        how => how,
+                    };
+                    state.open_in_image(image, vec![path.clone()], how);
+                    if recent {
+                        state.record_recent(vec![path], with);
+                    }
+                    return;
+                }
                 let terminal = &state.config.terminal;
                 match reprisefs::props::open_document(&doc, mime.as_deref(), app, terminal) {
                     Ok(opening) => state.spawn_opening_activated(&opening),
@@ -474,6 +486,55 @@ impl State {
             Box::new(move |state: &mut State| match allowed {
                 Ok((program, how)) => state.run_program(&path, program, open, how),
                 Err(e) => state.run_failed(&path, &e),
+            }) as crate::fsjobs::OnLoop
+        });
+    }
+
+    /// Opens `docs` in the AppImage `image` ([`reprisefs::appimage::open_in`]), its question first
+    /// as `how` says.
+    pub(crate) fn open_in_image(&mut self, image: PathBuf, docs: Vec<PathBuf>, how: Confirm) {
+        self.start_in_image(image, docs, move |image, docs| {
+            reprisefs::appimage::open_in(image, docs, how)
+        })
+    }
+
+    /// Allow and Run on `image` as it was `shown`, which then opens `docs`.
+    pub(crate) fn allow_and_open_in(&mut self, image: PathBuf, docs: Vec<PathBuf>, shown: Shown) {
+        self.start_in_image(image, docs, move |image, docs| {
+            reprisefs::appimage::allow_and_open_in(image, docs, shown)
+        })
+    }
+
+    fn start_in_image(
+        &mut self,
+        image: PathBuf,
+        docs: Vec<PathBuf>,
+        read: impl FnOnce(&Path, &[PathBuf]) -> std::io::Result<OpenIn> + Send + 'static,
+    ) {
+        let launch = crate::spawn::Launch {
+            tells: Some(self.start_name(None, std::slice::from_ref(&image.clone().into()))),
+            ..self.new_launch()
+        };
+        let env = self.env.clone();
+        self.spawn_job(move || {
+            let started = read(&image, &docs).and_then(|how| match how {
+                OpenIn::Ask(q) => Ok(Some(q)),
+                OpenIn::Run(argv, how) => {
+                    let name = image.file_name().unwrap_or_default().to_string_lossy();
+                    let app = apps::AppId::new(&name);
+                    how.holds(&image)?;
+                    let dir = image.parent();
+                    crate::spawn::try_spawn_held(&argv, app.as_ref(), dir, &env, Some(&launch))?;
+                    Ok(None)
+                }
+            });
+            Box::new(move |state: &mut State| match started {
+                Ok(None) => {}
+                Ok(Some(q)) => state.open_dialog(Dialog::ask_open_in(image, docs, &q)),
+                Err(_) if reprisefs::appimage::gone_from_its_entry(&image) => {
+                    state.open_dialog(Dialog::ask_remove_from_start(image))
+                }
+                Err(e) => state.run_failed(&image, &e),
             }) as crate::fsjobs::OnLoop
         });
     }
@@ -751,6 +812,11 @@ impl State {
         let Some(app) = self.app_index.iter().find(|a| a.id == *app).cloned() else {
             return;
         };
+        if let Some(image) = reprisefs::appimage::of_entry(&app) {
+            let how = Confirm::on_open(self.config.confirm_scripts);
+            self.open_in_image(image, paths.clone(), how);
+            return self.record_recent(paths, Some(app));
+        }
         for path in &paths {
             match apps::open_argv(&app, &self.config.terminal, path) {
                 Ok(argv) => self.spawn_app_activated(&argv, &app.id.app_id(), app.path.as_deref()),

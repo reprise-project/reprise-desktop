@@ -904,6 +904,18 @@ impl State {
                     if entry.allow_launching {
                         return None;
                     }
+                    if let Target::Open(p) | Target::Run(p, _) = &entry.target
+                        && let Some(app) = (self.app_index.iter())
+                            .find(|a| reprisefs::appimage::of_entry(a).as_ref() == Some(p))
+                    {
+                        let files = (sources.iter()).all(|s| {
+                            matches!(s, DragSource::Icon { .. } | DragSource::File { .. })
+                        });
+                        return files.then(|| DropTarget::Launch {
+                            path: entry.path.clone(),
+                            app: Box::new(app.clone()),
+                        });
+                    }
                 }
                 let (x, y) = (pos.x as i32, pos.y as i32);
                 if !takes_cell(self.config.desktop_icons, sources) {

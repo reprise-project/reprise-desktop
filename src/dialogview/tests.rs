@@ -739,6 +739,14 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             ),
         ),
         (
+            "ask_open_in",
+            Dialog::ask_open_in(
+                tool.clone(),
+                vec!["/home/u/clip.scad".into()],
+                &Question::new(&tool, Asked::Binary),
+            ),
+        ),
+        (
             "ask_allow",
             Dialog::ask_allow(
                 tool.clone(),
@@ -1278,6 +1286,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "end_program",
         "ask_run",
         "ask_open",
+        "ask_open_in",
         "ask_allow",
         "ask_mount",
         "ask_remove_from_start",

@@ -2578,6 +2578,46 @@ fn a_menu_entry_of_an_appimage_that_is_gone_offers_to_go_from_the_menu() {
 }
 
 #[test]
+fn a_file_opened_in_an_appimage_of_the_menu_waits_for_the_appimages_question() {
+    use crate::dialog::Outcome;
+    use std::os::unix::fs::PermissionsExt;
+    crate::spawn::record();
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let (image, doc) = (
+        crate::harness::scratch().join("cad.AppImage"),
+        crate::harness::scratch().join("clip.scad"),
+    );
+    std::fs::write(&image, b"\x7fELF").unwrap();
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&doc, "cube(1);").unwrap();
+    let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {}\n",
+        image.display()
+    );
+    let id = entry.file_name().unwrap().to_str().unwrap();
+    let app = reprisefs::apps::parse_desktop(&text, &id.parse().unwrap()).unwrap();
+    h.state.config.confirm_scripts = true;
+    h.state.open_files_in(app, vec![doc.clone()]);
+    let answers = asked(&h);
+    let Outcome::OpenIn {
+        image: asked_of,
+        docs,
+        allow: None,
+        ..
+    } = &answers[0]
+    else {
+        panic!("the AppImage's question: {answers:?}");
+    };
+    assert_eq!((asked_of, &docs[..]), (&image, &[doc][..]));
+    assert_eq!(answers[1], Outcome::Close);
+    let d = &h.state.dialogs.views.last().unwrap().dialog;
+    assert!(d.text.contains("cad.AppImage"), "{}", d.text);
+    assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
+}
+
+#[test]
 fn a_shortcut_to_a_file_that_is_gone_says_so() {
     use reprisefs::program::Confirm;
     crate::spawn::record();

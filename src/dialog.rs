@@ -443,6 +443,14 @@ pub enum Outcome {
         recent: bool,
         how: reprisefs::program::Confirm,
     },
+    /// Run on an AppImage that opens `docs`, while `how` holds, or Allow and Run while it is the
+    /// file `allow`.
+    OpenIn {
+        image: std::path::PathBuf,
+        docs: Vec<std::path::PathBuf>,
+        allow: Option<reprisefs::program::Shown>,
+        how: reprisefs::program::Confirm,
+    },
     /// Allow and Run on the program at `path`, which lacks the execute bit: set it and run the
     /// file, a script as `open` says, while it is the file `shown`.
     AllowRun {
