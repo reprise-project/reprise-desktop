@@ -831,6 +831,7 @@ pub struct Explorer {
     following: Option<(Place, Follow, Job<PathBuf>)>,
     /// Opened files whose opening ([`Explorer::open_file`]) has not answered.
     opening: Vec<(PathBuf, Job<Opened>)>,
+    picks: Vec<openmany::Pick>,
     /// Starts waiting on their tokens, in the order asked ([`Explorer::launch`]).
     launches: std::collections::VecDeque<Launch>,
     /// Print on pictures ([`Explorer::print_pictures`]).
@@ -1724,6 +1725,7 @@ impl Explorer {
             going: None,
             following: None,
             opening: Vec::new(),
+            picks: Vec::new(),
             launches: Default::default(),
             printing: Printing::new(&tr!("print-errors-title")),
             pins: (!cfg!(test)).then(|| {
@@ -4372,6 +4374,23 @@ impl Explorer {
     }
 
     fn opened(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {
+        if let Some(pick) = self.picks.iter_mut().find(|p| p.paths.contains(path)) {
+            match &opened {
+                Opened::Open(Ok(_)) | Opened::OpenAnswered(..) | Opened::Run(..) => {
+                    pick.ready.push((path.to_path_buf(), opened));
+                    return Reply::none();
+                }
+                Opened::Copied(on, _) | Opened::Target(on, _) | Opened::InImage(on, _) => {
+                    pick.paths.insert(on.clone());
+                }
+                _ => {}
+            }
+        }
+        self.go_on(path, opened, ctx)
+    }
+
+    /// [`Explorer::opened`] past the wait for the other items of a [`openmany::Pick`].
+    fn go_on(&mut self, path: &Path, opened: Opened, ctx: &mut Ctx) -> Reply {
         match opened {
             Opened::Open(Ok(open)) => self.start_opening(path, open, None),
             Opened::OpenAnswered(open, how) => {
@@ -4669,6 +4688,7 @@ impl Explorer {
         if win == MAIN {
             reply.redraw |= self.follow_terms(ctx);
         }
+        let reply = reply.and(self.open_held(ctx));
         let mut reply = self.raise_waiting(reply, ctx);
         reply.tick_wins.extend(self.held_progress_moved());
         self.save_settings_due(std::time::Instant::now(), ctx);

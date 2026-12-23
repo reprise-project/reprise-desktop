@@ -508,6 +508,90 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     }
 }
 
+/// A window on `dir` where a program in `bin` opens text files, and `.exe` files after a question.
+fn explorer_with_opener(dir: &Path, bin: &Path, ctx: &mut repriseapp::Ctx) -> crate::Explorer {
+    let mut ex = test_explorer(Place::Folder(dir.to_path_buf()), ctx);
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/x-msdownload:*.exe\n50:text/plain:*.txt\n",
+    ]));
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Opener\nExec={} %f\n\
+         MimeType=application/x-msdownload;text/plain;\n",
+        program_in(bin, "opener").display()
+    );
+    let entry = reprisefs::apps::parse_desktop(&text, &"opener.desktop".parse().unwrap());
+    ex.app_index = vec![entry.expect("an entry")].into();
+    ex
+}
+
+/// The names of the files `reply` starts a program on.
+fn opened_names(reply: &repriseapp::Reply) -> Vec<String> {
+    let name = |argv: &Vec<std::ffi::OsString>| {
+        let name = Path::new(&argv[1]).file_name().expect("a file");
+        name.to_string_lossy().into_owned()
+    };
+    reply.spawn.iter().map(name).collect()
+}
+
+#[test]
+fn of_several_files_opened_together_the_documents_wait_for_the_question_about_a_program() {
+    use reprisekit::controls::form::Event;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for (name, bytes) in [
+        ("a.txt", &b"a"[..]),
+        ("setup.exe", b"MZ\x90\0"),
+        ("z.txt", b"z"),
+    ] {
+        std::fs::write(dir.path().join(name), bytes).expect("write");
+    }
+    let mut ctx = test_ctx();
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let mut ex = explorer_with_opener(dir.path(), bin.path(), &mut ctx);
+    ex.sv.selection.set = (0..3).collect();
+
+    let reply = ex.open_selected(&mut ctx);
+    assert!(question(&ex).is_some(), "the question is up");
+    assert!(reply.spawn.is_empty(), "nothing opens over it");
+    ex.dialog_outcome(Event::Default, &mut ctx);
+    let reply = ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx);
+    assert_eq!(opened_names(&reply), ["a.txt", "z.txt"]);
+    assert!(!ex.busy(), "none is left to open");
+}
+
+#[test]
+fn a_file_that_does_not_answer_holds_back_only_what_was_opened_with_it_and_not_for_long() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for name in ["a.txt", "b.txt", "dead.txt", "z.txt"] {
+        std::fs::write(dir.path().join(name), name).expect("write");
+    }
+    let mut ctx = test_ctx();
+    let bin = tempfile::tempdir().expect("a temp dir");
+    let mut ex = explorer_with_opener(dir.path(), bin.path(), &mut ctx);
+    ex.action_deadline = std::time::Duration::from_millis(20);
+    let mut open = |ex: &mut crate::Explorer, rows: &[usize]| {
+        ex.sv.selection.set = rows.iter().copied().collect();
+        opened_names(&ex.open_selected(&mut ctx))
+    };
+    let gate = Arc::new(std::sync::RwLock::new(()));
+    let _shut = gate.write().expect("lock");
+    ex.held = Some(gate.clone());
+    assert!(open(&mut ex, &[2]).is_empty(), "dead.txt does not answer");
+    ex.held = None;
+    assert_eq!(open(&mut ex, &[0, 1]), ["a.txt", "b.txt"]);
+
+    assert!(open(&mut ex, &[1, 2]).is_empty(), "b.txt waits for it");
+    assert_eq!(open(&mut ex, &[3]), ["z.txt"], "another opens at once");
+    let end = std::time::Instant::now() + crate::LIST_WAIT;
+    let mut opened = Vec::new();
+    while opened.is_empty() {
+        assert!(std::time::Instant::now() < end, "b.txt opens");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let reply = ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx);
+        opened = opened_names(&reply);
+    }
+    assert!(opened.contains(&"b.txt".to_string()), "{opened:?}");
+}
+
 /// Opening a type its program runs (a `.exe` under Wine) asks Run / Cancel before the program opens
 /// it, with or without the execute bit, and once its token is in only while it is the file shown.
 #[test]

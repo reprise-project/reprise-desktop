@@ -1,15 +1,29 @@
 //! Open, Open in New Tab and Open in New Window over several picked items.
 
+use crate::acting::Deadline;
 use crate::place::{self, Place};
 use crate::shares::Asking;
-use crate::{Explorer, Follow};
+use crate::{Explorer, Follow, Opened};
 use repriseapp::{Ctx, Reply};
 use reprisefs::listing::Item;
 use reprisefs::program::Confirm;
 use reprisekit::tr;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::Instant;
 
 /// The most items opened at once without a question.
 const UNASKED: usize = 10;
+
+/// Several items opened together: those ready to start wait for the questions about the others
+/// ([`Explorer::open_held`]).
+pub(crate) struct Pick {
+    /// The items, and the files and AppImages opening them went on to.
+    pub paths: HashSet<PathBuf>,
+    pub ready: Vec<(PathBuf, Opened)>,
+    /// When the wait for the items' reads ends, from the first one out on.
+    reads_end: Option<Deadline>,
+}
 
 impl Explorer {
     /// Opens every picked item as [`Explorer::open_items`] does, after a question when they are
@@ -43,6 +57,13 @@ impl Explorer {
         let mut reply = Reply::none();
         let (unmounted, items): (Vec<Item>, Vec<Item>) =
             items.into_iter().partition(|it| self.waits_for_mount(it));
+        if items.len() > 1 {
+            self.picks.push(Pick {
+                paths: items.iter().map(|it| it.path.clone()).collect(),
+                ready: Vec::new(),
+                reads_end: None,
+            });
+        }
         for mut it in items {
             let opened = if self.opens_as_archive(&it) {
                 self.open_in_new_tab(Place::Archive(it.path, Default::default()), ctx)
@@ -55,6 +76,7 @@ impl Explorer {
             };
             reply = reply.and(opened);
         }
+        reply = reply.and(self.open_held(ctx));
         let Some(first) = unmounted.first() else {
             return reply;
         };
@@ -64,6 +86,27 @@ impl Explorer {
             name = first.label()
         );
         reply.and(self.message_box(&tr!("open-many-title"), text, ctx))
+    }
+
+    /// Starts the programs of each [`Pick`] once its items have been read, or
+    /// [`Explorer::action_deadline`] has passed, and no box is up for a program's window to cover.
+    /// An item read later starts on its own.
+    pub(crate) fn open_held(&mut self, ctx: &mut Ctx) -> Reply {
+        let now = Instant::now();
+        let (closing, asks) = (self.closing, !self.dialogs.is_empty());
+        let (opening, wait) = (&self.opening, self.action_deadline);
+        let start = |pick: &mut Pick| {
+            let reads = opening.iter().any(|(at, _)| pick.paths.contains(at));
+            let reads = reads
+                && !(pick.reads_end)
+                    .get_or_insert_with(|| Deadline::start(wait, ctx))
+                    .passed(now);
+            closing || !reads && !asks
+        };
+        let ready: Vec<Pick> = self.picks.extract_if(.., |p| start(p)).collect();
+        (ready.into_iter().flat_map(|p| p.ready)).fold(Reply::none(), |reply, (path, opened)| {
+            reply.and(self.go_on(&path, opened, ctx))
+        })
     }
 
     /// Opens folder item `it` `to` a tab or window: a Desktop row with no folder, such as Computer,
