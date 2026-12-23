@@ -1098,7 +1098,8 @@ impl State {
 
     /// The line typed in Run box `from`: one that names a folder opens it in Explorer, a document
     /// opens as its icon does ([`State::open_document`]), anything else runs as
-    /// [`State::spawn_command_activated`]. Each closes the box. A line whose program is not there
+    /// [`State::spawn_command_activated`]. A path may stand in quotes, or with its spaces bare when
+    /// it is there ([`crate::spawn::spaced_path`]). Each closes the box. A line whose program is not there
     /// keeps the box open under a notice, a name typed from habit runs the Reprise program
     /// instead, and a line that is a Start menu name starts that entry ([`program_line`]). The
     /// paths are checked off the loop on a [`State::spawn_job`], so a mount that does not answer
@@ -1113,7 +1114,8 @@ impl State {
         let folder = crate::spawn::command_folder(cmd, home.as_deref());
         let program = crate::spawn::command_program(cmd, home.as_deref());
         let path = std::env::var_os("PATH");
-        let mime = (folder.as_ref().and_then(|d| d.file_name()))
+        let whole = (folder.clone()).or_else(|| reprisefs::apps::typed_path(cmd, home.as_deref()));
+        let mime = (whole.as_ref().and_then(|d| d.file_name()))
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
         let archives = folder
             .as_deref()
@@ -1127,6 +1129,11 @@ impl State {
         let terminal = self.config.terminal.clone();
         self.dialogs.checking.push(from);
         let started = self.spawn_job(move || {
+            let quoted = reprisefs::apps::unquoted(cmd.trim());
+            // What `sh` would expand inside double quotes is its own to read.
+            let expands = cmd.trim().starts_with('"') && cmd.contains(['$', '`', '\\']);
+            let bare = folder.is_some() && quoted.is_none();
+            let folder = folder.or_else(|| crate::spawn::spaced_path(&cmd, home.as_deref()));
             let line = match (folder, program) {
                 (Some(dir), _) => match std::fs::metadata(&dir) {
                     Ok(m) if m.is_dir() => RunLine::Folder(dir),
@@ -1134,21 +1141,25 @@ impl State {
                         let fixed_modes = reprisefs::props::Mount::of(&dir).fixed_modes;
                         match names_a_document(&m, mime.as_deref(), fixed_modes) {
                             true => RunLine::Document(dir),
-                            false => RunLine::Command,
+                            false if bare => RunLine::Command,
+                            // `sh` runs the lines of any file with an execute bit.
+                            false if reprisefs::program::is_program(&dir, &m) => RunLine::Instead(
+                                reprisefs::ops::shell_quote(&dir.to_string_lossy()),
+                            ),
+                            false => RunLine::Document(dir),
                         }
                     }
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                        ) =>
-                    {
-                        match names_a_compressed_folder(&dir, &archives, &apps) {
-                            true => RunLine::Folder(dir),
-                            false => RunLine::Missing(cmd.trim().to_string()),
+                    Err(e) => {
+                        use std::io::ErrorKind::{NotADirectory, NotFound};
+                        let absent = matches!(e.kind(), NotFound | NotADirectory);
+                        if absent && names_a_compressed_folder(&dir, &archives, &apps) {
+                            RunLine::Folder(dir)
+                        } else if expands || !absent && quoted.is_none() {
+                            RunLine::Command
+                        } else {
+                            RunLine::Missing(quoted.unwrap_or_else(|| cmd.trim().to_string()))
                         }
                     }
-                    Err(_) => RunLine::Command,
                 },
                 (None, Some((word, p))) => {
                     program_line(&cmd, word, p.missing(path.as_deref()), &terminal, named)
@@ -1207,7 +1218,7 @@ impl State {
                 let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
                 self.open_document(&path, None, how, true);
             }
-            RunLine::Habit(line) => {
+            RunLine::Instead(line) => {
                 self.spawn_command_activated(&line);
             }
             RunLine::Named(app) => self.launch_entry(&app),
@@ -1647,8 +1658,9 @@ enum RunLine {
     Document(std::path::PathBuf),
     /// The program, as typed, is not there.
     Missing(String),
-    /// The line with its program swapped for the Reprise one.
-    Habit(String),
+    /// The line `sh` gets in place of the typed one: its program swapped for the Reprise one, or
+    /// the program's path quoted.
+    Instead(String),
     /// The Start menu entry the whole line names ([`reprisefs::apps::named`]).
     Named(Box<reprisefs::apps::AppEntry>),
     /// Anything else, for `sh`.
@@ -1668,7 +1680,7 @@ fn program_line(
     named: Option<reprisefs::apps::AppEntry>,
 ) -> RunLine {
     match (crate::spawn::habit_line(cmd, &word, terminal), named) {
-        (Some(line), _) => RunLine::Habit(line),
+        (Some(line), _) => RunLine::Instead(line),
         (None, Some(app)) if missing || cmd.split_whitespace().nth(1).is_some() => {
             RunLine::Named(Box::new(app))
         }
@@ -1686,7 +1698,7 @@ fn shell_line(cmd: &str, terminal: &str, named: Option<reprisefs::apps::AppEntry
         .next()
         .and_then(|word| crate::spawn::habit_line(cmd, word, terminal));
     match (habit, named) {
-        (Some(line), _) => RunLine::Habit(line),
+        (Some(line), _) => RunLine::Instead(line),
         (None, Some(app)) => RunLine::Named(Box::new(app)),
         (None, None) => RunLine::Command,
     }
@@ -5009,6 +5021,99 @@ pub(crate) mod tests {
         h
     }
 
+    #[test]
+    fn a_run_line_takes_a_path_in_quotes_or_with_its_spaces_and_says_when_it_is_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::harness::scratch().join("run-spaced");
+        let notes = dir.join("my notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        let tool = dir.join("my tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(dir.join("my tool x")).unwrap();
+        // As a folder that may not be read, but for root too.
+        std::os::unix::fs::symlink("a loop", dir.join("a loop")).unwrap();
+        let run = |line: String| {
+            let mut h = run_box(&line);
+            tap(&mut h, ENTER);
+            h.until("the line is checked", |s| s.dialogs.checking.is_empty());
+            let last = h.state.dialogs.views.last();
+            let said = last.map(|v| v.dialog.text.clone());
+            (crate::spawn::recorded(), said.unwrap_or_default())
+        };
+        let (dir, open) = (dir.display(), ["reprise-explorer".to_string()]);
+        for line in [
+            format!("\"{dir}/my notes\""),
+            format!("'{dir}/my notes'"),
+            format!("{dir}/my notes"),
+        ] {
+            assert_eq!(run(line.clone()).0, open, "{line}: the folder opens");
+        }
+        for line in [
+            format!("\"{dir}/my tool\""),
+            format!("{dir}/my tool"),
+            format!("'{dir}/my tool'"),
+        ] {
+            assert_eq!(
+                run(line.clone()).0,
+                ["my tool"],
+                "{line}: the program starts"
+            );
+        }
+        for quote in ['"', '\''] {
+            for name in ["no notes", "a loop/x"] {
+                let (ran, said) = run(format!("{quote}{dir}/{name}{quote}"));
+                assert!(ran.is_empty(), "nothing runs: {ran:?}");
+                let want = format!("Reprise cannot find '{dir}/{name}'.");
+                assert!(said.starts_with(&want), "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_line_in_quotes_or_with_spaces_never_runs_the_lines_of_a_document() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::harness::scratch().join("run-document");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["my notes.txt", "notes.txt"] {
+            let doc = dir.join(name);
+            std::fs::write(&doc, "touch ran\n").unwrap();
+            std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let text = "[Desktop Entry]\nType=Application\nName=Notepad\nExec=reprise-notepad %f\n\
+                    MimeType=text/plain;\n";
+        let id = "reprise-notepad.desktop".parse().unwrap();
+        let notepad = vec![reprisefs::apps::parse_desktop(text, &id).expect("an entry")];
+        let dir = dir.display();
+        for line in [
+            format!("{dir}/my notes.txt"),
+            format!("\"{dir}/my notes.txt\""),
+            format!("'{dir}/notes.txt'"),
+        ] {
+            let mut h = run_box(&line);
+            h.state.app_index = notepad.clone();
+            tap(&mut h, ENTER);
+            h.until("it opens", |_| !crate::spawn::recorded().is_empty());
+            assert_eq!(crate::spawn::recorded(), ["reprise-notepad"], "{line}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_starts_with_a_programs_path_stays_a_command() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::harness::scratch().join("run-command");
+        std::fs::create_dir_all(dir.join("tool data")).unwrap();
+        let tool = dir.join("tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        let line = format!("{} data", tool.display());
+        let mode = |m| std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o755);
+        assert_eq!(crate::spawn::spaced_path(&line, None), None);
+        mode(0o644);
+        let folder = crate::spawn::spaced_path(&line, None);
+        assert_eq!(folder, Some(dir.join("tool data")));
+    }
+
     /// Key `code` down and up without turning the loop, so no check lands in between.
     fn tap(h: &mut crate::harness::Harness, code: u32) {
         use smithay::backend::input::InputTime;
@@ -5047,7 +5152,7 @@ pub(crate) mod tests {
             let word = cmd.split_whitespace().next().unwrap().to_string();
             program_line(cmd, word, missing, "foot", None)
         };
-        let habit = |l: &str| RunLine::Habit(l.into());
+        let habit = |l: &str| RunLine::Instead(l.into());
         assert_eq!(line("Notepad", false), habit("reprise-notepad"));
         assert_eq!(line("notepad", true), habit("reprise-notepad"));
         assert_eq!(
@@ -5084,7 +5189,7 @@ pub(crate) mod tests {
         let named = RunLine::Named(Box::new(paint.clone()));
         assert_eq!(
             line("mspaint", true),
-            RunLine::Habit("reprise-paint".into())
+            RunLine::Instead("reprise-paint".into())
         );
         assert_eq!(line("paint", false), RunLine::Command, "a program on PATH");
         assert_eq!(line("paint", true), named);
@@ -5107,7 +5212,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             shell_line("notepad \"x\"", "foot", Some(notepad)),
-            RunLine::Habit("reprise-notepad \"x\"".into()),
+            RunLine::Instead("reprise-notepad \"x\"".into()),
             "a habit name before a Start menu name"
         );
     }
@@ -5189,7 +5294,7 @@ pub(crate) mod tests {
     fn a_habit_name_before_shell_syntax_runs_its_reprise_program() {
         assert_eq!(
             shell_line("notepad \"my notes.txt\"", "foot", None),
-            RunLine::Habit("reprise-notepad \"my notes.txt\"".into())
+            RunLine::Instead("reprise-notepad \"my notes.txt\"".into())
         );
         assert_eq!(shell_line("notepad;true", "foot", None), RunLine::Command);
         assert_eq!(
