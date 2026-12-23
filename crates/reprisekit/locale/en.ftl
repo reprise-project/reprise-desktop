@@ -1173,7 +1173,11 @@ newshortcut-name-too-long = This name is too long for a file name.
 
 
 ## openwith
-openwith-file = File:
+# Before the name of a file, or the address of a link.
+openwith-file = { $target ->
+        [link] Link:
+       *[file] File:
+    }
 
 ## osd
 
@@ -1432,7 +1436,10 @@ osd-caps-lock = Caps Lock
 osd-num-lock = Num Lock
 osd-lock-on = { $name } On
 osd-lock-off = { $name } Off
-openwith-file-line = { $prompt } File: { $file }
+openwith-file-line = { $target ->
+        [link] { $prompt } Link: { $file }
+       *[file] { $prompt } File: { $file }
+    }
 notifyhistory-replied-at = { $replied }, { $time }
 notifyhistory-note-detail = { $body }, { $time }
 notifyhistory-dnd-until = { $dnd } until { $time }

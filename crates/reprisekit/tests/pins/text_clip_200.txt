@@ -430,7 +430,6 @@ reprisekit-gallery.png "Documents" x3
 reprisekit-gallery.png "Field" x1
 reprisekit-gallery.png "File Folder" x4
 reprisekit-gallery.png "File and Folder Tasks" x1
-reprisekit-gallery.png "File:" x1
 reprisekit-gallery.png "Focused" x1
 reprisekit-gallery.png "Group Box" x1
 reprisekit-gallery.png "Group" x1
@@ -445,7 +444,6 @@ reprisekit-gallery.png "Music" x2
 reprisekit-gallery.png "My Music" x3
 reprisekit-gallery.png "My Pictures" x3
 reprisekit-gallery.png "Name" x2
-reprisekit-gallery.png "New Text Document.txt" x1
 reprisekit-gallery.png "No devices are paired." x1
 reprisekit-gallery.png "No user accounts can be" x1
 reprisekit-gallery.png "None" x1
