@@ -2945,7 +2945,12 @@ impl Explorer {
         } else {
             self.reset_address(&text, icon);
         }
-        self.tree_follow_with(&place, tree, late, ctx);
+        // A folder that did not read unfolds nothing. From one that is gone, as in a tab behind
+        // whose drive was ejected, the window goes on ([`Explorer::follow_gone`]); one that is still
+        // there stays shown.
+        if !matches!(self.unread, Some(place::Unread::Failed)) {
+            self.tree_follow_with(&place, tree, late, ctx);
+        }
         // The listing is new: every earlier thumbnail request is stale.
         self.generation += 1;
         self.thumbs.cancel_all(self.generation);
