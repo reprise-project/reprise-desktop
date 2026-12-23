@@ -4825,6 +4825,28 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
 }
 
 #[test]
+fn keep_both_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
+    use crate::dragview::{DragSource, DropOp, DropTarget};
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-paste-full", &["a.txt"]);
+    let (grid, area) = (h.state.desktop_grid(), h.state.desks()[0].area);
+    let cells = (area.width / grid.w + 1) * (area.height / grid.h + 1);
+    for i in 0..cells {
+        std::fs::write(desk.join(format!("f{i:04}.txt")), "").unwrap();
+    }
+    h.state.rescan_desktop();
+    let old = cell_of(&h, "a.txt");
+    let file = DragSource::file(desk.join("../elsewhere/a.txt"));
+    let target = DropTarget::Desktop((3, 1).into());
+    h.state
+        .put_all(&[file], &target, DropOp::Copy, &Default::default());
+    std::fs::write(desk.join("a (2).txt"), "").unwrap();
+    h.state.rescan_desktop();
+    assert_eq!(cell_of(&h, "a.txt"), old);
+    assert_ne!(cell_of(&h, "a (2).txt"), old);
+}
+
+#[test]
 fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();

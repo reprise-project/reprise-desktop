@@ -1091,7 +1091,8 @@ impl State {
                         _ => old(source).unwrap_or(cell),
                     };
                     let cell = desktop::free_cell_near(grid, area, &taken, wanted);
-                    taken.insert(cell);
+                    // With no cell free it is one that an icon holds, which a new one does not push out.
+                    let free = taken.insert(cell);
                     let cell = DeskCell {
                         screen: screen.clone(),
                         cell,
@@ -1119,7 +1120,7 @@ impl State {
                                     icon: e.icon.clone(),
                                     command: desktop::place_command(e),
                                 });
-                            puts.push((source.clone(), Some(cell), link));
+                            puts.push((source.clone(), free.then_some(cell), link));
                         }
                     }
                 }
