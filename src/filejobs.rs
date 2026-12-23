@@ -13,17 +13,19 @@
 //! selection alone once the user changed it since the put started. A move's cut files leave the
 //! clipboard once its process has ended, those it moved only.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use reprisefs::names::{numbered, numbered_folder, paren};
 use reprisefs::ops::DropOp;
 use reprisefs::undo::EntryId;
 use reprisekit::tr;
 
 use crate::compositor::State;
 use crate::desktopview::DeskCell;
+use crate::dragview::Found;
 
 /// The program that runs the jobs.
 const EXPLORER: &str = "reprise-explorer";
@@ -98,32 +100,48 @@ impl FileJobs {
 
 /// The names Explorer's put of `sources` lands them under in the desktop folder, numbered past
 /// `existing` and each other; where it asks to replace, the name Keep Both gives it, and None for a
-/// bin item whose record is missing or unreadable, whose restore fails. A move of Recycle Bin items alone restores each
-/// under the name `binned` holds for it; a move with any other file moves every one plainly.
+/// bin item whose record is missing or unreadable. A move of Recycle Bin items alone restores each
+/// under the name `found` holds for it; a move with any other file moves every one plainly.
 /// `same_dir` tells a source in the desktop folder.
 pub(crate) fn landing_names(
     sources: &[&Path],
     op: DropOp,
     same_dir: impl Fn(&Path) -> bool,
     existing: &[String],
-    binned: &HashMap<PathBuf, Option<String>>,
+    found: &Found,
 ) -> Vec<Option<String>> {
-    let restores = op == DropOp::Move && sources.iter().all(|s| binned.contains_key(*s));
+    let restores = op == DropOp::Move && sources.iter().all(|s| found.binned.contains_key(*s));
     let mut taken = existing.to_vec();
-    (sources.iter())
-        .map(|src| {
-            let name = if restores {
-                binned[*src].clone()?
-            } else {
-                landing_name(src, op, same_dir(src), &taken)?
-            };
-            if taken.contains(&name) {
-                return Some(reprisefs::names::unique_name(&name, &taken));
+    let number = |src: &Path, name: String, taken: &mut Vec<String>| {
+        let free = |n: &OsString| taken.iter().all(|t| n != t.as_str());
+        // A restore numbers a folder before its last dot, as it does a file.
+        let first = match !restores && found.folders.contains(src) {
+            true => numbered_folder(name.as_ref(), paren).find(free),
+            false => numbered(name.as_ref(), paren).find(free),
+        };
+        let name = first.map_or(name, |n| n.to_string_lossy().into_owned());
+        taken.push(name.clone());
+        name
+    };
+    let mut names = vec![None; sources.len()];
+    // Those asked about: Keep Both puts them last. A later one of the same name is not asked about.
+    let mut asked: Vec<(usize, String)> = Vec::new();
+    for (i, src) in sources.iter().enumerate() {
+        let name = match restores {
+            true => found.binned[*src].clone(),
+            false => landing_name(src, op, same_dir(src), &taken),
+        };
+        match name {
+            Some(name) if existing.contains(&name) && asked.iter().all(|(_, n)| *n != name) => {
+                asked.push((i, name));
             }
-            taken.push(name.clone());
-            Some(name)
-        })
-        .collect()
+            name => names[i] = name.map(|n| number(src, n, &mut taken)),
+        }
+    }
+    for (i, name) in asked {
+        names[i] = Some(number(sources[i], name, &mut taken));
+    }
+    names
 }
 
 /// The name Explorer's put of `src` lands under in the desktop folder: a shortcut or a copy beside
@@ -513,13 +531,17 @@ mod tests {
         let b = Path::new("/home/u/.local/share/Trash/files/b.txt");
         let lost = Path::new("/home/u/.local/share/Trash/files/c.txt");
         let plain = Path::new("/home/u/Documents/d.txt");
-        let binned = HashMap::from([
+        let binned = std::collections::HashMap::from([
             (a2.to_path_buf(), Some("a.txt".to_string())),
             (b.to_path_buf(), Some("b.txt".to_string())),
             (lost.to_path_buf(), None),
         ]);
+        let found = Found {
+            binned,
+            ..Found::default()
+        };
         let names = |sources: &[&Path], op, existing: &[String]| {
-            landing_names(sources, op, |_| false, existing, &binned)
+            landing_names(sources, op, |_| false, existing, &found)
         };
         assert_eq!(
             names(&[a2, lost], DropOp::Move, &[]),
@@ -534,8 +556,14 @@ mod tests {
         let numbered = Path::new("/home/u/Documents/d (2).txt");
         assert_eq!(
             names(&[plain, numbered], DropOp::Copy, &["d.txt".into()]),
-            [Some("d (2).txt".into()), Some("d (2).txt".into())],
-            "with Yes for d.txt, the other keeps its own name"
+            [Some("d (3).txt".into()), Some("d (2).txt".into())],
+            "Keep Both numbers d.txt once the others have their names"
+        );
+        let other = Path::new("/home/u/Music/d.txt");
+        assert_eq!(
+            names(&[plain, other], DropOp::Copy, &["d.txt".into()]),
+            [Some("d (3).txt".into()), Some("d (2).txt".into())],
+            "a second d.txt is not asked about, so it takes the first number"
         );
         assert_eq!(
             names(&[a2, plain], DropOp::Move, &[]),
