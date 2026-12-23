@@ -249,6 +249,9 @@ impl Drawer {
 #[derive(Clone, Debug, PartialEq)]
 struct Opened {
     from: Target,
+    /// A key opened it, so Escape gives `from` the focus; a menu a press opened gives the
+    /// keyboard back to the window.
+    by_key: bool,
     tree: MenuTree,
     chain: PopupMenu,
 }
@@ -653,7 +656,12 @@ impl Ribbon {
             chain.host();
         }
         self.pressed = Some(from);
-        self.menu = Some(Opened { from, tree, chain });
+        self.menu = Some(Opened {
+            from,
+            by_key,
+            tree,
+            chain,
+        });
     }
 
     fn open_drawer(&mut self, l: &Layout, group: Option<usize>, cx: &MenuCtx) {

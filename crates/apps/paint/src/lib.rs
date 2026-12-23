@@ -166,6 +166,9 @@ struct Paint {
     drawer_clicks: DoubleClick<u32>,
     /// The colour box's wells, which Edit Colors can change.
     wells: Vec<reprisekit::theme::Color>,
+    /// The main window's client size at its last event, for a key the Fonts bar passes on: `Ctx`
+    /// holds the bar's own size then.
+    main_size: (i32, i32),
     /// The Color dialog's custom colours.
     custom: state::Custom,
     /// Where the custom colours are kept; `None` keeps them for this run only.
@@ -310,6 +313,7 @@ impl Paint {
             wells: art::PALETTE.iter().map(|&(c, _)| c).collect(),
             custom: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
                 reprisekit::controls::colordlg::CUSTOM],
+            main_size: view::INITIAL_SIZE,
             state_path: None,
             custom_late: Arc::default(),
             custom_set: false,
@@ -500,6 +504,9 @@ impl App for Paint {
             self.touched += 1;
         }
         self.dialog_text = ctx.text.clone();
+        if win == MAIN {
+            self.main_size = ctx.size;
+        }
         self.prime(ctx);
         if self.closing {
             return match (win, ev) {

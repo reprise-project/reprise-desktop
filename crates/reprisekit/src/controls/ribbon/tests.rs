@@ -625,6 +625,18 @@ fn arrows_and_tab_walk_the_buttons_and_enter_presses_one() {
 }
 
 #[test]
+fn escape_from_a_menu_a_press_opened_leaves_the_ribbon_without_the_keyboard() {
+    let b = Bench::plain();
+    let mut rb = sample(1);
+    let l = b.lay(&rb, WIDE);
+    let size = rb.target_rect(&l, cmd(2, 0)).unwrap();
+    press_at(&mut rb, &b, &l, size);
+    assert!(rb.menu_open());
+    keys(&mut rb, &b, &l, &[Key::Down, Key::Escape]);
+    assert!(!rb.active(), "{:?}", rb.focus);
+}
+
+#[test]
 fn access_names_each_part_by_its_role_and_state() {
     let b = Bench::plain();
     let mut rb = sample(1);
