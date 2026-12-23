@@ -1402,6 +1402,16 @@ fn entries_of_one_name_all_list_reprise_s_own_first_and_each_with_its_maker() {
 }
 
 #[test]
+fn the_start_menu_files_reprises_picture_programs_under_graphics() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/apps");
+    let (apps, _) = scan_files(&[dir]);
+    for id in ["reprise-paint.desktop", "reprise-imageviewer.desktop"] {
+        let app = apps.iter().find(|a| a.id == id).expect(id);
+        assert_eq!(folder_of(app), "Graphics", "{id}");
+    }
+}
+
+#[test]
 fn a_menu_tells_apart_a_name_its_folders_share() {
     let apps = [
         AppEntry {
