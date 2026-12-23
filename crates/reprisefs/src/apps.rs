@@ -93,6 +93,12 @@ impl AppEntry {
         file_code(&self.exec_line).is_some()
     }
 
+    /// Whether a file can be opened in it: its command takes files, or it starts an AppImage
+    /// ([`crate::appimage::open_in`]).
+    pub fn opens_files(&self) -> bool {
+        self.takes_files() || crate::appimage::of_entry(self).is_some()
+    }
+
     /// Whether one start of its command takes many files (`%F` or `%U`).
     pub fn takes_file_list(&self) -> bool {
         matches!(file_code(&self.exec_line), Some('F' | 'U'))

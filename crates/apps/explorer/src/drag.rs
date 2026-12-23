@@ -717,7 +717,7 @@ impl Explorer {
         let kind = match (&self.menu_paste, item.and_then(|it| it.program)) {
             (Some(PasteTo::Folder(_)), _) => ItemKind::Folder,
             (Some(PasteTo::App { app, .. }), _) => ItemKind::Launcher {
-                takes_files: app.takes_files(),
+                takes_files: app.opens_files(),
             },
             (_, Some(Program::Script)) => ItemKind::Script(repriseconf::current().script_open),
             _ => ItemKind::File,
@@ -1562,7 +1562,7 @@ impl Explorer {
             return None;
         }
         match self.items.get(i)?.shortcut.as_deref()? {
-            reprisefs::apps::Shortcut::App(app) if app.takes_files() => Some(app),
+            reprisefs::apps::Shortcut::App(app) if app.opens_files() => Some(app),
             _ => None,
         }
     }
@@ -1573,7 +1573,7 @@ impl Explorer {
         self.shell_row(i).is_none()
             && (self.items.get(i)).is_some_and(|it| {
                 it.allow_launching
-                    || matches!(it.shortcut.as_deref(), Some(reprisefs::apps::Shortcut::App(app)) if !app.takes_files())
+                    || matches!(it.shortcut.as_deref(), Some(reprisefs::apps::Shortcut::App(app)) if !app.opens_files())
             })
     }
 
