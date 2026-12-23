@@ -2479,7 +2479,7 @@ fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
 }
 
 #[test]
-fn edit_as_text_opens_only_the_launchers_of_a_mixed_selection() {
+fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     let names = ["photo.jpg", "stuff.zip"];
     let entry = "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n";
     let (mut h, desk) = desktop_in("edit-text", &names);
@@ -2490,6 +2490,18 @@ fn edit_as_text_opens_only_the_launchers_of_a_mixed_selection() {
     let at = icon(&h, "tool.desktop");
     assert!(h.state.aimed_files(at).contains(&desk.join("photo.jpg")));
     assert_eq!(h.state.aimed_launchers(at), [desk.join("tool.desktop")]);
+
+    let start = |h: &mut crate::harness::Harness, at| {
+        let (_, rows) = h.state.icon_menu_rows(at).unwrap();
+        let row = |r: &DesktopCommand| matches!(r, DesktopCommand::StartMenu(_));
+        rows.into_iter().flatten().find(row)
+    };
+    assert_eq!(start(&mut h, at), None, "for one file at a time");
+    h.state.desktop.as_mut().unwrap().selection.set = [at].into();
+    assert_eq!(start(&mut h, at), Some(DesktopCommand::StartMenu(true)));
+    let photo = icon(&h, "photo.jpg");
+    h.state.desktop.as_mut().unwrap().selection.set = [photo].into();
+    assert_eq!(start(&mut h, photo), None, "it starts nothing");
 }
 
 /// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises

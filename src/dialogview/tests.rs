@@ -788,6 +788,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             Dialog::ask_undo_erase("Delete it?".into(), entry),
         ),
         ("error", Dialog::error("Run", "Not found.".into())),
+        ("notice", Dialog::notice("Start Menu", "Added.".into())),
         (
             "power_anyway",
             Dialog::power_anyway(
@@ -1307,6 +1308,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "ask_launcher",
         "ask_undo_erase",
         "error",
+        "notice",
         "power_anyway",
         "run_not_found",
         "run_other_computer",

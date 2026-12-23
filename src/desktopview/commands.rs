@@ -852,6 +852,36 @@ impl State {
         self.record_recent(paths, Some(app));
     }
 
+    /// Puts `path` in the Start menu, or takes it out, on a file job; nothing of it runs. A box says
+    /// in which folder it is.
+    pub(crate) fn put_in_start_menu(&mut self, path: PathBuf, add: bool) {
+        use reprisefs::startentry;
+        self.spawn_fs_job(move || {
+            let done = match add {
+                true => startentry::add(&path).map(Some),
+                false => startentry::remove(&path).map(|()| None),
+            };
+            Box::new(move |state: &mut State| {
+                let said = match done {
+                    Ok(None) => return,
+                    Ok(Some(a)) => Dialog::notice(
+                        &tr!("desk-start-menu-added-title"),
+                        tr!(
+                            "desk-start-menu-added",
+                            name = a.name.as_str(),
+                            folder = a.folder
+                        ),
+                    ),
+                    Err(e) => {
+                        let (title, text) = reprisefs::appimage::failed_box(&path, &e);
+                        Dialog::error(&title, text)
+                    }
+                };
+                state.open_dialog(said);
+            })
+        });
+    }
+
     /// Print `paths` (files, not folders) through Explorer ([`State::print_files`]), or open each
     /// in its editor ([`reprisefs::props::editor`]): a picture Paint saves in Paint, text in the
     /// text/plain default, without one Open With asking for a program; a file with no editor is
@@ -1110,6 +1140,12 @@ impl State {
                 };
                 for path in self.aimed_launchers(i) {
                     self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path));
+                }
+            }
+            Dc::StartMenu(add) => {
+                let entry = target.and_then(|i| self.desktop.as_ref()?.entries.get(i));
+                if let Some(path) = entry.map(|e| e.path.clone()) {
+                    self.put_in_start_menu(path, add);
                 }
             }
             Dc::Print | Dc::Edit => {

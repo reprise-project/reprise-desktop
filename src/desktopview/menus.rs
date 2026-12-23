@@ -287,6 +287,8 @@ pub struct IconMenu {
     pub disk_image: bool,
     /// A lone picture the desktop shows: Set as Desktop Background.
     pub background: bool,
+    /// A lone file that starts something, and whether it is in the Start menu.
+    pub start_menu: Option<bool>,
 }
 
 /// Whether an icon opening `target` gets Set as Desktop Background: a file the desktop shows as
@@ -296,8 +298,8 @@ pub(crate) fn is_background(target: &Target) -> bool {
 }
 
 /// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
-/// turned into a [`DesktopCommand`]. Open in New Tab, Sharing, Run as and an AppImage's Start Menu
-/// row are Explorer's alone and Eject is a drive's, so none of them shows. On an icon `in_set` of
+/// turned into a [`DesktopCommand`]. Open in New Tab, Sharing and Run as
+/// are Explorer's alone and Eject is a drive's, so none of them shows. On an icon `in_set` of
 /// a multi-selection its rows act on the whole set but for Explore, Open in Terminal, Disk Usage,
 /// Paste, Rename and Properties; Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
@@ -326,6 +328,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         play: m.play,
         enqueue: m.enqueue,
         background: m.background,
+        start_menu: m.start_menu,
         extract: m.extract,
         zip_password: m.zip_password,
         allow_launching: m.allow_launching,
@@ -351,6 +354,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Print => Print,
                     Verb::Edit => Edit,
                     Verb::EditText => EditText,
+                    Verb::StartMenu(add) => StartMenu(add),
                     Verb::Rotate(cw) => Rotate(cw),
                     Verb::Play => Play,
                     Verb::Enqueue => Enqueue,
@@ -374,8 +378,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     | Verb::Sharing
                     | Verb::SortPhotos
                     | Verb::RunAs
-                    | Verb::Eject
-                    | Verb::StartMenu(_) => return None,
+                    | Verb::Eject => return None,
                 })
             });
             (item, command)
@@ -528,6 +531,12 @@ impl State {
                     .flatten();
                 let lone = self.selection_around(index).len() <= 1;
                 let extract = self.extract_label(index);
+                let starts = matches!(
+                    entry.target,
+                    Target::Launch(_) | Target::Uri(_) | Target::Run(..)
+                );
+                let start_menu = (starts && lone)
+                    .then(|| reprisefs::startentry::listed(&self.app_index, &entry.path));
                 icon_menu(IconMenu {
                     is_dir,
                     print: reprisefs::props::prints(mime.as_deref(), reprisefs::props::has_lp()),
@@ -539,6 +548,7 @@ impl State {
                     background: !is_dir && lone && is_background(&entry.target),
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
+                    start_menu,
                     takes_files: matches!(&entry.target, Target::Launch(app) if app.takes_files()),
                     in_set: self.selection_around(index).len() > 1,
                     script: matches!(entry.target, Target::Run(_, Program::Script))
