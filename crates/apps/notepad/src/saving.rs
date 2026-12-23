@@ -54,10 +54,8 @@ pub(crate) struct Look {
 
 /// What a save's job found: the first look that stopped it, or its write.
 pub(crate) enum Found {
-    /// Another program wrote the file, or removed it.
-    Changed {
-        gone: bool,
-    },
+    /// Another program wrote the file, which is now as seen here, or removed it.
+    Changed(Option<Seen>),
     Recovery,
     ReadOnly,
     Taken,
@@ -109,9 +107,7 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
             None => stamp.is_none(),
         };
         if !same {
-            return Found::Changed {
-                gone: now.is_none(),
-            };
+            return Found::Changed(now);
         }
     }
     if cancelled() {

@@ -10,8 +10,8 @@ pub(crate) enum Ask {
     /// `Notepad::pending`.
     SaveChanges(crate::pending::Discard),
     /// The file changed on disk since it was opened or saved; Yes writes over it, and Show Other
-    /// Text opens it in a second window.
-    Changed,
+    /// Text opens it in a second window. Holds the file as the box is about it, None when removed.
+    Changed(Option<Seen>),
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
     /// and asks nothing more while the No answered before the open stands.
     Lossy(String, Option<Claim>, Option<crate::pending::Discard>),
@@ -311,7 +311,7 @@ impl Notepad {
     pub(crate) fn answered(&mut self, ask: Ask, button: Option<usize>) -> Reply {
         match ask {
             Ask::SaveChanges(asked) => self.savechanges_answered(asked, button),
-            Ask::Changed => self.changed_answered(button),
+            Ask::Changed(seen) => self.changed_answered(seen, button),
             Ask::Lossy(text, recovered, no) if button == Some(0) => {
                 let lossy = PendingAction::Lossy(text, recovered);
                 if no.is_some_and(|no| no.covers(self.edit.lines())) {
