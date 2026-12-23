@@ -4631,6 +4631,7 @@ impl Explorer {
         {
             self.dragged.clear();
         }
+        let blink = ev == Event::Blink;
         let mut reply = route(self, win, ev, ctx);
         reply = reply.and(self.sync_preview(ctx));
         self.sync_tree_watch(ctx);
@@ -4647,8 +4648,9 @@ impl Explorer {
         }
         // The pointer or the keyboard came to or left the navigation pane, or its fade ticked.
         // A file waits in the preview pane behind a read out, or that read stalled.
-        // The Search field's text narrows the folder once it holds still.
-        if win == MAIN {
+        // The Search field's text narrows the folder once it holds still. Ticks time them all: a
+        // blink draws the caret alone and would show what they changed late.
+        if win == MAIN && !blink {
             let (faded, fading) = self.nav_fade();
             let (stalled, waiting) = self.pane_stall(std::time::Instant::now());
             reply.redraw |= faded || stalled;
@@ -4656,6 +4658,8 @@ impl Explorer {
             let (narrowed, typing) = self.follow_search_text(std::time::Instant::now(), ctx);
             reply = reply.and(narrowed);
             reply.tick |= typing;
+        }
+        if win == MAIN {
             reply.redraw |= self.follow_terms(ctx);
         }
         let mut reply = self.raise_waiting(reply, ctx);
@@ -4800,9 +4804,11 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         }
         Event::Handoff(handoff) => ex.launch(handoff, ctx),
         Event::Blink => {
-            // The Address and Search fields' carets are the only things in the window that blink.
+            // The carets of the Address and Search fields and of a rename box are the only
+            // things in the window that blink.
+            let field = matches!(ex.focus, Focus::Address | Focus::Search);
             Reply {
-                redraw: ex.keyboard && matches!(ex.focus, Focus::Address | Focus::Search),
+                redraw: ex.keyboard && (field || ex.renaming()),
                 ..Reply::none()
             }
         }

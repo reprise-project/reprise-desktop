@@ -814,10 +814,13 @@ impl FileDlg {
         (r.x + shift, rows(r, &cm).y + self.grow(r, &cm))
     }
 
-    /// One caret blink went by: it times the tip of a cut label in the extra rows
-    /// ([`form::Form::tip_tick`]), which [`FileDlg::draw`] reports to its canvas.
+    /// One caret blink went by: the focused field's caret flips as the canvas says
+    /// ([`Canvas::set_caret_on`](crate::raster::Canvas::set_caret_on)), and it times the tip of a
+    /// cut label in the extra rows ([`form::Form::tip_tick`]), which [`FileDlg::draw`] reports to
+    /// its canvas.
     pub fn blink(&mut self) -> Event {
-        if (self.extra.as_mut()).is_some_and(|(f, _)| f.tip_tick()) {
+        let tip = (self.extra.as_mut()).is_some_and(|(f, _)| f.tip_tick());
+        if tip || self.keyboard && self.caret_shows() {
             Event::Redraw
         } else {
             Event::None

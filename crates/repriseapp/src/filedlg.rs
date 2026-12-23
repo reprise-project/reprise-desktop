@@ -1671,6 +1671,11 @@ impl Host {
         size: (i32, i32),
         metrics: &Metrics,
     ) -> Step {
+        // The window draws the caret alone for a blink, so nothing else changes during one.
+        if *ev == Event::Blink {
+            let out = dlg.blink();
+            return self.outcome(dlg, out);
+        }
         // A text size change reaches the dialog as a resize of its window, at the old size. A
         // window its screen already holds back gets no other, so the refit tells the dialog its
         // size again.
@@ -1723,7 +1728,6 @@ impl Host {
         };
         let out = match ev {
             Event::CloseRequest => return Step::Closed,
-            Event::Blink => dlg.blink(),
             Event::Focus(has) => {
                 dlg.set_keyboard(*has);
                 return Step::None;

@@ -1752,7 +1752,7 @@ impl FileDlg {
         };
         let field = nav.crumbs.editing().then_some(&nav.crumbs.edit);
         c.clear_rect(ch.frame.nav.scaled(s));
-        let caret = Caret::new(true, true);
+        let caret = Caret::new(true, c.caret_on());
         navrow::draw(c, text, p, &nav, &ch.nav, field, focus, caret, px, &cm);
     }
 

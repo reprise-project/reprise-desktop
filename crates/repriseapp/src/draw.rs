@@ -272,9 +272,10 @@ impl Host {
             }
         });
         let area = start.area();
+        let blinked = blink.filter(|_| area.is_some());
         // A layer that cannot show falls back at once: the window draws again without one, and
         // `draw_layer` has hidden it.
-        if let Err(e) = self.draw_layer(i, fraction, qh) {
+        if let Err(e) = self.draw_layer(i, fraction, blinked, qh) {
             log::warn!("layer: {e}");
             self.slots[i].layer_failed = Some((w, h));
             canvas = Canvas::with_scale(w as u32, h as u32, scale);
@@ -291,9 +292,6 @@ impl Host {
         if canvas.take_reread() {
             self.slots[i].access.state.dirty = true;
         }
-        if spot.is_some() {
-            self.arm_blink();
-        }
         // The window's draw follows its model; so do its menu's popups. Motion alone leaves the
         // model, and so the popups, as they were.
         if !motion_only {
@@ -307,11 +305,11 @@ impl Host {
             self.slots[i].dirty = true;
         }
         self.arm_motion();
-        let blinked = blink.filter(|_| area.is_some());
         let damage = canvas.take_damage().or(blinked.map(|r| vec![r]));
         let damage = frame_damage(damage, moved, motion_only && !keeps);
         let whole = !fresh || area.is_none() || blinked.is_some();
         self.slots[i].blink.drawn(caret, whole);
+        self.arm_blink();
         if let Some(t) = self.text_input.as_mut() {
             t.sync(id, spot);
         }
@@ -391,6 +389,7 @@ impl Host {
             canvas.set_pulse(p);
         }
         canvas.set_reduce_motion(self.look.reduce_motion);
+        canvas.set_caret_on(self.ctx.caret_on);
         canvas.set_motion_only(motion_only);
         self.ctx.theme.access_keys = self.slots[i].cues.keys;
         self.ctx.theme.maximized = self.slots[i].maximized;
@@ -443,11 +442,13 @@ impl Host {
     }
 
     /// Slot `i`'s [`Extended::layer`](crate::Extended::layer) at `fraction`, for the window's
-    /// commit that follows; hidden while it has none, or after an error.
+    /// commit that follows; hidden while it has none, or after an error. A frame for a caret's
+    /// blink says where in the window: nothing else changed since the last one.
     fn draw_layer(
         &mut self,
         i: usize,
         fraction: Option<f64>,
+        blinked: Option<Rect>,
         qh: &QueueHandle<Host>,
     ) -> Result<(), String> {
         let id = self.slots[i].id;
@@ -467,7 +468,9 @@ impl Host {
             Layer::new(s.window.wl_surface(), sub, &self.compositor, viewporter, qh)
         });
         let (app, ctx) = (&mut self.app, &self.ctx);
-        let shown = layer.show(&self.shm, at, f, key, |c| app.draw_layer(id, c, ctx));
+        let shown = layer.show(&self.shm, at, f, key, blinked, |c| {
+            app.draw_layer(id, c, ctx)
+        });
         if shown.is_err() {
             layer.hide();
         }

@@ -515,7 +515,7 @@ pub(crate) fn draw_grid(
                     false => iconview::CellMark::default(),
                 };
                 let rename = match &sv.edit {
-                    Some((j, ed)) if *j == i => Some((ed, Caret::new(p.active, true))),
+                    Some((j, ed)) if *j == i => Some((ed, Caret::new(p.active, bc.caret_on()))),
                     _ => None,
                 };
                 let icon = entry_icon(e, Mode::Icons);

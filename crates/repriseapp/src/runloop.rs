@@ -83,6 +83,8 @@ impl Host {
     fn blink(&mut self) -> TimeoutAction {
         if !self.slots.iter().any(|s| s.blinks(self.focus)) {
             self.blink_armed = false;
+            // The next caret shows in its first frame.
+            self.ctx.caret_on = true;
             return TimeoutAction::Drop;
         }
         self.ctx.caret_on = !self.ctx.caret_on;

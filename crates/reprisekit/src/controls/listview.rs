@@ -1898,7 +1898,8 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
     }
     if let Some((i, ed)) = &lv.edit {
         let b = lv.edit_rect(lay, *i, text, px).scaled(s);
-        draw_rename_box(c, text, p, ed, b, px, Caret::new(p.active, true));
+        let caret = Caret::new(p.active, c.caret_on());
+        draw_rename_box(c, text, p, ed, b, px, caret);
     }
 }
 

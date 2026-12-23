@@ -142,7 +142,7 @@ impl FileDlg {
             None => 0,
         };
         self.drawn.8.set(first);
-        let caret = Caret::new(self.focus == Focus::FileName, true);
+        let caret = Caret::new(self.focus == Focus::FileName, c.caret_on());
         match self.name_drop {
             Some((x, _)) => {
                 let at = self.name_index_at(text, px, first, x * s - inner.x);
@@ -205,6 +205,7 @@ impl FileDlg {
 
         if let Some((f, _)) = &self.extra {
             let mut shifted = f.placed_at(self.extra_origin(r));
+            shifted.caret = c.caret_on();
             if self.focus != Focus::Extra {
                 shifted.set_focus(None);
             }

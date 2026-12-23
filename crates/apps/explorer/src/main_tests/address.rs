@@ -216,19 +216,7 @@ fn a_blink_redraws_only_while_the_address_field_has_the_caret() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let mut app = Lazy {
-        start: Start {
-            place: ex.place.clone(),
-            dir: None,
-            select: Vec::new(),
-            alone: None,
-            connect: None,
-            search: None,
-            tabs: None,
-        },
-        inner: Some(ex),
-        units: TextUnits::ONE,
-    };
+    let mut app = window(ex);
     let _ = app.event(MAIN, Event::Resized, &mut ctx);
     let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
     app.inner.as_mut().expect("the window").focus = Focus::View;

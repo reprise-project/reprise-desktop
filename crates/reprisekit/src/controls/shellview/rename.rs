@@ -59,15 +59,8 @@ pub(crate) fn draw_rename(
         return;
     };
     let box_r = line_box(label, ed, text, px, p.text, p.s);
-    listview::draw_rename_box(
-        c,
-        text,
-        p,
-        ed,
-        box_r,
-        px,
-        crate::textedit::Caret::new(p.active, true),
-    );
+    let caret = Caret::new(p.active, c.caret_on());
+    listview::draw_rename_box(c, text, p, ed, box_r, px, caret);
 }
 
 /// The rename box over entry `i`'s label in Thumbnails and Tiles (`label` in `c`'s device px):
@@ -85,7 +78,7 @@ pub(crate) fn draw_wrapped_rename(
         return;
     };
     let (s, px) = (theme.scale, theme.fonts.size_px);
-    let caret = Caret::new(theme.active, true);
+    let caret = Caret::new(theme.active, c.caret_on());
     iconview::draw_edit(c, theme, text, ed, caret, |ed, dev| {
         wrapped_box(sv.mode, label, room, ed, text, px, theme.text, (s, dev))
     });

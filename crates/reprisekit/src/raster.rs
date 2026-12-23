@@ -72,6 +72,8 @@ pub struct Canvas {
     motion: Option<Box<Motion>>,
     /// Parts that move only for show keep still ([`Canvas::set_reduce_motion`]).
     reduce_motion: bool,
+    /// A blinking caret is in its hidden half ([`Canvas::set_caret_on`]).
+    caret_off: bool,
     /// The subpixel order smoothed text on an opaque ground draws in ([`Canvas::text_lcd`]).
     text_lcd: TextLcd,
 }
@@ -219,6 +221,7 @@ impl Canvas {
             reread: false,
             motion: None,
             reduce_motion: false,
+            caret_off: false,
             text_lcd: TextLcd::Renderer,
         }
     }
@@ -248,6 +251,7 @@ impl Canvas {
             reread: false,
             motion: None,
             reduce_motion: false,
+            caret_off: false,
             text_lcd: TextLcd::Renderer,
         }
     }
@@ -278,6 +282,7 @@ impl Canvas {
             c.set_pulse(m.pulse);
         }
         c.reduce_motion = self.reduce_motion;
+        c.caret_off = self.caret_off;
         c.text_lcd = self.text_lcd;
         c
     }
@@ -380,6 +385,16 @@ impl Canvas {
     /// a blink by drawing `r` alone again. A caret nobody reports has the whole window drawn.
     pub fn report_caret(&mut self, r: Rect) {
         self.told.get_or_insert_default().caret = Some(r);
+    }
+
+    /// The half of the blink the host draws this frame in, for an edit whose caret nobody else
+    /// times. A canvas nobody tells shows the caret.
+    pub fn set_caret_on(&mut self, on: bool) {
+        self.caret_off = !on;
+    }
+
+    pub fn caret_on(&self) -> bool {
+        !self.caret_off
     }
 
     /// The rect reported last, cut to the canvas.
@@ -692,7 +707,8 @@ impl Canvas {
         self.clip.is_some()
     }
 
-    fn area(&self) -> Rect {
+    /// What drawing may touch: the clip, or the whole canvas without one.
+    pub fn area(&self) -> Rect {
         let b = self.bounds();
         self.clip.map_or(b, |c| c.intersect(&b))
     }

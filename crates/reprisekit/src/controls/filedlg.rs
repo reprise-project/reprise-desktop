@@ -1529,6 +1529,13 @@ impl FileDlg {
         }
     }
 
+    /// Whether a field draws a caret: the dialog's own ([`FileDlg::focused_edit`]) or one in the
+    /// extra rows.
+    pub(super) fn caret_shows(&self) -> bool {
+        let extra = self.extra.as_ref().filter(|_| self.focus == Focus::Extra);
+        self.focused_edit().is_some() || extra.is_some_and(|(f, _)| f.focused_edit().is_some())
+    }
+
     pub fn entries(&self) -> &[shellview::Entry] {
         &self.shell.entries
     }

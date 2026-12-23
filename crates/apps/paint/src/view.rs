@@ -623,6 +623,9 @@ impl Paint {
             }
         }
         c.with_clip(l.view, |c| self.draw_handles(c, &l, ctx));
+        if let Some(r) = self.caret_shown(&l) {
+            c.report_caret(r);
+        }
         if l.ribbon.is_none() {
             let cue = |focus: Option<usize>| focus.filter(|_| self.focus_cue);
             let mut tb = self.toolbox(s, ctx);
@@ -667,6 +670,24 @@ impl Paint {
         Some(self.text.fit(b).intersect(&self.doc.img.bounds()))
     }
 
+    /// The open text box's caret on the picture, empty when it lies off it.
+    fn text_caret(&self) -> Option<Rect> {
+        let b = self.text_ink_box()?;
+        let k = self.text.caret(b.width);
+        let k = Rect::new(b.x + k.x.min(b.width - 1), b.y + k.y, 1, k.height);
+        Some(k.intersect(&b))
+    }
+
+    /// The window's px the text box's caret blinks in; `None` while none of it shows.
+    fn caret_shown(&self, l: &Lay) -> Option<Rect> {
+        let k = l.map.device_rect(self.text_caret()?);
+        let from = |v: i32| (f64::from(v) / l.map.d).floor() as i32;
+        let to = |v: i32| (f64::from(v) / l.map.d).ceil() as i32;
+        let (x, y) = (from(k.x), from(k.y));
+        let r = Rect::new(x, y, to(k.right()) - x, to(k.bottom()) - y).intersect(&l.view);
+        (!k.is_empty() && !r.is_empty()).then_some(r)
+    }
+
     /// The picture over `r` as shown: a moved selection laid on it, the text box's text and
     /// caret, which inverts what it covers.
     pub(crate) fn shown(&self, r: Rect, caret_on: bool) -> Bitmap {
@@ -678,10 +699,8 @@ impl Paint {
             }
             let cover = self.text.cover(b.width, b.height);
             doc::blend_cover(&mut out, moved, &cover, self.doc.primary);
-            if caret_on {
-                let k = self.text.caret(b.width);
-                let k = Rect::new(moved.x + k.x.min(b.width - 1), moved.y + k.y, 1, k.height);
-                out.invert_rect(k.intersect(&moved));
+            if let Some(k) = self.text_caret().filter(|_| caret_on) {
+                out.invert_rect(Rect::new(k.x - r.x, k.y - r.y, k.width, k.height));
             }
         }
         out
@@ -740,9 +759,12 @@ impl Paint {
             return;
         }
         let k = mapping::chrome_scale(m.d);
+        // These write their px past the canvas's clip, so what a blink redraws bounds them here.
+        let inked = vis.intersect(&c.area());
         match m.zoom.q {
-            1 => self.draw_px(c, m, vis, ctx),
-            _ => self.draw_px_smaller(c, m, vis, ctx),
+            _ if inked.is_empty() => {}
+            1 => self.draw_px(c, m, inked, ctx),
+            _ => self.draw_px_smaller(c, m, inked, ctx),
         }
         let paint = Look {
             s: k,
