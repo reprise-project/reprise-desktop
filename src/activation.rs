@@ -1732,8 +1732,9 @@ fn address_line(line: &str) -> Option<RunLine> {
 /// First parts of an app id (`org.gnome.Calculator`) that no usual host name starts with.
 const APP_ID_STARTS: [&str; 6] = ["com", "edu", "gov", "io", "net", "org"];
 
-/// The country endings a bare address may have. `cc`, `md`, `mk`, `pm`, `ps`, `py`, `rs`, `sh` and
-/// `so` are left out: people have files that end so far more often than they type such a site.
+/// The country endings a bare address may have. `cc`, `md`, `mk`, `pm`, `ps`, `py`, `rs`, `sh`,
+/// `so` and `tf` are left out: people have files that end so far more often than they type such a
+/// site.
 const COUNTRIES: &str = "\
     ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo \
     bq br bs bt bv bw by bz ca cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk \
@@ -1742,14 +1743,15 @@ const COUNTRIES: &str = "\
     kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc me mf mg mh ml mm mn \
     mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg \
     ph pk pl pn pr pt pw qa re ro ru rw sa sb sc sd se sg si sj sk sl sm sn sr ss st su sv \
-    sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve \
+    sx sy sz tc td tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve \
     vg vi vn vu wf ws ye yt za zm zw";
 
-/// The other endings a bare address may have.
+/// The other endings a bare address may have, those a home's or a company's own network gives its
+/// computers among them (`router.lan`).
 const GENERAL_ENDINGS: &str = "\
-    agency app art biz blog cloud club com coop dev edu email gov group info int live media \
-    mil mobi museum name net news online org page pro shop site social space store studio \
-    tech top travel website wiki world xyz";
+    agency app arpa art biz blog cloud club com coop dev edu email gov group home info int \
+    internal lan live local media mil mobi museum name net news online org page pro shop site \
+    social space store studio tech top travel website wiki world xyz";
 
 /// Run line `line` as an http address when it is one without its scheme: a host with a dot or a
 /// port, and what follows it. A name that ends otherwise than [`COUNTRIES`] and
@@ -1784,7 +1786,11 @@ fn bare_address(line: &str) -> Option<String> {
         let mut endings = COUNTRIES.split(' ').chain(GENERAL_ENDINGS.split(' '));
         word && (path || !app_id(e) && endings.any(|l| e.eq_ignore_ascii_case(l)))
     };
+    // Every other name in `.box` is rather a file's, as of a virtual machine.
+    let lower = name.to_ascii_lowercase();
+    let router = lower == "fritz.box" || lower.ends_with(".fritz.box");
     let host = port.is_some()
+        || router
         || name.parse::<std::net::Ipv4Addr>().is_ok()
         || ending.is_some() && labels[0].eq_ignore_ascii_case("www")
         || ending.is_some_and(domain);
@@ -5342,6 +5348,12 @@ pub(crate) mod tests {
             "example.sh:8080",
             "org.example.Tool:80",
             "org.example.Tool/a",
+            "fritz.box",
+            "NAS.Fritz.box",
+            "nas.local",
+            "router.lan",
+            "printer.home",
+            "wiki.corp.internal",
         ] {
             assert_eq!(bare_address(line), Some(format!("http://{line}")), "{line}");
         }
@@ -5373,6 +5385,8 @@ pub(crate) mod tests {
             "my.notes.md",
             "main.rs",
             "main.rs?x",
+            "main.tf",
+            "ubuntu.box",
             "run.py",
             "org.gnome.Calculator",
             "com.example.tool",
@@ -5418,7 +5432,7 @@ pub(crate) mod tests {
     fn a_run_line_that_names_a_file_of_the_home_folder_is_no_address() {
         let home = crate::harness::scratch().join("run-files");
         std::fs::create_dir_all(home.join("my.project")).unwrap();
-        for f in ["Site.org", "my.project/run.sh"] {
+        for f in ["Site.org", "my.project/run.sh", "setup.local"] {
             std::fs::write(home.join(f), "").unwrap();
         }
         std::os::unix::fs::symlink("gone", home.join("link.org")).unwrap();
@@ -5434,6 +5448,7 @@ pub(crate) mod tests {
             "my.project/run.sh",
             "my.project/../Site.org",
             "link.org",
+            "setup.local",
         ] {
             assert_eq!(place(line), None, "{line}");
         }
