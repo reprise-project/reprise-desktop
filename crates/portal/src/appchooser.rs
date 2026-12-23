@@ -488,6 +488,43 @@ mod tests {
     }
 
     #[test]
+    fn the_box_is_answered_with_alt_and_a_letter_and_no_plain_key_opens_the_folder() {
+        use reprisekit::controls::form::{Event, Form, Key};
+        let form = |input: &crate::access::Input| -> Form {
+            let theme = reprisekit::theme::Theme::default();
+            let text = reprisekit::text::TextRenderer::load(&theme.fonts);
+            let cm = reprisekit::metrics::ControlMetrics::CLASSIC;
+            crate::access::build_form(input, &text, 11, reprisekit::theme::TextUnits::ONE, &cm).0
+        };
+        let plain = boxed(Path::new("/x/a.xyz"), "application/x-xyz");
+        let press = |on: &str, key: &Key| {
+            let mut f = form(&plain);
+            f.focus_id(on);
+            f.key(key.clone())
+        };
+        for on in ["allow", "deny"] {
+            assert_eq!(press(on, &Key::Access('s')), Event::Pressed("allow"));
+            assert_eq!(press(on, &Key::Access('c')), Event::Pressed("deny"));
+            for key in [Key::Enter, Key::Space, Key::Char('s')] {
+                assert_ne!(press(on, &key), Event::Pressed("allow"), "{key:?} on {on}");
+            }
+        }
+        let appimage = crate::access::Input {
+            more: vec![tr!("noprogram-run"), tr!("noprogram-add")],
+            ..plain.clone()
+        };
+        for (letter, id) in [
+            ('r', "more0"),
+            ('a', "more1"),
+            ('s', "allow"),
+            ('c', "deny"),
+        ] {
+            let pressed = form(&appimage).key(Key::Access(letter));
+            assert_eq!(pressed, Event::Pressed(id), "Alt+{letter}");
+        }
+    }
+
+    #[test]
     fn the_box_does_nothing_unless_a_button_says_so() {
         use crate::access::Output;
         let flag = |granted, more| {
