@@ -3,7 +3,8 @@
 //! and OK hand the host a list of [`Op`]s for what changed; the sheet is a pure model and the
 //! host loads pictures, opens the file dialog and runs the calls. Password ends with the Remote Desktop password
 //! section the host hands [`Props::show_remote`], and Fingerprints shows what the host hands
-//! [`Props::show_fingers`].
+//! [`Props::show_fingers`]. General ends with the check box for logging on from another computer,
+//! which [`Props::show_log_on`] lights.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -21,8 +22,11 @@ use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use zeroize::Zeroizing;
 
+use reprise_accounts_helper::remote as helper;
+
 use crate::acct::{Op, PasswordMode, User, only_admin};
 use crate::picture::Source;
+use crate::remote::LogOn;
 
 pub const CLIENT: (i32, i32) = (398, 410);
 fn tabs() -> [String; 4] {
@@ -43,6 +47,8 @@ const STANDARD: &str = "standard";
 const ADMIN: &str = "admin";
 const KIND: &str = "kind";
 const FACE: &str = "face";
+const REMOTE: &str = "remote";
+const REMOTE_NOTE: &str = "remote_d";
 const CURRENT_L: &str = "current_l";
 const CURRENT: &str = "current";
 const NEW: &str = "new";
@@ -161,7 +167,39 @@ fn general_page(user: &User, face: Canvas, last_admin: bool) -> Form {
         ),
         Item::radio(ADMIN, X + 12, gy + 60, &tr!("props-admin"), "kind").checked(user.admin),
         Item::lines_at("admin_d", X + 30, gy + 78, 320, &[&tr!("props-admin-desc")]),
+        Item::check(REMOTE, X, gy + 124, &tr!("props-remote"))
+            .checked(user.remote == Some(true))
+            .enabled(false),
+        Item::lines(
+            REMOTE_NOTE,
+            Rect::new(X + 18, gy + 144, CLIENT.0 - 2 * X - 18, 3 * LINE_H),
+            &[],
+        ),
     ])
+}
+
+/// The longest group name `groupadd` takes; a longer one in the settings is cut to it.
+const GROUP_CHARS: usize = 32;
+
+/// Whether the helper changes who `user` may log on as from another computer.
+fn may_log_on(user: &User, log_on: &LogOn) -> bool {
+    user.remote.is_some() && log_on.settable() && helper::takes(user.uid, &user.login)
+}
+
+/// What the page says under the check box for `user`: why it greys, else what it does now.
+fn log_on_note(user: &User, log_on: &LogOn) -> String {
+    match log_on {
+        _ if user.remote.is_none() => tr!("props-remote-unread"),
+        LogOn::Missing => tr!("props-remote-missing"),
+        LogOn::OtherGroup(group) => {
+            let group: String = group.chars().take(GROUP_CHARS).collect();
+            tr!("props-remote-other-group", group = group)
+        }
+        _ if !may_log_on(user, log_on) => tr!("props-remote-fixed"),
+        LogOn::Stopped => tr!("props-remote-stopped"),
+        LogOn::Off => remotepassword::remote_off(),
+        LogOn::Ready => tr!("props-remote-session"),
+    }
 }
 
 fn picture_page(face: Canvas, u: TextUnits) -> Form {
@@ -326,6 +364,11 @@ impl Props {
             .unwrap_or(self.user.admin)
     }
 
+    fn pending_remote(&self) -> Option<bool> {
+        let now = self.user.remote?;
+        Some(self.sheet.pages[TAB_GENERAL].checked(REMOTE).unwrap_or(now))
+    }
+
     fn password_typed(&self) -> bool {
         let page = &self.sheet.pages[TAB_PASSWORD];
         [CURRENT, NEW, CONFIRM]
@@ -337,17 +380,20 @@ impl Props {
     pub fn dirty(&self) -> bool {
         self.pending_name() != self.user.real_name.trim()
             || self.pending_admin() != self.user.admin
+            || self.pending_remote() != self.user.remote
             || self.picture.is_some()
             || self.password_typed()
     }
 
     /// Apply and OK follow the change and the busy state. Apply is shielded for a Standard
-    /// account on another account's sheet, and on their own while the account type changes: the
-    /// rest of their own sheet needs no administrator.
+    /// account on another account's sheet, and on their own while the account type or the remote
+    /// log on changes: the rest of their own sheet needs no administrator.
     fn sync(&mut self) {
         let dirty = self.dirty();
         self.sheet.set_apply_enabled(dirty && !self.busy);
-        let shield = self.standard && (!self.user.you || self.pending_admin() != self.user.admin);
+        let administers =
+            self.pending_admin() != self.user.admin || self.pending_remote() != self.user.remote;
+        let shield = self.standard && (!self.user.you || administers);
         for page in &mut self.sheet.pages {
             page.set_enabled(propsheet::OK, !self.busy);
             page.set_shield(propsheet::APPLY, shield);
@@ -470,6 +516,15 @@ impl Props {
                 path: self.user.path.clone(),
             });
         }
+        // Last, as it asks for a password of its own: a dismissed prompt leaves the rest made.
+        if let Some(on) = self.pending_remote()
+            && self.user.remote != Some(on)
+        {
+            ops.push(Op::RemoteLogOn {
+                login: self.user.login.clone(),
+                on,
+            });
+        }
         Ok(ops)
     }
 
@@ -588,6 +643,7 @@ impl Props {
             edit.set_selected(self.user.real_name.clone());
         }
         page.set_enabled(STANDARD, !last_admin);
+        page.set_check(REMOTE, self.user.remote == Some(true));
         self.wipe_passwords();
         self.sync();
     }
@@ -630,6 +686,19 @@ impl Props {
         self.rebuild_password();
         self.sync();
         true
+    }
+
+    /// `log_on` lights the check box for logging on from another computer, or greys it as the
+    /// account stands, and says so under it.
+    pub fn show_log_on(&mut self, log_on: &LogOn) {
+        let lit = may_log_on(&self.user, log_on);
+        let page = &mut self.sheet.pages[TAB_GENERAL];
+        page.set_enabled(REMOTE, lit);
+        if !lit {
+            page.set_check(REMOTE, self.user.remote == Some(true));
+        }
+        page.set_text(REMOTE_NOTE, &log_on_note(&self.user, log_on));
+        self.sync();
     }
 
     /// Show `s` on the Fingerprints page, keeping the row picked and the focus. True when it
@@ -710,6 +779,7 @@ mod tests {
             logged_on: false,
             online: false,
             password_mode: PasswordMode::Regular,
+            remote: Some(false),
         }
     }
 
@@ -733,6 +803,147 @@ mod tests {
             propsheet::Event::Page(tab, form::Event::Changed("x")),
             no_file,
         );
+    }
+
+    fn click_remote(p: &mut Props) {
+        p.sheet.tabs.open = TAB_GENERAL;
+        let page = p.sheet.open_mut();
+        page.focus_id(REMOTE);
+        let ev = page.key(form::Key::Space);
+        assert_eq!(ev, form::Event::Changed(REMOTE));
+        p.event(propsheet::Event::Page(TAB_GENERAL, ev), no_file);
+    }
+
+    fn remote_box(p: &Props) -> (bool, bool) {
+        let page = &p.sheet.pages[TAB_GENERAL];
+        let lit = page.can_focus(REMOTE);
+        (page.checked(REMOTE).expect("a check box"), lit)
+    }
+
+    fn remote_note(p: &Props) -> String {
+        match p.sheet.pages[TAB_GENERAL]
+            .item(REMOTE_NOTE)
+            .map(|i| &i.control)
+        {
+            Some(Control::Lines(lines)) => lines.concat(),
+            _ => panic!("no note"),
+        }
+    }
+
+    #[test]
+    fn the_remote_log_on_box_shows_the_account_and_its_change_is_one_call() {
+        for remote in [false, true] {
+            let u = User {
+                remote: Some(remote),
+                ..user(false, false)
+            };
+            let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
+            assert_eq!(remote_box(&p), (remote, false), "grey until read");
+            p.show_log_on(&LogOn::Ready);
+            assert_eq!(remote_box(&p), (remote, true));
+            assert!(!p.dirty());
+            click_remote(&mut p);
+            assert!(p.dirty());
+            let call = Op::RemoteLogOn {
+                login: "jo".into(),
+                on: !remote,
+            };
+            assert_eq!(p.ops(no_file), Ok(vec![call]));
+            p.applied(User {
+                remote: Some(!remote),
+                ..user(false, false)
+            });
+            assert_eq!(remote_box(&p).0, !remote);
+            assert!(!p.dirty());
+        }
+    }
+
+    #[test]
+    fn a_failed_remote_log_on_change_stays_pending() {
+        let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
+        p.show_log_on(&LogOn::Ready);
+        click_remote(&mut p);
+        p.unapplied();
+        assert_eq!((remote_box(&p).0, p.dirty()), (true, true));
+    }
+
+    #[test]
+    fn the_remote_log_on_box_greys_with_a_reason_where_it_cannot_be_set() {
+        let ready = {
+            let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
+            p.show_log_on(&LogOn::Ready);
+            remote_note(&p)
+        };
+        for log_on in [LogOn::Missing, LogOn::OtherGroup("wheel".into())] {
+            let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
+            p.show_log_on(&LogOn::Ready);
+            click_remote(&mut p);
+            p.show_log_on(&log_on);
+            assert_eq!(remote_box(&p), (false, false), "{log_on:?}");
+            assert!(!p.dirty(), "{log_on:?} drops the tick");
+            assert!(!remote_note(&p).is_empty() && remote_note(&p) != ready);
+        }
+        for log_on in [LogOn::Off, LogOn::Stopped] {
+            let mut p = Props::new(user(false, false), silhouette(), false, TextUnits::ONE);
+            p.show_log_on(&log_on);
+            assert_eq!(remote_box(&p), (false, true), "{log_on:?}");
+            assert_ne!(remote_note(&p), ready, "{log_on:?}");
+        }
+    }
+
+    #[test]
+    fn an_account_the_helper_refuses_shows_its_remote_log_on_and_that_it_cannot_change_here() {
+        for uid in [0, 999, 60000, 60513] {
+            for member in [false, true] {
+                let u = User {
+                    uid,
+                    remote: Some(member),
+                    ..user(true, true)
+                };
+                let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
+                p.show_log_on(&LogOn::Ready);
+                assert_eq!(remote_box(&p), (member, false), "uid {uid}");
+                assert_eq!(
+                    remote_note(&p),
+                    "User Accounts can't change this for this account."
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_remote_log_on_box_greys_when_who_may_log_on_could_not_be_read() {
+        for log_on in [LogOn::Ready, LogOn::Off, LogOn::Missing] {
+            let u = User {
+                remote: None,
+                ..user(false, false)
+            };
+            let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
+            p.show_log_on(&log_on);
+            assert_eq!(remote_box(&p), (false, false), "{log_on:?}");
+            assert_eq!(
+                remote_note(&p),
+                "Reprise could not read who can log on from another computer."
+            );
+            assert!(!p.dirty());
+            assert_eq!(p.ops(no_file), Ok(vec![]));
+        }
+    }
+
+    #[test]
+    fn letting_yourself_log_on_remotely_needs_an_administrator() {
+        let mut p = Props::new(user(true, false), silhouette(), false, TextUnits::ONE);
+        p.shield_apply(false);
+        p.show_log_on(&LogOn::Ready);
+        let shield = |p: &Props| {
+            let apply = p.sheet.pages[TAB_GENERAL].item(propsheet::APPLY);
+            apply.expect("Apply").shield
+        };
+        assert!(!shield(&p));
+        click_remote(&mut p);
+        assert!(shield(&p));
+        click_remote(&mut p);
+        assert!(!shield(&p));
     }
 
     fn no_file(_: &Source) -> Result<PathBuf, String> {
@@ -778,11 +989,16 @@ mod tests {
             ]
             .into_iter()
             .flat_map(|(whose, u)| {
+                let log_on = match u.you {
+                    true => LogOn::OtherGroup("m".repeat(40)),
+                    false => LogOn::Off,
+                };
                 let remote = tallest_remote(&u);
                 let fingers = tallest_fingers(&u);
                 let mut p = Props::new(u, silhouette(), false, TextUnits::ONE);
                 p.shield_apply(false);
                 p.show_remote(remote);
+                p.show_log_on(&log_on);
                 p.show_fingers(fingers);
                 let s = p.sheet.clone();
                 let tabs = s
@@ -816,6 +1032,7 @@ mod tests {
             .enumerate()
         {
             let mut p = Props::new(user(*you, true), face.clone(), false, TextUnits::ONE);
+            p.show_log_on(&LogOn::Ready);
             p.sheet.tabs.open = *tab;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);

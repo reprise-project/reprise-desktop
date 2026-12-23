@@ -1,18 +1,20 @@
 //! Your Remote Desktop password through the login manager's account socket: what the Password
 //! page's section reads of it, and the create, change and remove requests its dialogs send, each
-//! off the loop.
+//! off the loop. The same read tells whether General can set who may log on remotely.
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use reprise_accounts_helper::remote::{REMOTE_GROUP, group};
 use reprisebus::login;
 use reprisekit::controls::remotepassword::{Access, Action, Answer, Facts, Manager};
 use repriselogin::account::{
     ACCOUNT_SOCKET, AccountRefusal, AccountReply, AccountRequest, RemoteAccess, RemotePassword,
 };
 use repriselogin::frame::{read_msg, write_msg};
+use repriselogin::machine::{MACHINE_CONFIG, MachineConfig};
 
 /// How long a create, change or remove may take: past the login manager's own bound, its 5 s
 /// group look-up and 25 s password check, with room for storing the password.
@@ -34,6 +36,10 @@ pub fn ask(path: &Path, req: &AccountRequest, timeout: Duration) -> Result<Accou
 pub struct Sources {
     pub socket: PathBuf,
     pub manager: fn() -> login::Manager,
+    /// Whether this computer has [`REMOTE_GROUP`]; a failed read counts as having it.
+    pub has_group: fn() -> bool,
+    /// The login manager's settings.
+    pub config: PathBuf,
     /// How long a read waits after the login manager did not answer.
     pub retry: Duration,
 }
@@ -48,7 +54,52 @@ impl Default for Sources {
             } else {
                 login::manager
             },
+            has_group: || !matches!(group(REMOTE_GROUP), Ok(None)),
+            config: MACHINE_CONFIG.into(),
             retry: Duration::from_secs(5),
+        }
+    }
+}
+
+/// Whether User Accounts can set who may log on from another computer, and what to say of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LogOn {
+    Ready,
+    /// Remote logins are off on this computer. Who may log on can be set for when they are on.
+    Off,
+    /// The login manager is not the one running; as for `Off`.
+    Stopped,
+    /// The login manager or its group is not on this computer.
+    Missing,
+    /// The login manager's settings name this group instead, which could grant anything else.
+    OtherGroup(String),
+}
+
+impl LogOn {
+    /// The settings can set who may log on.
+    pub fn settable(&self) -> bool {
+        matches!(self, LogOn::Ready | LogOn::Off | LogOn::Stopped)
+    }
+
+    fn read(src: &Sources, manager: login::Manager) -> LogOn {
+        if manager == login::Manager::Missing || !(src.has_group)() {
+            return LogOn::Missing;
+        }
+        let text = std::fs::read_to_string(&src.config).unwrap_or_else(|e| {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("{}: {e}", src.config.display());
+            }
+            String::new()
+        });
+        let remote = MachineConfig::parse(&text).0.remote;
+        if remote.group != REMOTE_GROUP {
+            LogOn::OtherGroup(remote.group)
+        } else if manager == login::Manager::Stopped {
+            LogOn::Stopped
+        } else if remote.enabled {
+            LogOn::Ready
+        } else {
+            LogOn::Off
         }
     }
 }
@@ -59,16 +110,10 @@ pub struct Found {
     pub manager: Manager,
     /// What the login manager answered; `Allowed` until it answers.
     pub access: Access,
+    pub log_on: LogOn,
 }
 
 impl Found {
-    fn idle(manager: Manager) -> Found {
-        Found {
-            manager,
-            access: Access::Allowed,
-        }
-    }
-
     pub fn silent(&self) -> bool {
         self.manager == Manager::Running(Answer::Silent)
     }
@@ -81,9 +126,16 @@ pub fn read(src: &Sources, failed: log::Level) -> Found {
         log::log!(failed, "account status: {why}");
         (Answer::Silent, Access::Allowed)
     };
-    let (answer, access) = match (src.manager)() {
-        login::Manager::Missing => return Found::idle(Manager::Missing),
-        login::Manager::Stopped => return Found::idle(Manager::Stopped),
+    let state = (src.manager)();
+    let log_on = LogOn::read(src, state);
+    let idle = |manager| Found {
+        manager,
+        access: Access::Allowed,
+        log_on: log_on.clone(),
+    };
+    let (answer, access) = match state {
+        login::Manager::Missing => return idle(Manager::Missing),
+        login::Manager::Stopped => return idle(Manager::Stopped),
         login::Manager::Running => {
             match ask(&src.socket, &AccountRequest::Status, STATUS_TIMEOUT) {
                 Ok(AccountReply::Status {
@@ -98,6 +150,7 @@ pub fn read(src: &Sources, failed: log::Level) -> Found {
     Found {
         manager: Manager::Running(answer),
         access,
+        log_on,
     }
 }
 

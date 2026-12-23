@@ -14,6 +14,7 @@ reprisebus::test_session!();
 
 reprisekit::strings!("polkit");
 
+mod accounts;
 mod agent;
 mod dialog;
 mod first;

@@ -21,7 +21,7 @@ fn an_order_round_trips_through_its_command_line() {
             login: None,
         },
     ] {
-        assert_eq!(Order::parse(&order.args()), Ok(order.clone()));
+        assert_eq!(Task::parse(&order.args()), Ok(Task::HandOver(order)));
     }
     assert_eq!(
         Order {
@@ -31,8 +31,24 @@ fn an_order_round_trips_through_its_command_line() {
             login: None,
         }
         .args(),
-        [OsString::from("1001"), "-".into(), "-".into(), "-".into()]
+        args(&["--hand-over", "1001", "-", "-", "-"])[..]
     );
+}
+
+#[test]
+fn a_task_runs_only_under_its_own_switch() {
+    for bad in [
+        &[][..],
+        &["1001", "-", "-", "-"],
+        &["mia", "on"],
+        &["--hand-over", "mia", "on"],
+        &["--remote-log-on", "1001", "-", "-", "-"],
+        &["--hand-over=1001", "-", "-", "-"],
+        &["--Hand-Over", "1001", "-", "-", "-"],
+        &["-", "--hand-over", "1001", "-", "-", "-"],
+    ] {
+        assert!(Task::parse(&args(bad)).is_err(), "{bad:?} is refused");
+    }
 }
 
 #[test]
@@ -351,11 +367,42 @@ fn a_home_that_is_not_the_account_s_is_refused_before_any_change() {
 }
 
 #[test]
-fn the_polkit_action_runs_this_helper() {
+fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
     let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.accounts.policy");
-    assert!(policy.contains(&format!(
-        "<annotate key=\"org.freedesktop.policykit.exec.path\">{PATH}</annotate>"
-    )));
+    let actions: Vec<&str> = policy.split("<action ").skip(1).collect();
+    let between = |action: &str, before: &str, after: &str| {
+        let (_, rest) = action.split_once(before)?;
+        Some(rest.split_once(after)?.0.to_string())
+    };
+    let picked: Vec<_> = (actions.iter())
+        .map(|a| {
+            let exec = |key: &str| {
+                let before = format!("<annotate key=\"org.freedesktop.policykit.exec.{key}\">");
+                between(a, &before, "</annotate>").unwrap_or_else(|| panic!("no {key}: {a}"))
+            };
+            let id = between(a, "id=\"", "\"").expect("an id");
+            (id, exec("path"), exec("argv1"))
+        })
+        .collect();
+    let own = |id: &str, switch: &str| (id.to_string(), PATH.to_string(), switch.to_string());
+    assert_eq!(
+        picked,
+        [
+            own("org.reprise.accounts.hand-over", HAND_OVER),
+            own("org.reprise.accounts.remote-log-on", remote::SWITCH),
+        ]
+    );
+    let message = |a: &str| between(a, "<message>", "</message>").expect("a message");
+    let (hand_over, log_on) = (message(actions[0]), message(actions[1]));
+    assert!(hand_over.contains("files") && !hand_over.contains("log on"));
+    assert!(log_on.contains("log on") && !log_on.contains("files"));
+    assert!(
+        log_on.contains("$(command_line)"),
+        "names the account, on or off"
+    );
+    for a in actions {
+        assert_eq!(a.matches(">auth_admin<").count(), 3, "asks each time: {a}");
+    }
 }
 
 #[test]

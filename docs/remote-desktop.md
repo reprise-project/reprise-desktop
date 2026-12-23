@@ -150,7 +150,7 @@ Up to `max_viewers` computers (4 by default) can connect or log in at once. Extr
 
 ## Remote logins
 
-Under `reprise-login`, any user in `reprise-remote` can log in over RDP whether logged in locally or not ([install.md](install.md#turn-on-remote-logins)). Machine settings live on Settings > Login Manager and require an administrator's password to save.
+Under `reprise-login`, any user in `reprise-remote` (the `Can log on to this computer from another one` check box in their User Accounts Properties) can log in over RDP whether logged in locally or not ([install.md](install.md#turn-on-remote-logins)). Machine settings live on Settings > Login Manager and require an administrator's password to save.
 
 Connect on port 3389 (unless changed) with your user name and the password from [Which password to use](#which-password-to-use). NLA accepts `user`, `.\user`, `HOST\user`, `user@host`, and `user@` ([security.md](security.md#remote-desktop-password)).
 

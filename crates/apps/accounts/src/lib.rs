@@ -244,6 +244,9 @@ impl AccountsApp {
         if let Some(p) = &mut self.props {
             let facts = self.remote.facts(p.user.you);
             p.show_remote(facts.as_ref().and_then(remotepassword::section));
+            if let Some(found) = &self.remote.found {
+                p.show_log_on(&found.log_on);
+            }
         }
     }
 
@@ -759,6 +762,11 @@ impl AccountsApp {
                     }
                 }
             }
+        }
+        // Being let log on remotely, or no more, decides the Password page's section.
+        if ours && done.is_ok() && self.props.is_some() {
+            self.remote.reading = None;
+            self.read_remote(Duration::ZERO);
         }
         if let (After::LogOff(uid), Ok(())) = (after, &done) {
             self.remove_next = Some(uid);

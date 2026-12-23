@@ -665,6 +665,7 @@ pub(crate) mod tests {
             icon: String::new(),
             home: format!("/home/{login}"),
             you,
+            remote: Some(false),
             ..User::default()
         }
     }

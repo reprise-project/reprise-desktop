@@ -124,7 +124,7 @@ Update `reprise`, `reprise-portal`, and `reprise-apps` together. After upgrading
 
 `reprise-login` accepts multi-user RDP logins into existing or new sessions (off by default). See [remote desktop](remote-desktop.md#remote-logins).
 
-1. Add each allowed user to `reprise-remote`: `sudo usermod -aG reprise-remote USER`.
+1. Let each user log on remotely: check `Can log on to this computer from another one` on the General tab of their Properties in User Accounts, or run `sudo usermod -aG reprise-remote USER`.
 2. Tick Allow remote logins to this computer in Settings > Login Manager. Or set `[remote_desktop] enabled = true` in `/etc/reprise/login.toml` and run `sudo systemctl reload reprise-login`. See [configuration](configuration.md#remote-logins).
 3. Open port 3389/tcp (or your configured `port`) in your firewall: `sudo ufw allow 3389/tcp`, or `sudo firewall-cmd --permanent --add-port=3389/tcp` and `sudo firewall-cmd --reload`.
 
@@ -132,7 +132,7 @@ If a user was logged in during installation, log them out and back in or run `sy
 
 Users sign in with their login password over TLS, or NLA after setting a Remote Desktop password in User Accounts. See [security](security.md#remote-desktop-password).
 
-To turn remote logins off, clear the check box or set `enabled = false` and reload. Remove one user with `sudo gpasswd -d USER reprise-remote`.
+To turn remote logins off, clear the check box or set `enabled = false` and reload. Remove one user by clearing their check box in User Accounts, or with `sudo gpasswd -d USER reprise-remote`. A session they have open stays open.
 
 Read remote login logs with:
 
@@ -211,7 +211,7 @@ Missing packages disable only their feature.
 
 **Security**
 
-- **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Task Manager's File > Show details for all processes and End Process on other users' processes (`pkexec reprise-taskmgr-helper`), Region and Language (`localed`), password expiry (`pkexec chage`), Printers without cups-pk-helper (`pkexec reprise-printers-helper`), handing a deleted account's files to root (`pkexec reprise-accounts-helper`), downloaded packages and old system logs in Disk Usage's Clean Up (`pkexec`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
+- **polkit:** Admin prompts, Settings > Login Manager (`pkexec`), Task Manager's File > Show details for all processes and End Process on other users' processes (`pkexec reprise-taskmgr-helper`), Region and Language (`localed`), password expiry (`pkexec chage`), Printers without cups-pk-helper (`pkexec reprise-printers-helper`), handing a deleted account's files to root and setting who may log on remotely (`pkexec reprise-accounts-helper`), downloaded packages and old system logs in Disk Usage's Clean Up (`pkexec`), and background-session rules. `50-reprise-timezone.rules` lets local admins (`wheel`, `sudo`, or `admin`) set the time zone without a password.
 - **gnome-keyring** (or another Secret Service): Saved passwords, Secret portal, share passwords, and remembered network keys and passwords. Password logins and the lock screen unlock it. Under autologin, create the keyring once with `gnome-keyring-daemon --unlock` (type password, press Ctrl+D) or one password login. A Wi-Fi network whose key is in the keyring connects once the keyring unlocks; one joined while the keyring is locked keeps its key in its root-only profile.
 - **kwallet-pam:** KWallet unlock at login via `pam_kwallet5` and `pam_kwallet_init`. Name the wallet `kdewallet`, use the login password, and use Blowfish encryption.
 - **fprintd:** Lock screen fingerprints via `reprise-fingerprint` (User Accounts > Fingerprints). Add `pam_fprintd` to `/etc/pam.d/polkit-1` for admin prompts.

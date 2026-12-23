@@ -66,3 +66,14 @@ polkit-process-unchecked =
     }
 # $program is the name of the program asking, such as Task Manager.
 polkit-inspect = { $program } wants to show details for every user's processes.
+
+## User Accounts' requests
+# A change to who can log on over Remote Desktop. $account is the user name; $on is yes when it
+# is to be let in, no when it no longer is.
+polkit-remote-log-on =
+    { $on ->
+        [yes] Let { $account } log on to this computer from another one?
+       *[no] Stop letting { $account } log on to this computer from another one?
+    }
+# After an account was deleted. $account is the user name it had, $uid its user ID.
+polkit-hand-over = Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, and remove its scheduled jobs?

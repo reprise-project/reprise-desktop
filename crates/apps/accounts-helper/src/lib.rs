@@ -12,6 +12,8 @@
 //! root in a sticky folder it would lose the kernel's protected_symlinks and protected_fifos
 //! checks. A crontab or an at job of the account is removed too: cronie runs a crontab owned by
 //! root as the next account given its login name.
+//!
+//! [`remote`] holds its other task, letting an account log on from another computer or not.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -20,8 +22,40 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Where the packages install the helper; the polkit action names this path.
+pub mod remote;
+
+/// Where the packages install the helper; both polkit actions name this path, and each its
+/// task's switch.
 pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
+
+/// The first argument of an [`Order`] run.
+pub const HAND_OVER: &str = "--hand-over";
+
+/// What one run of the helper does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Task {
+    HandOver(Order),
+    RemoteLogOn(remote::LogOn),
+}
+
+impl Task {
+    /// The task `args` (the command line after the program) gives, else why it is refused.
+    pub fn parse(args: &[OsString]) -> Result<Task, String> {
+        let (switch, rest) = args.split_first().ok_or_else(usage)?;
+        match switch.to_str() {
+            Some(HAND_OVER) => Order::parse(rest).map(Task::HandOver),
+            Some(remote::SWITCH) => remote::LogOn::parse(rest).map(Task::RemoteLogOn),
+            _ => Err(usage()),
+        }
+    }
+}
+
+fn usage() -> String {
+    format!(
+        "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, or {} LOGIN on|off",
+        remote::SWITCH
+    )
+}
 
 /// What a walk does with the account's entries in a shared folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,10 +105,12 @@ pub struct Order {
 }
 
 impl Order {
-    /// The helper's command line for this order: uid, gid or `-`, home or `-`, login or `-`.
-    pub fn args(&self) -> [OsString; 4] {
+    /// The helper's command line for this order: the switch, uid, gid or `-`, home or `-`,
+    /// login or `-`.
+    pub fn args(&self) -> [OsString; 5] {
         let id = |i: Option<u32>| i.map_or_else(|| "-".into(), |i| i.to_string().into());
         [
+            HAND_OVER.into(),
             self.uid.to_string().into(),
             id(self.gid),
             self.home
@@ -84,10 +120,10 @@ impl Order {
         ]
     }
 
-    /// The order `args` (the command line after the program) gives, else why it is refused.
-    pub fn parse(args: &[OsString]) -> Result<Order, String> {
+    /// The order `args` (the command line after the switch) gives, else why it is refused.
+    fn parse(args: &[OsString]) -> Result<Order, String> {
         let [uid, gid, home, login] = args else {
-            return Err("usage: reprise-accounts-helper UID GID|- HOME|- LOGIN|-".into());
+            return Err(usage());
         };
         let id = |a: &OsStr, what: &str| {
             let n = a
@@ -146,31 +182,7 @@ pub fn plain_login(name: &str) -> bool {
 
 /// Whether passwd gives no account named `name`; an error when it cannot be read.
 pub fn name_free(name: &str) -> io::Result<bool> {
-    let name = c_name(OsStr::new(name))?;
-    let mut buf = vec![0u8; 1024];
-    loop {
-        // SAFETY: `libc::passwd` is a plain C struct; all zeroes is a valid value.
-        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: as for getpwuid_r in `free`; `name` is NUL-terminated.
-        let rc = unsafe {
-            libc::getpwnam_r(
-                name.as_ptr(),
-                &mut pwd,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                &mut result,
-            )
-        };
-        if rc == libc::ERANGE && buf.len() < 1 << 20 {
-            buf.resize(buf.len() * 2, 0);
-            continue;
-        }
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc));
-        }
-        return Ok(result.is_null());
-    }
+    Ok(remote::account(name)?.is_none())
 }
 
 /// Removes the crontabs named `login` in the cron spool `spool` and its `crontabs` folder,
