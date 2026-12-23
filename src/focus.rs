@@ -653,7 +653,11 @@ impl State {
             .and_then(|x| x.wl_client())
             .is_some_and(|c| self.last_press.drop_taken_by(&c.id()));
         let dropped = taken && !typing && self.drop_handover.as_ref().is_some_and(hands_to);
-        let answer = self.close_answers.iter().any(hands);
+        // The session end's box leaves the keyboard to a question it waits for.
+        let boxed = crate::sessionend::box_has_keys(self);
+        let answers =
+            |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
+        let answer = self.close_answers.iter().any(answers);
         if left {
             self.focus_handover = None;
         }
