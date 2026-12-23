@@ -25,7 +25,7 @@ use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
     FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_row_icon,
-    found_settings, name_tier, rank_apps, rank_windows, settings_first, windows_first,
+    found_settings, name_tier, only_loose, rank_apps, rank_windows, settings_first, windows_first,
 };
 use crate::window::WindowId;
 
@@ -478,6 +478,8 @@ impl State {
                 }
             })
             .collect();
+        let loose = only_loose(&query, app_index, app_files, &matches);
+        v.model.set_loose(loose);
         v.matches = matches;
         v.model.set_rows(rows);
     }

@@ -112,6 +112,21 @@ fn with_length(total: u32, len: usize) -> u32 {
     total * 1024 + 1000u32.saturating_sub(len as u32)
 }
 
+/// Whether a word of `candidate` starts with the first letter of `query` and the rest follows in
+/// order, in that word or later ones: initials ("tm" for Task Manager) and short forms ("ff" for
+/// Firefox).
+pub fn from_word_start(query: &str, candidate: &str) -> bool {
+    let (query, cand) = (lower(query.trim()), folded(candidate).chars);
+    let Some((first, rest)) = query.split_first() else {
+        return false;
+    };
+    let Some(at) = cand.iter().position(|c| *c == (*first, true)) else {
+        return false;
+    };
+    let mut after = cand[at + 1..].iter();
+    rest.iter().all(|want| after.any(|(c, _)| c == want))
+}
+
 /// How well `query` matches `candidate` when its words may come in any order: None unless each
 /// word matches. Words found in typed order rank above any other order; other orders score
 /// the sum of each word's own match. A single word ranks as [`score`] has it.

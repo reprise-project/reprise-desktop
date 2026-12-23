@@ -64,6 +64,21 @@ pub fn rank_apps(
     )
 }
 
+/// Whether [`rank_apps`] found every one of `programs` only by letters scattered over a name, from
+/// no word's start on ([`reprisekit::fuzzy::from_word_start`]).
+pub fn only_loose(
+    query: &str,
+    apps: &[AppEntry],
+    files: &HashMap<DesktopId, EntryFile>,
+    programs: &[usize],
+) -> bool {
+    let with_id = query.trim().chars().count() >= ID_MIN_QUERY;
+    !programs.iter().any(|&i| {
+        (apps[i].search_names()).any(|n| reprisekit::fuzzy::from_word_start(query, n))
+            || terms(&apps[i], files.get(&apps[i].id), with_id).any(|n| word_starts(query, n))
+    })
+}
+
 /// The entries `query` finds by one of their `names`, best first. Of equally good matches
 /// ([`reprisekit::fuzzy::tier`]) an entry named just `query` leads, then Reprise's own, then the
 /// shorter name.
@@ -1401,6 +1416,30 @@ mod tests {
             [3, 0, 2],
             "a name it starts a word of, a keyword, then a name holding its letters"
         );
+    }
+
+    #[test]
+    fn programs_are_loose_when_none_holds_the_query_from_the_start_of_a_word() {
+        let apps = [
+            app("Import from Another Desktop", true),
+            app("Todoist", true),
+        ];
+        let none = HashMap::new();
+        let loose = |query: &str, apps: &[AppEntry]| {
+            let programs = rank_apps(query, apps, &none, 8);
+            (programs.len(), only_loose(query, apps, &none, &programs))
+        };
+        assert_eq!(loose("todo", &apps[..1]), (1, true));
+        assert_eq!(loose("todo", &apps), (2, false));
+        assert_eq!(loose("desk", &apps), (1, false));
+        for (query, name) in [
+            ("ff", "Firefox"),
+            ("tm", "Task Manager"),
+            ("vsc", "Visual Studio Code"),
+            ("gimp", "GNU Image Manipulation Program"),
+        ] {
+            assert_eq!(loose(query, &[app(name, true)]), (1, false), "{query}");
+        }
     }
 
     #[test]
