@@ -77,17 +77,42 @@ pub struct Adder {
     watched: Vec<(PathBuf, WatchMask)>,
 }
 
+/// How often [`Adder::run_tree`] looks for folders.
+const LOOKS: usize = 8;
+
 impl Adder {
+    /// [`Adder::run`] on the folders of a tree `find` lists, listed again until no more come: one
+    /// made in a folder after `find` read that folder, but before its watch was in place, is
+    /// reported by no event. Returns the last list too.
+    pub fn run_tree(mut self, find: impl Fn() -> Vec<Want>) -> (Vec<Want>, Added) {
+        let mut all = Vec::new();
+        let mut want = find();
+        for _ in 1..LOOKS {
+            let added = self.add(&want).0;
+            if added.is_empty() {
+                break;
+            }
+            (self.watched).extend(added.iter().map(|(dir, _, mask)| (dir.clone(), *mask)));
+            all.extend(added);
+            want = find();
+        }
+        (want, Added(all))
+    }
+
     /// Watches each directory of `want` that exists and was not watched for its mask when the
     /// adder was made. The loop's next [`DirWatch::plan`] of a want holding these, then
     /// [`DirWatch::adopt`], takes them.
     pub fn run(self, want: &[Want]) -> Added {
+        self.add(want)
+    }
+
+    fn add(&self, want: &[Want]) -> Added {
         let dirs = (merged(want).into_iter())
             .filter(|w| !covered(&self.watched, &w.dir, w.mask))
             .map(|w| (w.dir, w.mask))
             .collect();
         Adds {
-            watches: self.watches,
+            watches: self.watches.clone(),
             dirs,
         }
         .run()
@@ -410,10 +435,33 @@ impl DirWatch {
             .mask
             .intersects(EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED)
         {
-            gone.push(ev.wd.clone());
+            let left: Vec<PathBuf> = paths.map(|w| w.dir.clone()).collect();
+            gone.extend(self.at_or_below(&left));
             return Some(true);
         }
+        // Its own event comes only once no program has it open, and those below a moved one get
+        // none.
+        if ev.mask.contains(EventMask::ISDIR)
+            && ev
+                .mask
+                .intersects(EventMask::DELETE | EventMask::MOVED_FROM)
+            && let Some(name) = &ev.name
+        {
+            let left: Vec<PathBuf> = paths.clone().map(|w| w.dir.join(name)).collect();
+            let before = gone.len();
+            gone.extend(self.at_or_below(&left));
+            if gone.len() > before {
+                return Some(true);
+            }
+        }
         Some(paths.any(|w| w.only.is_empty() || w.only.iter().any(|n| ev.name.as_ref() == Some(n))))
+    }
+
+    /// The watches on `dirs` and on every folder below them.
+    fn at_or_below(&self, dirs: &[PathBuf]) -> impl Iterator<Item = WatchDescriptor> {
+        (self.watched.iter())
+            .filter(|w| dirs.iter().any(|d| w.dir.starts_with(d)))
+            .map(|w| w.wd.clone())
     }
 
     fn keep(&mut self, ev: Event) {

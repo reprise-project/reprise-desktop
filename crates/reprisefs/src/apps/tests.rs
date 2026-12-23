@@ -1122,6 +1122,22 @@ fn a_symlink_loop_below_an_applications_dir_is_read_once() {
     assert_eq!(entry_folders(&dir), [dir.clone(), dir.join("vendor")]);
 }
 
+#[test]
+fn a_huge_tree_below_an_applications_dir_is_watched_in_part_and_read_whole() {
+    let base = tempfile::tempdir().unwrap();
+    let dir = base.path().join("applications");
+    for i in 0..MAX_WATCHED {
+        std::fs::create_dir_all(dir.join(format!("tree/{i:04}"))).unwrap();
+    }
+    write_entry(&dir.join("wine/app.desktop"), "app");
+    let watched = entry_folders(&dir);
+    assert_eq!(watched.len(), MAX_WATCHED);
+    let above: Vec<_> = watched[..3].iter().collect();
+    assert_eq!(above[0], &dir);
+    assert!(above.contains(&&dir.join("tree")) && above.contains(&&dir.join("wine")));
+    assert_eq!(scan(std::slice::from_ref(&dir)).len(), 1);
+}
+
 /// Starts a listing of `link` that answers nothing until `open` is set.
 fn hung_until(open: &'static std::sync::atomic::AtomicBool, link: &Path) {
     let job = || {

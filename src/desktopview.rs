@@ -42,6 +42,8 @@ use crate::{
     theme::Theme,
 };
 
+#[cfg(test)]
+pub(crate) use commands::entry_gone;
 pub use desks::DeskCell;
 pub(crate) use desks::desk_of;
 pub(crate) use drives::DriveBins;

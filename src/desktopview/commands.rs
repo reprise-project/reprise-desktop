@@ -22,6 +22,11 @@ fn is_gone(path: &Path) -> bool {
     std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// Whether no entry is at `path`. A link whose target is gone is one.
+pub(crate) fn entry_gone(path: &Path) -> bool {
+    !path.is_symlink() && reprisefs::apps::file_gone(path)
+}
+
 impl State {
     fn send_to(&mut self, index: usize, row: usize) {
         let Some(view) = self.desktop.as_ref() else {
@@ -420,9 +425,13 @@ impl State {
         self.recycle(files, reprisefs::wine::is_left);
     }
 
-    /// Sends those of `files` that `still` holds for, asked off the loop, to the Recycle Bin.
+    /// Sends those of `files` that `still` holds for, asked off the loop, to the Recycle Bin. One
+    /// that is gone already asks nothing, and the programs are scanned again, as they still list it.
     fn recycle(&mut self, mut files: Vec<PathBuf>, still: fn(&Path) -> bool) {
         self.spawn_job(move || {
+            let before = files.len();
+            files.retain(|f| !entry_gone(f));
+            let stale = files.len() < before;
             files.retain(|f| {
                 still(f)
                     && reprisefs::trash::trash(f, None)
@@ -430,6 +439,9 @@ impl State {
                         .is_err()
             });
             Box::new(move |state: &mut State| {
+                if stale {
+                    crate::appindex::arm(state);
+                }
                 if !files.is_empty() {
                     state.trash_files(files);
                 }
