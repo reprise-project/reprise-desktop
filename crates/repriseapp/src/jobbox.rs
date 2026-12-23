@@ -180,6 +180,7 @@ impl JobBox {
                 ArchiveEvent::Landed { .. } => r.landed = true,
                 ArchiveEvent::Failed { text, .. } => r.failed = Some(text),
                 ArchiveEvent::Left { .. }
+                | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. } => {}
                 ArchiveEvent::Finished => finished = true,

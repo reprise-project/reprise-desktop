@@ -223,6 +223,11 @@ pub(crate) mod testfs {
                 device: Some(mounted?),
             })
         }
+
+        /// Ends its server and keeps the mount: every call at it fails with `ENOTCONN`.
+        pub fn die(&mut self) {
+            self.device = None;
+        }
     }
 
     impl Drop for StoppedMount {

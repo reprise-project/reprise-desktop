@@ -369,6 +369,65 @@ fn skip_all_in_an_extract_asks_no_more_and_names_the_archives_it_passed_over() {
 }
 
 #[test]
+fn a_zip_asks_about_what_cannot_be_read_and_names_what_it_left_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let docs = dir.path().join("Docs");
+    std::fs::create_dir(&docs).expect("mkdir");
+    for name in ["a.txt", "shut1.txt", "shut2.txt"] {
+        std::fs::write(docs.join(name), name).expect("write");
+    }
+    for name in ["shut1.txt", "shut2.txt"] {
+        std::fs::set_permissions(docs.join(name), PermissionsExt::from_mode(0o000)).expect("chmod");
+    }
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.zip_paths(vec![docs.clone()], &mut ctx);
+    wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
+    let Some(crate::dialogs::Dialog::Confirm(asked)) = ex.dialog() else {
+        panic!("a question");
+    };
+    assert!(
+        asked.text.starts_with("Cannot compress Docs/shut"),
+        "{}",
+        asked.text
+    );
+    let skip_all = reprisekit::controls::dlgtemplate::BUTTON_IDS[1];
+    ex.dialog_outcome(
+        reprisekit::controls::form::Event::Pressed(skip_all),
+        &mut ctx,
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
+    assert!(dir.path().join("Docs.zip").is_file());
+    let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a box names what is not in the zip");
+    };
+    assert!(
+        text.starts_with("These items were not compressed:")
+            && ["shut1.txt", "shut2.txt"]
+                .iter()
+                .all(|n| text.contains(&format!("Docs/{n}"))),
+        "{text}"
+    );
+
+    std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o555)).expect("chmod");
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.zip_paths(vec![docs], &mut ctx);
+    wake_until(&mut ex, &mut ctx, Explorer::holds_a_job);
+    ex.dialog_outcome(
+        reprisekit::controls::form::Event::Pressed(skip_all),
+        &mut ctx,
+    );
+    wake_until(&mut ex, &mut ctx, |ex| ex.extracting.is_none());
+    std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(0o755)).expect("chmod");
+    let Some(crate::dialogs::Dialog::Message { title, text, .. }) = ex.dialog() else {
+        panic!("a box says that no zip was made");
+    };
+    assert_eq!(*title, reprisefs::compress::failure_title());
+    assert!(text.starts_with("Cannot compress Docs (2).zip: "), "{text}");
+}
+
+#[test]
 fn an_extract_tells_of_the_first_archive_that_came_out() {
     let (dir, zip) = pack();
     let to = dir.path().join("to");

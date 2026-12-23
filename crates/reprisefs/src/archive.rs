@@ -4570,6 +4570,7 @@ pub(crate) mod tests {
                 ArchiveEvent::Landed { into, .. } => Some(into),
                 ArchiveEvent::Failed { text, .. } => panic!("{text}"),
                 ArchiveEvent::Left { .. }
+                | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Locked { .. }
                 | ArchiveEvent::Unkept { .. }
                 | ArchiveEvent::Finished => None,

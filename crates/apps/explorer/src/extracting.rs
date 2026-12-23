@@ -519,14 +519,16 @@ impl Explorer {
         });
     }
 
-    /// Takes the job's events: a failed archive asks Skip, Skip All, Retry or Cancel while its job
-    /// waits, and a failed zip or an ended job's failure shows an error box; the end lists the folder
-    /// again with the new folders or zip selected and starts the next batch.
+    /// Takes the job's events: a failed archive, or an item a zip can't take in as it can't be read,
+    /// asks Skip, Skip All, Retry or Cancel while its job waits, and a failed zip or an ended job's
+    /// failure shows an error box; the end lists the folder again with the new folders or zip
+    /// selected and starts the next batch.
     pub(crate) fn poll_extract(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let ex = self.extracting.as_mut()?;
         let zipping = matches!(ex.progress.kind, Kind::Compress | Kind::Password(_));
         let copying = ex.then.is_some();
         let mut ask = None;
+        let mut unread = None;
         let mut locked = None;
         let mut finished = false;
         let mut barrier = false;
@@ -549,13 +551,20 @@ impl Explorer {
                 }
                 ArchiveEvent::Left { index, left } => {
                     let name = named(&ex.sources, index);
-                    let told = extract::left_out(&name, &left);
+                    let told = match zipping {
+                        true => compress::left_out(&left),
+                        false => extract::left_out(&name, &left),
+                    };
                     (ex.skipped).left_out(told, &name, &left, Reason::Extract);
                 }
                 ArchiveEvent::Failed { index, text, why } => {
                     let name = named(&ex.sources, index);
                     let why = Reason::Extract(why.unwrap_or_else(|| text.clone()));
-                    let failure = (extract::failure_title(), text.clone());
+                    let title = match zipping {
+                        true => compress::failure_title(),
+                        false => extract::failure_title(),
+                    };
+                    let failure = (title, text.clone());
                     if ex.job.meter().skips_all() {
                         ex.skipped.failed(failure, &name, why);
                         (ex.job.meter()).decide(reprisefs::progress::Decision::Skip);
@@ -564,6 +573,7 @@ impl Explorer {
                         ask = Some(text);
                     }
                 }
+                ArchiveEvent::Unread { text } => unread = Some(text),
                 ArchiveEvent::Unkept { no_undo } => ex.unkept = Some(no_undo),
                 ArchiveEvent::Locked { index, ask } => locked = Some((index, ask)),
                 ArchiveEvent::Finished => finished = true,
@@ -594,6 +604,10 @@ impl Explorer {
                 (_, ask) => ask,
             };
             return Some(self.ask_extract_key(&zip, ask, asked, ctx));
+        }
+        if let Some(text) = unread.filter(|_| !finished) {
+            let asked = reprisefs::progress::Asked::new(ex.job.meter().clone());
+            return Some(self.ask_failed(asked, &compress::failure_title(), text, ctx));
         }
         // A job that ended does not wait for an answer: its end tells the failure.
         if let Some(text) = ask.take_if(|_| !zipping && !copying && !finished) {
