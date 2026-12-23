@@ -79,6 +79,8 @@ polkit-switch =
         [new-password] Switch the account of { $account } on again, with a new password?
        *[no] Switch the account of { $account } off, so that nobody can log on with it?
     }
+# An account keeps its password and has to pick a new one when it logs on next.
+polkit-expire = Ask { $account } for a new password at the next log on?
 # The files of a deleted account go to another one. $account is the user name it had, $uid its
 # user ID, $home its folder, $to who gets the files.
 polkit-give-files = Give the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left in { $home } to { $to }, and remove its scheduled jobs?

@@ -17,7 +17,7 @@
 //! home a link, FIFO or socket is handed over like a file.
 //!
 //! Its other tasks: [`add`] makes an account, [`remote`] lets one log on from another computer or
-//! not, [`switch`] switches one off and on. [`numbers`] keeps the highest account number given out, which every run looks at.
+//! not, [`switch`] switches one off and on, [`expire`] asks one for a new password. [`numbers`] keeps the highest account number given out, which every run looks at.
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
@@ -28,13 +28,14 @@ use std::time::{Duration, Instant};
 
 pub mod add;
 mod command;
+pub mod expire;
 pub mod numbers;
 pub mod remote;
 pub mod switch;
 
 pub use command::run;
 
-/// Where the packages install the helper; both polkit actions name this path, and each its
+/// Where the packages install the helper; every polkit action names this path, and each its
 /// task's switch.
 pub const PATH: &str = "/usr/lib/reprise/reprise-accounts-helper";
 
@@ -52,6 +53,7 @@ pub enum Task {
     Add(add::Add),
     Give(Give),
     Switch(switch::Switch),
+    Expire(expire::Expire),
 }
 
 impl Task {
@@ -64,6 +66,7 @@ impl Task {
             Some(add::SWITCH) => add::Add::parse(rest).map(Task::Add),
             Some(GIVE) => Give::parse(rest).map(Task::Give),
             Some(switch::SWITCH) => switch::Switch::parse(rest).map(Task::Switch),
+            Some(expire::SWITCH) => expire::Expire::parse(rest).map(Task::Expire),
             _ => Err(usage()),
         }
     }
@@ -72,10 +75,11 @@ impl Task {
 fn usage() -> String {
     format!(
         "usage: reprise-accounts-helper {HAND_OVER} UID GID|- HOME|- LOGIN|-, {GIVE} UID GID|- HOME \
-         LOGIN|- RECEIVER, {} LOGIN on|off, {} LOGIN on|off|new-password, or {} LOGIN standard|admin \
-         keep|expire NAME",
+         LOGIN|- RECEIVER, {} LOGIN on|off, {} LOGIN on|off|new-password, {} LOGIN, or {} LOGIN \
+         standard|admin keep|expire NAME",
         remote::SWITCH,
         switch::SWITCH,
+        expire::SWITCH,
         add::SWITCH
     )
 }

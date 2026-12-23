@@ -39,7 +39,6 @@ const TYPE_STANDARD: i32 = 0;
 const TYPE_ADMIN: i32 = 1;
 
 const PKEXEC: &str = "/usr/bin/pkexec";
-const CHAGE: &str = "/usr/bin/chage";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct User {
@@ -949,20 +948,13 @@ fn not_made(login: &str, code: Option<i32>, why: String) -> Failure {
     })
 }
 
-/// `chage -d 0` through pkexec: the password stays, and PAM asks for a new one once it is
-/// typed. AccountsService has no call that expires a password and keeps it.
-fn expire_command(login: &str) -> Command {
-    let mut c = Command::new(PKEXEC);
-    c.args([CHAGE, "-d", "0", "--", login])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    c
-}
-
+/// One pkexec prompt runs the accounts helper, which has `login` ask for a new password at the next
+/// log on.
 fn expire(login: &str) -> Result<(), Failure> {
-    pkexec(expire_command(login))?.map_err(|why| {
+    let change = helper::expire::Expire {
+        login: login.into(),
+    };
+    pkexec(helper_command(&change.args()))?.map_err(|why| {
         Failure::Text(tr!(
             "account-expire-failed",
             login = login,
@@ -1802,14 +1794,6 @@ mod tests {
     }
 
     #[test]
-    fn expiring_runs_chage_through_pkexec_with_the_name_after_the_options() {
-        let c = expire_command("-bert");
-        assert_eq!(c.get_program(), PKEXEC);
-        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(args, [CHAGE, "-d", "0", "--", "-bert"]);
-    }
-
-    #[test]
     fn remote_log_on_changes_through_pkexec_of_the_helper_which_names_the_group() {
         for (on, word) in [(true, "on"), (false, "off")] {
             let c = remote_command("mia", on);
@@ -2266,8 +2250,8 @@ mod tests {
             Failure::Text(password_kept())
         );
         assert_eq!(
-            told(&both, 1, Failure::Text("chage failed".into())),
-            Failure::Text(format!("{}\n\nchage failed", password_kept()))
+            told(&both, 1, Failure::Text("denied".into())),
+            Failure::Text(format!("{}\n\ndenied", password_kept()))
         );
         assert_eq!(
             told(std::slice::from_ref(&expire), 0, Failure::Dismissed),

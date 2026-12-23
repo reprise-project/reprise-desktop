@@ -43,6 +43,9 @@
 //! path, 4 to 6 it was made and [`Reached`](reprise_accounts_helper::add::Reached) says how far it
 //! got.
 //!
+//! `pkexec reprise-accounts-helper --expire LOGIN` has a person's account ask for a new password at
+//! its next log on. Exit codes as for `--remote-log-on`.
+//!
 //! Each task has a polkit action of its own, which its switch picks. Every run first notes the
 //! highest account number the user databases show.
 
@@ -112,6 +115,7 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Task::Expire(account) => changed(account.run(&remote::account, &run)),
         Task::Add(account) => make(&account, numbers),
     }
 }

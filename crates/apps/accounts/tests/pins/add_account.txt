@@ -1,3 +1,3 @@
-hint Classic 4f9db15a5a6b959b
-hint Blue fe89e5162069d4d6
-hint Glass f75b8dbe8663f842
+hint Classic c0d78d8904c9a123
+hint Blue 85f039e63f35b10e
+hint Glass 6ad0f8e024d816f1
