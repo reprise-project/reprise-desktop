@@ -752,6 +752,8 @@ no-executable-bit = This file system cannot mark files as executable.
 ## The home folder's name in places lists and titles: the user's, or plain Home without a user name
 places-home-of = { $user }'s Home
 places-home = Home
+# A folder of another person of this computer, under "Shared with Me".
+places-folder-of = { $folder } ({ $user })
 
 ## The places lists' recently used files and the drives
 places-recent = Recent Items

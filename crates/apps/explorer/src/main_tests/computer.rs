@@ -36,6 +36,21 @@ fn computer_lists_the_cached_drives() {
 }
 
 #[test]
+fn a_home_folder_that_answers_late_lists_computer_again_also_when_it_came_just_before() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    let listed = |ex: &Explorer| ex.items.iter().any(|it| it.name == test_phone().name);
+    ex.late_homes.tell();
+    ex.wake(&mut ctx);
+    ex.go(Place::Computer, &mut ctx);
+    // Seen only by a list made again.
+    ex.portable = vec![test_phone()];
+    assert!(!listed(&ex));
+    crate::tests::wake_until(&mut ex, &mut ctx, listed);
+}
+
+#[test]
 fn the_desktop_holds_documents_home_computer_network_and_the_bin() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();

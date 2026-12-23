@@ -264,6 +264,8 @@ place-title-network = Network
 place-row-item-system-folder = System Folder
 place-build-computer-files-stored-on-this-computer = Files Stored on This Computer
 place-build-computer-file-folder = File Folder
+# The folders that other people of this computer let the reader open.
+place-build-computer-shared-with-me = Shared with Me
 place-build-computer-hard-disk-drives = Hard Disk Drives
 place-build-computer-devices-with-removable-storage = Devices with Removable Storage
 place-build-computer-portable-devices = Portable Devices

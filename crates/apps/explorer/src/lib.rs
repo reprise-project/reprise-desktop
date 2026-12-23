@@ -833,6 +833,8 @@ pub struct Explorer {
     pub(crate) pins: Option<reprisefs::pins::Pins>,
     /// Lists the place again once a link it listed unfollowed answers.
     relist: reprisefs::listing::Relist,
+    /// Told of another person's home folder that answers after Computer was listed.
+    late_homes: Arc<reprisefs::opened::Late>,
     /// Lists the folder again when gvfs metadata (a folder icon Nautilus sets) changes in it.
     gvfs: reprisefs::gvfsmeta::Changes,
     pub hover: Option<Hover>,
@@ -1728,6 +1730,10 @@ impl Explorer {
             relist: {
                 let wake = ctx.wake.clone();
                 reprisefs::listing::Relist::new(move || wake.wake())
+            },
+            late_homes: {
+                let wake = ctx.wake.clone();
+                reprisefs::opened::Late::new(move || wake.wake())
             },
             gvfs: {
                 let wake = ctx.wake.clone();
@@ -2731,6 +2737,7 @@ impl Explorer {
         let (drives, volumes) = (self.drives.clone(), self.volumes.clone());
         let shares = self.shares.shares.clone();
         let portable = self.portable.clone();
+        let late = self.late_homes.clone();
         let mounts = self.drive_mounts.clone();
         let mut to_fill = foldertree::to_fill(&self.tree, &self.tree_places, &place, &mounts);
         let out = |p: &Place| self.filling.iter().any(|f| f.place == *p);
@@ -2788,11 +2795,17 @@ impl Explorer {
                     }
                 }));
             }
+            let opened = match place {
+                // A test's Computer does not depend on who has an account on the machine.
+                Place::Computer if !cfg!(test) => reprisefs::opened::by_others(&late),
+                _ => Vec::new(),
+            };
             let devices = place::Devices {
                 drives: &drives,
                 volumes: &volumes,
                 shares: &shares,
                 portable: &portable,
+                opened: &opened,
             };
             let listed = match &place {
                 Place::Archive(file, inner) => {
@@ -2800,7 +2813,7 @@ impl Explorer {
                 }
                 _ => list(&place, &globs, show_hidden, devices),
             };
-            let icons = ReadIcons::read(&listed.items, sizes, scale);
+            let icons = place::read_icons(&listed.items, &opened, sizes, scale);
             let (mut tree, mut late) = (Vec::new(), None);
             for (p, job) in jobs {
                 match job.wait(tree_wait) {

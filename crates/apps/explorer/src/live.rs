@@ -573,8 +573,10 @@ impl Explorer {
         let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
         let timed = self.archives.take_timed();
         let retimed = matches!(&self.place, Place::Archive(file, _) if timed.contains(file));
+        let homes = self.place == Place::Computer && self.late_homes.take();
         let relisted = broken
             || retimed
+            || homes
             || shown
                 .as_ref()
                 .is_some_and(|p| due.contains(p) || holders.contains(p));
