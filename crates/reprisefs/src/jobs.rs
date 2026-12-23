@@ -89,6 +89,12 @@ pub enum PutEvent {
         merged: bool,
         inside: bool,
     },
+    /// The item at `path` changed after its Yes at the replace prompt, so it stays and the one
+    /// coming in is beside it as `name`. Comes after that one's [`PutEvent::Landed`].
+    Beside {
+        path: PathBuf,
+        name: OsString,
+    },
     /// `src` of [`Batch::same`] and the file holding its name no longer have the same contents, or
     /// that could not be found out.
     Differs {
@@ -199,6 +205,23 @@ impl<W: Fn()> Drop for Settle<W> {
         self.settled.store(true, Ordering::Release);
         (*self.wake)();
     }
+}
+
+/// What of `src`, put over an item as `over` says, landed numbered beside one that had changed by
+/// then: each by its path in the put's folder, with the name it got.
+fn numbered_past(
+    over: &crate::replace::Replacing,
+    src: &Path,
+    landing: &ops::Landing,
+) -> Vec<(PathBuf, OsString)> {
+    let name = Path::new(src.file_name().unwrap_or_default());
+    if !landing.replaced && !landing.overtaken && landing.name != name.as_os_str() {
+        return vec![(name.into(), landing.name.clone())];
+    }
+    (landing.elsewhere.iter())
+        .filter(|(under, _)| !over.beside.contains(*under))
+        .filter_map(|(under, at)| Some((name.join(under), at.clone()?)))
+        .collect()
 }
 
 impl PutJob {
@@ -330,8 +353,8 @@ impl PutJob {
                         m.stir();
                         #[cfg(test)]
                         crate::testfs::dead::at("same", &s.src);
-                        // FAT gives an unchanged file a new inode number, and a hard link moved by
-                        // this job a new ctime: only the bytes tell.
+                        // Another hard link of the file moved by this job gives it a new ctime:
+                        // only the bytes tell.
                         let is_same = s.still() || Same::of(&s.src, &s.dest, stop, read).is_some();
                         if m.cancelled() {
                             break;
@@ -395,6 +418,11 @@ impl PutJob {
                             ..Folder::default()
                         }
                     });
+                    let over = (it.replace.as_ref()).filter(|_| {
+                        !folder
+                            .ours
+                            .contains(&it.src.file_name().map(OsString::from))
+                    });
                     let declined = std::rc::Rc::new(std::cell::Cell::new(false));
                     let ask = entry_ask(it, index, (&into, drive), &m, &failures, &wake, &declined);
                     let r = progress::asking_entries(ask, || {
@@ -409,11 +437,7 @@ impl PutJob {
                                 it.op,
                                 &folder.existing,
                                 &*it.shortcut,
-                                it.replace.as_ref().filter(|_| {
-                                    !folder
-                                        .ours
-                                        .contains(&it.src.file_name().map(OsString::from))
-                                }),
+                                over,
                                 turn.target(&into, &landed_as).as_deref(),
                                 stop,
                             )
@@ -422,6 +446,10 @@ impl PutJob {
                     let why = match &r {
                         Err(ops::Unlanded { error, .. }) => cause(error, &it.src, &into, drive),
                         Ok(_) => Cause::Item,
+                    };
+                    let beside = match (&r, over) {
+                        (Ok(landing), Some(over)) => numbered_past(over, &it.src, landing),
+                        _ => Vec::new(),
                     };
                     let ev = match r {
                         Ok(ops::Landing {
@@ -487,6 +515,10 @@ impl PutJob {
                         true => failures.send(ev, why, &m),
                         false => tx.send(ev).is_ok(),
                     };
+                    for (under, name) in beside {
+                        let path = into.join(under);
+                        let _ = tx.send(PutEvent::Beside { path, name });
+                    }
                     if !sent {
                         finish();
                         return;
@@ -1026,7 +1058,7 @@ mod tests {
             replace: seen.map(|seen| crate::replace::Replacing {
                 seen,
                 files: Default::default(),
-                beside: Default::default(),
+                ..Default::default()
             }),
             ..item(src, op)
         };
@@ -1192,6 +1224,68 @@ mod tests {
             let there = std::fs::read_to_string(dest.join("changed.txt")).unwrap();
             assert_eq!(there, "one", "never written");
         }
+    }
+
+    /// A file that changed after its Yes stays with the one coming in numbered beside it, and the
+    /// put tells of both names: for a file of the put's folder and for one sorted into a folder of
+    /// it. One replaced as answered, if only its inode number is another, or whose name is free by
+    /// then, tells nothing.
+    #[test]
+    fn a_put_tells_of_the_files_it_numbered_past_since_they_changed() {
+        let t = tempfile::tempdir().unwrap();
+        let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+        for d in [&src, &dest.join("2024")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let files = [
+            ("a.txt", None, "changed"),
+            ("b.jpg", Some("2024"), "changed"),
+            ("c.txt", None, "old"),
+            ("d.txt", None, ""),
+            ("e.txt", None, "renumbered"),
+        ];
+        let mut items = Vec::new();
+        for (name, sub, then) in files {
+            std::fs::write(src.join(name), "new").unwrap();
+            let mut it = item(src.join(name), DropOp::Move);
+            it.sub = sub.map(String::from);
+            let there = it.folder(&dest).join(name);
+            std::fs::write(&there, "old").unwrap();
+            let seen = crate::replace::Seen::of(&there).unwrap();
+            it.replace = Some(crate::replace::Replacing {
+                seen: match then {
+                    "renumbered" => seen.renumbered(),
+                    _ => seen,
+                },
+                ..Default::default()
+            });
+            match then {
+                "" => std::fs::remove_file(&there).unwrap(),
+                "old" | "renumbered" => {}
+                body => std::fs::write(&there, body).unwrap(),
+            }
+            items.push(it);
+        }
+        let (wtx, woke) = channel();
+        let job = PutJob::start(items, dest.clone(), move || {
+            let _ = wtx.send(());
+        });
+        let got = run(job, woke);
+        let told: Vec<_> = (got.iter())
+            .filter_map(|ev| match ev {
+                PutEvent::Beside { path, name } => Some((path.clone(), name.to_str().unwrap())),
+                _ => None,
+            })
+            .collect();
+        let expected = [
+            (dest.join("a.txt"), "a (2).txt"),
+            (dest.join("2024/b.jpg"), "b (2).jpg"),
+        ];
+        assert_eq!(told, expected, "{got:?}");
+        let read = |p: &str| std::fs::read_to_string(dest.join(p)).unwrap();
+        assert_eq!(read("2024/b.jpg"), "changed");
+        assert_eq!(read("2024/b (2).jpg"), "new");
+        assert_eq!(["c.txt", "d.txt", "e.txt"].map(read), ["new"; 3]);
     }
 
     #[test]
@@ -1541,7 +1635,7 @@ mod tests {
             replace: Some(crate::replace::Replacing {
                 seen,
                 files: Default::default(),
-                beside: Default::default(),
+                ..Default::default()
             }),
             ..item(src.clone(), DropOp::Copy)
         };
@@ -2441,7 +2535,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
-                        beside: Default::default(),
+                        ..Default::default()
                     }
                 }),
                 ..item(src.join("x.txt"), op)
@@ -2543,7 +2637,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
-                        beside: Default::default(),
+                        ..Default::default()
                     }
                 }),
                 ..item(src.join("x.txt"), op)
@@ -2762,7 +2856,7 @@ mod tests {
                     crate::replace::Replacing {
                         seen,
                         files: Default::default(),
-                        beside: Default::default(),
+                        ..Default::default()
                     }
                 }),
                 ..item(src.join("F"), op)

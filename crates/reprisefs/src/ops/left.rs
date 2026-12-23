@@ -7,6 +7,7 @@ use crate::undo::FileId;
 use reprisekit::controls::msgbox::{self, Message};
 use reprisekit::tr;
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// Why an entry stayed out of a copy, or at the source of a move.
@@ -22,8 +23,10 @@ pub enum Why {
     Stuck(String),
     /// The put stopped before it, in a folder merge that keeps what it merged.
     Stopped,
-    /// Extract Here found its name taken.
+    /// Extract Here, or a merge whose prompt did not ask about it, found its name taken.
     Taken,
+    /// A merge did not put it over the file there, which changed after its Yes at the replace prompt.
+    Kept,
     /// It failed for this reason, in a folder merge that keeps what it merged: the host answered
     /// Cancel, or a file a restore sent to the bin could not go back.
     Failed(String),
@@ -44,6 +47,7 @@ impl Why {
             Why::Stuck(why) => tr!("left-out-stuck", path = path, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped", path = path),
             Why::Taken => tr!("left-out-taken", path = path),
+            Why::Kept => tr!("left-out-kept", path = path),
             Why::Failed(why) => tr!("left-out-failed", path = path, why = why.as_str()),
             Why::Unfinished(why) => {
                 tr!("left-out-unfinished", path = path, why = why.as_str())
@@ -61,6 +65,7 @@ impl Why {
             Why::Stuck(why) => tr!("left-out-stuck-many", count = count, why = why.as_str()),
             Why::Stopped => tr!("left-out-stopped-many", count = count),
             Why::Taken => tr!("left-out-taken-many", count = count),
+            Why::Kept => tr!("left-out-kept-many", count = count),
             Why::Failed(why) => tr!("left-out-failed-many", count = count, why = why.as_str()),
             Why::Unfinished(why) => {
                 tr!(
@@ -165,6 +170,7 @@ impl LeftOut {
                 | Why::Special
                 | Why::Stopped
                 | Why::Taken
+                | Why::Kept
                 | Why::Failed(_)
                 | Why::Unfinished(_) => {}
             }
@@ -202,6 +208,8 @@ pub enum Reason {
     Unfinished,
     /// Files skipped as the same as the ones there, which are no longer so.
     Differs,
+    /// Items answered Yes that changed since, with the ones coming in put beside them.
+    Beside,
     Left(Why),
 }
 
@@ -223,6 +231,7 @@ impl Reason {
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
             Reason::Differs => tr!("same-changed-many", count = count),
+            Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::Left(why) => why.heading(count),
         }
     }
@@ -446,6 +455,15 @@ impl Told {
         let path = crate::netshare::shown_path(src);
         let line = tr!("same-changed", path = path.as_str());
         self.failed((tr!("same-changed-title"), line), &path, Reason::Differs);
+    }
+
+    /// Takes in the item at `path` that changed after its Yes at the replace prompt, the one coming
+    /// in being beside it as `name` ([`crate::jobs::PutEvent::Beside`]).
+    pub fn beside(&mut self, path: &Path, name: &OsStr) {
+        let path = crate::netshare::shown_path(path);
+        let name = name.to_string_lossy();
+        let line = tr!("not-replaced", path = path.as_str(), name = name.as_ref());
+        self.failed((tr!("not-replaced-title"), line), &path, Reason::Beside);
     }
 
     /// The box's title, the first it was given, and text; None with nothing to tell.
