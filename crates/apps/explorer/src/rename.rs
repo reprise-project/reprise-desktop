@@ -4,8 +4,8 @@ use crate::place::Place;
 use crate::shares::Asking;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
-use reprisefs::batchrename;
-use reprisefs::bydate::{self, Date, Photo, Said};
+use reprisefs::batchrename::{self, Naming};
+use reprisefs::bydate::{Beside, Date, Photo, Said};
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
 use reprisefs::names::{self, Ending, Verdict, ending, failed_text, verdict};
@@ -16,7 +16,8 @@ use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::{addressbar, navrow, searchfield, shellview};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::tr;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -721,10 +722,14 @@ pub struct BatchRename {
     /// The pictures and films among them and in their folders, whose dates are read.
     pictures: HashSet<PathBuf>,
     folders: Folders,
+    /// Those folders as far as the window shows them, until they are read: enough for a naming that
+    /// takes each file by itself, whose downloads they tell.
+    on_view: Vec<batchrename::Folder>,
     taken: Dates,
     changed: Dates,
-    /// The other items on view.
-    others: Vec<PathBuf>,
+    /// The items on view, and all files of the folders once these are read, each once and with
+    /// whether it is a folder.
+    others: Vec<(PathBuf, bool)>,
     /// The items' folders on drives that take fewer names than Linux
     /// ([`reprisefs::ops::unfit::picky`]), once the drives have answered.
     picky: HashMap<PathBuf, Picky>,
@@ -732,7 +737,7 @@ pub struct BatchRename {
     stop: StopReads,
 }
 
-/// The folders of the photos picked, read for the files that go along with them.
+/// The folders of the files picked, read for the files that go along with them.
 enum Folders {
     Reading(StopReads),
     Read(Vec<batchrename::Folder>),
@@ -796,40 +801,58 @@ impl BatchRename {
         }
     }
 
-    /// The items to rename: those picked, and the files that go along with the photos among them.
-    /// Without its extension a file says nothing of its photo, so each picked one is by itself then.
-    fn items(&self) -> batchrename::Items {
-        let together = self.dates().is_some() || renamebox::fields(&self.form).keep_ext;
-        let folders: &[_] = match &self.folders {
-            Folders::Read(folders) if together => folders,
-            _ => &[],
-        };
-        batchrename::together(&self.picked, folders, |path| self.date(path).is_some())
+    /// Without its extension a file says nothing of the one it belongs to, so each picked one is by
+    /// itself then.
+    fn naming(&self) -> Naming {
+        let fields = renamebox::fields(&self.form);
+        match fields.scheme {
+            renamebox::Scheme::Date | renamebox::Scheme::Changed => Naming::New,
+            _ if !fields.keep_ext => Naming::Apart,
+            renamebox::Scheme::Number => Naming::New,
+            renamebox::Scheme::Replace | renamebox::Scheme::Front => Naming::Changed,
+        }
+    }
+
+    fn folders(&self) -> &[batchrename::Folder] {
+        match &self.folders {
+            Folders::Read(folders) => folders,
+            _ => &self.on_view,
+        }
+    }
+
+    /// The items to rename: those picked, and the files that go along with them.
+    fn items(&self, naming: Naming) -> batchrename::Items {
+        let dated = |path: &Path| self.date(path).is_some();
+        batchrename::together(&self.picked, self.folders(), naming, dated)
     }
 
     fn plan(&self) -> (batchrename::Items, Vec<batchrename::Row>) {
-        let items = self.items();
-        let named: Vec<(&Path, bool)> = (items.items.iter())
-            .map(|(path, dir)| (path.as_path(), *dir))
+        let items = self.items(self.naming());
+        let renamed: HashSet<&Path> = items.items.iter().map(|(path, _)| path.as_path()).collect();
+        let others: Vec<(&Path, bool)> = (self.others.iter())
+            .map(|(path, is_dir)| (path.as_path(), *is_dir))
+            .filter(|(path, _)| !renamed.contains(path))
             .collect();
-        let mut others: Vec<PathBuf> = self.others.clone();
-        if let Folders::Read(folders) = &self.folders {
-            for f in folders {
-                others.extend(f.beside.files.iter().map(|name| f.dir.join(name)));
-            }
-        }
-        let renamed: HashSet<&Path> = named.iter().map(|(path, _)| *path).collect();
-        let others: Vec<&Path> = (others.iter().map(PathBuf::as_path))
-            .filter(|path| !renamed.contains(path))
-            .collect();
-        let rows = batchrename::plan(
-            &named,
-            &items.with,
-            &others,
-            &self.picky,
-            &self.options(&items),
-        );
+        let rows = batchrename::plan(&items, &others, &self.picky, &self.options(&items));
         (items, rows)
+    }
+
+    /// What the new names wait for, or why there are none.
+    fn waits(&self) -> Option<Vec<String>> {
+        let alone = tr!("rename-replan-each-by-itself");
+        let folders = match &self.folders {
+            _ if self.naming() == Naming::Apart => None,
+            Folders::Reading(_) => Some(tr!("rename-replan-reading-folder")),
+            Folders::Failed(why) => Some(why.clone()),
+            Folders::Read(_) => None,
+        };
+        match (folders, self.dates()) {
+            (Some(why), None) => Some(vec![why, alone]),
+            (Some(why), Some(_)) => Some(vec![why]),
+            (None, Some(Dates::Failed(why))) => Some(vec![why.clone()]),
+            (None, Some(Dates::Unread | Dates::Reading(_))) => Some(vec![renamebox::reading()]),
+            (None, _) => None,
+        }
     }
 
     /// The preview and OK follow the fields.
@@ -837,17 +860,18 @@ impl BatchRename {
         renamebox::follow(&mut self.form);
         let by_date = self.dates().is_some();
         let by_change = renamebox::fields(&self.form).scheme == renamebox::Scheme::Changed;
-        let wait = match (&self.folders, self.dates()) {
-            (Folders::Reading(_), _) => Some(tr!("rename-replan-reading-folder")),
-            (Folders::Failed(why), _) => Some(why.clone()),
-            (_, Some(Dates::Failed(why))) => Some(why.clone()),
-            (_, Some(Dates::Unread | Dates::Reading(_))) => Some(renamebox::reading()),
-            _ => None,
-        };
-        if let Some(why) = wait {
-            return renamebox::set_status(&mut self.form, &why);
+        if let Some(why) = self.waits() {
+            renamebox::set_status(&mut self.form, "");
+            why.iter()
+                .for_each(|line| renamebox::add_note(&mut self.form, line));
+            return;
         }
         let (items, rows) = self.plan();
+        // A file that belongs to one which keeps its name may change by itself.
+        let goes = |i: usize| {
+            let with = items.with[i].map(|lead| rows[lead].changes());
+            with.is_some_and(|changes| changes == rows[i].changes())
+        };
         // The photos without a date come first, each with its files, where they are seen.
         let undated = |i: usize| {
             let (path, is_dir) = &items.items[items.with[i].unwrap_or(i)];
@@ -857,13 +881,17 @@ impl BatchRename {
         order.sort_by_key(|&i| !undated(i));
         let shown: Vec<renamebox::Row> = (order.into_iter().map(|i| (i, &rows[i])))
             .map(|(i, r)| {
-                let along = items.with[i].is_some();
+                let along = goes(i);
                 let (path, is_dir) = &items.items[i];
                 let undated = undated(i) && !along;
                 renamebox::Row {
                     note: match (along, undated) {
                         (true, _) => Some(tr!("rename-replan-along")),
                         (_, true) => Some(tr!("rename-replan-no-date")),
+                        _ if !items.picked[i] => Some(tr!("rename-replan-not-picked")),
+                        _ if r.changes() && items.apart.contains(path) => {
+                            Some(tr!("rename-replan-apart"))
+                        }
                         _ if by_change && *is_dir => Some(tr!("rename-replan-folder")),
                         _ => self.date(path).and_then(|date| match date.said {
                             Said::InFile => Some(tr!("rename-replan-date-in-file")),
@@ -886,19 +914,16 @@ impl BatchRename {
                         }
                         batchrename::Problem::Invalid => tr!("rename-replan-not-a-valid-name"),
                         batchrename::Problem::Taken => tr!("rename-replan-name-in-use"),
-                        batchrename::Problem::OtherPhoto => tr!("rename-replan-other-photo"),
+                        batchrename::Problem::OtherFile => tr!("rename-replan-other-file"),
                     }),
                 }
             })
             .collect();
         renamebox::set_preview(&mut self.form, &shown, batchrename::ready(&rows));
-        let along = |(i, r): (usize, &batchrename::Row)| r.changes() && items.with[i].is_some();
-        let along = rows.iter().enumerate().filter(|&row| along(row)).count();
-        let left = match &self.folders {
-            Folders::Read(folders) => batchrename::left(&items, &rows, folders),
-            _ => 0,
-        };
-        renamebox::set_files(&mut self.form, along, left);
+        let along = |i: &usize| rows[*i].changes() && goes(*i);
+        let along = (0..rows.len()).filter(along).count();
+        let left = batchrename::left(&items, &rows, self.folders());
+        renamebox::set_files(&mut self.form, along, left, items.loading.len());
     }
 }
 
@@ -918,22 +943,34 @@ impl Explorer {
             true => first.name.clone(),
             false => names::stem(&first.name).to_string(),
         };
-        let paths: HashSet<&PathBuf> = picked.iter().map(|it| &it.path).collect();
         let others = (self.items.iter())
-            .filter(|it| !paths.contains(&it.path))
-            .map(|it| it.path.clone())
+            .map(|it| (it.path.clone(), it.is_dir))
             .collect();
         let pictures: HashSet<PathBuf> = (picked.iter().filter(|it| crate::sortphotos::dated(it)))
             .map(|it| it.path.clone())
             .collect();
         let dirs: BTreeSet<PathBuf> = (picked.iter())
-            .filter(|it| {
-                !it.is_dir && (crate::sortphotos::dated(it) || bydate::may_belong(&it.name))
-            })
+            .filter(|it| !it.is_dir)
             .filter_map(|it| it.path.parent().map(Path::to_path_buf))
             .collect();
         let picked: Vec<_> = (picked.iter())
             .map(|it| (it.path.clone(), it.is_dir))
+            .collect();
+        let mut on_view: BTreeMap<&Path, Vec<OsString>> = BTreeMap::new();
+        for it in self.items.iter().filter(|it| !it.is_dir) {
+            if let (Some(dir), Some(name)) = (it.path.parent(), it.path.file_name()) {
+                on_view.entry(dir).or_default().push(name.to_owned());
+            }
+        }
+        let on_view = (dirs.iter())
+            .map(|dir| batchrename::Folder {
+                dir: dir.clone(),
+                pictures: Vec::new(),
+                beside: Beside {
+                    files: on_view.remove(dir.as_path()).unwrap_or_default(),
+                    ..Beside::default()
+                },
+            })
             .collect();
         let named = crate::sortphotos::stems(picked.iter().map(|(path, _)| path.as_path()));
         let form = renamebox::form(&renamebox::Fields {
@@ -959,6 +996,7 @@ impl Explorer {
                 true => Folders::Read(Vec::new()),
                 false => Folders::Reading(StopReads(stop.clone())),
             },
+            on_view,
             taken: Dates::Unread,
             changed: Dates::Unread,
             others,
@@ -1004,11 +1042,11 @@ impl Explorer {
         }
     }
 
-    /// What is beside the photos of the dialog `stop` belongs to; one closed meanwhile takes none.
+    /// What is beside the files of the dialog `stop` belongs to; one closed meanwhile takes none.
     fn rename_folders_read(
         &mut self,
         stop: &Arc<AtomicBool>,
-        read: std::io::Result<Vec<batchrename::Folder>>,
+        read: Result<Vec<batchrename::Folder>, (PathBuf, std::io::Error)>,
         ctx: &mut Ctx,
     ) -> Reply {
         let Some(Dialog::BatchRename(b)) = self.dialogs.up_mut() else {
@@ -1019,10 +1057,21 @@ impl Explorer {
         }
         b.folders = match read {
             Ok(folders) => Folders::Read(folders),
-            Err(e) => Folders::Failed(reprisekit::ioerr::why(&e)),
+            Err((dir, e)) => Folders::Failed(tr!(
+                "rename-replan-folder-unread",
+                name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy(),
+                why = reprisekit::ioerr::why(&e)
+            )),
         };
-        let items = b.items();
+        // Every file that some way of naming brings.
+        let items = b.items(Naming::New);
         if let Folders::Read(folders) = &b.folders {
+            let known: HashSet<&Path> = b.others.iter().map(|(path, _)| path.as_path()).collect();
+            let files = (folders.iter())
+                .flat_map(|f| f.beside.files.iter().map(|name| f.dir.join(name)))
+                .filter(|path| !known.contains(path.as_path()));
+            let files: Vec<_> = files.map(|path| (path, false)).collect();
+            b.others.extend(files);
             let there: HashSet<&PathBuf> = folders.iter().flat_map(|f| &f.pictures).collect();
             let brought = items.items.iter().map(|(path, _)| path);
             (b.pictures).extend(brought.filter(|path| there.contains(path)).cloned());
@@ -1053,7 +1102,8 @@ impl Explorer {
         let paths = match changed {
             true => {
                 b.changed = reading;
-                let files = b.items().items.into_iter().filter(|(_, is_dir)| !is_dir);
+                let items = b.items(Naming::New).items;
+                let files = items.into_iter().filter(|(_, is_dir)| !is_dir);
                 files.map(|(path, _)| path).collect()
             }
             false => {
@@ -1115,7 +1165,7 @@ impl Explorer {
             }
             form::Event::Cancel | form::Event::Pressed(renamebox::CANCEL) => self.dismiss_up(ctx),
             form::Event::Default | form::Event::Pressed(renamebox::OK) => {
-                if !matches!(b.folders, Folders::Read(_)) {
+                if b.waits().is_some() {
                     return Reply::none();
                 }
                 let (items, rows) = b.plan();
@@ -1203,7 +1253,7 @@ fn undoables(steps: Vec<(PathBuf, PathBuf)>) -> Vec<Undoable> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::commands::Command;
     use crate::place::Place;
@@ -1222,6 +1272,14 @@ mod tests {
             .collect();
         n.sort();
         n
+    }
+
+    /// The Rename dialog knows which files go along, and lists the new names.
+    pub(crate) fn folders_read(ex: &mut Explorer, ctx: &mut Ctx) {
+        crate::tests::wake_until(ex, ctx, |ex| match ex.dialog() {
+            Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Read(_)),
+            _ => false,
+        });
     }
 
     fn form_of(ex: &mut Explorer) -> &mut Form {
@@ -1439,10 +1497,7 @@ mod tests {
             ex.sv.selection.set.insert(i);
         }
         ex.run(Command::Rename, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
-            Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Read(_)),
-            _ => false,
-        });
+        folders_read(&mut ex, &mut ctx);
         let f = form_of(&mut ex);
         f.set_check(renamebox::REPLACE, false);
         f.set_check(renamebox::NUMBER, true);
@@ -1548,10 +1603,7 @@ mod tests {
         }
         ex.sv.selection.set = (0..ex.items.len()).collect();
         ex.run(Command::Rename, &mut ctx);
-        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
-            Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Read(_)),
-            _ => false,
-        });
+        folders_read(&mut ex, &mut ctx);
         let form = form_of(&mut ex);
         form.set_check(renamebox::REPLACE, false);
         form.set_check(renamebox::NUMBER, true);
@@ -1611,7 +1663,7 @@ mod tests {
         else {
             unreachable!()
         };
-        assert_eq!(text, "3 files named after a photo keep their names.");
+        assert_eq!(text, "3 files named after another one keep their names.");
         check(&mut ex, renamebox::NUMBER, false, &mut ctx);
         check(&mut ex, renamebox::DATE, true, &mut ctx);
         assert_eq!(
@@ -1638,6 +1690,167 @@ mod tests {
     }
 
     #[test]
+    fn subtitles_take_their_films_number_a_download_keeps_its_name_and_one_undo_takes_all_back() {
+        use crate::sortphotos::tests::{listed, opened};
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in [
+            "a.jpg",
+            "a.nef",
+            "a.nef.part",
+            "big.iso.part",
+            "film.mkv",
+            "film.srt",
+        ] {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        let before = listed(dir.path());
+        let mut ctx = test_ctx();
+        let mut ex = opened(dir.path(), &mut ctx);
+        ex.sv.selection.set = (0..ex.items.len())
+            .filter(|&i| ex.items[i].name != "film.mkv")
+            .collect();
+        ex.run(Command::Rename, &mut ctx);
+        folders_read(&mut ex, &mut ctx);
+        let form = form_of(&mut ex);
+        form.set_check(renamebox::REPLACE, false);
+        form.set_check(renamebox::NUMBER, true);
+        type_into(&mut ex, renamebox::BASE, "Movie", &mut ctx);
+        assert_eq!(
+            preview(&mut ex),
+            [
+                "a.jpg  \u{2192}  Movie (1).jpg",
+                "film.mkv  \u{2192}  Movie (2).mkv",
+                "film.srt  \u{2192}  Movie (2).srt",
+            ]
+        );
+        for text in [
+            "1 file goes along with the one it belongs to.",
+            "2 downloads are not finished and keep their names.",
+        ] {
+            assert!(says(&mut ex, text), "{text}");
+        }
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        let renamed = [
+            "Movie (1).jpg",
+            "Movie (2).mkv",
+            "Movie (2).srt",
+            "a.nef",
+            "a.nef.part",
+            "big.iso.part",
+        ];
+        assert_eq!(listed(dir.path()), renamed);
+        ex.run(Command::Undo, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_none() && !ex.busy());
+        assert_eq!(listed(dir.path()), before);
+    }
+
+    fn picks(ex: &mut Explorer, names: &[&str]) {
+        ex.sv.selection.set = (0..ex.items.len())
+            .filter(|&i| names.contains(&ex.items[i].name.as_str()))
+            .collect();
+    }
+
+    fn enabled(ex: &mut Explorer, id: &'static str) -> bool {
+        match form_of(ex).item(id).map(|i| &i.control) {
+            Some(Control::Button { enabled, .. } | Control::Label { enabled, .. }) => *enabled,
+            _ => panic!("{id}"),
+        }
+    }
+
+    fn says(ex: &mut Explorer, text: &str) -> bool {
+        let mut items = form_of(ex).items.iter().map(|it| &it.control);
+        items.any(|c| matches!(c, Control::Label { text: t, .. } if t == text))
+    }
+
+    #[test]
+    fn a_film_and_its_subtitles_may_take_the_name_of_a_folder() {
+        use crate::sortphotos::tests::{listed, opened};
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for n in ["clip.mkv", "clip.srt"] {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        std::fs::create_dir(dir.path().join("Holiday")).expect("mkdir");
+        let mut ctx = test_ctx();
+        let mut ex = opened(dir.path(), &mut ctx);
+        picks(&mut ex, &["clip.mkv", "clip.srt"]);
+        ex.run(Command::Rename, &mut ctx);
+        folders_read(&mut ex, &mut ctx);
+        type_into(&mut ex, renamebox::FIND, "clip", &mut ctx);
+        type_into(&mut ex, renamebox::WITH, "Holiday", &mut ctx);
+        assert!(enabled(&mut ex, renamebox::OK), "{:?}", preview(&mut ex));
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        let films = ["Holiday.mkv", "Holiday.srt"];
+        assert!(
+            films
+                .iter()
+                .all(|n| listed(dir.path()).contains(&n.to_string()))
+        );
+    }
+
+    #[test]
+    fn without_extensions_names_wait_for_no_folder_and_downloads_on_view_keep_theirs() {
+        use crate::sortphotos::tests::{listed, opened};
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let files = ["a.txt", "b.iso", "b.iso.part", "c.txt"];
+        for n in files {
+            std::fs::write(dir.path().join(n), n).expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = opened(dir.path(), &mut ctx);
+        picks(&mut ex, &files[..3]);
+        ex.run(Command::Rename, &mut ctx);
+        form_of(&mut ex).set_check(renamebox::REPLACE, false);
+        form_of(&mut ex).set_check(renamebox::NUMBER, true);
+        type_into(&mut ex, renamebox::BASE, "P", &mut ctx);
+        assert!(!enabled(&mut ex, renamebox::OK), "a file may bring others");
+        form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
+        ex.dialog_outcome(form::Event::Changed(renamebox::KEEP_EXT), &mut ctx);
+        assert_eq!(preview(&mut ex), ["a.txt  \u{2192}  P (1)"]);
+        assert!(says(
+            &mut ex,
+            "1 download is not finished and keeps its name."
+        ));
+        assert!(enabled(&mut ex, renamebox::OK));
+        ex.dialog_outcome(form::Event::Default, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
+        assert_eq!(
+            listed(dir.path()),
+            ["P (1)", "b.iso", "b.iso.part", "c.txt"]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_says_so_and_stops_only_names_with_extensions() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let at = dir.path().join("Photos");
+        std::fs::create_dir(&at).expect("mkdir");
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(at.join(n), n).expect("write");
+        }
+        let mut ctx = test_ctx();
+        let mut ex = crate::sortphotos::tests::opened(&at, &mut ctx);
+        picks(&mut ex, &["a.txt", "b.txt"]);
+        std::fs::rename(&at, dir.path().join("away")).expect("rename");
+        ex.run(Command::Rename, &mut ctx);
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| match ex.dialog() {
+            Some(Dialog::BatchRename(b)) => matches!(b.folders, Folders::Failed(_)),
+            _ => false,
+        });
+        for text in [
+            "Cannot read the folder Photos: The file or folder no longer exists",
+            "With Keep extensions off, each file is renamed by itself.",
+        ] {
+            assert!(says(&mut ex, text), "{text}");
+        }
+        form_of(&mut ex).set_check(renamebox::KEEP_EXT, false);
+        type_into(&mut ex, renamebox::FIND, "txt", &mut ctx);
+        assert_eq!(preview(&mut ex).len(), 2);
+        assert!(enabled(&mut ex, renamebox::OK));
+    }
+
+    #[test]
     fn a_text_in_front_and_leading_zeros_name_every_file_and_one_undo_takes_them_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
         for n in ["a.txt", "b.txt", "c.txt"] {
@@ -1647,6 +1860,7 @@ mod tests {
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.selection.set.extend([0, 1]);
         ex.run(Command::Rename, &mut ctx);
+        folders_read(&mut ex, &mut ctx);
         let pick = |ex: &mut Explorer, scheme, ctx: &mut Ctx| {
             for id in [renamebox::REPLACE, renamebox::FRONT, renamebox::NUMBER] {
                 form_of(ex).set_check(id, id == scheme);
@@ -1727,10 +1941,7 @@ mod tests {
             (row("old.pdf", "old.pdf"), "no date"),
             (row("Bills", "Bills"), "folders keep their names"),
             (row("a.jpg", &format!("{date}.jpg")), ""),
-            (
-                row("a.jpg.xmp", &format!("{date}.jpg.xmp")),
-                "with its photo",
-            ),
+            (row("a.jpg.xmp", &format!("{date}.jpg.xmp")), "goes along"),
             (row("bill.pdf", &format!("{date}.pdf")), ""),
         ];
         let rows: Vec<_> = rows
@@ -1756,6 +1967,7 @@ mod tests {
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.sv.selection.set.extend([0, 1]);
         ex.run(Command::Rename, &mut ctx);
+        folders_read(&mut ex, &mut ctx);
         type_into(&mut ex, renamebox::FIND, "x", &mut ctx);
         type_into(&mut ex, renamebox::WITH, "y", &mut ctx);
         let enabled = |ex: &mut Explorer| match &form_of(ex).item(renamebox::OK).unwrap().control {

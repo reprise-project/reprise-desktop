@@ -25,14 +25,14 @@ pub const CHANGED: &str = "changed";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
-/// The second and third line of notes, under the status.
-const MORE: [&str; 2] = ["along", "left"];
+/// The lines of notes under the status.
+const MORE: [&str; 3] = ["along", "left", "loading"];
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
 /// As wide as a preview row of two names by date, `2024-07-15 20.05.00 (12).jpg`, beside its
 /// scroll bar and notes.
-pub const CLIENT: (i32, i32) = (450, 480);
+pub const CLIENT: (i32, i32) = (450, 496);
 
 const MARGIN: i32 = 11;
 const INDENT: i32 = 29;
@@ -292,23 +292,30 @@ fn notes() -> impl Iterator<Item = &'static str> {
     [STATUS].into_iter().chain(MORE)
 }
 
-/// Counts the files in the preview that go `along` with a photo, and those named after a photo that
-/// keep their names, on the first free lines under the list; until the next [`set_preview`].
-pub fn set_files(form: &mut Form, along: usize, left: usize) {
-    let mut note = |text: String| {
-        let free = notes().find(|id| match form.item(id).map(|i| &i.control) {
-            Some(Control::Label { text, .. }) => text.is_empty(),
-            _ => false,
-        });
-        if let Some(id) = free {
-            form.set_text(id, &text);
-        }
-    };
+/// `text` on the first free line under the list, until the next [`set_preview`].
+pub fn add_note(form: &mut Form, text: &str) {
+    if let Some(id) = notes().find(|id| !says(form, id)) {
+        form.set_text(id, text);
+    }
+}
+
+/// Whether the line `id` under the list says anything.
+fn says(form: &Form, id: &str) -> bool {
+    let line = form.item(id).map(|i| &i.control);
+    matches!(line, Some(Control::Label { text, .. }) if !text.is_empty())
+}
+
+/// Counts the files in the preview that go `along` with another, those named after another that keep
+/// their names and the downloads that are not finished, each on a line of its own ([`add_note`]).
+pub fn set_files(form: &mut Form, along: usize, left: usize, loading: usize) {
     if along > 0 {
-        note(tr!("batchrename-go-along", count = along as i64));
+        add_note(form, &tr!("sortphotos-go-along", count = along as i64));
     }
     if left > 0 {
-        note(tr!("batchrename-left", count = left as i64));
+        add_note(form, &tr!("batchrename-left", count = left as i64));
+    }
+    if loading > 0 {
+        add_note(form, &tr!("batchrename-loading", count = loading as i64));
     }
 }
 
@@ -399,13 +406,14 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(text(&f, STATUS), "1 item has no date and keeps its name.");
-        set_files(&mut f, 2, 1);
-        let along = "2 files go along with their photos.";
-        let left = "1 file named after a photo keeps its name.";
-        assert_eq!(MORE.map(|id| text(&f, id)), [along, left]);
+        set_files(&mut f, 2, 1, 1);
+        let along = "2 files go along with the ones they belong to.";
+        let left = "1 file named after another one keeps its name.";
+        let loading = "1 download is not finished and keeps its name.";
+        assert_eq!(MORE.map(|id| text(&f, id)), [along, left, loading]);
         set_preview(&mut f, &dated_rows()[..1], true);
         assert_eq!(notes().map(|id| text(&f, id)).collect::<String>(), "");
-        set_files(&mut f, 0, 1);
+        set_files(&mut f, 0, 1, 0);
         assert_eq!(text(&f, STATUS), left, "the first free line");
         set_status(&mut f, "Reading");
         assert_eq!(text(&f, STATUS), "Reading");
@@ -585,7 +593,7 @@ mod tests {
             let mut dated = form(&sample());
             let undated = dated_rows().remove(1);
             set_preview(&mut dated, &vec![undated; 12], true);
-            set_files(&mut dated, 12, 12);
+            set_files(&mut dated, 12, 12, 12);
             vec![("Rename".into(), f), ("Rename by date".into(), dated)]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -639,7 +647,7 @@ mod tests {
             ..sample()
         });
         set_preview(&mut date, &dated_rows(), true);
-        set_files(&mut date, 2, 1);
+        set_files(&mut date, 2, 1, 1);
         let ok = vec![Row {
             problem: None,
             ..rows()[1].clone()

@@ -621,6 +621,7 @@ fn renaming_several_items_numbers_from_the_first_name_without_its_extension() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
+    crate::rename::tests::folders_read(&mut ex, &mut ctx);
     let form = batch_rename_form(&mut ex);
     assert_eq!(
         form.edit_text(reprisekit::controls::batchrename::BASE),
@@ -642,6 +643,7 @@ fn a_row_picked_in_the_rename_preview_stays_picked() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
+    crate::rename::tests::folders_read(&mut ex, &mut ctx);
     for (id, text) in [(FIND, "a"), (WITH, "/")] {
         match batch_rename_form(&mut ex)
             .item_mut(id)
@@ -693,6 +695,7 @@ fn a_hit_renamed_to_another_folders_hits_name_is_not_refused() {
     ex.sv.selection.set_only(Some(x));
     ex.run(Command::SelectAll, &mut ctx);
     ex.run(Command::Rename, &mut ctx);
+    crate::rename::tests::folders_read(&mut ex, &mut ctx);
     use reprisekit::controls::batchrename::{FIND, OK, WITH};
     use reprisekit::controls::form::Control;
     for (id, text) in [(FIND, "x"), (WITH, "y")] {
