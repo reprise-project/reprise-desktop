@@ -41,10 +41,12 @@ mount-image-text =
 
 ## Compressing and extracting
 compress-failed-title = Error Compressing File
-# $name is the compressed folder, or an item that cannot be read.
-compress-failed = Cannot compress { $name }: { $why }
+# $name is an item that cannot be read.
+compress-failed = Cannot compress '{ $name }': { $why }.
+# $name is the compressed folder.
+compress-not-made = Cannot create '{ $name }': { $why }.
 # The same of the folder $name, when $item, an item in it, cannot be read.
-compress-failed-inside = Cannot compress { $name }. The whole folder has to be left out, as { $item } in it cannot be read: { $why }
+compress-failed-inside = Cannot compress '{ $name }'. The whole folder has to be left out, as '{ $item }' in it cannot be read: { $why }.
 # $entry is the item's path in the zip.
 zip-backslash = { $entry } has a \ in its name, which a zip reads as a folder.
 # $why is appimage-odd-path, appimage-no-time or the system's reason.
@@ -171,9 +173,10 @@ extract-too-long = it took too long to extract.
 move-failed-title = Error Moving File or Folder
 copy-failed-title = Error Copying File or Folder
 shortcut-failed-title = Error Creating Shortcut
-move-failed = Cannot move { $name }: { $why }
-copy-failed = Cannot copy { $name }: { $why }
-shortcut-failed = Cannot create a shortcut to { $name }: { $why }
+# $name is the item, or the path of one inside it; $why one of the reasons below, without its full stop.
+move-failed = Cannot move '{ $name }': { $why }.
+copy-failed = Cannot copy '{ $name }': { $why }.
+shortcut-failed = Cannot create a shortcut to '{ $name }': { $why }.
 # Each is the line over the names of the $count items that failed for one reason.
 move-failed-many =
     { $count ->
@@ -210,11 +213,12 @@ copy-entry-changed = The file or folder changed while it was being copied.
 # Such as "Makefile" beside "makefile" on a FAT disk.
 copy-twin-name = Its folder already holds a name this drive reads as the same.
 # A name a FAT, exFAT or NTFS drive refuses; it also follows "Cannot rename NAME: ". $char is the
-# character, or "control", "space" or "dot".
+# character, or "control", "space", "dot", or "several" for more than one, which $chars lists.
 copy-unfit-name = { $char ->
     [control] This drive cannot hold a name with a line break or another control character.
     [space] This drive cannot hold a name that ends with a space.
     [dot] This drive cannot hold a name that ends with a dot.
+    [several] The characters { $chars } cannot be in a name on this drive.
    *[other] This drive cannot hold a name with the character '{ $char }'.
 }
 # The folder on a drive that items go into takes nothing from this person. $kind is root, person (the
@@ -384,24 +388,36 @@ left-out-copy-title = Some Items Were Not Copied
 # $items is one line per item, from the left-out-* messages below, or a left-out-*-many line over
 # the names of the items that share a reason.
 left-out-move =
-    These items of { $name } stay where they were:
+    { $count ->
+        [one] This item of { $name } stays where it was:
+       *[other] These items of { $name } stay where they were:
+    }
 
     { $items }
 left-out-copy =
-    These items of { $name } were not copied:
+    { $count ->
+        [one] This item of { $name } was not copied:
+       *[other] These items of { $name } were not copied:
+    }
 
     { $items }
 # The same of the archive $name, extracted into a folder that holds some of its names.
 left-out-extract-title = Some Items Were Not Extracted
 left-out-extract =
-    These items of { $name } were not extracted:
+    { $count ->
+        [one] This item of { $name } was not extracted:
+       *[other] These items of { $name } were not extracted:
+    }
 
     { $items }
 # The items a compression left out of the compressed folder it made, or of the one it did not make as
 # nothing else was picked.
 left-out-compress-title = Some Items Were Not Compressed
 left-out-compress =
-    These items were not compressed:
+    { $count ->
+        [one] This item was not compressed:
+       *[other] These items were not compressed:
+    }
 
     { $items }
 left-out-skipped = { $path }

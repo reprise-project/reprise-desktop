@@ -3247,7 +3247,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     assert_eq!(
         copy_failure(&src, &dest, None),
         (
-            format!("Cannot copy src: f200000: {denied}"),
+            format!("Cannot copy 'src/f200000': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );
@@ -3258,7 +3258,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     assert_eq!(
         copy_failure(&src, &dest, None),
         (
-            format!("Cannot copy src: sub/locked: {denied}"),
+            format!("Cannot copy 'src/sub/locked': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );
@@ -3272,7 +3272,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     let onto = yes(Seen::of(&dest.join("src")));
     assert_eq!(
         copy_failure(&src, &dest, onto.as_ref()).0,
-        format!("Cannot copy src: sub/locked: {denied}"),
+        format!("Cannot copy 'src/sub/locked': {denied}."),
         "a merge names the entry under the pasted folder too"
     );
     fs::remove_dir(dest.join("src")).unwrap();
@@ -3283,7 +3283,7 @@ fn a_failed_folder_copy_names_the_entry_by_its_path_under_the_folder() {
     assert_eq!(
         top,
         (
-            format!("Cannot copy src: {denied}"),
+            format!("Cannot copy 'src': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );
@@ -3314,7 +3314,7 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
     assert_eq!(
         got,
         (
-            format!("Cannot copy src: a: {denied}"),
+            format!("Cannot copy 'src/a': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );
@@ -3325,7 +3325,7 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
     assert_eq!(
         got,
         (
-            format!("Cannot copy src: a/sub: {denied}"),
+            format!("Cannot copy 'src/a/sub': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );
@@ -3336,7 +3336,7 @@ fn a_merge_paste_names_the_folder_it_cannot_read_by_its_path_under_the_folder() 
     assert_eq!(
         got,
         (
-            format!("Cannot copy src: {denied}"),
+            format!("Cannot copy 'src': {denied}."),
             io::ErrorKind::PermissionDenied
         )
     );

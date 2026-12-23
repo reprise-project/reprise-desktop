@@ -32,8 +32,13 @@ pub const MIMES: [&str; 7] = [
 
 /// The box naming what Extract Here left out of the archive `name`, as its title and text.
 pub fn left_out(name: &str, left: &LeftOut) -> (String, Message) {
-    let text = left.listed(name, |name, items| {
-        tr!("left-out-extract", name = name, items = items)
+    let text = left.listed(name, |name, count, items| {
+        tr!(
+            "left-out-extract",
+            name = name,
+            count = count,
+            items = items
+        )
     });
     (tr!("left-out-extract-title"), text)
 }
@@ -343,12 +348,22 @@ pub(crate) enum Failure {
     /// An encrypted zip the passwords given do not open whole.
     WrongKey,
     Tool(String),
+    /// The drive, or the user's share of it, has no room left.
+    Full(String),
     /// Extract Here stopped part way and could not move everything back.
     Kept(String),
     Cancelled,
 }
 
 impl Failure {
+    fn of(e: &std::io::Error) -> Failure {
+        let why = reprisekit::ioerr::why(e);
+        match crate::progress::Cause::of(e) {
+            crate::progress::Cause::Full => Failure::Full(why),
+            _ => Failure::Tool(why),
+        }
+    }
+
     fn text(&self, name: &str) -> String {
         tr!("extract-failed", name = name, why = self.why())
     }
@@ -356,7 +371,10 @@ impl Failure {
     pub(crate) fn why(&self) -> String {
         match self {
             Failure::Climbs(entry) => tr!("extract-climbs", entry = entry.as_str()),
-            Failure::Tool(why) | Failure::Refused(why) | Failure::Kept(why) => why.clone(),
+            Failure::Tool(why)
+            | Failure::Refused(why)
+            | Failure::Full(why)
+            | Failure::Kept(why) => why.clone(),
             Failure::Locked => tr!("archive-locked"),
             Failure::WrongKey => tr!("archive-wrong-key"),
             Failure::Cancelled => tr!("extract-cancelled"),
@@ -610,10 +628,10 @@ fn run(
     send(ArchiveEvent::Finished);
 }
 
-/// The [`Cause`] of extracting `a` failing with `e`: by the folder it goes to, and by the text of
-/// a tool's error, which is all there is of one.
+/// The [`Cause`] of extracting `a` failing with `e`: by the folder it goes to, by the system's
+/// error, and by the text of a tool's, which is all there is of one.
 fn cause(e: &Failure, a: &Archive, listed: Option<&Listed>, limits: fn(&Path) -> Limits) -> Cause {
-    let (Failure::Tool(why) | Failure::Refused(why)) = e else {
+    let (Failure::Tool(why) | Failure::Refused(why) | Failure::Full(why)) = e else {
         return Cause::Item;
     };
     let Some(dir) = a.to.as_deref().or(a.src.parent()) else {
@@ -624,7 +642,8 @@ fn cause(e: &Failure, a: &Archive, listed: Option<&Listed>, limits: fn(&Path) ->
         Cause::Gone
     } else if !crate::ops::can_write(dir) {
         Cause::ReadOnly
-    } else if full.iter().any(|f| why.contains(f))
+    } else if matches!(e, Failure::Full(_))
+        || full.iter().any(|f| why.contains(f))
         || listed.is_some_and(|l| l.bytes > limits(dir).bytes)
     {
         Cause::Full
@@ -923,7 +942,7 @@ fn extract(
     // The runs share one CPU limit.
     let cpu = crate::archive::cpu_secs(budget);
     let mut cpu_spent = 0u64;
-    let io = |e: std::io::Error| Failure::Tool(e.to_string());
+    let io = |e: std::io::Error| Failure::of(&e);
     let into_fd = crate::ops::at::c_path(&into)
         .and_then(|p| crate::ops::at::open_dir(crate::ops::at::cwd(), &p, true))
         .map_err(io)
@@ -1139,7 +1158,7 @@ fn extract(
 /// was made under the umask, and a drive without modes shows every file as open to all.
 fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Result<(), Failure> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-    let io = |e: std::io::Error| Failure::Tool(e.to_string());
+    let io = |e: std::io::Error| Failure::of(&e);
     if crate::search::which(tool).is_none() {
         return Err(Failure::Tool(tr!("extract-no-tool", tool = tool)));
     }
@@ -1311,7 +1330,7 @@ fn discard(folder: &Path, made: crate::undo::FileId) {
 /// `name (2)`... in `dir`.
 fn set_apart(dir: &Path, from: &Path, name: &OsStr) -> Result<PathBuf, Failure> {
     use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free};
-    let io = |e: std::io::Error| Failure::Tool(e.to_string());
+    let io = |e: std::io::Error| Failure::of(&e);
     let at = open_dir(cwd(), &c_path(dir).map_err(io)?, true).map_err(io)?;
     let held = c_path(from.parent().unwrap_or(dir)).map_err(io)?;
     let held = open_dir(cwd(), &held, true).map_err(io)?;
@@ -1411,7 +1430,7 @@ fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
 /// moves them back, or `Kept` says some stayed.
 fn merge_into(from: &Path, to: &Path) -> Result<(Vec<PathBuf>, LeftOut), Failure> {
     use crate::ops::at::{c_path, cwd, open_dir, rename_free};
-    let io = |e: std::io::Error| Failure::Tool(e.to_string());
+    let io = |e: std::io::Error| Failure::of(&e);
     let from_fd = open_dir(cwd(), &c_path(from).map_err(io)?, true).map_err(io)?;
     let to_fd = open_dir(cwd(), &c_path(to).map_err(io)?, true).map_err(io)?;
     let (mut moved, mut left) = (Vec::new(), LeftOut::default());
@@ -1464,7 +1483,7 @@ fn merge_at(
     left: &mut LeftOut,
 ) -> Result<(), Failure> {
     use crate::ops::at::{open_dir, rename_free};
-    let io = |rel: &Path, e| Failure::Tool(crate::ops::in_tree(rel, e).to_string());
+    let io = |rel: &Path, e| Failure::of(&crate::ops::in_tree(rel, e));
     for (name, is_dir) in crate::ops::entries_at(from).map_err(|e| io(rel, e))? {
         let rel = rel.join(OsStr::from_bytes(name.to_bytes()));
         match rename_free(from, &name, to, &name) {
@@ -1501,7 +1520,7 @@ fn make_folder(dir: &Path, name: &OsStr) -> Result<(PathBuf, crate::undo::FileId
         match std::fs::create_dir(&path).and_then(|()| std::fs::symlink_metadata(&path)) {
             Ok(m) => return Ok((path, (m.dev(), m.ino()))),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(Failure::Tool(e.to_string())),
+            Err(e) => return Err(Failure::of(&e)),
         }
     }
 }
@@ -1639,7 +1658,7 @@ pub(crate) fn spawn_keyed_io(
 ) -> Result<Child, Failure> {
     use std::io::Write;
     use std::os::unix::process::CommandExt;
-    let tool = |e: std::io::Error| Failure::Tool(e.to_string());
+    let tool = |e: std::io::Error| Failure::of(&e);
     let (read, mut write) = std::io::pipe().map_err(tool)?;
     // [`MOST_KEYS`] lines take up to 8 KiB. A pipe gets 64 KiB, or one page once the user's pipes
     // pass `pipe-user-pages-soft`: it asks for room, and the writes never block, failing
@@ -1838,11 +1857,11 @@ pub(crate) fn finish_status(
         let _ = child.kill();
         let _ = child.wait();
         return match read {
-            Err(e) => Err(Failure::Tool(e.to_string())),
+            Err(e) => Err(Failure::of(e)),
             _ => Err(Failure::Cancelled),
         };
     }
-    child.wait().map_err(|e| Failure::Tool(e.to_string()))
+    child.wait().map_err(|e| Failure::of(&e))
 }
 
 /// The bytes the files under `root` hold, each file once however many links it has. No link is
@@ -2036,6 +2055,14 @@ mod tests {
         );
         let write = "a.txt: Write failed: No space left on device";
         assert_eq!(of(&tool(write), None), Cause::Full);
+        for errno in [libc::ENOSPC, libc::EDQUOT] {
+            let e = || std::io::Error::from_raw_os_error(errno);
+            assert_eq!(of(&Failure::of(&e()), None), Cause::Full, "{errno}");
+            let named = crate::ops::in_tree(Path::new("sub/a"), e());
+            assert_eq!(of(&Failure::of(&named), None), Cause::Full, "{errno}");
+        }
+        let denied = std::io::Error::from_raw_os_error(libc::EACCES);
+        assert_eq!(of(&Failure::of(&denied), None), Cause::Item);
     }
 
     #[test]
@@ -3664,8 +3691,7 @@ mod tests {
         shut(&d, 0o555);
         let got = failed(&one);
         shut(&d, 0o755);
-        let whole = "Permission denied (os error 13)";
-        assert_eq!(got, format!("Cannot extract one.tar: {whole}"));
+        assert_eq!(got, "Cannot extract one.tar: Access is denied");
         assert_eq!(names_in(&d), ["one.tar", "sub", "two.tar"]);
     }
 

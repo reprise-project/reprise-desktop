@@ -329,7 +329,7 @@ impl Removal {
 /// folder is there and does refuse them. Only for a restore that adds an entry to `folder`: a
 /// merge into a folder already there adds none, so its failure keeps its own text, as does one on
 /// the bin's side while `folder` accepts entries.
-fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
+pub(crate) fn refused_by(folder: &std::path::Path, e: io::Error) -> io::Error {
     if e.raw_os_error().is_none() || !folder.is_dir() || crate::ops::can_write(folder) {
         return e;
     }

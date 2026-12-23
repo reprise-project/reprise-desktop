@@ -231,7 +231,7 @@ fn a_file_onto_a_folder_of_its_name_in_the_zip_is_refused_as_a_copy_refuses_it()
     };
     assert_eq!(
         text,
-        "Cannot copy photos: There is already a file with the same name in this location."
+        "Cannot copy 'photos': There is already a file with the same name in this location."
     );
     assert!(ex.extracting.is_none(), "no job starts");
     assert_eq!(std::fs::read(&zip).expect("read"), before);

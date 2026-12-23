@@ -22,17 +22,26 @@ fn picky(dir: &Path) -> bool {
     })
 }
 
-/// The first character of `name` that FAT, exFAT and NTFS do not hold, or the space or dot it
-/// cannot end with, as `copy-unfit-name` takes it.
-fn unfit(name: &str) -> Option<String> {
-    let bad = |c: &char| c.is_ascii_control() || "\"*:<>?\\|".contains(*c);
-    match (name.chars().find(bad), name.chars().last()) {
-        (Some(c), _) if c.is_control() => Some("control".into()),
-        (Some(c), _) => Some(c.into()),
-        (None, Some(' ')) => Some("space".into()),
-        (None, Some('.')) => Some("dot".into()),
-        _ => None,
+/// The characters of `name` that FAT, exFAT and NTFS do not hold, or the space or dot it cannot
+/// end with, as `copy-unfit-name` takes them: its `char` and its `chars`.
+fn unfit(name: &str) -> Option<(String, String)> {
+    let mut bad: Vec<String> = Vec::new();
+    for c in name.chars() {
+        if c.is_ascii_control() {
+            return Some(("control".into(), String::new()));
+        }
+        if "\"*:<>?\\|".contains(c) && !bad.contains(&c.into()) {
+            bad.push(c.into());
+        }
     }
+    let char = match (&bad[..], name.chars().last()) {
+        ([], Some(' ')) => "space".into(),
+        ([], Some('.')) => "dot".into(),
+        ([], _) => return None,
+        ([c], _) => c.clone(),
+        _ => "several".into(),
+    };
+    Some((char, bad.join(" ")))
 }
 
 /// `e`, met as an entry took `name` in the folder `dir`, saying what the name holds when that is
@@ -41,13 +50,13 @@ pub(crate) fn met(e: io::Error, name: &OsStr, dir: &Path) -> io::Error {
     if e.raw_os_error() != Some(libc::EINVAL) {
         return e;
     }
-    let Some(char) = unfit(&name.to_string_lossy()) else {
+    let Some((char, chars)) = unfit(&name.to_string_lossy()) else {
         return e;
     };
     match picky(dir) {
         true => of_entry(
             io::ErrorKind::InvalidFilename,
-            tr!("copy-unfit-name", char = char),
+            tr!("copy-unfit-name", char = char, chars = chars),
         ),
         false => e,
     }
@@ -74,7 +83,11 @@ mod tests {
         const FAT: u64 = 0x4d44;
         let fat = |name| said(name, libc::EINVAL, FAT);
         let with = |c| format!("This drive cannot hold a name with the character '{c}'.");
-        assert_eq!(fat("What: when?.txt"), with(':'));
+        assert_eq!(fat("What: when.txt"), with(':'));
+        assert_eq!(
+            fat("What: when?? now: here.txt"),
+            "The characters : ? cannot be in a name on this drive."
+        );
         assert_eq!(fat("when?.txt"), with('?'));
         assert_eq!(
             fat("a\nb"),

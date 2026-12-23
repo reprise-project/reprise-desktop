@@ -20,7 +20,9 @@ use std::time::{Duration, Instant};
 
 /// The box naming what a compression left out, as its title and text.
 pub fn left_out(left: &LeftOut) -> (String, Message) {
-    let text = left.listed("", |_, items| tr!("left-out-compress", items = items));
+    let text = left.listed("", |_, count, items| {
+        tr!("left-out-compress", count = count, items = items)
+    });
     (tr!("left-out-compress-title"), text)
 }
 
@@ -141,17 +143,18 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
         }
         Err(_) if m.cancelled() => None,
         Err(e) => {
-            let name = c.zip.file_name().unwrap_or_default().to_string_lossy();
+            let name = ops::on_a_line(&c.zip.file_name().unwrap_or_default().to_string_lossy());
             let why = match e {
                 Failure::Tool(why)
                 | Failure::Climbs(why)
                 | Failure::Refused(why)
+                | Failure::Full(why)
                 | Failure::Kept(why) => why,
                 e @ (Failure::Locked | Failure::WrongKey | Failure::Cancelled) => e.why(),
             };
             Some(ArchiveEvent::Failed {
                 index: 0,
-                text: tr!("compress-failed", name = &*name, why = &*why),
+                text: tr!("compress-not-made", name = name, why = ops::unstopped(&why)),
                 why: None,
             })
         }
@@ -197,7 +200,11 @@ fn zip(
     path: Option<&OsStr>,
     send: &dyn Fn(ArchiveEvent) -> bool,
 ) -> Result<(Option<PathBuf>, LeftOut), Failure> {
-    let io_err = |e: io::Error| Failure::Tool(e.to_string());
+    let io_err = |e: io::Error| Failure::Tool(reprisekit::ioerr::why(&e));
+    let folder = c.zip.parent().unwrap_or(Path::new("/"));
+    if let Err(e) = ops::check_write(folder) {
+        return Err(io_err(crate::removal::refused_by(folder, e)));
+    }
     m.set_current(c.zip.file_name().unwrap_or_default());
     let dir = ops::members(&c.paths).0;
     let in_dir = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_path_buf();
@@ -333,7 +340,8 @@ fn unread(entry: &Path, shut: &Shut, m: &Meter, send: &dyn Fn(ArchiveEvent) -> b
         return Decision::Skip;
     }
     let name = ops::on_a_line(&entry.to_string_lossy());
-    let (name, why) = (name.as_str(), reprisekit::ioerr::why(&shut.why));
+    let why = reprisekit::ioerr::why(&shut.why);
+    let (name, why) = (name.as_str(), ops::unstopped(&why));
     let text = match &shut.inside {
         None => tr!("compress-failed", name = name, why = why),
         Some(item) => {
@@ -676,7 +684,7 @@ mod tests {
                 zip: d.join("a.zip"),
             };
             let got = events(&c, &Meter::default(), Some(&path));
-            let want = format!("Cannot compress a.zip: {why}");
+            let want = format!("Cannot create 'a.zip': {}.", why.trim_end_matches('.'));
             assert!(
                 matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
                     if *text == want),
@@ -757,7 +765,7 @@ mod tests {
         shut.iter().for_each(|p| chmod(p, 0o755));
         assert_eq!(asked.len(), 3);
         for (text, name) in asked.iter().zip(["[b].txt", "shut", "sub/a.txt"]) {
-            let start = format!("Cannot compress Docs/{name}: ");
+            let start = format!("Cannot compress 'Docs/{name}': ");
             assert!(
                 text.starts_with(&start) && !text.contains("bsdtar"),
                 "{text}"
@@ -841,7 +849,7 @@ mod tests {
         let picked = skip(&c);
         shut.iter().for_each(|p| chmod(p, 0o755));
 
-        let named = |n: &str| format!("Cannot compress {n}: Access is denied");
+        let named = |n: &str| format!("Cannot compress '{n}': Access is denied.");
         assert_eq!(asked, [named("Docs/empty"), named("Docs/shut")]);
         let into = |got: &[ArchiveEvent]| match got {
             [
@@ -880,7 +888,7 @@ mod tests {
             zip: t.path().join("Docs.zip"),
         };
         let (got, asked) = answered(&c, |_, m| m.decide(Decision::Skip));
-        let want = "Cannot compress Docs/sub. The whole folder has to be left out, as nas in it cannot be read: The location is not responding";
+        let want = "Cannot compress 'Docs/sub'. The whole folder has to be left out, as 'nas' in it cannot be read: The location is not responding.";
         assert_eq!(asked, [want]);
         let [
             ArchiveEvent::Left { .. },
@@ -920,9 +928,7 @@ mod tests {
             };
             assert_eq!(
                 &*left_out(left).1,
-                format!(
-                    "These items were not compressed:\n\n{name} (it is not a file or a folder)"
-                )
+                format!("This item was not compressed:\n\n{name} (it is not a file or a folder)")
             );
             let into = got.iter().find_map(|ev| match ev {
                 ArchiveEvent::Landed { into, .. } => Some(entries_of(into)),
@@ -1107,7 +1113,7 @@ mod tests {
         let got = events(&c, &Meter::default(), None);
         assert!(
             matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if text == "Cannot compress Docs.zip: Docs/back\\slash.txt has a \\ in its name, which a zip reads as a folder."),
+                if text == "Cannot create 'Docs.zip': Docs/back\\slash.txt has a \\ in its name, which a zip reads as a folder."),
             "{got:?}"
         );
         assert_eq!(names_in(d), ["Docs", "a.txt"]);
@@ -1151,7 +1157,7 @@ mod tests {
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(
             matches!(&got[..], [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
-                if text.starts_with("Cannot compress a.zip: Permission denied")),
+                if *text == format!("Cannot create 'a.zip': you do not have permission to add files to {}.", d.display())),
             "{got:?}"
         );
         assert_eq!(names_in(&d), ["a.txt"]);

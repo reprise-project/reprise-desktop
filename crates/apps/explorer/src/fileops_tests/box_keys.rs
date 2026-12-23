@@ -299,7 +299,11 @@ fn the_box_at_a_jobs_end_fits_the_room_with_every_reason_and_ctrl_c_copies_every
     for n in 0..100 {
         let (op, name) = (reprisefs::ops::DropOp::Copy, format!("file {n}"));
         let reason = reprisefs::ops::Reason::Put(op, why(n).into());
-        told.failed(op.failure(&name, &why(n)), &name, reason);
+        told.failed(
+            op.failure(&name, &std::io::Error::other(why(n)).into()),
+            &name,
+            reason,
+        );
     }
     let (title, text) = told.into_box().expect("a box");
     ex.warning_over(None, &title, text, &mut ctx);

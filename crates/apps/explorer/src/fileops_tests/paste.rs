@@ -418,7 +418,7 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     assert_eq!(title, "Error Copying File or Folder");
     assert_eq!(
         text,
-        "Cannot copy Reports: The destination folder is a subfolder of the source folder."
+        "Cannot copy 'Reports': The destination folder is a subfolder of the source folder."
     );
     assert_eq!(
         std::fs::read_dir(&reports).expect("read").count(),
@@ -455,7 +455,7 @@ fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
         .answer_failed(reprisefs::progress::Decision::Abort, &mut ctx)
         .expect("the failure raises the failure box");
     assert_eq!(title, "Error Moving File or Folder");
-    assert!(text.starts_with("Cannot move gone.txt: "), "{text}");
+    assert!(text.starts_with("Cannot move 'gone.txt': "), "{text}");
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move));
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -488,7 +488,7 @@ fn skipping_a_failed_file_pastes_the_rest() {
     let (_, text) = ex
         .answer_failed(reprisefs::progress::Decision::Skip, &mut ctx)
         .expect("the failure box is up");
-    assert!(text.starts_with("Cannot copy gone.txt: "), "{text}");
+    assert!(text.starts_with("Cannot copy 'gone.txt': "), "{text}");
     assert!(dir.join("b.txt").is_file(), "Skip goes on to the next file");
     assert!(ex.dialog().is_none(), "and no error box follows");
 }
@@ -584,7 +584,7 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
         lines[..2],
         ["Cannot copy 12 items: Access is denied", "f00"]
     );
-    let gone = "Cannot copy gone: The file or folder no longer exists";
+    let gone = "Cannot copy 'gone': The file or folder no longer exists.";
     assert_eq!((lines.len(), lines[14]), (15, gone), "{text}");
 }
 
@@ -1849,12 +1849,12 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
         PutEvent::Finished,
     ])
     .expect("an error box");
-    assert!(text.starts_with("Cannot copy a.txt: "), "{text}");
+    assert!(text.starts_with("Cannot copy 'a.txt': "), "{text}");
 }
 
 #[test]
 fn a_line_break_in_a_name_is_written_out_in_the_failure_at_a_jobs_end() {
-    let error = std::io::Error::other("line\nbreak.jpg: no");
+    let error = std::io::Error::other("line\nbreak.jpg: no.");
     let (_, text) = put_ending_with(vec![
         PutEvent::Failed {
             index: 0,
@@ -1865,7 +1865,7 @@ fn a_line_break_in_a_name_is_written_out_in_the_failure_at_a_jobs_end() {
         PutEvent::Finished,
     ])
     .expect("an error box");
-    assert_eq!(text, "Cannot copy a.txt: line\\u{a}break.jpg: no");
+    assert_eq!(text, "Cannot copy 'a.txt': line\\u{a}break.jpg: no.");
 }
 
 #[test]

@@ -196,19 +196,31 @@ fn under_by_id(
 /// ownership, ACLs and a read-only mount all count. False for a path that
 /// holds a NUL.
 pub fn can_write(dir: &Path) -> bool {
+    check_write(dir).is_ok()
+}
+
+/// [`can_write`], with what refuses it.
+pub(crate) fn check_write(dir: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
     // SAFETY: `c` is a NUL-terminated path that outlives the call.
-    unsafe {
+    let r = unsafe {
         libc::faccessat(
             libc::AT_FDCWD,
             c.as_ptr(),
             libc::W_OK | libc::X_OK,
             libc::AT_EACCESS,
-        ) == 0
+        )
+    };
+    match r {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
     }
+}
+
+/// `why` without its full stop, for a message that ends in one of its own.
+pub(crate) fn unstopped(why: &str) -> &str {
+    why.strip_suffix('.').unwrap_or(why)
 }
 
 /// `dir/name`, numbered `name (2)`... ([`crate::names::first_free`]) if
@@ -368,13 +380,17 @@ pub fn modifier_op(ctrl: bool, shift: bool, alt: bool) -> Option<DropOp> {
 
 impl DropOp {
     /// The error box's title and text when this op on `name` fails with
-    /// `error`.
-    pub fn failure(self, name: &str, error: &dyn std::fmt::Display) -> (String, String) {
-        let error = error.to_string();
+    /// `error`, which names the entry inside `name` it was met at by its path.
+    pub fn failure(self, name: &str, error: &PutError) -> (String, String) {
+        let (name, why) = match error.met_in_tree() {
+            Some((under, why)) => (Path::new(name).join(under), why),
+            None => (name.into(), error.to_string()),
+        };
+        let (name, why) = (on_a_line(&name.to_string_lossy()), unstopped(&why));
         let text = match self {
-            DropOp::Move => tr!("move-failed", name = name, why = error.as_str()),
-            DropOp::Copy => tr!("copy-failed", name = name, why = error.as_str()),
-            DropOp::Shortcut => tr!("shortcut-failed", name = name, why = error.as_str()),
+            DropOp::Move => tr!("move-failed", name = name, why = why),
+            DropOp::Copy => tr!("copy-failed", name = name, why = why),
+            DropOp::Shortcut => tr!("shortcut-failed", name = name, why = why),
         };
         (self.failure_title(), text)
     }

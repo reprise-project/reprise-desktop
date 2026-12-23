@@ -646,7 +646,7 @@ fn dropping_a_folder_into_its_own_subtree_is_refused_with_an_ok_box() {
     assert_eq!(title, "Error Moving File or Folder");
     assert_eq!(
         text,
-        "Cannot move Box: The destination folder is a subfolder of the source folder."
+        "Cannot move 'Box': The destination folder is a subfolder of the source folder."
     );
     assert!(box_.is_dir() && !inner.join("Box").exists());
 }
@@ -1207,7 +1207,7 @@ fn write_links_keeps_going_past_a_failure() {
         bytes: b"x"[..].into(),
     };
     let err = write_links(&[picture], &gone).expect_err("no folder");
-    assert!(err.starts_with("Cannot copy cat.png: "), "{err}");
+    assert!(err.starts_with("Cannot copy 'cat.png': "), "{err}");
     let err = write_links(&links, &gone).expect_err("no folder");
     assert!(err.starts_with("Cannot create hidden.desktop"), "{err}");
 }
