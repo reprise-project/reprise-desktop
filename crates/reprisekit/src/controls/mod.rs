@@ -96,6 +96,8 @@ pub mod projector;
 pub mod propsheet;
 pub mod rebar;
 pub mod regionselect;
+#[cfg(test)]
+mod relit_tests;
 pub mod remotepassword;
 pub mod replacebox;
 pub mod ribbon;

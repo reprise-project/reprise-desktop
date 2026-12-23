@@ -460,6 +460,17 @@ pub struct ListView<R: Rows = Vec<Row>, C = Vec<Column>, S = Selection, G = Vec<
     pub cell_tips: bool,
 }
 
+/// What the pointer lights in a list: kept from [`ListView::lights`] before an event, for
+/// [`ListView::relit`] after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lights {
+    pub(crate) hot: Option<usize>,
+    pub(crate) header: Lit<usize>,
+    pub(crate) bars: Lit<(Axis, ScrollHit)>,
+    /// The row and column of the cell whose tip the list offers.
+    pub(crate) tip: Option<(usize, usize)>,
+}
+
 /// A cell whose column cuts its text short, and where the pointer came to rest on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellTip {
@@ -644,6 +655,19 @@ pub fn layout<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group
         check: cm.check,
         text: u,
     }
+}
+
+/// The bars `vertical` and `horizontal` whose parts light otherwise in `now` than in `was`.
+pub(crate) fn relit_bars(
+    was: Lit<(Axis, ScrollHit)>,
+    now: Lit<(Axis, ScrollHit)>,
+    vertical: Option<Rect>,
+    horizontal: Option<Rect>,
+) -> impl Iterator<Item = Rect> {
+    let relit = move |axis| axis_lit(was, axis) != axis_lit(now, axis);
+    let v = vertical.filter(|_| relit(Axis::Vertical));
+    v.into_iter()
+        .chain(horizontal.filter(|_| relit(Axis::Horizontal)))
 }
 
 /// A row's check box, centred down a row taller than 17 px.
@@ -873,6 +897,49 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// The pointer left the rows: none is hot. True when one was.
     pub fn unhover(&mut self) -> bool {
         self.hot.take().is_some()
+    }
+
+    pub fn lights(&self) -> Lights {
+        Lights {
+            hot: self.hot,
+            header: self.header.lit(),
+            bars: self.bars.lit(),
+            tip: self.tip.map(|t| (t.row, t.col)),
+        }
+    }
+
+    /// The rects, logical px, that draw otherwise since the list was lit as `was`: the rows,
+    /// titles and bars the pointer left and those it entered. All else about the list, its scroll
+    /// too, has to be as it was then.
+    pub fn relit(&self, lay: &Layout, was: Lights) -> Vec<Rect> {
+        let now = self.lights();
+        let mut rects = Vec::new();
+        let tips = |l: Lights| l.tip.map(|(row, _)| row);
+        let rows = [
+            (was.hot != now.hot).then_some([was.hot, now.hot]),
+            // A tip draws nothing here, but the draw of its row is what offers it.
+            (was.tip != now.tip).then_some([tips(was), tips(now)]),
+        ];
+        for row in rows.into_iter().flatten().flatten().flatten() {
+            let r = self.row_rect(lay, row);
+            // An item's box ends on the first px of the next row.
+            let boxed = Rect::new(r.x, r.y, r.width, r.height + 1);
+            rects.push(boxed.intersect(&lay.body));
+        }
+        if was.header != now.header {
+            let mut x = lay.header.x - self.left_in(lay);
+            for (i, col) in self.columns.as_ref().iter().enumerate() {
+                let w = lay.col_w(col);
+                if [was.header, now.header].iter().flatten().any(|l| l.0 == i) {
+                    let title = Rect::new(x, lay.header.y, w, lay.header.height);
+                    rects.push(title.intersect(&lay.header));
+                }
+                x += w;
+            }
+        }
+        rects.extend(relit_bars(was.bars, now.bars, lay.scrollbar, lay.hscroll));
+        rects.retain(|r| !r.is_empty());
+        rects
     }
 
     /// The pointer moved to (`x`, `y`): a cell there that its column cuts short offers its whole
@@ -1757,12 +1824,21 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
         let i = match slot {
             Slot::Header(g) => {
                 let r = Rect::new(body.x, y, body.width, lay.group_h() * s);
+                if !c.reaches_rows(r, row_h) {
+                    continue;
+                }
                 let title = &lv.groups.as_ref()[g].title;
                 draw_list_heading(c, text, p, r, title, lay.text, px);
                 continue;
             }
             Slot::Row(i) => i,
         };
+        // A row's ink may run into the rows beside it. The row with the tip always draws: that
+        // offers it.
+        let r = Rect::new(body.x, y, body.width, row_h);
+        if !c.reaches_rows(r, row_h) && lv.tip.is_none_or(|t| t.row != i) {
+            continue;
+        }
         let editing = matches!(&lv.edit, Some((e, _)) if *e == i);
         let sel = lv.selection.borrow();
         let selected = sel.is(i) || lv.drop_row == Some(i);
@@ -2084,7 +2160,9 @@ pub fn draw<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>
     }
     let (header, body) = (lay.header.scaled(s), lay.body.scaled(s));
     let left = lv.left_in(lay);
-    c.with_clip(header, |c| draw_header(c, text, p, lv, lay, header, px));
+    if c.reaches(header) {
+        c.with_clip(header, |c| draw_header(c, text, p, lv, lay, header, px));
+    }
     c.with_clip(body, |c| draw_rows(c, text, p, lv, lay, body, px));
     if let Some(msg) = lv.shown_note() {
         let line = note::line_in(lay.body, msg, text, px / s.max(1) as u32, lay.text);
