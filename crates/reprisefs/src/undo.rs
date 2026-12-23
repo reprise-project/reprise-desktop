@@ -2277,16 +2277,10 @@ impl UndoStack {
         }
     }
 
-    /// Drop every undo that would put a file back from the trash. Emptying
-    /// the trash makes a `Trash` entry unreversible but not a move, rename
-    /// or creation; a batch keeps whatever survives.
-    pub fn retain_non_trash(&mut self) {
-        self.retain_trash(&|_| true);
-    }
-
     /// Drop the undos that would put back an item that has left the
     /// trash from `files` (its path under `files/`), restored or deleted
-    /// for good, so it is no longer there to put back.
+    /// for good, so it is no longer there to put back; a batch keeps whatever
+    /// survives.
     pub fn forget_gone(&mut self, files: &[PathBuf]) {
         let files: HashSet<&PathBuf> = files.iter().collect();
         self.retain_trash(&|t| files.contains(&t.files));
@@ -2617,7 +2611,7 @@ mod tests {
     }
 
     #[test]
-    fn retain_non_trash_keeps_everything_a_trashed_file_does_not_hold() {
+    fn an_emptied_trash_keeps_every_undo_that_needs_none_of_its_files() {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("Trash");
         let path = |n: &str| t.path().join(n);
@@ -2639,7 +2633,8 @@ mod tests {
         ]));
         u.push(Undoable::Batch(vec![trashed("c.txt"), trashed("d.txt")]));
 
-        u.retain_non_trash();
+        let files = ["a.txt", "b.txt", "c.txt", "d.txt"].map(|n| root.join("files").join(n));
+        u.forget_gone(&files);
 
         assert_eq!(u.label(), Some(Label::Rename));
         u.undo_in(None, false);
@@ -2952,7 +2947,8 @@ mod tests {
             u.push_all(batch);
             if emptied {
                 trash::empty_in(&bins.home).unwrap();
-                u.retain_non_trash();
+                let gone: Vec<_> = files.iter().map(|t| t.files.clone()).collect();
+                u.forget_gone(&gone);
             } else {
                 for lost in &files[..2] {
                     trash::erase_trashed(&lost.files, Some(lost)).unwrap();

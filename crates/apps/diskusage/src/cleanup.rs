@@ -475,8 +475,9 @@ impl Cleanup {
         }
     }
 
-    /// The confirm box's text: what goes, part by part, a folder part with its folder, Program
-    /// caches with each cache and Flatpak's runtimes by ref.
+    /// The confirm box's text: what goes, part by part, a folder part with its folder, the Recycle
+    /// Bin with the drives it leaves out, Program caches with each cache and Flatpak's runtimes by
+    /// ref.
     pub fn confirm_text(&self) -> Message {
         let mut lines = Vec::new();
         for (p, f) in self.picked() {
@@ -491,6 +492,7 @@ impl Cleanup {
                 None => tr!("cleanup-confirm-row", part = name(p), size = size),
             });
             lines.extend(taken(p, &self.places));
+            lines.extend(f.bin.left_out());
             lines.extend(f.caches.iter().map(|c| {
                 let size = short_size(c.size);
                 match cache_name(c) {

@@ -31,7 +31,7 @@
 //! back. One the lock keeps out past [`PATIENCE`], or that cannot read or write the file, changes
 //! nothing, and then:
 //! - a take returns nothing: that Undo does nothing, as does one that cannot open `.run`;
-//! - a push, `forget_gone` or `retain_non_trash` is dropped: every step checks its item before it
+//! - a push or a `forget_gone` is dropped: every step checks its item before it
 //!   acts, so Undo reaching past a lost entry still never reverses the wrong item. A Delete's
 //!   push, which owns its copy, is first retried for up to [`RETRY_FOR`] on its job's thread;
 //! - a put-back, a clear or a `forget_erased` is retried on a thread of its own for up to
@@ -508,11 +508,6 @@ impl SharedUndo {
         if let Err(e) = removed {
             self.warn("kept it", &e);
         }
-    }
-
-    /// [`UndoStack::retain_non_trash`].
-    pub fn retain_non_trash(&self) {
-        self.edit_or_drop("kept trash entries", UndoStack::retain_non_trash)
     }
 
     /// [`UndoStack::forget_erased`], retried as a clear is.
@@ -3113,7 +3108,7 @@ mod tests {
         let (u, first) = deleted_in(&a, &zip, 1);
         a.push(u);
         b.push(copied("/x"));
-        b.retain_non_trash();
+        b.forget_gone(&[t.path().join("Trash/files/x")]);
         assert!(
             first.exists(),
             "an edit that keeps the entry keeps the copy"

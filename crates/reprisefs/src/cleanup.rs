@@ -8,7 +8,7 @@
 //! folder or one of the user's folders (Documents, Pictures...), as written or where its links
 //! lead. Under them no link is followed and no drive mounted inside is entered.
 //!
-//! The Recycle Bin empties through [`Bins::empty`]. Flatpak decides which runtimes are unused;
+//! The Recycle Bin loses what its count listed ([`Counted::erase`]). Flatpak decides which runtimes are unused;
 //! a removal asks it again and removes only the confirmed runtimes it still calls unused. Crash
 //! dumps are only counted: the system owns their files.
 //!
@@ -20,7 +20,7 @@
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_all_at};
 use crate::subprocess;
-use crate::trash::Bins;
+use crate::trash::{Bins, Counted};
 use std::collections::HashSet;
 use std::ffi::{CStr, OsStr, OsString};
 use std::fs::Metadata;
@@ -78,6 +78,8 @@ pub struct Found {
     pub held: bool,
     /// The folder a folder part empties.
     pub folder: Option<PathBuf>,
+    /// The Recycle Bin's items, which are all that go.
+    pub bin: Counted,
     /// The runtimes Flatpak calls unused.
     pub items: Vec<Runtime>,
     /// The cache folder's entries, largest first.
@@ -425,10 +427,16 @@ impl Places {
     pub fn measure(&self, part: Part, stop: &AtomicBool) -> Found {
         match part {
             Part::RecycleBin => match &self.bins {
-                Some(bins) => Found {
-                    size: bins.roots().iter().map(|r| crate::bincap::used(r)).sum(),
-                    ..Found::nothing(true)
-                },
+                Some(bins) => {
+                    let bin = bins.counted();
+                    Found {
+                        size: (bin.bins().iter())
+                            .map(|b| crate::bincap::used(b.root()))
+                            .sum(),
+                        bin,
+                        ..Found::nothing(true)
+                    }
+                }
                 None => Found::nothing(false),
             },
             Part::Thumbnails => self.measure_folder(true, stop),
@@ -456,15 +464,12 @@ impl Places {
         }
     }
 
-    /// Removes what `part` holds; for Flatpak only `confirmed`'s runtimes, and for the cache folder
-    /// only its entries. [`io::ErrorKind::ResourceBusy`] when a prepared update holds the
+    /// Removes what `part` holds; for the Recycle Bin only `confirmed`'s items, for Flatpak only its
+    /// runtimes, and for the cache folder only its entries. [`io::ErrorKind::ResourceBusy`] when a prepared update holds the
     /// packages. One item that fails does not stop the rest; the error is the first failure.
     pub fn clean(&self, part: Part, confirmed: &Found) -> io::Result<()> {
         match part {
-            Part::RecycleBin => match &self.bins {
-                Some(bins) => bins.empty().map(|_| ()),
-                None => Ok(()),
-            },
+            Part::RecycleBin => confirmed.bin.erase().map(|_| ()),
             Part::Thumbnails => {
                 let (fd, path) = self.thumbnails()?;
                 empty_folder(fd.as_fd(), &path, &[], &|_| true)

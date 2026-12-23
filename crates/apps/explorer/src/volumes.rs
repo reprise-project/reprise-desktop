@@ -367,7 +367,7 @@ impl Explorer {
             paths: vec![path.clone()],
             erase: false,
             erase_each: Vec::new(),
-            empty_bin: false,
+            empty_bin: None,
             bin: None,
             focus: None,
             too_big: None,

@@ -631,6 +631,11 @@ delete-others-people = { $others ->
     [1] { $first } and { $second }
    *[other] { $first } and { NUMBER($others, useGrouping: "false") } others
 }
+# Leads the question of Empty Recycle Bin, which counts hidden items too, while hidden files are not shown.
+delete-hidden-in-bin = { $hidden ->
+    [one] { NUMBER($hidden, useGrouping: "false") } item in the Recycle Bin is hidden.
+   *[other] { NUMBER($hidden, useGrouping: "false") } items in the Recycle Bin are hidden.
+}
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete inside a compressed folder cannot be undone.
@@ -874,6 +879,15 @@ replace-bin-refused = { $now ->
 drive-bin-not-sticky = the drive's shared Recycle Bin is not sticky
 drive-bin-not-yours = the drive's Recycle Bin is not yours
 drive-bin-not-a-folder = the drive's Recycle Bin is a link or a file
+# Before the question of Empty Recycle Bin and under Clean Up's Recycle Bin, or alone in a box when there is nothing else to delete. $drives is the drives' names with commas between them, $count how many they are.
+bin-left-out = { $count ->
+    [one] The Recycle Bin of { $drives } could not be read, so its items stay.
+   *[other] The Recycle Bins of { $drives } could not be read, so their items stay.
+}
+# One of $drives above: the Recycle Bin that is on no drive of its own.
+bin-of-home = your home folder
+# Why an item in the Recycle Bin was not deleted, after "Cannot delete NAME: " or "Cannot empty the Recycle Bin: ". $drive is the drive's name.
+bin-drive-away = the drive { $drive } is not connected
 # Why emptying the Recycle Bin stopped, after "Cannot empty the Recycle Bin: "; $error is the first failure.
 empty-bin-not-deleted =
     { $failed ->

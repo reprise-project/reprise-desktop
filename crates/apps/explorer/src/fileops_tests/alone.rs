@@ -198,12 +198,16 @@ fn empty_bin_counts_every_bin_asks_and_empties_them() {
         "names the item: {text}"
     );
     assert_eq!(box_caption(&app), repriseapp::Caption::Prompt);
+    let late = home.path().join("late.txt");
+    std::fs::write(&late, "x").expect("write");
+    reprisefs::trash::trash(&late, None).expect("trash");
     yes(&mut app, &mut ctx);
     run_out(&mut app, &mut ctx);
-    let left = std::fs::read_dir(home.path().join("Trash/files"))
+    let left: Vec<_> = std::fs::read_dir(home.path().join("Trash/files"))
         .unwrap()
-        .count();
-    assert_eq!(left, 0, "the bin is empty");
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["late.txt"], "what came after the question stays");
 }
 
 #[test]

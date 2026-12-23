@@ -323,9 +323,9 @@ fn info_mtime(root: &Path, name: &OsStr) -> i64 {
 
 /// Which file a `files/` entry was: device, inode and change time, so a name another program
 /// reused reads as a different item.
-type Id = (libc::dev_t, libc::ino_t, libc::time_t, libc::c_long);
+pub(crate) type Id = (libc::dev_t, libc::ino_t, libc::time_t, libc::c_long);
 
-fn id(st: &libc::stat) -> Id {
+pub(crate) fn id(st: &libc::stat) -> Id {
     (st.st_dev, st.st_ino, st.st_ctime, st.st_ctime_nsec)
 }
 

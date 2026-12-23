@@ -798,6 +798,30 @@ fn a_cache_named_as_the_others_is_quoted_and_a_long_name_ends_in_an_ellipsis() {
     );
 }
 
+#[test]
+fn the_question_names_a_drive_whose_recycle_bin_could_not_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let mut places = cleanup_places(t.path());
+    let own = t.path().join(format!("STICK/.Trash-{}", places.uid));
+    fs::create_dir_all(&own).unwrap();
+    let bins = places.bins.as_mut().unwrap();
+    bins.mounts.push(t.path().join("STICK"));
+    let shut = |mode| fs::set_permissions(&own, fs::Permissions::from_mode(mode)).unwrap();
+    shut(0);
+    let found = places.measure(Part::RecycleBin, &Default::default());
+    shut(0o700);
+    let mut c = Cleanup::new(places, First::Usual, 1, false);
+    c.found(Part::RecycleBin, found);
+    c.found(Part::Thumbnails, Found::default());
+    let text = c.confirm_text();
+    assert!(
+        (text.lines())
+            .any(|l| l == "The Recycle Bin of STICK could not be read, so its items stay."),
+        "{text:?}"
+    );
+}
+
 /// Checks or unchecks Clean Up's row `label`, as Space does.
 fn toggle(c: &mut Cleanup, label: &str) {
     let Some(form::Control::ListBox { list, .. }) =

@@ -24,6 +24,21 @@ const SIZES_MAX: u64 = 1024 * 1024;
 /// Where file managers keep what they are erasing out of a trash.
 const EXPUNGED: &CStr = c"expunged";
 
+/// Which delete brought an entry of a trash's `files/` there. Every delete writes a record of its
+/// own before its item takes the name, and nothing writes to one later, so another record stands
+/// for another delete, of the same file too. The record's inode does not count: ext4 gives a freed
+/// one to the next file, and FAT numbers a file anew once the kernel forgot it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    Recorded {
+        dev: libc::dev_t,
+        written: (libc::time_t, libc::c_long),
+        len: libc::off_t,
+    },
+    /// An item without a record is told by itself. One written to meanwhile reads as another.
+    Bare(crate::bincap::Id),
+}
+
 /// One of a trash's `files/` and `info/`.
 enum Sub {
     Missing,
@@ -95,6 +110,31 @@ impl BinDir {
             return None;
         };
         stat_at(fd.as_fd(), &c_name(name).ok()?).ok()
+    }
+
+    /// Which arrival `files/NAME` is now; `NotFound` when it is gone.
+    pub(crate) fn arrival(&self, name: &OsStr) -> io::Result<Arrival> {
+        match self.record_arrival(&crate::trash::info_name(name)) {
+            // A name too long for a record has none.
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENAMETOOLONG)) => {
+                let st = stat_at(self.files_fd()?, &c_name(name)?)?;
+                Ok(Arrival::Bare(crate::bincap::id(&st)))
+            }
+            recorded => recorded,
+        }
+    }
+
+    /// The arrival that the record `info/RECORD` stands for.
+    pub(crate) fn record_arrival(&self, record: &OsStr) -> io::Result<Arrival> {
+        let Sub::Dir(fd) = &self.info else {
+            return Err(io::Error::from_raw_os_error(libc::ENOENT));
+        };
+        let st = stat_at(fd.as_fd(), &c_name(record)?)?;
+        Ok(Arrival::Recorded {
+            dev: st.st_dev,
+            written: (st.st_mtime, st.st_mtime_nsec),
+            len: st.st_size,
+        })
     }
 
     /// Erase `files/NAME` as [`crate::ops::erase_at`] does; `path` names it for the mount checks.

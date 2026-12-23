@@ -39,29 +39,12 @@ pub fn trash_watches(root: &Path) -> Vec<(PathBuf, Option<OsString>)> {
     out
 }
 
-/// Whether the trash's files folder has anything in it; cheaper than the count `trash_contents` takes.
+/// Whether the trash's files folder has anything in it.
 pub fn trash_empty(files: &Path) -> bool {
     match std::fs::read_dir(files) {
         Ok(mut rd) => rd.next().is_none(),
         Err(_) => true,
     }
-}
-
-/// The count of top-level entries in the trash's files folder and the name of the first, for the Recycle Bin's icon and Empty confirmation.
-pub fn trash_contents(files: &Path) -> (usize, Option<String>) {
-    let Ok(rd) = std::fs::read_dir(files) else {
-        return (0, None);
-    };
-    let mut count = 0;
-    let mut first: Option<String> = None;
-    for e in rd.flatten() {
-        count += 1;
-        let name = e.file_name().to_string_lossy().into_owned();
-        if first.as_ref().is_none_or(|f| name < *f) {
-            first = Some(name);
-        }
-    }
-    (count, first)
 }
 
 /// `$XDG_CONFIG_HOME/user-dirs.dirs`, which names the user's folders.
@@ -1667,19 +1650,6 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert!(trash_empty(&dir));
         std::fs::write(dir.join("a"), "").unwrap();
         assert!(!trash_empty(&dir));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn trash_contents_counts_items_and_names_the_first_in_sort_order() {
-        let dir = std::env::temp_dir().join(format!("reprise-trashc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(trash_contents(&dir), (0, None));
-        std::fs::create_dir_all(&dir).unwrap();
-        for name in ["b", "c", "a"] {
-            std::fs::write(dir.join(name), "").unwrap();
-        }
-        assert_eq!(trash_contents(&dir), (3, Some("a".to_string())));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

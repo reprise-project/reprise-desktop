@@ -20,7 +20,7 @@ use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
 use reprisefs::stillfile;
-use reprisefs::trash::Bins;
+use reprisefs::trash::{Arrival, Bins};
 use reprisefs::undo::{Hold, Label, Undoable};
 use reprisekit::controls::copyprogress::Kind;
 use reprisekit::controls::menu::{ContextBitmaps, MenuStyle};
@@ -42,13 +42,17 @@ pub(crate) fn menu_icon_px(theme: &Theme) -> i32 {
     MenuStyle::context(theme, ContextBitmaps::Icons).icon_px()
 }
 
-/// An item picked in the Recycle Bin: its entry under `files/` and the record it was listed with;
-/// Restore and Delete re-check the record ([`reprisefs::trash::check_listed`]).
+/// An item picked in the Recycle Bin: its entry under `files/` and the record it was listed with,
+/// which Restore re-checks ([`reprisefs::trash::check_listed`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BinItem {
     pub path: PathBuf,
     pub record: Option<reprisefs::trash::Trashed>,
 }
+
+/// An item that Delete in the Recycle Bin asks about, as the question found it: Yes erases that one
+/// alone. None for one that was not as listed any more ([`Arrival::of`]).
+pub type AskedItem = (BinItem, Option<Arrival>);
 
 /// Where a paste goes.
 #[derive(Clone, Debug)]
@@ -2453,11 +2457,18 @@ impl Explorer {
             })
             .and_then(|worn| self.list_icons.name_of(worn))
             .map(str::to_string);
-        let bin = in_bin.then(|| self.selected_bin_items());
+        let picked = in_bin.then(|| self.selected_bin_items());
         let read = paths.clone();
-        let work = move |_: &Gate| read_fates(&read);
+        let work = move |_: &Gate| {
+            let asked = |it: BinItem| {
+                let now = Arrival::of(&it.path, it.record.as_ref());
+                (it, now)
+            };
+            let bin = picked.map(|items| items.into_iter().map(asked).collect());
+            (read_fates(&read), bin)
+        };
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, read, ctx| {
+        self.act(ctx, action, work, move |ex, (read, bin), ctx| {
             let mode = delete_mode(read.confirm, &read.fates, erase);
             if !in_bin && !mode.ask {
                 return ex.delete_now(&paths, &mode.erase, ctx);
@@ -2586,30 +2597,48 @@ impl Explorer {
         self.zip_delete_box((zip, roots), (kind, &name, icon), Some(no_undo))
     }
 
+    /// Empty Recycle Bin, with or without a folder window: asks over what the bins hold, hidden
+    /// items too, and nothing when they hold none. Yes erases what was read here and no more. A
+    /// drive whose bin could not be read is named, in a box of its own when there is nothing to ask.
     pub fn confirm_empty_bin(&mut self, ctx: &mut Ctx) -> Reply {
-        let only = (self.items.len() == 1).then(|| &self.items[0]);
-        let one = only.map(|it| (it.label().to_string(), it.is_dir));
-        self.ask_empty(self.items.len(), one, ctx)
-    }
-
-    /// The Empty question over `count` items, `one` naming the only one and whether it is a
-    /// folder; nothing to ask when the bins hold none.
-    fn ask_empty(&mut self, count: usize, one: Option<(String, bool)>, ctx: &mut Ctx) -> Reply {
-        if count == 0 {
-            return Reply::none();
-        }
-        let (name, is_dir) = one.filter(|_| count == 1).unwrap_or_default();
-        let kind = ConfirmKind::of(count, is_dir);
-        let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
-        self.confirm_box(
-            kind,
-            &name,
-            Vec::new(),
-            true,
-            BinLack::None,
-            icon,
-            Some(count),
-            None,
+        let work = |_: &Gate| {
+            let counted = Bins::system()
+                .map(|bins| bins.counted())
+                .unwrap_or_default();
+            let one = counted.only().map(|f| {
+                let meta = std::fs::symlink_metadata(&f).ok();
+                let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
+                let name = match meta.and_then(|m| apps::shortcut_at(&f, &m)) {
+                    Some(shortcut) => shortcut.name().to_string(),
+                    None => {
+                        reprisefs::trash::trashed(&f).map_or_else(|_| file_label(&f), |t| t.name)
+                    }
+                };
+                (name, is_dir)
+            });
+            (counted, one)
+        };
+        self.act(
+            ctx,
+            Action::reads(delete_title()),
+            work,
+            |ex, (counted, one), ctx| {
+                let count = counted.count();
+                if count == 0 {
+                    return match counted.left_out() {
+                        Some(text) => ex.message_box(&delete_title(), text, ctx),
+                        None => Reply::none(),
+                    };
+                }
+                let (name, is_dir) = one.unwrap_or_default();
+                let kind = ConfirmKind::of(count, is_dir);
+                let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
+                let (paths, none) = (Vec::new(), BinLack::None);
+                let asked = Some(counted.clone());
+                let mut c = ex.delete_question(kind, &name, paths, true, none, icon, asked, None);
+                c.text = counted.lead(c.text, ex.folders.show_hidden);
+                ex.raise(Dialog::Confirm(c))
+            },
         )
     }
 
@@ -2698,41 +2727,6 @@ impl Explorer {
         )
     }
 
-    /// `--empty-bin`: Empty Recycle Bin with no folder window. What the bins hold is counted off
-    /// the loop, so a drive's bin on a mount that stopped answering gives up instead of asking
-    /// minutes later.
-    pub(crate) fn confirm_empty_bins(&mut self, ctx: &mut Ctx) -> Reply {
-        let work = |_: &Gate| {
-            let files = reprisefs::trash::Bins::system()
-                .map(|bins| bins.files_dirs())
-                .unwrap_or_default();
-            let mut count = 0;
-            let mut first: Option<PathBuf> = None;
-            for dir in files {
-                let (n, name) = reprisefs::places::trash_contents(&dir);
-                count += n;
-                if let Some(name) = name.map(|n| dir.join(n))
-                    && first
-                        .as_ref()
-                        .is_none_or(|f| name.file_name() < f.file_name())
-                {
-                    first = Some(name);
-                }
-            }
-            let one = first.filter(|_| count == 1).map(|f| {
-                let is_dir = f.is_dir() && !f.is_symlink();
-                (file_label(&f), is_dir)
-            });
-            (count, one)
-        };
-        self.act(
-            ctx,
-            Action::reads(delete_title()),
-            work,
-            |ex, (count, one), ctx| ex.ask_empty(count, one, ctx),
-        )
-    }
-
     /// `--put`: `sources` copied, moved or linked into `dir` as a paste puts them, with no folder
     /// window; a source moved into the folder that holds it stays. A move of Recycle Bin items
     /// restores them as a paste of a bin cut does.
@@ -2751,17 +2745,14 @@ impl Explorer {
         self.put_all(sources, dir, &plan, false, ctx)
     }
 
-    /// Yes on that prompt: empty every trash. `Trash` undos go with it (their `files/` copies are
-    /// gone); other undos stay. A failure leaves the stack as it was.
-    pub(crate) fn empty_bin_now(&mut self, ctx: &mut Ctx) -> Reply {
-        let Some(bins) = reprisefs::trash::Bins::system() else {
-            return self.message_box(
-                &tr!("fileops-empty-bin-now-error-deleting-file-or-folder"),
-                tr!("fileops-empty-bin-now-cannot-find-the-recycle-bin"),
-                ctx,
-            );
-        };
-        self.remove(crate::removing::PendingRemoval::empty(bins), ctx);
+    /// Yes on [`Explorer::confirm_empty_bin`]'s question: what it `counted` goes, and with it the
+    /// undos that would put it back. A bin that fails keeps its undos.
+    pub(crate) fn empty_bin_now(
+        &mut self,
+        counted: &reprisefs::trash::Counted,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        self.remove(crate::removing::PendingRemoval::empty(counted), ctx);
         Reply::none()
     }
 
@@ -2961,9 +2952,9 @@ impl Explorer {
     }
 
     /// Yes on the Confirm box raised in the Recycle Bin: delete `items` for good on a job, each
-    /// re-checked against its listing. The first failure stops the rest; what went has its Delete
+    /// while it is the one asked about. The first failure stops the rest; what went has its Delete
     /// undo dropped.
-    pub(crate) fn erase_from_bin(&mut self, items: Vec<BinItem>, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn erase_from_bin(&mut self, items: Vec<AskedItem>, ctx: &mut Ctx) -> Reply {
         self.remove(crate::removing::PendingRemoval::from_bin(items), ctx);
         Reply::none()
     }
