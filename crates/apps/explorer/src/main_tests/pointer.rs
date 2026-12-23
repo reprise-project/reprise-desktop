@@ -498,7 +498,7 @@ fn the_views_scrollbar_lights_under_the_pointer_and_a_leave_clears_it() {
             (bar.1 != reprisekit::classic::widgets::ScrollHit::Thumb).then_some((x, y, bar))
         })
         .expect("200 files overflow the view");
-    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).redraw);
+    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.bars.of(part), Interaction::Hot);
     let press = PointerInput::Press {
         x,
@@ -597,7 +597,7 @@ fn a_details_column_lights_under_the_pointer() {
         .flat_map(|y| (view.x..view.right()).map(move |x| (x, y)))
         .find(|&(x, y)| shellview::hit(&ex.sv, &sl, x, y) == shellview::Hit::Header(1))
         .expect("a second column");
-    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).redraw);
+    assert!(ex.pointer(PointerInput::Motion { x, y }, &mut ctx).draws());
     assert_eq!(ex.sv.header.of(1), Interaction::Hot);
     let press = PointerInput::Press {
         x,
@@ -735,7 +735,7 @@ fn a_title_released_off_it_or_a_divider_drag_sorts_nothing() {
     let (x, y) = below;
     assert!(
         ex.pointer(repriseapp::PointerInput::Motion { x, y }, &mut ctx)
-            .redraw,
+            .draws(),
         "the title lifts as the pointer leaves it"
     );
     assert_eq!(ex.sv.header.of(1), Interaction::Idle);

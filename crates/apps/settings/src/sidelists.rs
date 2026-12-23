@@ -327,16 +327,17 @@ impl SettingsApp {
     }
 
     /// Light the side list's header column under the pointer, and its row under a look that boxes
-    /// its items; true when that changed what draws.
-    pub(crate) fn list_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> bool {
+    /// its items; the rects of the list that draw anew for it.
+    pub(crate) fn list_hover(&mut self, x: i32, y: i32, ctx: &Ctx) -> Vec<Rect> {
         let cm = ctx.forms().controls();
         let styled = ctx.styled();
         let boxed = item::boxed(&ctx.theme.paint());
         let over = self.over_side_list(x, y, ctx);
         let Some((list, rect, _)) = self.side_list_shown() else {
-            return false;
+            return Vec::new();
         };
         let lay = listview::layout(list, rect, &cm);
+        let was = list.lights();
         let column = if styled && over {
             list.hit(&lay, x, y).column()
         } else {
@@ -350,7 +351,10 @@ impl SettingsApp {
             true => list.rest_at(&lay, x, y, &ctx.text, ctx.forms().fonts.size_px),
             false => list.tip.take().is_some(),
         };
-        (list.header.motion(column) && styled) | row | tip
+        match (list.header.motion(column) && styled) | row | tip {
+            true => list.relit(&lay, was),
+            false => Vec::new(),
+        }
     }
 
     /// The pointer left or let go: the header column goes back to rest; true when that changed what draws.

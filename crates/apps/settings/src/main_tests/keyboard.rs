@@ -664,7 +664,10 @@ fn a_header_lit_during_a_thumb_drag_redraws_at_once() {
     let over = PointerInput::Motion { x: hx, y: hy };
     let r = a.event(MAIN, Event::Pointer(over), &mut ctx);
     assert_eq!(top(&mut a), 0, "the thumb stays at the top");
-    assert!(r.redraw, "the header column the drag passes lights");
+    assert!(
+        r.changed.iter().any(|c| c.contains(hx, hy)),
+        "the header column the drag passes lights"
+    );
 }
 
 #[test]

@@ -1488,3 +1488,107 @@ fn page_down_and_page_up_move_the_views_selection() {
     press(&mut ex, keysym::KP_PAGE_UP, &mut ctx);
     assert_eq!(ex.sv.selection.single(), Some(0));
 }
+
+/// Moves the pointer over the entries' view and then the folders beside it, a few px at a time,
+/// comparing each frame with a whole one ([`repriseapp::FrameCheck`]). A row or cell the pointer
+/// went to draws alone, on less than half of the window. How many did.
+fn sweep(mut ctx: Ctx, mode: reprisekit::controls::shellview::Mode, pct: u32) -> i32 {
+    use repriseapp::{Frame, FrameCheck, PointerInput};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..30 {
+        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+    }
+    ctx.theme = ctx.theme.with_text_size(pct);
+    ctx.size = (620, 430);
+    let (w, h) = ctx.size;
+    let mut parts = 0;
+    for scale in [1, 2] {
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.sv.set_mode(mode);
+        let mut app = window(ex);
+        let _ = app.event(MAIN, Event::Resized, &mut ctx);
+        let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
+        let view = app.inner.as_ref().expect("the window").layout(&ctx).view;
+        let down = |x: i32| (0..h).step_by(5).map(move |y| (x, y));
+        let along = |y: i32| (view.x..w).step_by(9).map(move |x| (x, y));
+        // The folders come last: their expanders fade for a second once the pointer left them.
+        let path = (down(view.x + 30).chain(down(view.x + 200)))
+            .chain(down(view.right() - 8))
+            .chain(along(view.y + 8))
+            .chain(along(view.y + view.height / 2))
+            .chain(down(20));
+        let target = reprisekit::raster::Target::plain(scale);
+        let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
+        for (x, y) in path {
+            let at = Event::Pointer(PointerInput::Motion { x, y });
+            if let Frame::Parts(areas, _) = frames.event(&mut app, at, &mut ctx) {
+                let px: i32 = areas.iter().map(|r| r.width * r.height).sum();
+                assert!(px * 2 < w * h, "{areas:?}");
+                parts += 1;
+            }
+        }
+    }
+    parts
+}
+
+fn plain(look: Interface) -> Ctx {
+    let mut ctx = test_ctx();
+    ctx.theme = reprisekit::interfaces::theme_for(look);
+    ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
+    ctx
+}
+
+#[test]
+fn a_hover_in_details_draws_its_rows_as_a_whole_frame_does() {
+    use reprisekit::controls::shellview::Mode::Details;
+    use reprisekit::glass::Style;
+    assert!(
+        sweep(plain(Interface::Blue), Details, 100) > 4,
+        "its titles"
+    );
+    assert!(sweep(glass_in(Style::Glass, false), Details, 200) > 20);
+    assert!(sweep(glass_in(Style::Onyx, true), Details, 100) > 20);
+}
+
+#[test]
+fn a_hover_over_icons_draws_its_cells_as_a_whole_frame_does() {
+    use reprisekit::controls::shellview::Mode::{Icons, Thumbnails};
+    use reprisekit::glass::Style;
+    sweep(plain(Interface::Blue), Thumbnails, 200);
+    assert!(sweep(glass_in(Style::Glass, true), Icons, 100) > 20);
+    assert!(sweep(glass_in(Style::Onyx, false), Thumbnails, 100) > 20);
+}
+
+#[test]
+fn a_classic_window_draws_nothing_for_a_hover_over_its_entries() {
+    use reprisekit::controls::shellview::Mode::Details;
+    assert_eq!(sweep(plain(Interface::Classic), Details, 100), 0);
+}
+
+/// Only a whole frame asks for the thumbnails of what scrolled into view.
+#[test]
+fn a_hover_right_after_a_scroll_leaves_the_frame_whole() {
+    use repriseapp::{Frame, FrameCheck, PointerInput};
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..60 {
+        std::fs::write(dir.path().join(format!("{i}.png")), "x").expect("write");
+    }
+    let mut ctx = glass_in(reprisekit::glass::Style::Glass, false);
+    ctx.size = (620, 430);
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv
+        .set_mode(reprisekit::controls::shellview::Mode::Thumbnails);
+    let mut app = window(ex);
+    let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
+    let view = app.inner.as_ref().expect("the window").layout(&ctx).view;
+    let (x, y) = (view.x + 60, view.y + 60);
+    let over = |x: i32| Event::Pointer(PointerInput::Motion { x, y });
+    let target = reprisekit::raster::Target::plain(1);
+    let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
+    let _ = frames.event(&mut app, over(x), &mut ctx);
+    let hover = frames.event(&mut app, over(x + 130), &mut ctx);
+    assert!(matches!(hover, Frame::Parts(..)), "{hover:?}");
+    let scroll = PointerInput::Scroll { x, y, rows: 3 };
+    frames.hear(&mut app, Event::Pointer(scroll), &mut ctx);
+    assert_eq!(frames.event(&mut app, over(x), &mut ctx), Frame::Whole);
+}

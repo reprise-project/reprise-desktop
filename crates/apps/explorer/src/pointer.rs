@@ -872,6 +872,7 @@ impl Explorer {
             || self.navrow.splitting.is_some()
             || self.sv.moving.is_some_and(|m| m.live);
         let held = self.tree.bars.holding() || self.sv.bars.holding() || self.sv.header.holding();
+        let was = self.sv.lights();
         let (tree, view) = self.bars_at(x, y, ctx);
         let free = !grab && !held;
         let tree_lit = (free || self.tree.bars.holding()) && self.tree.bars.motion(tree);
@@ -879,12 +880,15 @@ impl Explorer {
         let column = self.header_at(x, y, ctx);
         let head_held = self.sv.header.holding();
         let head_lit = (free || head_held) && self.sv.header.motion(column);
-        let bars =
-            ((tree_lit || view_lit) && ctx.styled()) || (head_lit && (head_held || ctx.styled()));
+        let view_bars = (view_lit && ctx.styled()) || (head_lit && (head_held || ctx.styled()));
         let hot = self.tree_hover(free, x, y, ctx);
         let view_hot = self.view_hover(free, x, y, ctx);
         let mut reply = self.hover_motion(x, y, ctx);
-        reply.redraw |= bars || hot || view_hot;
+        reply.redraw |= (tree_lit && ctx.styled()) || hot;
+        if (view_bars || view_hot) && !reply.redraw {
+            let frame = self.layout(ctx).view;
+            reply.changed = self.sv.relit(&self.view_layout(frame, ctx), was);
+        }
         reply
     }
 

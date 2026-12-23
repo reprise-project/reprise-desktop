@@ -645,10 +645,11 @@ impl SettingsApp {
                     .row_pointer(RowPointer::Motion(x, y), &ctx.text, px);
                 let pointer = (self.sheet.row_shape(x, y, &ctx.text, px))
                     .unwrap_or_else(|| self.list_shape(x, y, ctx));
-                let lit = self.list_hover(x, y, ctx) || row;
+                let changed = self.list_hover(x, y, ctx);
                 if let Some(r) = self.list_motion(x, y, &ctx.forms().controls()) {
                     return Reply {
-                        redraw: r.redraw || lit,
+                        redraw: r.redraw || row,
+                        changed,
                         pointer,
                         ..r
                     };
@@ -657,7 +658,8 @@ impl SettingsApp {
                 let ev = self.sheet.motion(x, y, hit);
                 let r = self.sheet_event(ev);
                 Reply {
-                    redraw: r.redraw || lit,
+                    redraw: r.redraw || row,
+                    changed,
                     pointer,
                     ..r
                 }

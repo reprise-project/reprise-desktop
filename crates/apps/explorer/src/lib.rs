@@ -5093,9 +5093,12 @@ impl App for Lazy {
         ex.status.grip = !ctx.maximized;
         ex.tree.inactive = ex.focus != Focus::Tree || !ex.keyboard;
         ex.sv.inactive = ex.focus != Focus::View || !ex.keyboard;
-        // Thumbnails and columns follow the view's scroll and size, which every frame shows.
-        ex.request_thumbs(ctx);
-        ex.read_song_cells(ctx);
+        // Thumbnails and columns follow the view's scroll and size, and what changes these draws a
+        // whole frame.
+        if !c.clipped() {
+            ex.request_thumbs(ctx);
+            ex.read_song_cells(ctx);
+        }
         window::draw(ex, c, ctx);
     }
 }
