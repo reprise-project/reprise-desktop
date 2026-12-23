@@ -888,6 +888,19 @@ mod tests {
         assert_eq!(h.state.dialogs.run_history, ["calc"]);
     }
 
+    #[test]
+    fn a_password_in_the_saved_run_history_leaves_the_session_and_the_file() {
+        let text = "run_history = [\"smb://bob:pw@nas/a\", \"calc\"]\n";
+        let path = own_state("state-password", Some(text));
+        let mut h = Harness::with_host(crate::config::Config::default(), Host::Session);
+        h.state.persisted = Some(crate::state::load_from(&path));
+        crate::dialogview::setup(&mut h.state);
+        assert_eq!(h.state.dialogs.run_history, ["smb://bob@nas/a", "calc"]);
+        crate::state::flush();
+        let kept = crate::state::load_from(&path).run_history;
+        assert_eq!(kept, ["smb://bob@nas/a", "calc"]);
+    }
+
     /// Every save of what the state file holds, driven while it is unread.
     #[test]
     fn nothing_the_state_file_holds_is_saved_while_it_is_unread() {

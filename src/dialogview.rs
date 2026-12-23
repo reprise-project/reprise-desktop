@@ -148,10 +148,20 @@ pub fn setup(state: &mut State) {
     state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
 }
 
-/// The Run history from the state file. Recycle Bin settings an older state file held move into
-/// `config.toml`'s `[recycle_bin]` unless already set there.
+/// The Run history from the state file, written back when an older build left a password in it.
+/// Recycle Bin settings an older state file held move into `config.toml`'s `[recycle_bin]` unless
+/// already set there.
 pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
-    state.dialogs.run_history = p.run_history.clone();
+    let mut history = Vec::new();
+    for cmd in p.run_history.iter().rev() {
+        crate::dialog::remember(&mut history, cmd);
+    }
+    if history != p.run_history
+        && let Some(read) = state.state_read()
+    {
+        crate::state::save_dialogs(read, &history);
+    }
+    state.dialogs.run_history = history;
     if let Some(old) = p.bin {
         crate::configwrite::save_recycle_bin(&state.config_path, old.policy());
         crate::state::drop_key("bin");

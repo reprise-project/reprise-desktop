@@ -124,25 +124,10 @@ impl Target {
             Target::Folder(path) => crate::places::dialog_label(path),
             Target::Uri(uri) => {
                 let shown = crate::netshare::Address::parse(uri)
-                    .map_or_else(|| without_password(uri), |a| a.uri());
+                    .map_or_else(|| crate::netshare::without_password(uri), |a| a.uri());
                 String::from_utf8_lossy(&crate::trash::percent_decode(&shown)).into()
             }
         }
-    }
-}
-
-/// `uri` with the `:password` of its `user:password@` cut out.
-fn without_password(uri: &str) -> String {
-    let Some((scheme, rest)) = uri.split_once("://") else {
-        return uri.to_string();
-    };
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    match authority.rsplit_once('@') {
-        Some((userinfo, host)) => {
-            let user = userinfo.split_once(':').map_or(userinfo, |(user, _)| user);
-            format!("{scheme}://{user}@{host}{path}")
-        }
-        None => uri.to_string(),
     }
 }
 

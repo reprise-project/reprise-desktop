@@ -84,11 +84,12 @@ pub const HISTORY_MAX: usize = 26;
 /// The most rows Run's drop list shows.
 pub const LIST_ROWS: usize = 8;
 
-/// Add `cmd` to the front of `history`, dropping an earlier copy and
-/// anything past `HISTORY_MAX`.
+/// Add `cmd` to the front of `history` without the password of an address in it, dropping an
+/// earlier copy and anything past `HISTORY_MAX`.
 pub fn remember(history: &mut Vec<String>, cmd: &str) {
-    history.retain(|h| h != cmd);
-    history.insert(0, cmd.to_string());
+    let cmd = reprisefs::netshare::without_password(cmd);
+    history.retain(|h| *h != cmd);
+    history.insert(0, cmd);
     history.truncate(HISTORY_MAX);
 }
 

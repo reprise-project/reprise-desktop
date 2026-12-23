@@ -783,6 +783,10 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
             ),
         ),
         ("run_not_found", Dialog::run_not_found("nothing")),
+        (
+            "run_other_computer",
+            Dialog::run_other_computer("file://nas/share", "smb://nas/share"),
+        ),
         ("not_utf8_program", Dialog::not_utf8_program("Run", &tool)),
         (
             "log_off",
@@ -1284,6 +1288,7 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
         "error",
         "power_anyway",
         "run_not_found",
+        "run_other_computer",
         "not_utf8_program",
     ];
     let mut h = Harness::new();
