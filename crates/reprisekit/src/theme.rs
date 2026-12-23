@@ -757,10 +757,15 @@ impl Theme {
         (self.look.style()).map_or(FontConfig::default().size_px, |s| s.text_px)
     }
 
+    /// The UI font's size in a layout drawn at scale `s`, whatever scale this theme is at.
+    pub fn text_px_at(&self, s: i32) -> u32 {
+        self.fonts.size_px / self.scale.max(1) as u32 * s.max(1) as u32
+    }
+
     /// How far a line of the UI font outgrows its 100% line, logical px: what
     /// [`Theme::with_text_size`] grows the caption and the other one-line heights by.
     pub fn line_growth(&self) -> i32 {
-        let px = self.fonts.size_px / self.scale.max(1) as u32;
+        let px = self.text_px_at(1);
         line_growth(px) - line_growth(self.text.base_px(px))
     }
 

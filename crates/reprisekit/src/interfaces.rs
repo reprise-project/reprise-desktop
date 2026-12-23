@@ -514,6 +514,38 @@ pub fn draw_overview(
     }
 }
 
+/// The titles [`draw_overview`] is to draw for `layout`'s cells, each with whether its cell has an
+/// icon: one that would be cut to the same text as another's is cut before what tells them apart
+/// ([`TextRenderer::ellipsize_apart`]), any other is whole.
+pub fn overview_titles(
+    theme: &Theme,
+    text: &TextRenderer,
+    layout: &overview::OverviewLayout,
+    titles: &[(String, bool)],
+) -> Vec<String> {
+    let s = layout.scale.max(1);
+    let rooms: Vec<(&str, i32)> = (titles.iter().zip(&layout.titles))
+        .map(|((t, icon), row)| (t.as_str(), row.width - overview::title_lead(*icon, s)))
+        .collect();
+    let cut = |text: &TextRenderer, bold, size| {
+        (text.ellipsize_apart(&rooms, bold, size).iter().zip(&rooms))
+            .map(
+                |(cut, &(t, w))| match *cut == text.ellipsize(t, w, bold, size) {
+                    true => t.to_string(),
+                    false => cut.text.to_string(),
+                },
+            )
+            .collect()
+    };
+    match theme.look.style() {
+        Some(st) if st.glass.is_some() => {
+            let size = st.caption_text.size_px * s as u32;
+            cut(&look::caption_text(st), st.caption_text.bold, size)
+        }
+        look => cut(text, look.is_some(), theme.text_px_at(s)),
+    }
+}
+
 /// The dim the overview lays over the screen (premultiplied RGBA); under Glass drawn from `glass`.
 pub fn overview_dim(theme: &Theme, glass: &glass::Settings) -> [f32; 4] {
     match theme.look.style() {
@@ -1316,6 +1348,63 @@ mod tests {
         assert_ne!(t.metrics.taskbar_height, glass::SMALL_TASKBAR_HEIGHT);
         small_bar(&mut t, &g);
         assert_eq!(t.metrics.taskbar_height, 30);
+    }
+
+    /// A 1280x720 overview of windows titled `titles`, its cells' titles as `theme` draws them.
+    fn overview_of(
+        theme: &Theme,
+        titles: &[&str],
+        scale: i32,
+    ) -> (overview::OverviewLayout, Vec<String>) {
+        let text = TextRenderer::load(&theme.fonts);
+        let area = Rect::new(0, 0, 1280, 720);
+        let l = overview::OverviewLayout::compute(titles.len(), area, 0).scaled(scale);
+        let titles: Vec<_> = titles.iter().map(|t| (t.to_string(), true)).collect();
+        let shown = overview_titles(theme, &text, &l, &titles);
+        (l, shown)
+    }
+
+    #[test]
+    fn overview_titles_are_drawn_twice_as_wide_at_scale_2_and_no_wider() {
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let ink = |scale: i32| {
+                let theme = theme_for(i).scaled(scale);
+                let text = TextRenderer::load(&theme.fonts);
+                let (l, _) = overview_of(&theme, &["Task Manager", "Calculator"], scale);
+                let cells = ["Task Manager", "Calculator"].map(|title| overview::Cell {
+                    title,
+                    icon: None,
+                    picture: Some(l.pictures[0]),
+                    stand_in: None,
+                });
+                let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
+                draw_overview(&mut c, &theme, &text, &l, &cells, 9, None);
+                let row = l.titles[1];
+                let inked = |x: &i32| (row.y..row.bottom()).any(|y| c.get(*x, y) != 0);
+                let xs: Vec<i32> = (row.x..row.right()).filter(inked).collect();
+                xs.last().expect("a title") - xs[0]
+            };
+            let (one, two) = (ink(1), ink(2));
+            assert!((two - 2 * one).abs() <= one / 4, "{i:?}: {one} then {two}");
+        }
+    }
+
+    #[test]
+    fn overview_titles_that_would_be_cut_alike_keep_what_tells_them_apart() {
+        let bill =
+            |n: u32| format!("Yearly invoice of the workshop 2026-12 ({n}).pdf - Document Viewer");
+        let (a, b) = (bill(32), bill(33));
+        let long = "A long title that nothing else on the screen starts with, so it stays whole";
+        let mut titles = vec![a.as_str(), b.as_str(), long, "Notes"];
+        titles.extend(["Calculator"; 16]);
+        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for scale in [1, 2] {
+                let (_, shown) = overview_of(&theme_for(i).scaled(scale), &titles, scale);
+                assert!(shown[0].contains("2)"), "{i:?} {scale}: {:?}", shown[0]);
+                assert!(shown[1].contains("3)"), "{i:?} {scale}: {:?}", shown[1]);
+                assert_eq!(shown[2..4], [long, "Notes"], "the painter cuts it");
+            }
+        }
     }
 
     #[test]

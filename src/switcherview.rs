@@ -893,8 +893,8 @@ impl State {
         let selected = sw.entries.get(sw.selected).copied();
         let named = sw.entries.get(sw.hot.unwrap_or(sw.selected)).copied();
         let well_rect = sw.layout.preview;
+        let title = named.map_or_else(String::new, |e| self.panel_title(sw, e));
         let icons: Vec<Option<Canvas>> = shown.iter().map(|&e| self.switcher_icon(e, px)).collect();
-        let title = named.map_or_else(String::new, |e| self.entry_title(e));
         let well_window = match selected {
             Some(Entry::Window(w)) if self.has_picture(w) => Some(w),
             _ => None,
@@ -1014,8 +1014,8 @@ impl State {
             .map(|k| (k, sw.layout.wells[k]));
         let has_well = sw.layout.preview.is_some();
         let well_entry = sw.entries.get(sw.selected).copied().filter(|_| has_well);
+        let title = named.map_or_else(String::new, |e| self.panel_title(sw, e));
         let icons: Vec<Option<Canvas>> = shown.iter().map(|&e| self.switcher_icon(e, px)).collect();
-        let title = named.map_or_else(String::new, |e| self.entry_title(e));
         let windows: Vec<Option<WindowId>> = shown
             .iter()
             .map(|&e| match e {
@@ -1149,7 +1149,8 @@ impl State {
         title: &str,
     ) -> Option<(String, f32)> {
         let (_, was, level) = glide.filter(|&(.., level)| level < 1.0)?;
-        let was = was.map_or_else(String::new, |e| self.entry_title(e));
+        let sw = self.switcher.panel.as_ref()?;
+        let was = was.map_or_else(String::new, |e| self.panel_title(sw, e));
         (was != title).then_some((was, level))
     }
 
@@ -1191,6 +1192,24 @@ impl State {
         let thumbs = self.place_thumbs(old, tree, &cells, scale, Framing::Framed);
         if let Some(sw) = self.switcher.panel.as_mut() {
             sw.thumbs = thumbs;
+        }
+    }
+
+    /// What `sw` says for entry `e`: its title, after its place in the list while that holds more
+    /// than the panel shows at once.
+    fn panel_title(&self, sw: &Switcher, e: Entry) -> String {
+        let title = self.entry_title(e);
+        let count = sw.entries.len();
+        match sw.entries.iter().position(|&x| x == e) {
+            Some(i) if count > sw.layout.cells.len() => {
+                tr!(
+                    "bar-switcher-paged-title",
+                    n = i + 1,
+                    count = count,
+                    title = title
+                )
+            }
+            _ => title,
         }
     }
 
@@ -1472,6 +1491,26 @@ mod tests {
     fn panel_canvas(h: &Harness) -> Vec<u32> {
         let p = h.state.switcher.panel.as_ref().expect("the panel");
         h.state.scene.buffer_canvas(p.buffer).expect("its canvas")
+    }
+
+    #[test]
+    fn a_panel_that_shows_not_all_windows_says_which_of_how_many_is_chosen() {
+        let named = |h: &Harness, i: usize| {
+            let sw = h.state.switcher.panel.as_ref().expect("the panel");
+            h.state.panel_title(sw, sw.entries[i])
+        };
+        // Glass lists the desktop too, after the windows.
+        for (look, count) in [("classic", 63), ("glass", 64)] {
+            let (mut h, mut c) = glide_panel(look, false);
+            assert_eq!(named(&h, 1), "Bravo", "all three are in view");
+            h.state.switcher_cancel();
+            for i in 0..60 {
+                h.map_titled(&mut c, "more", &format!("More {i}"), (300, 200));
+            }
+            h.state.open_switcher(crate::keys::MOD_ALT);
+            assert_eq!(named(&h, 1), format!("2 of {count}: More 58"), "{look}");
+            assert_eq!(named(&h, 62), format!("63 of {count}: Alpha"), "{look}");
+        }
     }
 
     #[test]
