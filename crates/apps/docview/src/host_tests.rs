@@ -3187,3 +3187,44 @@ fn cancel_after_the_password_opened_the_document_shows_it() {
     assert_eq!(doc.pages.len(), 1);
     assert_eq!(doc.password.as_str(), fixture::PASSWORD);
 }
+
+#[test]
+fn a_restored_viewer_opens_its_file_at_the_page_it_showed() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("1:manual.pdf");
+    let path = pdf.to_str().unwrap();
+    let file = fixture::pages(&[(612, 792); 6]);
+    std::fs::write(&pdf, &file).unwrap();
+    let start = |arg: &str| {
+        let (path, page) = started_with(arg.into());
+        let mut v = Viewer::new(Some(path.clone()));
+        v.start_at = page.map(|page| (path, page));
+        v
+    };
+    let mut ctx = test_ctx();
+    assert_eq!(Viewer::new(None).reopen(MAIN), None, "no file to open");
+    let mut v = open_in(start(path), file.clone());
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(v.reopen(MAIN).as_deref(), Some(path), "the first page");
+    assert_eq!(v.reopen(FIND), None, "only the main window comes back");
+    for _ in 0..3 {
+        key(&mut v, keysym::RIGHT, false, &mut ctx);
+    }
+    let arg = v.reopen(MAIN).unwrap();
+    assert_eq!(arg, format!("--page=4:{path}"));
+    let v = start(&arg);
+    assert_eq!(
+        v.reopen(MAIN).as_ref(),
+        Some(&arg),
+        "logged off again before the file opened"
+    );
+    let mut v = open_in(v, file.clone());
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(status(&mut v, &ctx)[0], "Page 4 of 6");
+    let mut v = open_in(start(&format!("--page=9:{path}")), file);
+    settle(&mut v, &mut ctx, 1);
+    assert_eq!(status(&mut v, &ctx)[0], "Page 6 of 6", "past the last page");
+    for arg in ["--page=x:/a.pdf", "--page=0:/a.pdf", "/tmp/--page=2:a.pdf"] {
+        assert_eq!(started_with(arg.into()), (arg.into(), None), "{arg}");
+    }
+}
