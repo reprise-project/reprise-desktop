@@ -60,6 +60,11 @@ impl AppEntry {
         std::iter::once(self.name.as_str()).chain(self.plain_name.as_deref())
     }
 
+    /// The icon a list of programs shows it by: `Icon=`, or the one for programs without it.
+    pub fn listed_icon(&self) -> &str {
+        self.icon.as_deref().unwrap_or("application-x-executable")
+    }
+
     pub fn in_category(&self, category: &str) -> bool {
         self.categories.iter().any(|c| c == category)
     }

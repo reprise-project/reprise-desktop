@@ -769,6 +769,12 @@ pub(crate) fn file_icon_name(
     let m = p
         .file_name()
         .and_then(|n| mime.mime_of_name(&n.to_string_lossy()));
+    if m.as_deref() == Some(reprisefs::appimage::MIME) {
+        return (reprisefs::appimage::entry_icon(p))
+            .and_then(|i| i.into_os_string().into_string().ok())
+            .filter(|i| icons.has_unread(i))
+            .unwrap_or_else(|| "application-x-executable".to_string());
+    }
     reprisefs::icons::pick_icon(m.as_deref(), p, &|n| icons.has_unread(n))
 }
 
@@ -1056,6 +1062,13 @@ mod tests {
         let gone = Path::new("/nonexistent/reprise-found/Reports");
         assert_eq!(file_icon_name(gone, true, &mime, &icons), "folder");
         assert_eq!(file_icon_name(gone, false, &mime, &icons), "text-x-generic");
+        let mime = reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]);
+        let image = Path::new("/nonexistent/reprise-found/cad.AppImage");
+        assert_eq!(
+            file_icon_name(image, false, &mime, &icons),
+            "application-x-executable",
+            "one not in the Start menu"
+        );
     }
 
     fn app(name: &str, shown: bool) -> AppEntry {

@@ -292,6 +292,11 @@ pub fn entry_path(file: &Path) -> Option<PathBuf> {
     Some(files(&reprisexdg::data_home()?, file).0)
 }
 
+/// Where [`add`] keeps the icon of the AppImage `file`.
+pub fn entry_icon(file: &Path) -> Option<PathBuf> {
+    Some(files(&reprisexdg::data_home()?, file).1)
+}
+
 /// Whether [`add`] put the AppImage `file` in the Start menu.
 pub fn in_start_menu(file: &Path) -> bool {
     entry_path(file).is_some_and(|e| e.exists())
