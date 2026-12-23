@@ -1131,9 +1131,14 @@ impl Explorer {
                 self.open_in_image(path, paths, question.answered(), ctx)
             }
             Some(RunButton::Allow) => self.allow_and_run(path, open, question.shown(), ctx),
-            Some(RunButton::Run(open)) => {
-                self.open_file(&path, true, *open, question.answered(), ctx)
-            }
+            Some(RunButton::Run(open)) => self.open_file(
+                &path,
+                true,
+                *open,
+                question.answered(),
+                crate::Follow::Here,
+                ctx,
+            ),
             Some(RunButton::Notepad) => Reply {
                 spawn: vec![reprisefs::program::notepad_argv(&path)],
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-notepad")),
@@ -1177,7 +1182,9 @@ impl Explorer {
             } => Some(msgbox::Fields {
                 text: text.clone(),
                 icon: match about {
-                    crate::shares::Asking::NewEnding(..) => self.warning_icon(),
+                    crate::shares::Asking::NewEnding(..) | crate::shares::Asking::OpenMany(..) => {
+                        self.warning_icon()
+                    }
                     _ => self.error_icon(),
                 },
                 buttons: choices.clone(),
@@ -1988,7 +1995,10 @@ impl Explorer {
             | Dialog::ChooseDetails(_)
             | Dialog::Organize(_)
             | Dialog::Question {
-                about: crate::shares::Asking::Disconnect(_) | crate::shares::Asking::Eject(_),
+                about:
+                    crate::shares::Asking::Disconnect(_)
+                    | crate::shares::Asking::Eject(_)
+                    | crate::shares::Asking::OpenMany(..),
                 ..
             } => Reply::none(),
         };

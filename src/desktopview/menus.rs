@@ -375,6 +375,7 @@ pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
                     Verb::Rename => Rename,
                     Verb::Properties => IconProperties,
                     Verb::OpenInNewTab
+                    | Verb::OpenInNewWindow
                     | Verb::Sharing
                     | Verb::SortPhotos
                     | Verb::RunAs

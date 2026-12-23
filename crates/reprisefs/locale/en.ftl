@@ -920,6 +920,7 @@ item-menu-play = &Play
 # Adds the picked songs or videos to the playlist of the player their type opens in.
 item-menu-add-to-playlist = Add to Play&list
 item-menu-open-in-new-tab = Open in New Ta&b
+item-menu-open-in-new-window = Open in New &Window
 item-menu-explore = E&xplore
 item-menu-open-in-terminal = Open in Termina&l
 item-menu-pin-to-places = Pin to Pl&aces

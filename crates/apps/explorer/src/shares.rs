@@ -8,6 +8,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::iconjobs::IconWaits;
 use repriseapp::{Ctx, Event, Reply};
+use reprisefs::listing::Item;
 use reprisefs::netshare::mount::{self, Answer, Connecting, Credentials, Failed, Step};
 use reprisefs::netshare::{self, Address, Problem, Snapshot};
 use reprisekit::controls::form::{self, Form};
@@ -178,6 +179,8 @@ pub enum Asking {
     Eject(reprisefs::portable::Device),
     /// Whether the file typed over takes this name, which ends as another type.
     NewEnding(crate::rename::Typed, String),
+    /// Whether to open these many items.
+    OpenMany(Vec<Item>, crate::Follow),
 }
 
 impl Asking {
@@ -497,6 +500,7 @@ impl Explorer {
             let reply = match (choice, about) {
                 (Some(0), Asking::Disconnect(share)) => self.unmount_share(share, true, ctx),
                 (Some(0), Asking::Eject(d)) => self.eject_device(d, true, ctx),
+                (Some(0), Asking::OpenMany(items, to)) => self.open_items(items, to, ctx),
                 (choice, Asking::NewEnding(typed, name)) => {
                     self.new_ending_answered(choice == Some(0), typed, name, ctx)
                 }

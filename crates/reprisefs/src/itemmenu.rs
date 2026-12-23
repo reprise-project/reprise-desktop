@@ -34,6 +34,7 @@ pub enum Verb {
     /// Add to Playlist: the same, added to what the player holds.
     Enqueue,
     OpenInNewTab,
+    OpenInNewWindow,
     Explore,
     OpenTerminal,
     /// Pin to Places (true) or Unpin from Places.
@@ -83,7 +84,7 @@ pub struct Facts {
     pub in_set: bool,
     /// The folder holding it takes writes: Cut, Send To, Create Shortcut and Delete live.
     pub writable: bool,
-    /// The host opens a folder in a new tab.
+    /// The host opens a folder in a new tab or window beside its own.
     pub tabs: bool,
     /// A folder offers Open in Terminal.
     pub terminal: bool,
@@ -209,6 +210,10 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     if folder {
         if f.tabs {
             m.push(row(tr!("item-menu-open-in-new-tab"), Verb::OpenInNewTab));
+            m.push(row(
+                tr!("item-menu-open-in-new-window"),
+                Verb::OpenInNewWindow,
+            ));
         }
         m.push(row(tr!("item-menu-explore"), Verb::Explore));
         if f.terminal {
@@ -522,10 +527,11 @@ mod tests {
         };
         let verbs: Vec<Verb> = rows(&f).into_iter().filter_map(|(_, v)| v).collect();
         assert_eq!(
-            verbs[..7],
+            verbs[..8],
             [
                 Verb::Open,
                 Verb::OpenInNewTab,
+                Verb::OpenInNewWindow,
                 Verb::Explore,
                 Verb::OpenTerminal,
                 Verb::Pin(true),

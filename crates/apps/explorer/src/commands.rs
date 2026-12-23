@@ -185,6 +185,7 @@ pub enum Command {
     },
     /// The selected folder in a tab behind the open one.
     OpenInNewTab,
+    OpenInNewWindow,
     Nothing,
 }
 
@@ -419,14 +420,22 @@ pub(crate) fn disk_usage(dir: std::path::PathBuf) -> Reply {
 }
 
 impl Explorer {
-    /// Opens the picked folder `to` the tab asked for, one with no folder yet in this tab
-    /// ([`Explorer::open_unmounted`]).
+    /// Opens the picked folders `to` the tab or window asked for, a lone one with no folder yet in
+    /// this tab ([`Explorer::open_unmounted`]).
     fn open_picked_folder(&mut self, to: crate::Follow, ctx: &mut Ctx) -> Reply {
+        if self.sv.selection.len() > 1 {
+            // One tab cannot show several.
+            let to = match to {
+                crate::Follow::Here => self.apart(),
+                to => to,
+            };
+            return self.open_picked(to, true, ctx);
+        }
         if let Some(reply) = self.open_unmounted(ctx) {
             return reply;
         }
         match self.selected_folder().cloned() {
-            Some(it) => self.open_folder(&it, to, ctx),
+            Some(it) => self.open_beside(&it, to, ctx),
             None => Reply::none(),
         }
     }
@@ -462,6 +471,7 @@ impl Explorer {
             Command::CloseTab => self.close_tab(self.tabs.strip.open, ctx),
             Command::NextTab { back } => self.cycle_tab(back, ctx),
             Command::OpenInNewTab => self.open_picked_folder(crate::Follow::NewTab, ctx),
+            Command::OpenInNewWindow => self.open_picked_folder(crate::Follow::NewWindow, ctx),
             Command::About => self.about_box(ctx),
             Command::SystemInformation => Reply {
                 spawn: vec![vec!["reprise-about".into()]],

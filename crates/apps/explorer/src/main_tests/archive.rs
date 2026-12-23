@@ -280,6 +280,54 @@ fn a_compressed_folders_status_bar_totals_its_files() {
 }
 
 #[test]
+fn zips_in_a_zip_open_in_tabs_beside_it_and_the_files_after_them_still_open() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let at = |name: &str| dir.path().join(name);
+    let pack = |zip: &str, files: &[&str]| {
+        let made = std::process::Command::new("bsdtar")
+            .current_dir(dir.path())
+            .args(["-a", "-cf", zip])
+            .args(files)
+            .status()
+            .expect("bsdtar runs");
+        assert!(made.success());
+    };
+    std::fs::write(at("notes.txt"), "notes").expect("write");
+    pack("a.zip", &["notes.txt"]);
+    pack("b.zip", &["notes.txt"]);
+    pack("pack.zip", &["a.zip", "b.zip", "notes.txt"]);
+    let zip = at("pack.zip");
+    let top = Place::Archive(zip.clone(), PathBuf::new());
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(top.clone(), &mut ctx);
+    ex.app_index = opener_index();
+    ex.sv.selection.set = (0..3).collect();
+    let mut spawned = ex.open_selected(&mut ctx).spawn;
+    let end = std::time::Instant::now() + LIST_WAIT;
+    while !ex.opening.is_empty() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        spawned.extend(ex.wake(&mut ctx).spawn);
+    }
+    assert_eq!(ex.place, top, "this tab stays");
+    let mut tabs: Vec<_> = (ex.tabs.list.iter().skip(1))
+        .map(|t| match &t.place {
+            Place::Archive(file, inner) => {
+                assert!(file.is_file() && inner.as_os_str().is_empty());
+                file.file_name().expect("a name").to_owned()
+            }
+            p => panic!("a tab on {p:?}"),
+        })
+        .collect();
+    tabs.sort();
+    assert_eq!(tabs, ["a.zip", "b.zip"]);
+    let copy = (spawned.iter().flatten())
+        .map(PathBuf::from)
+        .find(|p| p.file_name() == Some("notes.txt".as_ref()))
+        .expect("the opener gets the copy");
+    assert_eq!(std::fs::read_to_string(copy).expect("copied"), "notes");
+}
+
+#[test]
 fn a_file_in_a_compressed_folder_opens_as_a_read_only_copy() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, zip) = pack();

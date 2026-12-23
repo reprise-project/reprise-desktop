@@ -1156,6 +1156,7 @@ fn item_command(verb: Verb) -> Command {
         Verb::Run(open) => Command::Run(open),
         Verb::Mount => Command::MountImage,
         Verb::OpenInNewTab => Command::OpenInNewTab,
+        Verb::OpenInNewWindow => Command::OpenInNewWindow,
         Verb::Explore => Command::Explore,
         Verb::OpenTerminal => Command::OpenTerminal,
         Verb::Pin(pin) => Command::Pin(pin),
@@ -1202,6 +1203,10 @@ pub fn shell_row_menu(place: &Place) -> Menu {
     m.row(
         row(tr!("menu-shell-row-open-in-new-tab"), true),
         Command::OpenInNewTab,
+    );
+    m.row(
+        row(tr!("menu-shell-row-open-in-new-window"), true),
+        Command::OpenInNewWindow,
     );
     m.row(row(tr!("menu-shell-row-explore"), true), Command::Explore);
     m.sep();
@@ -1461,6 +1466,7 @@ fn node_command(verb: Verb) -> Command {
         Verb::Delete => Command::NodeDelete { erase: false },
         Verb::Properties => Command::NodeProperties,
         Verb::OpenInNewTab
+        | Verb::OpenInNewWindow
         | Verb::DiskUsage
         | Verb::Compress
         | Verb::Paste

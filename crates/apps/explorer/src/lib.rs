@@ -38,6 +38,7 @@ mod mediaprobe;
 mod menus;
 mod navrow;
 mod newshortcut;
+mod openmany;
 mod openwith;
 mod pane;
 mod panereader;
@@ -196,7 +197,10 @@ pub(crate) enum Launch {
 pub(crate) enum Follow {
     Here,
     NewTab,
-    /// A window of its own (`[folders] new_window`); a place with no folder opens here.
+    /// The folder's own window (`[folders] new_window`): one that shows it already comes forward.
+    /// A place with no folder opens here.
+    OwnWindow,
+    /// One more window, also when one shows the folder already.
     NewWindow,
 }
 
@@ -242,7 +246,7 @@ pub(crate) enum Opened {
     /// A file whose type has no program: Open With asks for one.
     Choose,
     /// An archive that opens as a compressed folder ([`reprisefs::archive::opens_as_folder`]).
-    Browse,
+    Browse(Follow),
     /// A file of a compressed folder copied out to `.0`, and what opening the copy came to.
     Copied(PathBuf, Box<Opened>),
     /// The regular file a document shortcut opens, and what opening it came to.
@@ -637,6 +641,8 @@ pub struct Explorer {
     /// For the double click on a Details column divider that fits the column.
     divider_clicks: DoubleClick<usize>,
     alt_arm: AltArm,
+    /// The Enter that opened several items is still down: its repeats open nothing.
+    enter_held: bool,
     /// The main window holds the keyboard, so a focused field's caret shows and blinks.
     keyboard: bool,
     /// The main window has held the keyboard once ([`Explorer::keyboard_entered`]).
@@ -1615,6 +1621,7 @@ impl Explorer {
             dialog_clicks: DoubleClick::default(),
             divider_clicks: DoubleClick::default(),
             alt_arm: AltArm::default(),
+            enter_held: false,
             keyboard: false,
             entered: false,
             drop_asked: None,
@@ -2358,7 +2365,13 @@ impl Explorer {
             self.reset_address_here(ctx);
         }
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
-        self.open_item(it, repriseconf::current().script_open, how, ctx)
+        self.open_item(
+            it,
+            repriseconf::current().script_open,
+            how,
+            Follow::Here,
+            ctx,
+        )
     }
 
     /// Opens the window built by `build` on the command line's [`Start`]. Its folder is checked
@@ -3630,14 +3643,15 @@ impl Explorer {
         (from == self.place).then(|| self.followed(Place::from_path(&target), to, ctx))
     }
 
-    fn followed(&mut self, place: Place, to: Follow, ctx: &mut Ctx) -> Reply {
+    pub(crate) fn followed(&mut self, place: Place, to: Follow, ctx: &mut Ctx) -> Reply {
         match (to, place.path()) {
-            (Follow::NewWindow, Some(dir)) => spawn_in(
+            (Follow::OwnWindow, Some(dir)) => spawn_in(
                 &[std::ffi::OsStr::new("reprise-explorer"), dir.as_os_str()],
                 "reprise-explorer",
             ),
-            (Follow::Here | Follow::NewWindow, _) => self.go(place, ctx),
+            (Follow::NewWindow, _) => self.window_on(&place),
             (Follow::NewTab, _) => self.open_in_new_tab(place, ctx),
+            (Follow::Here | Follow::OwnWindow, _) => self.go(place, ctx),
         }
     }
 
@@ -3645,27 +3659,45 @@ impl Explorer {
     /// row): a deleted file is not opened until restored.
     pub fn open_selected(&mut self, ctx: &mut Ctx) -> Reply {
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
-        self.open_selected_with(repriseconf::current().script_open, how, ctx)
+        self.open_selection(repriseconf::current().script_open, how, ctx)
     }
 
-    /// [`Explorer::open_selected`] from a Run row: a script runs as `open` says, unasked.
+    pub(crate) fn open_selection(
+        &mut self,
+        open: ScriptOpen,
+        how: Confirm,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if self.sv.selection.len() > 1 && self.place != Place::RecycleBin {
+            return self.open_picked(self.apart(), false, ctx);
+        }
+        self.open_lone(open, how, ctx)
+    }
+
+    /// [`Explorer::open_selected`] from a Run row: a script runs as `open` says, unasked, and only
+    /// one picked alone.
     pub fn open_selected_as(&mut self, open: ScriptOpen, ctx: &mut Ctx) -> Reply {
-        self.open_selected_with(open, Confirm::Skip, ctx)
+        self.open_lone(open, Confirm::Skip, ctx)
     }
 
-    fn open_selected_with(&mut self, open: ScriptOpen, how: Confirm, ctx: &mut Ctx) -> Reply {
-        let Some(i) = self.sv.selection.single() else {
-            return Reply::none();
-        };
-        if self.place == Place::RecycleBin {
+    fn open_lone(&mut self, open: ScriptOpen, how: Confirm, ctx: &mut Ctx) -> Reply {
+        if self.place == Place::RecycleBin && !self.sv.selection.is_empty() {
             return self.properties(ctx);
         }
-        let Some(it) = self.items.get(i).cloned() else {
+        let Some(it) = (self.sv.selection.single()).and_then(|i| self.items.get(i).cloned()) else {
             return Reply::none();
         };
         match self.open_unmounted(ctx) {
             Some(reply) => reply,
-            None => self.open_item(it, open, how, ctx),
+            None => self.open_item(it, open, how, Follow::Here, ctx),
+        }
+    }
+
+    /// Where several folders open beside this one: in windows with `[folders] new_window`.
+    pub(crate) fn apart(&self) -> Follow {
+        match self.folders.new_window {
+            true => Follow::OwnWindow,
+            false => Follow::NewTab,
         }
     }
 
@@ -3683,21 +3715,29 @@ impl Explorer {
     }
 
     /// Opens `it` as a double click does: a disk image asks to mount, a folder shows, a
-    /// launcher runs and a file opens with its program.
-    fn open_item(&mut self, it: Item, open: ScriptOpen, how: Confirm, ctx: &mut Ctx) -> Reply {
+    /// launcher runs and a file opens with its program; an archive that opens as a folder shows `to`
+    /// this tab or one of its own.
+    fn open_item(
+        &mut self,
+        it: Item,
+        open: ScriptOpen,
+        how: Confirm,
+        to: Follow,
+        ctx: &mut Ctx,
+    ) -> Reply {
         if self.place.archive_entry(&it.path).is_none() && volumes::is_disk_image(&it) {
             return self.ask_mount_image(it.path, ctx);
         }
         if it.is_dir {
             let to = match self.folders.new_window {
-                true => Follow::NewWindow,
+                true => Follow::OwnWindow,
                 false => Follow::Here,
             };
             return self.open_folder(&it, to, ctx);
         }
         if let Some(shortcut) = it.shortcut.as_deref() {
             let (shortcut, terminal) = (shortcut.clone(), repriseconf::current().terminal.clone());
-            let by_type = self.opening(true, open);
+            let by_type = self.opening(true, open, to);
             let open = move || match shortcut.opens(&terminal) {
                 Some(doc) => Opened::Target(doc.file.clone(), Box::new(by_type(doc, how))),
                 None => Opened::Open(shortcut.opening(&terminal)),
@@ -3712,7 +3752,7 @@ impl Explorer {
                 modified: it.modified,
                 mode: 0o644,
             };
-            let (file, open) = (file.to_path_buf(), self.opening(false, open));
+            let (file, open) = (file.to_path_buf(), self.opening(false, open, to));
             let key = self.archives.key(&file);
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
@@ -3749,7 +3789,7 @@ impl Explorer {
             };
             return self.open_off_loop(it.path.clone(), copy, ctx);
         }
-        self.open_file(&it.path, it.exec, open, how, ctx)
+        self.open_file(&it.path, it.exec, open, how, to, ctx)
     }
 
     /// Starts the configured terminal in `dir`, in its program's app scope, once its token is in
@@ -3938,7 +3978,7 @@ impl Explorer {
         };
         let terminal = repriseconf::current().terminal.clone();
         let how = Confirm::on_open(repriseconf::current().confirm_scripts);
-        let by_type = self.opening(true, repriseconf::current().script_open);
+        let by_type = self.opening(true, repriseconf::current().script_open, Follow::Here);
         let at = path.to_path_buf();
         let path = at.clone();
         let allow = move || match reprisefs::apps::allow_shown(&path, &ask.digest) {
@@ -3962,9 +4002,10 @@ impl Explorer {
         exec: bool,
         open: ScriptOpen,
         how: Confirm,
+        to: Follow,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (path, open) = (path.to_path_buf(), self.opening(exec, open));
+        let (path, open) = (path.to_path_buf(), self.opening(exec, open, to));
         let at = path.clone();
         self.open_off_loop(at, move || open(path.into(), how), ctx)
     }
@@ -3979,7 +4020,7 @@ impl Explorer {
         shown: reprisefs::program::Shown,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (at, run) = (path.clone(), self.opening(true, open));
+        let (at, run) = (path.clone(), self.opening(true, open, Follow::Here));
         let allow = move || match reprisefs::program::allow_running(&path, shown) {
             Ok(allowed) => run(path.into(), Confirm::Answered(allowed)),
             Err(e) => Opened::Ran(Err(e)),
@@ -4049,13 +4090,14 @@ impl Explorer {
 
     /// What opening a file comes to, for a listing thread: [`Explorer::open_file`]'s reading of it,
     /// and with `exec` a launcher the person allowed launches and a folder a document shortcut
-    /// names opens in Explorer.
+    /// names opens in Explorer. An archive opens `to` a tab.
     fn opening(
         &mut self,
         exec: bool,
         open: ScriptOpen,
+        to: Follow,
     ) -> impl FnOnce(reprisefs::apps::Document, Confirm) -> Opened + Send + 'static {
-        let by_type = self.by_type(exec, open);
+        let by_type = self.by_type(exec, open, to);
         let terminal = repriseconf::current().terminal.clone();
         move |doc: reprisefs::apps::Document, how: Confirm| {
             use reprisefs::apps::{Reached, reached};
@@ -4076,6 +4118,7 @@ impl Explorer {
         &mut self,
         exec: bool,
         open: ScriptOpen,
+        to: Follow,
     ) -> impl FnOnce(reprisefs::apps::Document, Confirm) -> Opened + Send + 'static {
         self.app_index.ready();
         let (globs, apps) = (self.globs.clone(), self.app_index.clone());
@@ -4118,7 +4161,7 @@ impl Explorer {
                     .as_deref()
                     .is_some_and(|m| reprisefs::archive::opens_as_folder(m, &apps))
                 {
-                    return Opened::Browse;
+                    return Opened::Browse(to);
                 }
                 if let Some(image) = app.and_then(reprisefs::appimage::of_entry) {
                     let how = match how {
@@ -4301,7 +4344,9 @@ impl Explorer {
                 self.start_opening(path, open, Some((path.to_path_buf(), how)))
             }
             Opened::Open(Err(refused)) => self.exec_refused(&refused, ctx),
-            Opened::Browse => self.go(Place::Archive(path.to_path_buf(), PathBuf::new()), ctx),
+            Opened::Browse(to) => {
+                self.followed(Place::Archive(path.to_path_buf(), PathBuf::new()), to, ctx)
+            }
             Opened::Choose => self.choose_program_for(path, None, ctx),
             Opened::Copied(file, opened) | Opened::Target(file, opened) => {
                 self.opened(&file, *opened, ctx)
@@ -4673,6 +4718,9 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
     let reply = match ev {
         Event::Key(k) => ex.key(k, ctx),
         Event::KeyUp(k) => {
+            if matches!(k.sym, keysym::RETURN | keysym::KP_ENTER) {
+                ex.enter_held = false;
+            }
             // A release whose press never arrived is a key the compositor grabbed
             // (Alt+space opens its window menu): this Alt means nothing here.
             if k.sym != keysym::ALT_L && k.sym != keysym::ALT_R {
@@ -4740,6 +4788,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         }
         Event::Focus(false) => {
             ex.keyboard = false;
+            ex.enter_held = false;
             ex.alt_arm.interrupt();
             let lit = ex.bar.is_active();
             ex.bar.close();
@@ -4838,7 +4887,7 @@ impl Explorer {
             Some(Alone::RunAppImage(path)) => {
                 let conf = repriseconf::current();
                 let how = Confirm::on_open(conf.confirm_scripts);
-                self.open_file(path, true, conf.script_open, how, ctx)
+                self.open_file(path, true, conf.script_open, how, Follow::Here, ctx)
             }
             Some(Alone::AddAppImage(path)) => self.add_appimage(path.clone(), ctx),
             None => Reply::none(),
