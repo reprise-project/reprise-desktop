@@ -17,7 +17,7 @@ pub const MAX_HELD: usize = 8;
 /// by themselves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Suppress {
-    pub fullscreen_focus: bool,
+    pub fullscreen: bool,
     pub sharing: bool,
     pub scheduled: bool,
     pub manual: bool,
@@ -25,7 +25,7 @@ pub struct Suppress {
 
 impl Suppress {
     pub fn automatic(self) -> bool {
-        self.fullscreen_focus || self.sharing || self.scheduled
+        self.fullscreen || self.sharing || self.scheduled
     }
 
     /// Whether `n`, held back, waits to show once the automatic conditions end; one held back by
@@ -472,7 +472,7 @@ mod tests {
                 ..none
             },
             Suppress {
-                fullscreen_focus: true,
+                fullscreen: true,
                 ..none
             },
             Suppress {
@@ -502,7 +502,7 @@ mod tests {
     fn only_the_automatic_conditions_hold_a_balloon_for_later() {
         let none = Suppress::default();
         let full = Suppress {
-            fullscreen_focus: true,
+            fullscreen: true,
             ..none
         };
         assert!(full.holds(&note(1), true));
@@ -529,7 +529,7 @@ mod tests {
         crit.urgency = Urgency::Critical;
         let none = Suppress::default();
         let full = Suppress {
-            fullscreen_focus: true,
+            fullscreen: true,
             ..none
         };
         for s in [none, full] {

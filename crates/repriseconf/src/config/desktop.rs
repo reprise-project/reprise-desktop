@@ -477,8 +477,8 @@ pub struct NotificationsConfig {
     pub sound: bool,
     /// (from, to) in minutes after local midnight; `to` before `from` runs past midnight.
     pub quiet_hours: Option<(u32, u32)>,
-    /// Do Not Disturb turns itself on while a full-screen window has focus and while the screen
-    /// is shared.
+    /// Do Not Disturb turns itself on while a window is full screen, on any screen, and while the
+    /// screen is shared.
     pub auto_dnd: bool,
     /// Programs whose balloons stay in the history only, by desktop entry id or app name.
     pub no_balloons: Vec<String>,

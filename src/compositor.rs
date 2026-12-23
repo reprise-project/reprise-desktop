@@ -1128,6 +1128,7 @@ impl State {
             self.refresh_x11_frames();
             self.refresh_opaque_bars();
             self.refresh_kept_screens();
+            crate::notifyview::fullscreen_changed(self);
         }
         #[cfg(test)]
         if !dirty {
@@ -1139,6 +1140,7 @@ impl State {
                     let moving = self.windows.iter().any(|w| w.move_pending);
                     !moving && self.refresh_kept_screens()
                 }),
+                ("held balloons", crate::notifyview::fullscreen_changed(self)),
             ];
             for (what, stale) in stale {
                 assert!(

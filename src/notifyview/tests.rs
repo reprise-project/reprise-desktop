@@ -351,6 +351,48 @@ fn a_focused_full_screen_window_holds_balloons_unless_auto_dnd_is_off() {
     }
 }
 
+/// Balloon `id` with the hints a tray program's goes out with, as the bus carries them.
+fn from_tray(id: u32, program: &'static str, urgent: bool) -> Notification {
+    use zbus::wire::{LE, serialized::Context, to_bytes};
+    let sent = reprisebus::notify::tray_hints(program, None, false, urgent);
+    let bytes = to_bytes(Context::new(LE, 0), &sent).unwrap();
+    let (heard, _) = bytes.deserialize().unwrap();
+    let hints = crate::tray::notify::hints(heard);
+    let mut n = note(id, program);
+    (n.urgency, n.transient) = (hints.urgency, hints.transient);
+    n
+}
+
+#[test]
+fn a_full_screen_window_on_another_screen_holds_balloons_until_it_goes() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let second = h.output("TEST-2", 1024, 768);
+    let mut c = h.connect();
+    let full = h.map_toplevel(&mut c, "video", 300, 200);
+    h.state.set_fullscreen(full.id, true);
+    let work = h.map_toplevel(&mut c, "editor", 300, 200);
+    h.state.move_to_output(work.id, &second);
+    h.state.focus_window(work.id);
+    h.roundtrip(&mut c);
+    show(&mut h.state, from_tray(1, "reprise-printers", false));
+    assert!(!balloon_up(&h.state), "held while the editor is focused");
+    assert_eq!(h.state.notify.log.entries.len(), 1, "listed at once");
+    show(&mut h.state, from_tray(2, "reprise-power", true));
+    assert!(
+        matches!(&h.state.notify.stack[..], [b] if b.item.is(2)),
+        "an urgent one shows"
+    );
+    drop_balloon(&mut h.state, 2);
+    h.state.set_minimized(full.id, true);
+    h.roundtrip(&mut c);
+    assert_eq!(h.state.focused, Some(work.id));
+    assert!(
+        matches!(&h.state.notify.stack[..], [b] if b.item.is(1)),
+        "the held one shows once the window is minimized"
+    );
+}
+
 #[test]
 fn shown_and_queued_notes_are_held_when_fullscreen_starts() {
     let mut h = crate::harness::Harness::new();

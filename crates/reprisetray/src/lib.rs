@@ -12,7 +12,7 @@ use repriseapp_pins as _;
 
 use futures_util::stream::StreamExt;
 use reprisebus::mutex::lock;
-use reprisebus::notify::ART_HINT;
+use reprisebus::notify::tray_hints;
 use reprisebus::tray::ITEM_INTERFACE;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -406,6 +406,8 @@ enum Cmd {
         expire: Option<Duration>,
         /// The `resident` hint: a click leaves it open in the server's list.
         resident: bool,
+        /// The critical `urgency` hint.
+        urgent: bool,
     },
     /// Close every balloon sent with this tag that is still open.
     Withdraw(u32),
@@ -436,6 +438,7 @@ impl TrayHandle {
             art: None,
             expire: None,
             resident: false,
+            urgent: false,
         });
     }
 
@@ -450,6 +453,7 @@ impl TrayHandle {
             art: None,
             expire: None,
             resident: false,
+            urgent: false,
         });
     }
 
@@ -466,6 +470,24 @@ impl TrayHandle {
             art: Some(art),
             expire: None,
             resident: false,
+            urgent: false,
+        });
+    }
+
+    /// [`TrayHandle::notify_resident`] about the tray picture `art` names, for news that cannot
+    /// wait: critical, so it shows over a full-screen window and under Do Not Disturb, and stays
+    /// until closed or withdrawn.
+    pub fn notify_urgent(&self, summary: &str, body: &str, tag: u32, art: String) {
+        let _ = self.commands.send_blocking(Cmd::Notify {
+            summary: summary.into(),
+            body: escape_markup(body),
+            tag: Some(tag),
+            buttons: Vec::new(),
+            icon: None,
+            art: Some(art),
+            expire: None,
+            resident: true,
+            urgent: true,
         });
     }
 
@@ -479,6 +501,7 @@ impl TrayHandle {
             art: None,
             expire: None,
             resident: false,
+            urgent: false,
         });
     }
 
@@ -495,6 +518,7 @@ impl TrayHandle {
             art: None,
             expire: None,
             resident: true,
+            urgent: false,
         });
     }
 
@@ -509,6 +533,7 @@ impl TrayHandle {
             art: None,
             expire: None,
             resident: false,
+            urgent: false,
         });
     }
 
@@ -531,6 +556,7 @@ impl TrayHandle {
             art: None,
             expire: Some(expire),
             resident: false,
+            urgent: false,
         });
     }
 
@@ -585,7 +611,7 @@ pub struct Sent(async_channel::Receiver<Cmd>);
 pub enum Seen {
     State(String),
     Balloon(String),
-    /// A balloon sent with [`TrayHandle::notify_resident`].
+    /// A balloon sent with [`TrayHandle::notify_resident`] or [`TrayHandle::notify_urgent`].
     Resident(String),
     Withdrawn(u32),
 }
@@ -603,6 +629,18 @@ impl Sent {
                 } => Seen::Resident(summary),
                 Cmd::Notify { summary, .. } => Seen::Balloon(summary),
                 Cmd::Withdraw(tag) => Seen::Withdrawn(tag),
+            })
+            .collect()
+    }
+
+    /// Each balloon sent since the last call, as its summary and whether it is critical.
+    pub fn urgencies(&self) -> Vec<(String, bool)> {
+        std::iter::from_fn(|| self.0.try_recv().ok())
+            .filter_map(|c| match c {
+                Cmd::Notify {
+                    summary, urgent, ..
+                } => Some((summary, urgent)),
+                Cmd::Set(_) | Cmd::Withdraw(_) => None,
             })
             .collect()
     }
@@ -967,7 +1005,7 @@ fn actions(clickable: bool, buttons: &[String]) -> Vec<String> {
 const BUTTON_KEY: &str = "button";
 
 /// A balloon: `Notify(app_name, replaces_id, icon, summary, body, actions, hints, timeout)`, with
-/// [`actions`], [`notify_hints`] and [`expire_ms`]. The server's id for it, None when the call failed.
+/// [`actions`], [`tray_hints`] and [`expire_ms`]. The server's id for it, None when the call failed.
 #[expect(clippy::too_many_arguments)]
 async fn notify(
     conn: &Connection,
@@ -1037,21 +1075,6 @@ fn balloon_look(
             (config.notify_icon.into(), art.or(now))
         }
     }
-}
-
-fn notify_hints(
-    config: &Config,
-    art: Option<String>,
-    resident: bool,
-) -> HashMap<&'static str, Variant<'static>> {
-    let mut hints = HashMap::from([("desktop-entry", Variant::from(config.id))]);
-    if let Some(art) = art {
-        hints.insert(ART_HINT, Variant::from(art));
-    }
-    if resident {
-        hints.insert("resident", Variant::from(true));
-    }
-    hints
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1263,12 +1286,13 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 art,
                 expire,
                 resident,
+                urgent,
             }) => {
                 let actions = actions(tag.is_some(), &buttons);
                 // The item's `Set`s ahead of this balloon have landed: it shows their art.
                 let shown = lock(&state).shown.icon.art().to_string();
                 let (icon, art) = balloon_look(&config, icon, art, &shown);
-                let hints = notify_hints(&config, art, resident);
+                let hints = tray_hints(config.id, art, resident, urgent);
                 let id = notify(
                     &conn, &config, &icon, &summary, &body, actions, hints, expire,
                 )
@@ -1617,31 +1641,6 @@ mod tests {
             .map(|(_, expire)| expire_ms(expire))
             .collect();
         assert_eq!(timeouts, [30_000, -1, -1]);
-    }
-
-    #[test]
-    fn a_balloons_hints_carry_its_desktop_entry_art_and_resident_flag() {
-        let config = Config {
-            bus_name: "reprise.test",
-            id: "reprise-printers",
-            title: "Printers".into(),
-            notify_icon: "printer",
-            raise: Raise::Activate,
-        };
-        assert_eq!(
-            notify_hints(&config, None, false).get("desktop-entry"),
-            Some(&Variant::from("reprise-printers"))
-        );
-        assert_eq!(notify_hints(&config, None, false).get(ART_HINT), None);
-        assert_eq!(notify_hints(&config, None, false).get("resident"), None);
-        assert_eq!(
-            notify_hints(&config, None, true).get("resident"),
-            Some(&Variant::from(true))
-        );
-        assert_eq!(
-            notify_hints(&config, Some("printer+error".into()), false).get(ART_HINT),
-            Some(&Variant::from("printer+error"))
-        );
     }
 
     #[test]

@@ -30,18 +30,12 @@ impl Default for Alarms {
 impl Alarms {
     /// Feed a snapshot; `low` and `critical` are thresholds in percent, 0 for an alarm that is off. Critical wins when both would fire.
     pub fn feed(&mut self, p: &Power, low: u32, critical: u32) -> Option<Alarm> {
-        let Some(b) = &p.battery else {
+        let Some(b) = p.discharging() else {
             self.low_armed = true;
             self.critical_armed = true;
             return None;
         };
         let pct = u32::from(b.percent);
-        let discharging = b.state == State::Discharging;
-        if !discharging {
-            self.low_armed = true;
-            self.critical_armed = true;
-            return None;
-        }
         if critical > 0 && pct <= critical {
             if self.critical_armed {
                 self.critical_armed = false;
