@@ -227,9 +227,9 @@ impl PathComplete {
         before != (edit.text().to_string(), self.rows().to_vec())
     }
 
-    /// A key while the field has the focus; true when the completion took it. Tab takes the
-    /// highlight or the shown tail; Enter with nothing highlighted, Tab with nothing to take,
-    /// Shift+Tab and Escape with nothing shown close the list and go on.
+    /// A key while the field has the focus; true when the completion took it. Tab takes the row Up
+    /// or Down lit or the shown tail; Enter with no such row, Tab with nothing to take, Shift+Tab
+    /// and Escape with nothing shown close the list and go on.
     pub fn nav(&mut self, edit: &mut TextEdit, key: Key) -> bool {
         self.sync(edit);
         let open = self.is_open();
@@ -237,7 +237,7 @@ impl PathComplete {
             Key::Down | Key::Up if open => {
                 self.list.step(key == Key::Down);
             }
-            Key::Enter | Key::Tab if self.hot().is_some() => {
+            Key::Enter | Key::Tab if self.list.key_lit() => {
                 let i = self.hot().unwrap_or(0);
                 self.take(edit, i);
             }

@@ -135,8 +135,13 @@ fn the_pointer_lights_the_typed_paths_row_under_it() {
         Event::None,
         "the same row again"
     );
-    assert_eq!(f.key(Key::Enter), Event::Redraw, "Enter takes the lit row");
-    assert_eq!(line(&mut f), "~/Downloads/");
+    let typed = line(&mut f);
+    assert_eq!(
+        f.key(Key::Enter),
+        Event::Default,
+        "Enter goes to what was typed"
+    );
+    assert_eq!(line(&mut f), typed);
 }
 
 #[test]
