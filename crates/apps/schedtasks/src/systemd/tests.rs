@@ -21,6 +21,8 @@ struct Spec {
     next_realtime: u64,
     next_monotonic: u64,
     last: u64,
+    /// `LastTriggerUSecMonotonic`: 0 when `last` is only the date of the stamp file.
+    last_monotonic: u64,
     /// A service's `ExecMainStartTimestamp` and a unit's `InactiveExitTimestamp`.
     main_start: u64,
     inactive_exit: u64,
@@ -31,6 +33,8 @@ struct Spec {
     /// The unit's `FragmentPath`; empty for `HOME/<description>`.
     fragment: String,
     conditions: Vec<(String, bool, bool, String, i32)>,
+    /// The id of the unit's queued job, 0 for none.
+    job: u32,
 }
 
 fn object(name: &str) -> String {
@@ -156,6 +160,10 @@ impl Manager {
         self.note("Reload".into());
     }
 
+    fn clean_unit(&self, name: String, mask: Vec<String>) {
+        self.note(format!("CleanUnit {name} {}", mask.join(",")));
+    }
+
     fn reset_failed_unit(&self, name: String) {
         self.note(format!("ResetFailedUnit {name}"));
     }
@@ -165,6 +173,10 @@ struct Unit(Spec);
 
 #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
 impl Unit {
+    #[zbus(property)]
+    fn job(&self) -> (u32, OwnedObjectPath) {
+        (self.0.job, path("job"))
+    }
     #[zbus(property)]
     fn load_state(&self) -> String {
         self.0.load.into()
@@ -225,6 +237,14 @@ impl Timer {
     #[zbus(property, name = "LastTriggerUSec")]
     fn last(&self) -> u64 {
         self.0.last
+    }
+    #[zbus(property, name = "LastTriggerUSecMonotonic")]
+    fn last_monotonic(&self) -> u64 {
+        self.0.last_monotonic
+    }
+    #[zbus(property)]
+    fn persistent(&self) -> bool {
+        self.0.last != 0
     }
 }
 
@@ -430,6 +450,78 @@ fn run_now_starts_the_timers_unit() {
     });
 }
 
+#[test]
+fn a_timer_whose_start_is_queued_is_on() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    let cleans = Spec {
+        load: "loaded",
+        ..Spec::default()
+    };
+    let cleans = ("clean.service", cleans);
+    zbus::block_on(async move {
+        for (active, job, on) in [
+            ("inactive", 0, false),
+            ("inactive", 7, true),
+            ("active", 0, true),
+        ] {
+            let late = Spec {
+                load: "loaded",
+                active,
+                job,
+                runs: Some("clean.service"),
+                ..Spec::default()
+            };
+            let (_fake, conn, _) =
+                manager_with(&bus, vec![("late.timer", late), cleans.clone()]).await;
+            let (tasks, _) = read(&conn, (0, 0), None).await.unwrap();
+            let t = tasks.iter().find(|t| t.timer == "late.timer").unwrap();
+            assert_eq!(t.on(), on, "{active}, job {job}");
+        }
+    });
+}
+
+#[test]
+fn a_stamp_is_no_run_of_a_task_new_task_made() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let task = NewTask {
+        run_missed: true,
+        ..new_task()
+    };
+    let timer = units::write(&own(&dir), &task, &[], None).unwrap();
+    let service = Spec {
+        load: "loaded",
+        active: "inactive",
+        ..Spec::default()
+    };
+    zbus::block_on(async move {
+        for (last_monotonic, last) in [(0, None), (5 * S, Some(1_900_000 * S))] {
+            let made = Spec {
+                active: "active",
+                runs: Some("reprise-task-back-up.service"),
+                last: 1_900_000 * S,
+                last_monotonic,
+                fragment: dir.join(&timer).to_string_lossy().into_owned(),
+                ..service.clone()
+            };
+            let more = vec![
+                ("reprise-task-back-up.timer", made),
+                ("reprise-task-back-up.service", service.clone()),
+            ];
+            let (_fake, conn, _) = manager_with(&bus, more).await;
+            let (tasks, _) = read(&conn, (0, 0), Some(&dir)).await.unwrap();
+            let t = tasks.iter().find(|t| t.timer == timer).unwrap();
+            assert!(t.ours && t.run_missed);
+            assert_eq!(t.last, last, "monotonic {last_monotonic}");
+        }
+    });
+}
+
 fn turn(timer: &str, file_state: &str, on: bool) -> Cmd {
     Cmd::Turn {
         timer: timer.into(),
@@ -473,6 +565,17 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         assert_eq!(
             std::mem::take(&mut *lock(&calls))[0],
             "DisableUnitFiles run.timer true"
+        );
+        act(&conn, &turn("reprise-task-a.timer", "disabled", true))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::mem::take(&mut *lock(&calls))[2..],
+            [
+                "CleanUnit reprise-task-a.timer state",
+                "StartUnit reprise-task-a.timer replace"
+            ],
+            "what passed while it was disabled was not missed"
         );
     });
 }
@@ -554,6 +657,7 @@ fn new_task() -> NewTask {
         program: "/bin/true".into(),
         args: Vec::new(),
         schedule: units::Schedule::Daily { at: (3, 0) },
+        run_missed: false,
     }
 }
 
@@ -579,6 +683,21 @@ fn new_task_writes_reloads_and_enables_its_timer() {
                 "Reload",
                 "StartUnit reprise-task-back-up-2.timer replace",
             ]
+        );
+        lock(&calls).clear();
+        let task = NewTask {
+            name: "Late".into(),
+            run_missed: true,
+            ..new_task()
+        };
+        create(&conn, Some(&own(&dir)), &task, &[]).await.unwrap();
+        assert_eq!(
+            lock(&calls)[2..],
+            [
+                "CleanUnit reprise-task-late.timer state",
+                "StartUnit reprise-task-late.timer replace",
+            ],
+            "a deleted task's stamp has it miss nothing"
         );
         let none = create(&conn, None, &new_task(), &[]).await;
         assert_eq!(
@@ -745,6 +864,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
                 format!("DisableUnitFiles {timer} false"),
                 format!("StopUnit {timer} replace"),
                 format!("StopUnit {service} replace"),
+                format!("CleanUnit {timer} state"),
                 "Reload".to_string(),
                 format!("ResetFailedUnit {service}"),
             ]
@@ -930,6 +1050,13 @@ struct Held {
     clock: u64,
     /// The next start counts from an earlier one, so it finds times missed.
     old: bool,
+    /// `Persistent=` as loaded, and whether its stamp file, when there is one, is from an earlier
+    /// start or run.
+    persistent: bool,
+    stamp: Option<bool>,
+    /// The desktop is not up, so a start of a timer that makes up missed runs is only queued.
+    log_on: bool,
+    queued: bool,
     runs: u32,
     at: Break,
     calls: Vec<String>,
@@ -963,11 +1090,24 @@ impl Held {
         }
     }
 
+    fn desktop_is_up(&mut self) {
+        self.log_on = false;
+        if std::mem::take(&mut self.queued) {
+            self.take("StartUnit");
+        }
+    }
+
     fn take(&mut self, call: &str) {
         match call {
-            "StopUnit" => self.active = false,
+            "StopUnit" => (self.active, self.queued) = (false, false),
+            "CleanUnit" if self.persistent && !self.active && !self.queued => self.stamp = None,
+            "StartUnit" if self.persistent && self.log_on => self.queued = true,
             "StartUnit" if !self.active => {
                 self.active = true;
+                if self.persistent {
+                    self.old |= self.stamp == Some(true);
+                    self.stamp = Some(false);
+                }
                 self.wait();
                 self.clock += 1;
                 self.since = self.clock;
@@ -978,6 +1118,8 @@ impl Held {
                     .dir
                     .join("run/systemd/user.control/timers.target.wants");
                 let masked = std::fs::read_link(mask.join(TIMER_NAME)).is_ok();
+                let timer = std::fs::read_to_string(self.dir.join(TIMER_NAME)).unwrap();
+                self.persistent = timer.contains("\nPersistent=true\n");
                 let on_disk = self.on_disk();
                 let line = std::mem::replace(&mut self.line, on_disk);
                 if masked && !self.active {
@@ -1040,6 +1182,10 @@ impl HeldManager {
     async fn start_unit(&self, _name: String, _mode: String) -> fdo::Result<OwnedObjectPath> {
         self.called("StartUnit").await
     }
+    async fn clean_unit(&self, _name: String, mask: Vec<String>) -> fdo::Result<()> {
+        assert_eq!(mask, ["state"]);
+        self.called("CleanUnit").await.map(drop)
+    }
 }
 
 struct HeldTimer(Shared);
@@ -1052,6 +1198,10 @@ impl HeldTimer {
         if active { "active" } else { "inactive" }.into()
     }
     #[zbus(property)]
+    fn job(&self) -> (u32, OwnedObjectPath) {
+        (lock(&self.0).queued as u32, path("job"))
+    }
+    #[zbus(property)]
     fn inactive_exit_timestamp(&self) -> u64 {
         lock(&self.0).since
     }
@@ -1061,7 +1211,10 @@ impl HeldTimer {
     }
 }
 
-/// A started timer of a task with schedule `was` in a manager that breaks `at` a call.
+/// A task's schedule and whether it makes up missed runs.
+type Timing = (units::Schedule, bool);
+
+/// A started timer of a task with timing `was` in a manager that breaks `at` a call.
 struct Trial {
     held: Shared,
     was: NewTask,
@@ -1073,11 +1226,12 @@ struct Trial {
 }
 
 impl Trial {
-    async fn new(bus: &testbus::Bus, was: units::Schedule, at: Break) -> Trial {
+    async fn new(bus: &testbus::Bus, was: Timing, at: Break) -> Trial {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let was = NewTask {
-            schedule: was,
+            schedule: was.0,
+            run_missed: was.1,
             ..new_task()
         };
         units::write(&own(&dir), &was, &[], None).unwrap();
@@ -1091,6 +1245,10 @@ impl Trial {
             since: 1,
             clock: 1,
             old: true,
+            persistent: was.run_missed,
+            stamp: Some(true),
+            log_on: false,
+            queued: false,
             runs: 0,
             at,
             calls: Vec::new(),
@@ -1111,15 +1269,16 @@ impl Trial {
         }
     }
 
-    fn edited(&self, schedule: units::Schedule) -> NewTask {
+    fn edited(&self, (schedule, run_missed): Timing) -> NewTask {
         NewTask {
             schedule,
+            run_missed,
             ..self.was.clone()
         }
     }
 
-    /// Edits the task's schedule to `to`; None when the edit died at a call left unanswered.
-    async fn edit(&self, to: units::Schedule) -> Option<Result<Edited, String>> {
+    /// Edits the task's timing to `to`; None when the edit died at a call left unanswered.
+    async fn edit(&self, to: Timing) -> Option<Result<Edited, String>> {
         let folders = own(&self.dir);
         let task = self.edited(to);
         let edit = std::pin::pin!(edit(
@@ -1142,9 +1301,9 @@ impl Trial {
         free_held(&self.conn, &own(&self.dir)).await;
     }
 
-    /// The timer runs by the files, which hold the task as it was or with schedule `to`; it ran at
+    /// The timer runs by the files, which hold the task as it was or with timing `to`; it ran at
     /// no edit, and nothing of the hold is left.
-    fn check(&self, to: units::Schedule, what: &str) {
+    fn check(&self, to: Timing, what: &str) {
         let held = lock(&self.held);
         let holds = units::read(&self.dir, TIMER_NAME).unwrap();
         assert!(holds == self.was || holds == self.edited(to), "{what}");
@@ -1153,27 +1312,45 @@ impl Trial {
         let over = held.line.starts_with("OnStartupSec=") || held.line.contains("=2020");
         assert_eq!(held.elapsed, over, "{what}: waits for its next time");
         assert_eq!(held.runs, 0, "{what}: no run at the edit");
+        assert_eq!(held.persistent, holds.run_missed, "{what}");
+        let stamped = held.stamp == Some(false);
+        assert!(
+            stamped || !holds.run_missed,
+            "{what}: a time missed from here on counts"
+        );
         assert!(units::held(&self.dir.join("run/systemd/user")).is_empty());
         assert!(!self.dir.join("run/systemd/user.control").exists());
     }
 }
 
-/// Each kind of change to a started timer's schedule.
-fn changes_of_schedule() -> [(units::Schedule, units::Schedule); 5] {
+/// Each kind of change to a started timer's schedule and to what it does about missed runs.
+fn changes_of_timing() -> [(Timing, Timing); 9] {
     use units::Schedule;
     let once = |date| Schedule::Once { date, at: (9, 0) };
     let daily = new_task().schedule;
     [
-        (daily, Schedule::Hourly),
-        (daily, once((2030, 1, 30))),
-        (daily, Schedule::AtLogOn),
-        (Schedule::AtLogOn, daily),
-        (once((2020, 1, 30)), daily),
+        ((daily, false), (Schedule::Hourly, false)),
+        ((daily, false), (once((2030, 1, 30)), false)),
+        ((daily, false), (Schedule::AtLogOn, false)),
+        ((Schedule::AtLogOn, false), (daily, false)),
+        ((once((2020, 1, 30)), false), (daily, false)),
+        ((daily, false), (daily, true)),
+        ((daily, true), (daily, false)),
+        ((daily, true), (Schedule::Hourly, true)),
+        ((daily, true), (Schedule::AtLogOn, false)),
     ]
 }
 
 /// The calls of an edit to a started timer's schedule.
-const STEPS: [&str; 5] = ["StopUnit", "Reload", "Reload", "StartUnit", "Reload"];
+const STEPS: [&str; 7] = [
+    "StopUnit",
+    "CleanUnit",
+    "Reload",
+    "Reload",
+    "CleanUnit",
+    "StartUnit",
+    "Reload",
+];
 
 #[test]
 fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
@@ -1181,7 +1358,7 @@ fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
         return;
     };
     zbus::block_on(async move {
-        for (was, to) in changes_of_schedule() {
+        for (was, to) in changes_of_timing() {
             let trial = Trial::new(&bus, was, Break::None).await;
             assert_eq!(trial.edit(to).await, Some(Ok(Edited::Done)));
             assert_eq!(lock(&trial.held).calls, STEPS);
@@ -1192,12 +1369,34 @@ fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
 }
 
 #[test]
+fn an_edit_while_the_timer_waits_for_the_desktop_leaves_no_run_for_after_it() {
+    let Some(bus) = testbus::bus_with_no_services() else {
+        return;
+    };
+    zbus::block_on(async move {
+        for (was, to) in changes_of_timing().into_iter().filter(|(was, _)| was.1) {
+            let what = format!("{was:?} to {to:?}");
+            let trial = Trial::new(&bus, was, Break::None).await;
+            {
+                let mut held = lock(&trial.held);
+                (held.active, held.since) = (false, 0);
+                (held.log_on, held.queued) = (true, true);
+            }
+            assert_eq!(trial.edit(to).await, Some(Ok(Edited::Done)), "{what}");
+            assert_eq!(lock(&trial.held).queued, to.1, "{what}");
+            lock(&trial.held).desktop_is_up();
+            trial.check(to, &what);
+        }
+    });
+}
+
+#[test]
 fn an_edit_cut_short_at_any_step_is_finished_when_the_program_runs_again() {
     let Some(bus) = testbus::bus_with_no_services() else {
         return;
     };
     zbus::block_on(async move {
-        for (was, to) in changes_of_schedule() {
+        for (was, to) in changes_of_timing() {
             for n in 1..=STEPS.len() {
                 for done in [false, true] {
                     let what = format!("{was:?} to {to:?}, call {n}, carried out: {done}");
@@ -1208,7 +1407,7 @@ fn an_edit_cut_short_at_any_step_is_finished_when_the_program_runs_again() {
                 }
             }
             let trial = Trial::new(&bus, was, Break::None).await;
-            drop(hold(&own(&trial.dir), TIMER_NAME, to).unwrap());
+            drop(hold(&own(&trial.dir), TIMER_NAME, to.0).unwrap());
             trial.run_again().await;
             trial.check(to, &format!("{was:?} to {to:?}, before the files"));
         }
@@ -1221,7 +1420,7 @@ fn an_edit_the_manager_does_not_take_says_the_files_changed() {
         return;
     };
     zbus::block_on(async move {
-        let (was, to) = (new_task().schedule, units::Schedule::Hourly);
+        let (was, to) = ((new_task().schedule, true), (units::Schedule::Hourly, true));
         for n in 1..=STEPS.len() {
             let trial = Trial::new(&bus, was, Break::Refuses(n)).await;
             let done = trial.edit(to).await;
@@ -1243,8 +1442,9 @@ fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
         return;
     };
     zbus::block_on(async move {
-        let to = units::Schedule::Hourly;
-        let trial = Trial::new(&bus, new_task().schedule, Break::None).await;
+        let to = (units::Schedule::Hourly, false);
+        let was = (new_task().schedule, false);
+        let trial = Trial::new(&bus, was, Break::None).await;
         let folders = own(&trial.dir);
         let edit_with = async |task: NewTask| {
             let done = edit(&trial.conn, Some(&folders), TIMER_NAME, &trial.was, &task).await;
@@ -1255,13 +1455,13 @@ fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
             ..trial.edited(to)
         };
         assert_eq!(edit_with(unwritable).await, Err("Control".into()));
-        let other = hold(&folders, TIMER_NAME, to).unwrap();
+        let other = hold(&folders, TIMER_NAME, to.0).unwrap();
         let busy = edit_with(trial.edited(to)).await;
         assert_eq!(busy, Err("Another window is changing it.".into()));
         trial.run_again().await;
         assert!(lock(&trial.held).calls.is_empty());
         other.done();
-        trial.check(trial.was.schedule, "as before");
+        trial.check(was, "as before");
     });
 }
 

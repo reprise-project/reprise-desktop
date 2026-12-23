@@ -12,13 +12,14 @@ use reprisekit::raster::Rect;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-pub const CLIENT: (i32, i32) = (400, 322);
+pub const CLIENT: (i32, i32) = (400, 338);
 
 const X: i32 = 12;
 const FIELD_X: i32 = 100;
 const FIELD_W: i32 = CLIENT.0 - X - FIELD_X;
 const FIELD_H: i32 = 21;
 const PITCH: i32 = 28;
+const CHECK_PITCH: i32 = 19;
 
 pub const NAME: &str = "name";
 pub const PROGRAM: &str = "program";
@@ -29,6 +30,7 @@ pub const DAY: &str = "day";
 pub const DATE: &str = "date";
 pub const CALENDAR: &str = "calendar";
 pub const TIME: &str = "time";
+pub const MISSED: &str = "missed";
 pub const SETTING: &str = "setting";
 pub const HINT: &str = "hint";
 pub const CREATE: &str = "create";
@@ -188,6 +190,7 @@ impl NewTaskBox {
         let (y, mo, d) = next_day(clock());
         let row = |i: i32| X + i * PITCH;
         let sy = row(3) + 10;
+        let my = sy + 4 * PITCH;
         let by = CLIENT.1 - X - BUTTON_H;
         let items = vec![
             label("name_label", row(0), &tr!("new-name")),
@@ -229,8 +232,9 @@ impl NewTaskBox {
                 Rect::new(FIELD_X, sy + 3 * PITCH, 100, FIELD_H),
                 Control::Time(TimeField::hm(9, 0, twelve)),
             ),
-            label("setting_label", sy + 4 * PITCH, &tr!("new-setting")),
-            Item::label_at(SETTING, FIELD_X, sy + 4 * PITCH + 4, FIELD_W, ""),
+            Item::check(MISSED, FIELD_X, my, &tr!("run-missed")),
+            label("setting_label", my + CHECK_PITCH, &tr!("new-setting")),
+            Item::label_at(SETTING, FIELD_X, my + CHECK_PITCH + 4, FIELD_W, ""),
             Item::label(HINT, Rect::new(X, by - 22, CLIENT.0 - 2 * X, 13), ""),
             Item::button(
                 CREATE,
@@ -248,7 +252,7 @@ impl NewTaskBox {
                 true,
             ),
         ];
-        debug_assert!(sy + 4 * PITCH + 17 < by - 22 && COMBO_H <= PITCH);
+        debug_assert!(my + CHECK_PITCH + 17 < by - 22 && COMBO_H <= PITCH);
         let mut b = NewTaskBox {
             form: Form::new(items),
             clock,
@@ -309,6 +313,7 @@ impl NewTaskBox {
             (t.h, t.m) = (h, m);
         }
         b.form.set_combo(KIND, kind_row(kind));
+        b.form.set_check(MISSED, task.run_missed);
         b.sync();
         b
     }
@@ -380,11 +385,14 @@ impl NewTaskBox {
         let program = units::find_program(typed, path.as_deref())
             .ok_or_else(|| tr!("new-no-such-program", program = typed))?;
         let args = units::split_args(self.form.edit_text(ARGS)).map_err(problem)?;
+        let schedule = self.schedule()?;
+        let ticked = self.form.checked(MISSED) == Some(true);
         let task = NewTask {
             name: name.to_string(),
             program,
             args,
-            schedule: self.schedule()?,
+            schedule,
+            run_missed: ticked && schedule.catches_up(),
         };
         units::check(&task, self.helper.as_deref()).map_err(problem)?;
         Ok(task)
@@ -417,6 +425,11 @@ impl NewTaskBox {
         f.set_enabled(CALENDAR, kind == Kind::Once);
         f.set_enabled(TIME, kind.timed());
         f.set_enabled("time_label", kind.timed());
+        let repeats = !matches!(kind, Kind::Once | Kind::AtLogOn | Kind::AtStartup);
+        f.set_enabled(MISSED, repeats);
+        if let Some(item) = f.item_mut(MISSED) {
+            item.tip = (!repeats).then(|| tr!("missed-not-repeating"));
+        }
         let setting = self.schedule().map(|s| words(&s, self.twelve));
         let setting = setting.unwrap_or_default();
         let task = self.task();
@@ -624,6 +637,7 @@ mod tests {
             Some(Control::Button { enabled, .. }) | Some(Control::Edit { enabled, .. }) => *enabled,
             Some(Control::Combo(c)) => c.enabled,
             Some(Control::Time(t)) => t.enabled,
+            Some(Control::Check { enabled, .. }) => *enabled,
             _ => panic!("no {id}"),
         }
     }
@@ -766,8 +780,16 @@ mod tests {
             format!("Every {} at 9:00", day("Wed")),
             "the weekday picked comes back"
         );
+        assert!(enabled(&b, MISSED) && !b.task().unwrap().run_missed);
+        b.form.set_check(MISSED, true);
+        assert!(b.task().unwrap().run_missed);
+        let why = |b: &NewTaskBox| b.form.item(MISSED).unwrap().tip.clone();
+        assert_eq!(why(&b), None);
         pick(&mut b, Kind::Once);
         assert!(enabled(&b, DATE) && !enabled(&b, DAY));
+        assert!(!enabled(&b, MISSED) && !b.task().unwrap().run_missed);
+        let not_repeating = "Tasks that run once or at log on are not run later.";
+        assert_eq!(why(&b).as_deref(), Some(not_repeating));
         assert_eq!(
             b.schedule().unwrap().setting(),
             "OnCalendar=2026-11-27 09:00:00",
@@ -776,12 +798,14 @@ mod tests {
         pick(&mut b, Kind::Hourly);
         assert!(!enabled(&b, TIME) && !enabled(&b, DAY) && !enabled(&b, DATE));
         assert_eq!(label(&b, SETTING), "Every hour");
+        assert!(enabled(&b, MISSED) && b.task().unwrap().run_missed);
+        assert_eq!(why(&b), None);
         pick(&mut b, Kind::Minutes(15));
-        assert!(!enabled(&b, TIME));
+        assert!(!enabled(&b, TIME) && enabled(&b, MISSED));
         assert_eq!(label(&b, SETTING), "Every 15 minutes");
         assert_eq!(b.schedule(), Ok(Schedule::Minutes { every: 15 }));
         pick(&mut b, Kind::AtLogOn);
-        assert!(!enabled(&b, TIME) && !enabled(&b, DATE));
+        assert!(!enabled(&b, TIME) && !enabled(&b, DATE) && !enabled(&b, MISSED));
         assert_eq!(label(&b, SETTING), "30 s after logging on");
         assert_eq!(
             label(&b, HINT),
@@ -794,10 +818,11 @@ mod tests {
                 program: "/bin/sh".into(),
                 args: vec!["-c".into(), "echo hi".into()],
                 schedule: Schedule::AtLogOn,
+                run_missed: false,
             })
         );
         pick(&mut b, Kind::AtStartup);
-        assert!(!enabled(&b, TIME) && !enabled(&b, DATE));
+        assert!(!enabled(&b, TIME) && !enabled(&b, DATE) && !enabled(&b, MISSED));
         assert_eq!(
             label(&b, SETTING),
             "Once per startup, 30 s after logging on"
@@ -858,7 +883,7 @@ mod tests {
 
     #[test]
     fn edit_opens_on_the_task_and_gives_it_back_unchanged() {
-        for schedule in [
+        let schedules = [
             Schedule::Minutes { every: 10 },
             Schedule::Hourly,
             Schedule::Daily { at: (7, 45) },
@@ -875,12 +900,14 @@ mod tests {
             },
             Schedule::AtLogOn,
             Schedule::AtStartup,
-        ] {
+        ];
+        for (schedule, run_missed) in schedules.into_iter().flat_map(|s| [(s, false), (s, true)]) {
             let task = NewTask {
                 name: "Back up".into(),
                 program: "/bin/sh".into(),
                 args: vec!["-c".into(), "echo 'hi there'".into(), String::new()],
                 schedule,
+                run_missed: run_missed && schedule.catches_up(),
             };
             let mut b = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
             b.helper = Some(HELPER.into());

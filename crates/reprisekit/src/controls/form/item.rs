@@ -46,7 +46,7 @@ pub struct Item {
     pub shield: bool,
     /// The label whose text a reader hears as this control's value ([`Item::valued_by`]).
     pub value: Option<&'static str>,
-    /// The whole text of a label its host cut short ([`Item::tip`]).
+    /// The whole text of a label its host cut short, or a check box's tip ([`Item::tip`]).
     pub tip: Option<String>,
     /// The bytes at a label's end that stay whole when it is cut ([`Item::keeps`]).
     pub keep: usize,
@@ -139,7 +139,8 @@ impl Item {
     }
 
     /// A label whose host cut `whole` short to fit: it tips `whole` as an ellipsized label tips
-    /// its text, and a reader hears `whole`. Other controls ignore it.
+    /// its text, and a reader hears `whole`. A check box tips it as why it is greyed, which a
+    /// reader hears after its label. Other controls ignore it.
     pub fn tip(self, whole: impl Into<String>) -> Item {
         Item {
             tip: Some(whole.into()),

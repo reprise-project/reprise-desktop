@@ -374,8 +374,15 @@ async fn task(
     let calendar = prop::<Vec<(String, String, u64)>>(&timer, "TimersCalendar").unwrap_or_default();
     let monotonic = prop::<Vec<(String, u64, u64)>>(&timer, "TimersMonotonic").unwrap_or_default();
     let file = text(&unit, "FragmentPath");
+    let ours = dir.is_some_and(|d| units::ours(d, name, &file));
+    // Without a monotonic time it is the date of a Persistent= timer's stamp file, which the
+    // timer's first start makes as well as a run.
+    let last_trigger = match ours && time("LastTriggerUSecMonotonic") == 0 {
+        true => 0,
+        false => time("LastTriggerUSec"),
+    };
     let t = Task {
-        ours: dir.is_some_and(|d| units::ours(d, name, &file)),
+        ours,
         timer: name.to_string(),
         description: if loaded {
             text(&started, "Description")
@@ -388,7 +395,7 @@ async fn task(
             String::new()
         },
         service,
-        timer_state: text(&unit, "ActiveState"),
+        timer_state: timer_state(&unit),
         file_state: text(&unit, "UnitFileState"),
         calendar: calendar.into_iter().map(|(b, spec, _)| (b, spec)).collect(),
         monotonic: monotonic.into_iter().map(|(b, us, _)| (b, us)).collect(),
@@ -397,8 +404,9 @@ async fn task(
             time("NextElapseUSecMonotonic"),
             now,
         ),
+        run_missed: prop(&timer, "Persistent").unwrap_or(false),
         last: model::last_run([
-            time("LastTriggerUSec"),
+            last_trigger,
             prop(&exec, "ExecMainStartTimestamp").unwrap_or(0),
             prop(&started, "InactiveExitTimestamp").unwrap_or(0),
         ]),
@@ -416,6 +424,17 @@ async fn task(
         file,
     };
     Ok(Some((t, path, service_path)))
+}
+
+/// A timer's `ActiveState`, "activating" while its start is queued: a task that makes up missed
+/// runs waits so for the desktop, and only the queued job tells it from a disabled one.
+fn timer_state(unit: &Props) -> String {
+    let state = prop::<String>(unit, "ActiveState").unwrap_or_default();
+    let queued = prop::<(u32, OwnedObjectPath)>(unit, "Job").is_some_and(|(id, _)| id != 0);
+    match state.as_str() {
+        "inactive" | "failed" if queued => "activating".into(),
+        _ => state,
+    }
 }
 
 /// One `ExecStart` entry: path, argv, ignore failure, start and exit times, pid, code, status.
@@ -466,6 +485,9 @@ pub async fn act(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
                 call(conn, "DisableUnitFiles", &(&units[..], runtime)).await?;
                 call(conn, "Reload", &()).await?;
             }
+            if *on && units::is_our_stem(timer.strip_suffix(".timer").unwrap_or_default()) {
+                forget_missed(conn, timer).await;
+            }
             let job = if *on { "StartUnit" } else { "StopUnit" };
             call(conn, job, &(timer, "replace")).await?;
         }
@@ -493,6 +515,9 @@ async fn create(
         call(conn, "EnableUnitFiles", &(&units[..], false, false)).await?;
         call(conn, "Reload", &()).await?;
         forget_runs(conn, &service, false).await;
+        if task.run_missed {
+            forget_missed(conn, &timer).await;
+        }
         call(conn, "StartUnit", &(&timer, "replace")).await
     };
     let Err(e) = started.await else {
@@ -551,7 +576,8 @@ enum Edited {
 ///
 /// The manager counts a schedule from the timer's last run, or else from when it last started, and
 /// runs at once what fell between that and now. So a started timer that gets another schedule
-/// starts anew under a [`units::Hold`] ([`renew`]). Any other needs a reload only.
+/// starts anew under a [`units::Hold`] ([`renew`]). So does one that is to make up missed runs, as
+/// only its start makes the stamp file they are counted from. Any other needs a reload only.
 async fn edit(
     conn: &Connection,
     folders: Option<&units::Folders>,
@@ -571,7 +597,8 @@ async fn edit(
     let left = folders
         .runtime()
         .is_some_and(|r| units::held(r).iter().any(|t| t == timer));
-    let anew = left || (task.schedule != was.schedule && started(conn, timer).await?);
+    let timed = |t: &NewTask| (t.schedule, t.run_missed);
+    let anew = left || (timed(task) != timed(was) && started(conn, timer).await?);
     let hold = match anew {
         true => Some(hold(folders, timer, task.schedule)?),
         false => None,
@@ -613,15 +640,15 @@ fn hold(
 
 /// Has the manager take the files of timer `timer`, whose `hold` is on, and start the timer with
 /// no memory of its earlier runs and starts. It forgets those only by unloading the unit, which
-/// must be stopped and wanted by nothing. Whatever step this stops at, the hold's file stays for
+/// must be stopped and wanted by nothing, and by dropping its stamp file, which it does for the
+/// files it has loaded: the old ones may have a stamp the new ones do not, and the other way
+/// round. Whatever step this stops at, the hold's file stays for
 /// [`free_held`] to do it again, or goes with the mask and the user's runtime folder.
 async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Result<()> {
     let io = |r: std::io::Result<()>| r.map_err(|e| failed(&e.to_string()));
-    let is = |state: &'static str| {
-        move |unit: &Props| prop::<String>(unit, "ActiveState").is_some_and(|s| s == state)
-    };
     call(conn, "StopUnit", &(timer, "replace")).await?;
-    settled(conn, timer, is("inactive")).await?;
+    settled(conn, timer, |unit| timer_state(unit) == "inactive").await?;
+    forget_missed(conn, timer).await;
     io(hold.mask())?;
     call(conn, "Reload", &()).await?;
     settled(conn, timer, |unit| {
@@ -630,8 +657,9 @@ async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Resul
     .await?;
     io(hold.unmask())?;
     call(conn, "Reload", &()).await?;
+    forget_missed(conn, timer).await;
     call(conn, "StartUnit", &(timer, "replace")).await?;
-    settled(conn, timer, is("active")).await?;
+    settled(conn, timer, |unit| model::is_on(&timer_state(unit))).await?;
     io(hold.off())?;
     call(conn, "Reload", &()).await?;
     hold.done();
@@ -674,8 +702,7 @@ async fn unit(conn: &Connection, name: &str) -> zbus::Result<Props> {
 }
 
 async fn started(conn: &Connection, timer: &str) -> zbus::Result<bool> {
-    let state = prop::<String>(&unit(conn, timer).await?, "ActiveState");
-    Ok(state.is_some_and(|s| s == "active"))
+    Ok(model::is_on(&timer_state(&unit(conn, timer).await?)))
 }
 
 /// Disables and stops timer `timer` and stops its service, removes their files from `dir` and
@@ -690,6 +717,7 @@ async fn delete(conn: &Connection, dir: Option<&Path>, timer: &str) -> zbus::Res
     call(conn, "StopUnit", &(timer, "replace")).await?;
     call(conn, "StopUnit", &(&service, "replace")).await?;
     forget_runs(conn, &service, false).await;
+    forget_missed(conn, timer).await;
     units::remove(dir, timer).map_err(|e| failed(&e.to_string()))?;
     call(conn, "Reload", &()).await?;
     // A failed service stays loaded, with no file, until its failure is reset.
@@ -733,6 +761,15 @@ async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
         && let Err(e) = units::forget_runs(&dir, stem, None)
     {
         log::warn!("{stem} may skip its next run, as its stamps stay: {e}");
+    }
+}
+
+/// Has the manager drop the stamp file of stopped timer `timer`, so its next start runs nothing at
+/// once: a time that passed before the task was made or changed, or while it was disabled, is not
+/// missed. The manager refuses a timer with no `Persistent=`, which has no stamp.
+async fn forget_missed(conn: &Connection, timer: &str) {
+    if let Err(e) = call(conn, "CleanUnit", &(timer, &["state"][..])).await {
+        log::info!("{timer}: no stamp dropped: {}", told(&e));
     }
 }
 

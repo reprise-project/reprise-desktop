@@ -540,25 +540,25 @@ impl SchedTasks {
         self.asking.ask(b, DeleteAsk(t.timer.clone()));
     }
 
-    /// Opens the box on the task its files hold, or says they no longer read as New Task wrote
-    /// them.
     fn open_edit(&mut self, t: &Task) {
-        if self.new_task.is_some() {
-            return;
+        if self.new_task.is_none()
+            && let Some(task) = self.read_task(t)
+        {
+            let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
+            self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
         }
-        let read = std::path::Path::new(&t.file)
+    }
+
+    /// The task `t`'s files hold; None once a box says they no longer read as New Task wrote them.
+    fn read_task(&mut self, t: &Task) -> Option<units::NewTask> {
+        let task = std::path::Path::new(&t.file)
             .parent()
             .and_then(|dir| units::read(dir, &t.timer));
-        match read {
-            Some(task) => {
-                let b = newtask::NewTaskBox::edit(newtask::now, self.is_12h, &t.timer, &task);
-                self.new_task = Some(b.with_taken(self.names_but(&t.timer)));
-            }
-            None => {
-                let icon = self.warn_icon.clone();
-                (self.note).show(&tr!("name"), tr!("edit-unread", name = t.name()), icon)
-            }
+        if task.is_none() {
+            let icon = self.warn_icon.clone();
+            (self.note).show(&tr!("name"), tr!("edit-unread", name = t.name()), icon);
         }
+        task
     }
 
     fn open_new(&mut self) {
@@ -837,20 +837,39 @@ impl SchedTasks {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
-        let closes = match ev {
-            Event::CloseRequest => true,
+        let (closes, change) = match ev {
+            Event::CloseRequest => (true, None),
             Event::Blink => {
                 p.sheet.open_mut().blink(ctx.caret_on);
                 return Reply::redraw();
             }
             ev => match repriseapp::keys::sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(e) if props::Props::closes(&e) => true,
                 Some(propsheet::Event::None) | None => return Reply::none(),
-                Some(_) => return Reply::redraw(),
+                Some(e) => p.take(&e),
             },
         };
+        if !closes && change.is_none() {
+            return Reply::redraw();
+        }
+        let timer = p.timer.clone();
         if closes {
             self.props = None;
+        }
+        if let Some(run_missed) = change
+            && let Some(t) = self.tasks.iter().find(|t| t.timer == timer).cloned()
+        {
+            let cmd = match self.read_task(&t) {
+                Some(was) => {
+                    let task = units::NewTask {
+                        run_missed,
+                        ..was.clone()
+                    };
+                    Cmd::Edit { timer, was, task }
+                }
+                // The read puts the check box back.
+                None => Cmd::Refresh,
+            };
+            self.send(cmd);
         }
         Reply::redraw_all()
     }
@@ -1330,6 +1349,9 @@ pub fn main(args: Vec<OsString>) {
     }
     if args == [notice::FOLLOW] {
         return notice::follow();
+    }
+    if args == [units::AFTER_LOG_ON] {
+        return units::wait_for_desktop();
     }
     if let [flag, dir, stem, boot] = args.as_slice()
         && flag == units::ONCE_PER_BOOT

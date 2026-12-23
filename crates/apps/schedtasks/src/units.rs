@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const PREFIX: &str = "reprise-task-";
 /// The first line of every file written here.
@@ -107,6 +108,15 @@ impl Schedule {
         }
     }
 
+    /// Whether a run missed while logged off can be made up: the schedule has set times that come
+    /// round again.
+    pub fn catches_up(self) -> bool {
+        !matches!(
+            self,
+            Schedule::Once { .. } | Schedule::AtLogOn | Schedule::AtStartup
+        )
+    }
+
     /// The schedule whose [`Schedule::setting`] is `setting`; None for any other line. The two
     /// log-on schedules share a line, which reads as [`Schedule::AtLogOn`].
     pub fn parse(setting: &str) -> Option<Schedule> {
@@ -166,6 +176,9 @@ pub struct NewTask {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub schedule: Schedule,
+    /// Runs once after the next log on when a time passed while logged off, if the schedule
+    /// [`Schedule::catches_up`].
+    pub run_missed: bool,
 }
 
 /// Why a task cannot be written.
@@ -444,6 +457,20 @@ pub const FAILED: &str = "--failed";
 /// The argument that has `reprise-schedtasks` stamp an at-startup task's run ([`stamp_run`]).
 pub const ONCE_PER_BOOT: &str = "--once-per-boot";
 
+/// The argument that has `reprise-schedtasks` wait until the desktop is up ([`wait_for_desktop`]).
+pub const AFTER_LOG_ON: &str = "--after-log-on";
+
+/// The `[Timer]` line of a task that makes up a missed run. The manager then keeps the time of the
+/// last run in a stamp file, and the timer's start runs what fell due since.
+const PERSISTENT: &str = "Persistent=true";
+
+/// The `[Unit]` lines of a [`PERSISTENT`] timer: the manager starts it only once
+/// `reprise-tasks-wait.service` ([`wait_for_desktop`]) is through. The wait is before the timer
+/// and not in the run, so a run cut off in it is still due at the next log on. By default
+/// `timers.target`, and with it the whole log on, would wait too.
+const WAIT: &str = "DefaultDependencies=no\nConflicts=shutdown.target\nBefore=shutdown.target\n\
+                    Wants=reprise-tasks-wait.service\nAfter=reprise-tasks-wait.service\n";
+
 /// The folder of an at-startup task's stamps, in the user manager's state folder (`%S`).
 const STAMPS: &str = "%S/reprise/schedtasks";
 
@@ -474,8 +501,8 @@ fn once_per_boot(schedule: Schedule, notifier: Option<&Path>) -> Result<[String;
 }
 
 /// The `.service` and `.timer` files' text for `task`. With a `notifier` the service runs it
-/// after each run with [`FAILED`] and the task's name; its failure is ignored. An at-startup
-/// task needs one ([`once_per_boot`]).
+/// after each run with [`FAILED`] and the task's name; its failure is ignored. An at-startup task
+/// needs one ([`once_per_boot`]).
 pub fn texts(task: &NewTask, notifier: Option<&Path>) -> Result<(String, String), Problem> {
     let desc = description(&task.name)?;
     let exec = exec_start(&task.program, &task.args)?;
@@ -487,8 +514,12 @@ pub fn texts(task: &NewTask, notifier: Option<&Path>) -> Result<(String, String)
     let service = format!(
         "{MARKER}\n[Unit]\nDescription={desc}\n{condition}\n[Service]\nType=oneshot\n{stamp}ExecStart={exec}\n{after}"
     );
+    let (wait, persistent) = match task.run_missed && task.schedule.catches_up() {
+        true => (WAIT, format!("{PERSISTENT}\n")),
+        false => ("", String::new()),
+    };
     let timer = format!(
-        "{MARKER}\n[Unit]\nDescription={desc}\n\n[Timer]\n{}\n\n[Install]\nWantedBy=timers.target\n",
+        "{MARKER}\n[Unit]\nDescription={desc}\n{wait}\n[Timer]\n{}\n{persistent}\n[Install]\nWantedBy=timers.target\n",
         task.schedule.setting()
     );
     Ok((service, timer))
@@ -537,6 +568,7 @@ pub fn parse(service: &str, timer: &str) -> Option<NewTask> {
         program,
         args: words.collect(),
         schedule,
+        run_missed: timer.lines().any(|l| l == PERSISTENT),
     };
     let notifier = match value(service, "ExecStopPost=-:") {
         Some(line) => Some(PathBuf::from(unquote(&line)?.into_iter().next()?)),
@@ -590,6 +622,30 @@ pub fn made_at(dir: &Path, timer: &str) -> Option<u64> {
     let at = |path: PathBuf| std::fs::symlink_metadata(path).ok()?.modified().ok();
     let made = [link, service].into_iter().filter_map(at).min()?;
     Some(made.duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64)
+}
+
+/// What `reprise-tasks-wait.service` runs: waits until [`LOGON_DELAY_S`] after the user manager,
+/// this process's parent, started, so the desktop is up. Later it returns at once.
+pub fn wait_for_desktop() {
+    let manager = std::os::unix::process::parent_id();
+    let stat = std::fs::read_to_string(format!("/proc/{manager}/stat")).unwrap_or_default();
+    // SAFETY: sysconf reads a system constant and touches no memory of ours.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let now = Duration::from_micros(crate::systemd::clock(libc::CLOCK_BOOTTIME));
+    match age(&stat, ticks as u64, now) {
+        Some(age) => std::thread::sleep(Duration::from_secs(LOGON_DELAY_S).saturating_sub(age)),
+        None => log::warn!("no start time for the user manager {manager}: not waiting"),
+    }
+}
+
+/// How long the process whose `/proc/PID/stat` is `stat` has run by `now`, both counted from boot,
+/// `stat` in `1/ticks` s.
+fn age(stat: &str, ticks: u64, now: Duration) -> Option<Duration> {
+    // The command name may hold spaces and parentheses: fields count from its last `)`.
+    let (_, fields) = stat.rsplit_once(')')?;
+    let start: u64 = fields.split_ascii_whitespace().nth(19)?.parse().ok()?;
+    let start = Duration::from_millis((start * 1000).checked_div(ticks)?);
+    Some(now.saturating_sub(start))
 }
 
 /// Whether `s` is a boot id as systemd's `%b` writes it: 32 hex digits.

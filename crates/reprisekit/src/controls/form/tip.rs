@@ -123,14 +123,14 @@ impl Form {
     }
 
     /// The tip list box row `on` has of its own ([`listbox::ListBox::tips`]), or a label's
-    /// ([`Item::tip`]).
+    /// or check box's ([`Item::tip`]).
     fn own_tip(&self, (i, row): TipOn) -> Option<&String> {
         let it = self.items.get(i)?;
         match (&it.control, row) {
             (Control::ListBox { list, .. }, Some(row)) => {
                 list.tips.get(row).filter(|t| !t.is_empty())
             }
-            (Control::Label { .. }, None) => it.tip.as_ref(),
+            (Control::Label { .. } | Control::Check { .. }, None) => it.tip.as_ref(),
             _ => None,
         }
     }
