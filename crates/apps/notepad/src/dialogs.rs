@@ -9,7 +9,8 @@ pub(crate) enum Ask {
     /// Save changes over the text as the box opened on it; the action waiting on it is
     /// `Notepad::pending`.
     SaveChanges(crate::pending::Discard),
-    /// The file changed on disk since it was opened or saved; Yes writes over it.
+    /// The file changed on disk since it was opened or saved; Yes writes over it, and Show Other
+    /// Text opens it in a second window.
     Changed,
     /// The file did not decode; Yes shows this lossy copy, of the recovery file when one is named,
     /// and asks nothing more while the No answered before the open stands.
