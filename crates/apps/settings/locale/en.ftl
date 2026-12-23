@@ -410,8 +410,8 @@ pages-desktop-a-ticked-program-is-sent-what = A ticked program is sent what you 
 pages-desktop-move-up = Move &Up
 pages-desktop-move-down = Move Dow&n
 pages-desktop-the-first-search-starts-localsearch-which = The first search starts localsearch, which then indexes your files in the background.
-pages-desktop-install-localsearch-to-find-files-by = Install localsearch to find files by their contents.
-pages-desktop-install-evolution-data-server = (install evolution-data-server)
+pages-desktop-install-localsearch-to-find-files-by = To find files by their contents, install localsearch.
+pages-desktop-install-evolution-data-server = (needs evolution-data-server)
 pages-desktop-finds-installed-programs-as-you-type = finds installed programs as you type their names.
 pages-desktop-the-start-menus-search-box-follows = The Start menu's search box follows these too.
 pages-desktop-no-key = No key
@@ -446,7 +446,8 @@ pages-input-options = &Options:
 pages-input-model-default = (Default)
 # A keyboard model whose description another model shares, told apart by its xkb code: "Logitech Internet 350 (logii350)".
 pages-input-model-with-code = { $model } ({ $code })
-pages-input-options-hint = Options: key settings, with commas (ctrl:nocaps).
+# Under Options. ctrl:nocaps is typed as it is.
+pages-input-options-hint = Options, with commas: ctrl:nocaps makes Caps Lock Ctrl.
 pages-input-repeat-rate = &Repeat rate:
 pages-input-a-second = a second
 pages-input-delay = Dela&y:
@@ -461,7 +462,7 @@ pages-input-show-num-lock = Show &Num Lock
 pages-input-show-layout = Show the keyboard layou&t when it is switched
 pages-input-on-screen-keyboard = On-screen keyboard
 # "squeekboard" is a program's name, "Help and Support" the Start menu row. It has one line.
-pages-input-osk-note = Install squeekboard; Help and Support says how.
+pages-input-osk-note = For touch, install squeekboard; see Help and Support.
 # In the same place once squeekboard is installed. "Startup" is the page with the same name.
 pages-input-osk-add = Add squeekboard in Startup; Help and Support says how.
 # In the same place once squeekboard is installed and on the Startup page.
@@ -654,7 +655,7 @@ pages-system-paste-with-ctrl-shift-v-into = Paste with { $keys } &into:
 pages-system-screen-sharing = Screen Sharing
 pages-system-show-a-red-border-around-what = Show a red &border around what is being shared
 pages-system-export-saves-these-in-one-file = Export saves these settings in one file; Import puts them back:
-pages-system-not-included-the-programs-a-session = Your own files, such as letters and pictures, are not saved. Nor are the programs a session reopens, the Run and clipboard histories, and location answers.
+pages-system-not-included-the-programs-a-session = Your own files, such as letters and pictures, are not saved. Nor are the programs a session reopens, the Run and clipboard histories, or who may see your location.
 pages-system-export = &Export...
 pages-system-import = &Import...
 pages-system-coming-from-gnome-or-plasma = Coming from GNOME or Plasma?
