@@ -144,7 +144,8 @@ struct Paint {
     fraction: Option<f64>,
     /// The picture view shown in the layer, logical px, as the last draw left it clear.
     layer_at: Option<Rect>,
-    /// Events that may have changed what the layer shows: all but a hover over the main window.
+    /// Counts what may have changed the layer's picture: each event but a hover over the main
+    /// window, and each change to the text being composed.
     touched: u64,
     /// The pointer's last position on the main window, finer than its events'.
     fine: repriseapp::FinePoint,
@@ -638,6 +639,10 @@ impl App for Paint {
             _ => {
                 if ribbon::shown(&ctx.theme) {
                     self.sync_ribbon(ctx, Some(c.scale()));
+                }
+                let preedit = c.preedit().filter(|_| self.doc.text_box.is_some());
+                if self.text.compose(preedit) {
+                    self.touched += 1;
                 }
                 self.layer_at = self.fraction.map(|_| self.lay(ctx).view);
                 self.draw_main(c, ctx)

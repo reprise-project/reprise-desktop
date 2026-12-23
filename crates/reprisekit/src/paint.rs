@@ -7,7 +7,7 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{GlassSpec, Style};
 use crate::taskbar::TaskbarShape;
 use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
-use crate::textedit::{Caret, TextEdit, edit_first_visible, field_pen, field_shown};
+use crate::textedit::{Caret, Preedit, TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{Color, ColorScheme, Theme};
 use std::sync::Arc;
 
@@ -383,10 +383,8 @@ fn edit_field(
         let base = text
             .baseline(inner, false, px)
             .unwrap_or(inner.bottom() - 3 * s);
-        let (a, b) = (at(run.start), at(run.end));
-        let (x0, x1) = (a.min(b), a.max(b));
-        let ul = Rect::new(x0, base + s, x1 - x0, s).intersect(&inner);
-        c.fill_rect(ul, cs.button_text);
+        let ul = Preedit::underline(at(run.start), at(run.end), base, s);
+        c.fill_rect(ul.intersect(&inner), cs.button_text);
     }
     if let Some(bar) = shown_bar {
         bar.draw(c, cs.hilight_text);

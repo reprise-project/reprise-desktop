@@ -9,7 +9,8 @@ use crate::pointer::{Pointer, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::text::{CaretBar, FaceStamp, TextRenderer, highlight_by};
 use crate::textedit::{
-    Caret, Doc, Edit, EditKey, Op, Spot, Surrounding, TextSpot, Undo, index_at_weight, words,
+    Caret, Doc, Edit, EditKey, Op, Preedit, Spot, Surrounding, TextSpot, Undo, index_at_weight,
+    words,
 };
 use accesskit::{NodeId, Role};
 use std::cell::RefCell;
@@ -419,6 +420,23 @@ impl MultiEdit {
             read_only: self.read_only,
             digits: false,
         }
+    }
+
+    /// This edit with `p` put in at its caret, for a host that wraps the text being composed with
+    /// the rest: the edit to draw (nothing selected), where the preedit starts and ends, and
+    /// whether the caret bar shows.
+    pub fn compose(&self, p: &Preedit) -> (MultiEdit, (Pos, Pos), bool) {
+        let mut e = MultiEdit {
+            lines: self.lines.clone(),
+            widths: self.widths.clone(),
+            wraps: self.wraps.clone(),
+            ..MultiEdit::default()
+        };
+        let from = self.caret;
+        let to = e.put_at(from, &p.text);
+        e.caret = p.cursor.map_or(to, |at| from.after(&p.text[..at]));
+        e.anchor = e.caret;
+        (e, (from, to), p.cursor.is_some())
     }
 
     /// The whole text, lines joined by `\n`.
@@ -2196,9 +2214,7 @@ pub fn draw(
             let base = text
                 .baseline(r, m.bold, m.font_px)
                 .unwrap_or(y + line_h - 3 * s);
-            let (a, b) = (col_x(run.start), col_x(run.end));
-            let (xa, xb) = (a.min(b), a.max(b));
-            let ul = Rect::new(xa, base + s, xb - xa, s);
+            let ul = Preedit::underline(col_x(run.start), col_x(run.end), base, s);
             c.fill_rect(ul.intersect(&clip), cs.button_text);
         }
         if let Some((bar, bar_on, placed)) = row_caret {

@@ -3,11 +3,13 @@
 //! it grows down as rows are added. A box a click opened also widens with its widest line, up to
 //! the picture's right edge.
 
-use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey};
+use reprisekit::controls::multiedit::{self, Metrics, MultiEdit, MultiKey, Pos};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{Align, TextRenderer};
+use reprisekit::textedit::Preedit;
 use reprisekit::theme::{Color, FontConfig};
 use std::cell::RefCell;
+use std::cmp::Ordering;
 
 pub const SIZES: [u32; 18] = [
     8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, 96, 144, 200, 300,
@@ -53,8 +55,19 @@ const INK_ENDS: usize = 256;
 /// An underline's thickness at a font size: one px per this many px of size, at least one.
 const UNDERLINE_PER_PX: u32 = 16;
 
+/// The text with what an input method is composing put in at the caret.
+struct Composed {
+    preedit: Preedit,
+    edit: MultiEdit,
+    /// Where the composed text starts and ends.
+    run: (Pos, Pos),
+    caret_shows: bool,
+}
+
 pub struct TextBox {
     pub edit: MultiEdit,
+    /// What the box shows in place of `edit` until the input method commits its text.
+    composed: Option<Composed>,
     pub font: Font,
     /// Set while the box was opened by a click: the widest it may grow, in picture px.
     grow: Option<i32>,
@@ -65,6 +78,7 @@ impl Default for TextBox {
     fn default() -> TextBox {
         TextBox {
             edit: MultiEdit::new(""),
+            composed: None,
             font: Font::default(),
             grow: None,
             renderer: RefCell::new(None),
@@ -128,15 +142,47 @@ impl TextBox {
         }
     }
 
-    /// The kit's layout of a box `w` px wide: the width its rows wrap at and how many there are.
-    /// Laying it out is also what Up, Down, Home and End move by.
-    fn laid(&self, r: &TextRenderer, m: &Metrics, w: i32) -> multiedit::Layout {
+    /// The text as the box shows it.
+    fn shown(&self) -> &MultiEdit {
+        self.composed.as_ref().map_or(&self.edit, |c| &c.edit)
+    }
+
+    /// Shows `preedit` in the text, or the text alone. True when that changes what the box shows.
+    pub fn compose(&mut self, preedit: Option<&Preedit>) -> bool {
+        if self.composed.as_ref().map(|c| &c.preedit) == preedit {
+            return false;
+        }
+        self.composed = preedit.map(|p| {
+            let (edit, run, caret_shows) = self.edit.compose(p);
+            Composed {
+                preedit: p.clone(),
+                edit,
+                run,
+                caret_shows,
+            }
+        });
+        true
+    }
+
+    pub fn composing(&self) -> bool {
+        self.composed.is_some()
+    }
+
+    /// Whether the caret shows: an input method may hide it in the text it composes.
+    pub fn caret_shows(&self) -> bool {
+        self.composed.as_ref().is_none_or(|c| c.caret_shows)
+    }
+
+    /// The kit's layout of `edit` in a box `w` px wide: the width its rows wrap at and how many
+    /// there are. Laying it out is also what Up, Down, Home and End move by.
+    fn laid(r: &TextRenderer, m: &Metrics, edit: &MultiEdit, w: i32) -> multiedit::Layout {
         let tall = Rect::new(0, 0, w.max(1), 1 << 20);
-        multiedit::layout(r, m, &self.edit, tall, 1)
+        multiedit::layout(r, m, edit, tall, 1)
     }
 
     pub fn clear(&mut self) {
         self.edit = MultiEdit::new("");
+        self.composed = None;
         self.grow = None;
     }
 
@@ -154,12 +200,13 @@ impl TextBox {
 
     /// A key in a box `w` px wide.
     pub fn key(&mut self, key: MultiKey, w: i32) -> multiedit::Took {
+        self.composed = None;
         let m = self.metrics();
         self.load_renderer();
         let slot = self.renderer.borrow();
         let (_, r) = slot.as_ref().expect("loaded above");
         let r = self.face(r);
-        self.laid(r, &m, w);
+        Self::laid(r, &m, &self.edit, w);
         self.edit.key(key, r, &m)
     }
 
@@ -167,6 +214,7 @@ impl TextBox {
     /// `max_lines` times the widest the box can get in chars: each char moves the pen at least a
     /// px, so text past that wraps below the picture's bottom and would never land.
     pub fn paste(&mut self, text: &str, max_lines: usize, w: i32) -> bool {
+        self.composed = None;
         let (from, to) = self.edit.selection();
         let kept = self.edit.lines().len() - (to.line - from.line);
         let room = max_lines.saturating_sub(kept);
@@ -193,7 +241,7 @@ impl TextBox {
                 }
                 None => r.width,
             };
-            (w, self.laid(t, &m, w).total)
+            (w, Self::laid(t, &m, self.shown(), w).total)
         });
         let h = rows as i32 * self.line_h();
         Rect::new(r.x, r.y, w, r.height.max(h))
@@ -204,10 +252,11 @@ impl TextBox {
     /// line changes; only its ends are read again.
     fn widest_ink(&self, t: &TextRenderer, m: &Metrics) -> i32 {
         let (px, bold) = (self.font.px, self.font.bold);
-        let ink = (self.edit.lines().iter().enumerate()).map(|(i, l)| {
+        let edit = self.shown();
+        let ink = (edit.lines().iter().enumerate()).map(|(i, l)| {
             let head = &l[..l.floor_char_boundary(INK_ENDS)];
             let tail = &l[l.ceil_char_boundary(l.len().saturating_sub(INK_ENDS))..];
-            multiedit::line_px(t, m, &self.edit, i)
+            multiedit::line_px(t, m, edit, i)
                 + t.ink_before(head, bold, px)
                 + t.ink_after(tail, bold, px)
         });
@@ -215,22 +264,23 @@ impl TextBox {
     }
 
     /// One byte of coverage per pixel of a `w`x`h` box, the text's anti-aliased coverage, read from the red channel of white ink as `Canvas::ink_coverage` does.
-    /// An underline runs one px under the baseline, as wide as the row's text. Only the rows the
-    /// box shows are read.
+    /// An underline runs one px under the baseline, as wide as the row's text; text being composed
+    /// has one of its own. Only the rows the box shows are read.
     pub fn cover(&self, w: i32, h: i32) -> Vec<u8> {
         let mut c = Canvas::new(w.max(1) as u32, h.max(1) as u32);
         let lh = self.line_h();
         let (px, bold) = (self.font.px, self.font.bold);
-        let (lines, m) = (self.edit.lines(), self.metrics());
+        let (edit, m) = (self.shown(), self.metrics());
+        let lines = edit.lines();
         let ink = Color::rgb(255, 255, 255);
         let thick = (px / UNDERLINE_PER_PX).max(1) as i32;
         self.with_renderer(|r| {
-            let lay = self.laid(r, &m, w);
+            let lay = Self::laid(r, &m, edit, w);
             let shown = ((h.max(1) + lh - 1) / lh) as usize;
             for i in 0..shown.min(lay.total) {
                 let multiedit::Row {
                     line, start, end, ..
-                } = self.edit.row(r, &m, lay.wrap, i);
+                } = edit.row(r, &m, lay.wrap, i);
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
                 let r = multiedit::line_text(r, &lines[line]);
@@ -242,6 +292,19 @@ impl TextBox {
                     let under = Rect::new(x, base + 1, r.measure(text, bold, px), thick);
                     c.fill_rect(under, ink);
                 }
+                if let Some(composed) = &self.composed
+                    && let Some(base) = r.baseline(rect, bold, px)
+                {
+                    let col = |p: Pos| match p.line.cmp(&line) {
+                        Ordering::Less => 0,
+                        Ordering::Equal => p.col.clamp(start, end) - start,
+                        Ordering::Greater => end - start,
+                    };
+                    let hook = r.hook_room(text, bold, px, w);
+                    let pen = |p: Pos| hook + r.pen_at(text, col(p), bold, px);
+                    let (from, to) = composed.run;
+                    c.fill_rect(Preedit::underline(pen(from), pen(to), base, thick), ink);
+                }
             }
         });
         c.pixels.iter().map(|&p| (p >> 16) as u8).collect()
@@ -250,16 +313,17 @@ impl TextBox {
     /// The caret's rect in a box `w` px wide, one pixel wide and a line tall. At a soft break
     /// it starts the next row.
     pub fn caret(&self, w: i32) -> Rect {
-        let pos = self.edit.caret();
+        let edit = self.shown();
+        let pos = edit.caret();
         let lh = self.line_h();
         let (px, bold) = (self.font.px, self.font.bold);
-        let (lines, m) = (self.edit.lines(), self.metrics());
+        let (lines, m) = (edit.lines(), self.metrics());
         self.with_renderer(|r| {
-            let wrap = self.laid(r, &m, w).wrap;
-            let row = self.edit.row_of(r, &m, wrap, pos);
+            let wrap = Self::laid(r, &m, edit, w).wrap;
+            let row = edit.row_of(r, &m, wrap, pos);
             let multiedit::Row {
                 line, start, end, ..
-            } = self.edit.row(r, &m, wrap, row);
+            } = edit.row(r, &m, wrap, row);
             let col = pos.col.clamp(start, lines[line].len());
             let rt = multiedit::line_text(r, &lines[line]);
             let hook = rt.hook_room(&lines[line][start..end], bold, px, w);

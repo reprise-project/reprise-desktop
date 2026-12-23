@@ -97,9 +97,15 @@ pub struct ImeClient {
 }
 
 impl ImeClient {
+    /// Tells the input method of the focused field a frame drew. Leaving a field drops its preedit:
+    /// the input method ends it without a word, so a host whose frame showed it draws again.
     pub fn sync(&mut self, spot: Option<TextSpot>) -> Vec<Request> {
         let spot = spot.filter(|s| !s.digits && !s.read_only);
         let out = plan(self.sent.as_ref(), spot.as_ref(), self.from_ime);
+        let stays = (self.sent.as_ref().zip(spot.as_ref())).is_some_and(|(a, b)| a.same_field(b));
+        if !stays {
+            self.preedit = None;
+        }
         self.sent = spot;
         self.from_ime = false;
         out
@@ -293,6 +299,25 @@ mod tests {
                 Request::Commit,
             ]
         );
+    }
+
+    #[test]
+    fn a_preedit_lasts_as_long_as_its_field() {
+        let digits = TextSpot {
+            digits: true,
+            ..spot(0, 5, "10", 2)
+        };
+        for next in [None, Some(spot(200, 205, "", 0)), Some(digits)] {
+            let mut c = ImeClient::default();
+            c.sync(Some(spot(0, 5, "ab", 1)));
+            c.preedit_string(Some("ni".into()), 2, 2);
+            c.done();
+            c.sync(Some(spot(0, 9, "ab", 1)));
+            c.sync(Some(spot(0, -40, "ab", 1)));
+            assert!(c.preedit.is_some(), "its text scrolls, its caret moves");
+            c.sync(next.clone());
+            assert_eq!(c.preedit, None, "{next:?}");
+        }
     }
 
     #[test]

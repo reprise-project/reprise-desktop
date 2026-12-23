@@ -234,6 +234,33 @@ fn a_preedit_draws_in_the_caret_line_and_the_spot_is_that_line() {
 }
 
 #[test]
+fn a_preedit_put_in_at_the_caret_leaves_the_edit_alone_and_wraps_with_it() {
+    let mut t = e("top\nab");
+    t.place(p(1, 1), false);
+    let pre = |s: &str, at| crate::textedit::Preedit::new(s.into(), at, at).unwrap();
+    let (shown, run, bar_on) = t.compose(&pre("xyz", 2));
+    assert_eq!(shown.lines(), ["top", "axyzb"]);
+    assert_eq!((run, bar_on), ((p(1, 1), p(1, 4)), true));
+    assert_eq!((shown.caret(), shown.has_selection()), (p(1, 3), false));
+    let (shown, _, bar_on) = t.compose(&pre("xyz", -1));
+    assert_eq!((shown.caret(), bar_on), (p(1, 4), false));
+    assert_eq!((t.lines(), t.caret()), (&e("top\nab").lines[..], p(1, 1)));
+
+    let text = TextRenderer::load(&FontConfig::default());
+    let m = Metrics {
+        wrap: true,
+        ..Default::default()
+    };
+    let r = Rect::new(0, 0, 60, 400);
+    let own = layout(&text, &m, &t, r, 1).total;
+    let (shown, ..) = t.compose(&pre(" some words of a longer run", 3));
+    let typed = e("top\na some words of a longer runb");
+    let rows = layout(&text, &m, &shown, r, 1).total;
+    assert!(rows > own);
+    assert_eq!(rows, layout(&text, &m, &typed, r, 1).total);
+}
+
+#[test]
 fn a_preedit_range_draws_as_a_caret_at_its_end_over_no_selection() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();

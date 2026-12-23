@@ -491,6 +491,7 @@ impl State {
             self.ime.drawn.as_ref(),
         );
         let caret = self.ime.field.caret();
+        let composing = self.ime.field.preedit().is_some();
         let events = self.ime.field.sync(want);
         if events.is_empty() && caret == self.ime.field.caret() {
             return;
@@ -503,8 +504,11 @@ impl State {
                 send(im, e);
             }
         }
-        if !self.ime.field.active()
-            && self.ime.field.forget()
+        if !self.ime.field.active() {
+            self.ime.field.forget();
+        }
+        if composing
+            && self.ime.field.preedit().is_none()
             && let Some(e) = editor
         {
             self.redraw_editor(e);
@@ -787,11 +791,14 @@ mod tests {
     fn a_panel_that_moves_keeps_its_field_and_takes_the_caret_along() {
         let mut f = FieldIme::default();
         f.sync(Some(field(104, "ab", 2)));
+        f.preedit_string(Some("ni".into()), 2, 2);
+        f.done();
         let moved = DrawnField {
             origin: (500, 300),
             ..field(104, "ab", 2)
         };
         assert_eq!(f.sync(Some(moved)), [], "still the same field");
+        assert!(f.preedit().is_some(), "and still composing");
         assert_eq!(f.caret(), Some(Rect::new(604, 351, 1, 13)));
     }
 

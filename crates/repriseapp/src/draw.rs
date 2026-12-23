@@ -310,8 +310,8 @@ impl Host {
         let whole = !fresh || area.is_none() || blinked.is_some();
         self.slots[i].blink.drawn(caret, whole);
         self.arm_blink();
-        if let Some(t) = self.text_input.as_mut() {
-            t.sync(id, spot);
+        if (self.text_input.as_mut()).is_some_and(|t| t.sync(id, spot)) {
+            self.slots[i].dirty = true;
         }
         // After the draw: the tree reads layout the draw cached.
         let mapped = self.slots[i].mapped;
