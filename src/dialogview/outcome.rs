@@ -122,6 +122,14 @@ impl State {
                     None => self.spawn_argv_activated(&reprisefs::program::notepad_argv(&path)),
                 }
             }
+            Outcome::RenameFile { path, name } => {
+                self.close_dialog();
+                self.rename_desktop_file(&path, name);
+            }
+            Outcome::RetypeName { path, typed } => {
+                self.close_dialog();
+                self.retype_name(&path, &typed);
+            }
             Outcome::MountImage(path) => {
                 self.close_dialog();
                 self.mount_image(&path);

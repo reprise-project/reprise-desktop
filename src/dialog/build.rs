@@ -561,6 +561,28 @@ impl Dialog {
         )
     }
 
+    /// The question before the desktop file at `path`, whose name ended in `ending`, takes `name`:
+    /// No, the default, goes back to what was `typed`.
+    pub fn ask_new_ending(
+        path: std::path::PathBuf,
+        name: String,
+        typed: String,
+        ending: &str,
+    ) -> Dialog {
+        let t = TemplateBox::new(
+            Template::MessageBox,
+            reprisefs::names::new_ending_text(&name, ending),
+            vec![kit_tr!("yes"), kit_tr!("no")],
+            1,
+        );
+        let no = Outcome::RetypeName {
+            path: path.clone(),
+            typed,
+        };
+        let answers = vec![Outcome::RenameFile { path, name }, no];
+        message(tr!("dlg-edit-rename"), Some("dialog-warning"), t, answers)
+    }
+
     /// The question before the disk image at `path` is mounted: Mount mounts it read-only,
     /// Cancel, the default, leaves it.
     pub fn ask_mount(path: std::path::PathBuf) -> Dialog {

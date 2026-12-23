@@ -1,5 +1,5 @@
 use super::*;
-use reprisekit::textedit::keysym;
+use reprisekit::textedit::{TextEdit, keysym};
 
 #[test]
 fn a_rename_writes_the_file_and_keeps_it_selected() {
@@ -133,6 +133,73 @@ fn a_colliding_rename_is_refused_with_a_box() {
     );
     edit.key(reprisekit::textedit::EditKey::Insert("three.txt".into()));
     assert_eq!(edit.text(), "three.txt", "the typed name opens selected");
+}
+
+fn known_types() -> Arc<reprisefs::apps::MimeDb> {
+    Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:image/jpeg:*.jpg\n50:image/png:*.png\n50:text/plain:*.txt\n",
+    ]))
+}
+
+fn asked(ex: &Explorer) -> Option<&str> {
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Question { text, .. }) => Some(text),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_new_name_with_a_dot_in_its_text_keeps_the_files_ending() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("Beach 1.jpg"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = known_types();
+
+    ex.sv.edit = Some((0, TextEdit::new("Beach at St. Ives", false)));
+    ex.commit_rename(&mut ctx);
+    assert!(ex.dialog().is_none(), "nothing to ask");
+    assert!(dir.path().join("Beach at St. Ives.jpg").is_file());
+}
+
+#[test]
+fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    std::fs::write(dir.path().join("Sunset.png"), "x").expect("write");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.globs = known_types();
+    let type_name = |ex: &mut Explorer, ctx: &mut Ctx| {
+        ex.sv.edit = Some((0, TextEdit::new("Sunset.txt", false)));
+        ex.commit_rename(ctx);
+        let text = asked(ex).expect("the question is up");
+        assert!(
+            text.starts_with("'Sunset.txt' does not end in .png"),
+            "{text}"
+        );
+        assert!(dir.path().join("Sunset.png").is_file());
+    };
+
+    type_name(&mut ex, &mut ctx);
+    ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
+    assert!(asked(&ex).is_none());
+    assert!(
+        dir.path().join("Sunset.png").is_file(),
+        "Enter presses No, which renames nothing"
+    );
+    let (i, edit) = ex.sv.edit.clone().expect("the rename box is open again");
+    assert_eq!((i, edit.text()), (0, "Sunset.txt"));
+
+    type_name(&mut ex, &mut ctx);
+    ex.dismiss_up(&mut ctx);
+    let (i, edit) = ex.sv.edit.clone().expect("Escape opens it again too");
+    assert_eq!((i, edit.text()), (0, "Sunset.txt"));
+
+    type_name(&mut ex, &mut ctx);
+    ex.question_answered(Some(0), &mut ctx);
+    assert!(ex.sv.edit.is_none());
+    assert!(dir.path().join("Sunset.txt").is_file());
+    assert!(!dir.path().join("Sunset.png").exists());
 }
 
 /// The folder watch makes the listing live, so a name free when the

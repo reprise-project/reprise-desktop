@@ -1,13 +1,14 @@
 use crate::acting::Action;
 use crate::dialogs::Dialog;
 use crate::place::Place;
+use crate::shares::Asking;
 use crate::{Explorer, Focus};
 use repriseapp::{Ctx, KeyInput, Reply};
 use reprisefs::batchrename;
 use reprisefs::bydate::{self, Photo};
 use reprisefs::deadline::Gate;
 use reprisefs::listing::Item;
-use reprisefs::names::{self, Verdict, failed_text, verdict};
+use reprisefs::names::{self, Ending, Verdict, ending, failed_text, verdict};
 use reprisefs::orient::Taken;
 use reprisefs::undo::{FileId, Undoable, file_id};
 use reprisekit::controls::batchrename as renamebox;
@@ -40,7 +41,7 @@ pub(crate) enum RenameBox {
 }
 
 /// A name typed in a rename box for the item at `from`, the Folders tree's box when `tree`.
-struct Typed {
+pub struct Typed {
     tree: bool,
     from: PathBuf,
     text: String,
@@ -466,35 +467,73 @@ impl Explorer {
             (Some(ext), typed) if !ext.is_empty() && !typed.is_empty() => format!("{typed}{ext}"),
             _ => text.to_string(),
         };
+        let (text, loses) = match ending(&it.name, &text, &self.globs) {
+            _ if it.is_dir => (text, None),
+            Ending::Stays => (text, None),
+            Ending::PutOn(name) => (name, None),
+            Ending::Changes(old) => (text, Some(old)),
+        };
         // Search results list several folders: only the item's own holds a clash.
         let existing: Vec<String> = (self.all_items().iter())
             .filter(|x| x.path.parent() == it.path.parent())
             .map(|x| x.name.clone())
             .collect();
-        match verdict(&it.name, &text, &existing) {
-            Verdict::Cancel => Reply::none(),
-            Verdict::Refuse(why) => {
+        match (verdict(&it.name, &text, &existing), loses) {
+            (Verdict::Cancel, _) => Reply::none(),
+            (Verdict::Refuse(why), _) => {
                 self.open_rename_box(i, &typed, true, ctx);
                 self.message_box(&tr!("rename-to-rename"), why, ctx)
             }
-            Verdict::Rename(name) if self.zip_view().is_some() => {
-                match self.place.archive_entry(&it.path) {
-                    Some((_, from)) => self.rename_in_zip(from, name, ctx),
-                    None => Reply::none(),
-                }
-            }
-            Verdict::Rename(name) => {
-                let Some(to) = it.path.parent().map(|dir| dir.join(&name)) else {
-                    return Reply::none();
-                };
+            (Verdict::Rename(name), loses) => {
                 let typed = Typed {
                     tree: false,
                     from: it.path,
                     text: typed,
                 };
-                self.rename_path(typed, to, ctx)
+                match loses {
+                    Some(old) => {
+                        let text = names::new_ending_text(&name, &old);
+                        let about = Asking::NewEnding(typed, name);
+                        self.ask_yes_no(tr!("rename-to-rename"), text, about, ctx)
+                    }
+                    None => self.rename_listed(typed, name, ctx),
+                }
             }
         }
+    }
+
+    /// The answer to the question about `name`'s ending; No opens the box again on what was typed.
+    pub(crate) fn new_ending_answered(
+        &mut self,
+        yes: bool,
+        t: Typed,
+        name: String,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        if yes {
+            return self.rename_listed(t, name, ctx);
+        }
+        match self.index_of(&t.from) {
+            Some(i) if !self.renaming() => {
+                self.sv.selection.set_only(Some(i));
+                self.open_rename_box(i, &t.text, true, ctx)
+            }
+            _ => Reply::none(),
+        }
+    }
+
+    /// Renames the listed item `t.from` to `name`, in its compressed folder in one.
+    fn rename_listed(&mut self, t: Typed, name: String, ctx: &mut Ctx) -> Reply {
+        if self.zip_view().is_some() {
+            return match self.place.archive_entry(&t.from) {
+                Some((_, from)) => self.rename_in_zip(from, name, ctx),
+                None => Reply::none(),
+            };
+        }
+        let Some(to) = t.from.parent().map(|dir| dir.join(&name)) else {
+            return Reply::none();
+        };
+        self.rename_path(t, to, ctx)
     }
 
     /// Renames `t.from` to `to` on a job; [`Explorer::rename_done`] takes the answer.

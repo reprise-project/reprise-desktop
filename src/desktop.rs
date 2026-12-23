@@ -136,6 +136,21 @@ pub fn rename_place(
     true
 }
 
+/// What the rename box's `typed` plus `hidden_ext` does to `entry`'s type; a name the rename
+/// refuses, or a folder's, leaves it.
+pub fn new_ending(
+    entry: &DesktopEntry,
+    typed: &str,
+    hidden_ext: &str,
+    globs: &reprisefs::apps::MimeDb,
+) -> names::Ending {
+    let wanted = format!("{}{hidden_ext}", typed.trim());
+    match names::verdict(&entry.name, &wanted, &[]) {
+        names::Verdict::Rename(name) if !entry.is_dir => names::ending(&entry.name, &name, globs),
+        _ => names::Ending::Stays,
+    }
+}
+
 /// Renames `entry` to `typed` plus `hidden_ext`, the extension its rename box left off.
 pub fn rename_file(
     entry: &DesktopEntry,
@@ -1032,6 +1047,32 @@ mod tests {
             Ok(Some(dir.join("report.txt")))
         );
         assert_eq!(std::fs::read(dir.join("report.txt")).unwrap(), b"a");
+    }
+
+    #[test]
+    fn a_new_name_reads_its_ending_with_the_hidden_one_put_back() {
+        use names::Ending;
+        let dir = fixture("rename-ending");
+        let _c = Cleanup(dir.clone());
+        std::fs::write(dir.join("a.txt"), "").expect("write");
+        std::fs::create_dir(dir.join("b.txt")).expect("mkdir");
+        let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n50:image/png:*.png\n"]);
+        let list = scan(&dir, &globs, names::Extensions::Hide, false);
+        let entry = |name: &str| list.iter().find(|e| e.name == name).expect("listed");
+        let file = entry("a.txt");
+        let ends = |typed: &str, ext: &str| new_ending(file, typed, ext, &globs);
+        assert_eq!(ends("a.png", file.hidden_ext()), Ending::Stays);
+        assert_eq!(ends("a.png", ""), Ending::Changes(".txt".into()));
+        assert_eq!(ends("no. 2", ""), Ending::PutOn("no. 2.txt".into()));
+        assert_eq!(
+            ends("sub/a.png", ""),
+            Ending::Stays,
+            "refused by the rename"
+        );
+        assert_eq!(
+            new_ending(entry("b.txt"), "b.png", "", &globs),
+            Ending::Stays
+        );
     }
 
     #[test]

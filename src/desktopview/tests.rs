@@ -5072,6 +5072,38 @@ fn a_read_running_when_a_rename_begins_is_dropped_so_the_renamed_icon_stays_sele
 }
 
 #[test]
+fn an_icons_new_name_of_another_type_waits_for_the_yes_to_the_question() {
+    let (mut h, desk) = desktop_in("desktop-rename-ending", &["a.txt"]);
+    crate::fsjobs::setup(&mut h.state);
+    h.state.begin_rename(icon(&h, "a.txt"));
+    let edit = h.state.desktop.as_mut().unwrap().rename.as_mut().unwrap();
+    edit.1 = reprisekit::textedit::TextEdit::new("b.png", false);
+    h.state.commit_rename();
+    h.until("the question", |s| !s.dialogs.views.is_empty());
+    assert!(desk.join("a.txt").exists(), "not renamed yet");
+    let mut c = h.connect();
+    let other = h.map_toplevel(&mut c, "test.other", 300, 200);
+    h.state.focus_window(other.id);
+    let no = h.state.dialogs.views[0].dialog.dismiss();
+    h.state.apply_dialog(no);
+    let edit = h.state.desktop.as_ref().unwrap().rename.as_ref();
+    assert_eq!(edit.map(|(_, e)| e.text()), Some("b.png"), "typed again");
+    assert!(h.state.desktop_has_keyboard(), "keys reach the rename box");
+    h.state.commit_rename();
+    h.until("the question again", |s| !s.dialogs.views.is_empty());
+    let yes = crate::dialog::Outcome::RenameFile {
+        path: h.state.desktop.as_ref().unwrap().entries[icon(&h, "a.txt")]
+            .path
+            .clone(),
+        name: "b.png".into(),
+    };
+    h.state.apply_dialog(yes);
+    assert!(h.state.dialogs.views.is_empty());
+    h.until("the rename", |_| desk.join("b.png").exists());
+    assert!(!desk.join("a.txt").exists());
+}
+
+#[test]
 fn a_read_asked_for_during_a_rename_runs_once_the_rename_gives_up() {
     let (mut h, desk) = desktop_in("desktop-rename-holds-reads", &["a.txt"]);
     crate::fsjobs::setup(&mut h.state);

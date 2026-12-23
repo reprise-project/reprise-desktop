@@ -176,11 +176,13 @@ pub enum Asking {
     Disconnect(netshare::Share),
     /// Whether to drop what is still open on a phone or camera and eject it.
     Eject(reprisefs::portable::Device),
+    /// Whether the file typed over takes this name, which ends as another type.
+    NewEnding(crate::rename::Typed, String),
 }
 
 impl Asking {
     /// The button Enter presses among `n`: the last, Cancel, so Enter never accepts an unknown
-    /// host key (gvfs makes its Cancel last) or forces an unmount.
+    /// host key (gvfs makes its Cancel last), forces an unmount or takes a file its type.
     pub fn default_choice(&self, n: usize) -> usize {
         n.saturating_sub(1)
     }
@@ -486,19 +488,18 @@ impl Explorer {
 
     /// The question box's answer: the index of the button pressed, `None` for Cancel.
     pub(crate) fn question_answered(&mut self, choice: Option<usize>, ctx: &mut Ctx) -> Reply {
-        if matches!(
-            self.dialogs.up(),
-            Some(Dialog::Question {
-                about: Asking::Disconnect(_) | Asking::Eject(_),
-                ..
-            })
-        ) {
+        if let Some(Dialog::Question { about, .. }) = self.dialogs.up()
+            && !matches!(about, Asking::Connection)
+        {
             let Some(Dialog::Question { about, .. }) = self.take_up() else {
                 return Reply::none();
             };
             let reply = match (choice, about) {
                 (Some(0), Asking::Disconnect(share)) => self.unmount_share(share, true, ctx),
                 (Some(0), Asking::Eject(d)) => self.eject_device(d, true, ctx),
+                (choice, Asking::NewEnding(typed, name)) => {
+                    self.new_ending_answered(choice == Some(0), typed, name, ctx)
+                }
                 _ => Reply::none(),
             };
             return Reply {

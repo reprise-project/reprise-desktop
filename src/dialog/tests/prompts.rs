@@ -730,6 +730,18 @@ fn a_press_moves_the_focus_and_default_to_the_pressed_button() {
 }
 
 #[test]
+fn enter_on_the_new_ending_question_presses_no() {
+    let path = std::path::PathBuf::from("/d/Sunset.png");
+    let typed = "Sunset.txt".to_string();
+    let mut d = Dialog::ask_new_ending(path.clone(), typed.clone(), typed.clone(), ".png");
+    laid(&Theme::default(), &tahoma(), &mut d);
+    let no = Outcome::RetypeName { path, typed };
+    assert_eq!(d.key(Key::Enter), no);
+    assert_eq!(d.key(Key::Escape), no);
+    assert_eq!(d.dismiss(), no, "the close box");
+}
+
+#[test]
 fn the_undo_erase_questions_yes_undoes_again_deleting_the_item() {
     let mut undos = reprisefs::undo::UndoStack::default();
     undos.push(reprisefs::undo::Undoable::New("/d/New".into(), None));

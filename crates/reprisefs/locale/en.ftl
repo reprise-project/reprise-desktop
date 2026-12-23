@@ -625,6 +625,10 @@ rename-bad-character = { $char ->
 rename-invalid = Cannot rename { $old }: The file name you specified is not valid or too long.
 rename-taken = Cannot rename { $old }: A file with the name you specified already exists. Specify a different file name.
 rename-failed = Cannot rename { $old }: { $why }
+# $name is the name typed, $ending the end of the old name with its dot: .jpg
+rename-new-ending = '{ $name }' does not end in { $ending } as the old name does. The file may then open in the wrong program, or in none.
+
+    Do you want to use this name?
 
 ## The question before running a script or program, or opening a launcher not allowed to launch yet
 ask-run = &Run

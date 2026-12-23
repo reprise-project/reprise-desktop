@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use reprisefs::names::Ending;
 use reprisefs::undo::{EntryId, Hold, NoBin, SharedUndo, Undoable, file_id};
 use reprisekit::selection::Mods;
 use reprisekit::textedit::EditKey;
@@ -572,14 +573,65 @@ impl State {
             self.relayout_desktop();
             return;
         }
-        // The file may sit on a mount that never answers: the label shows the old name until the
-        // rename lands.
         self.relayout_desktop();
+        self.rename_entry(entry, typed, ext, false);
+    }
+
+    /// The desktop file at `path`, if it is still there, takes `name`, as the question about its
+    /// ending was answered.
+    pub fn rename_desktop_file(&mut self, path: &Path, name: String) {
+        let entries = self.desktop.as_ref().map(|v| v.entries.as_slice());
+        let entry = entries.and_then(|e| e.iter().find(|e| e.path == path));
+        if let Some(entry) = entry.cloned() {
+            self.rename_entry(entry, name, String::new(), true);
+        }
+    }
+
+    /// Opens the rename box of the desktop file at `path` again on `typed`, unless another is open.
+    /// The desktop takes the keyboard for it: a key in a window would take the name as typed.
+    pub fn retype_name(&mut self, path: &Path, typed: &str) {
+        let Some(view) = self.desktop.as_ref().filter(|v| v.rename.is_none()) else {
+            return;
+        };
+        let Some(i) = view.entries.iter().position(|e| e.path == path) else {
+            return;
+        };
+        self.focus_desktop();
+        self.begin_rename(i);
+        if let Some((_, edit)) = self.desktop.as_mut().and_then(|v| v.rename.as_mut()) {
+            *edit = reprisekit::textedit::TextEdit::rename(typed, true);
+        }
+        self.relayout_desktop();
+    }
+
+    /// Renames `entry` to `typed` plus `ext`, which its rename box left off, asking first about a
+    /// name of another type unless `sure`. The file may sit on a mount that never answers: the
+    /// label shows the old name until the rename lands.
+    fn rename_entry(
+        &mut self,
+        entry: DesktopEntry,
+        mut typed: String,
+        mut ext: String,
+        sure: bool,
+    ) {
         let history = self.desktop_history();
         let action = Action::changes(tr!("dlg-edit-rename"), State::rescan_desktop)
             .on_give_up(|state, _| state.desktop_rename_ended());
         self.desktop_rename_started();
         let spawned = self.spawn_fs_action(action, move |gate| {
+            if !sure && !entry.label_is_name_key() {
+                match desktop::new_ending(&entry, &typed, &ext, &reprisefs::apps::mime_globs()) {
+                    Ending::Stays => {}
+                    Ending::PutOn(name) => (typed, ext) = (name, String::new()),
+                    Ending::Changes(old) => {
+                        return Box::new(move |state: &mut State| {
+                            let name = format!("{typed}{ext}");
+                            let ask = Dialog::ask_new_ending(entry.path, name, typed, &old);
+                            RenameEnds(state).open_dialog(ask);
+                        });
+                    }
+                }
+            }
             if !gate.change(&entry.path) {
                 return Box::new(|_| {});
             }
