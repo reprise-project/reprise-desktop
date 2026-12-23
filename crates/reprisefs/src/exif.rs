@@ -67,6 +67,7 @@ impl Lost {
         };
         let text = match self.text {
             Loss::None => "none",
+            Loss::Comment => "comment",
             Loss::Part => "part",
             Loss::All => "all",
         };

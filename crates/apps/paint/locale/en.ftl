@@ -290,6 +290,7 @@ save-loses =
         [both] { " " }Its color profile and its Exif are dropped.
        *[none] { "" }
     }{ $text ->
+        [comment] { " " }Its comment is dropped.
         [part] { " " }Some of its text is dropped.
         [all] { " " }Its text, such as a title or keywords, is dropped.
        *[none] { "" }

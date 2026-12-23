@@ -217,6 +217,8 @@ struct Property {
 pub enum Loss {
     #[default]
     None,
+    /// The file's comment, the only words it has.
+    Comment,
     /// Some of it, and the rest is kept.
     Part,
     All,
@@ -229,9 +231,11 @@ pub struct PhotoText {
     /// The number of each IPTC dataset and its text, in the file's order.
     iptc: Vec<(u8, String)>,
     /// The file says something no copy carries: a property that is neither in [`XMP`] nor
-    /// technical, a packet that cannot be read or one that goes on in other segments, or a JPEG's
-    /// or PNG's comment.
+    /// technical, a packet that cannot be read or one that goes on in other segments, or a PNG's
+    /// text that is no comment.
     partly_lost: bool,
+    /// The file holds a JPEG's or PNG's comment, which no copy carries.
+    comment: bool,
 }
 
 impl PhotoText {
@@ -243,6 +247,7 @@ impl PhotoText {
         } else if pngturn::is_png(file) {
             let text = pngturn::texts(file);
             out.partly_lost = text.others;
+            out.comment = text.comment;
             match text.xmp {
                 Some(Ok(packet)) => out.read_xmp(packet),
                 Some(Err(())) => out.partly_lost = true,
@@ -287,7 +292,7 @@ impl PhotoText {
                     Some(_) => self.iptc.clone(),
                     None => vec![],
                 },
-                partly_lost: false,
+                ..PhotoText::default()
             },
             Still::Png(_) | Still::Jxl(_) => {
                 let said = Said::of(&self.all_xmp());
@@ -297,15 +302,16 @@ impl PhotoText {
                         .filter(|(n, text)| said.has(*n, text))
                         .cloned()
                         .collect(),
-                    partly_lost: false,
+                    ..PhotoText::default()
                 }
             }
         };
         let whole = kept.xmp == self.xmp && kept.iptc == self.iptc && !self.partly_lost;
         match (whole, kept.is_empty()) {
-            (true, _) => Loss::None,
+            (true, _) if !self.comment => Loss::None,
+            (true, true) => Loss::Comment,
             (false, true) => Loss::All,
-            (false, false) => Loss::Part,
+            (_, false) => Loss::Part,
         }
     }
 
@@ -389,7 +395,7 @@ impl PhotoText {
                     }
                 }
                 // A comment.
-                0xfe => self.partly_lost |= body.iter().any(|&b| b > b' '),
+                0xfe => self.comment |= body.iter().any(|&b| b > b' '),
                 _ => {}
             }
         }

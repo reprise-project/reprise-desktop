@@ -157,7 +157,15 @@ fn what_no_copy_carries_is_a_part_lost_and_how_the_file_was_made_is_not() {
         PhotoText::of(&pngturn::with_chunks(&blank(&PNG), &[chunk]).unwrap()).lost_in(&PNG)
     };
     assert_eq!(chunk(b"Software\0GIMP"), Loss::None);
-    assert_eq!(chunk(b"Comment\0hi"), Loss::All);
+    for time in ["create", "modify", "timestamp"] {
+        let dated = format!("date:{time}\x002026-12-23T08:00:00+00:00");
+        assert_eq!(chunk(dated.as_bytes()), Loss::None, "{time}");
+    }
+    assert_eq!(chunk(b"date:shot\x002026"), Loss::All);
+    assert_eq!(chunk(b"Comment\0hi"), Loss::Comment);
+    assert_eq!(chunk(b"Comment\0"), Loss::None);
+    assert_eq!(chunk(b"Comment\0 \n"), Loss::None);
+    assert_eq!(chunk(b"Title\0The gate"), Loss::All);
 }
 
 #[test]
@@ -266,8 +274,19 @@ fn a_description_an_artist_and_rights_of_the_tiff_kind_are_carried_or_told() {
     let segment = |body: &[u8]| {
         PhotoText::of(&jpeg(&[orient::segment(0xfe, b"", body).unwrap()])).lost_in(&JPG)
     };
-    assert_eq!(segment(b"by the gate"), Loss::All);
+    assert_eq!(segment(b"by the gate"), Loss::Comment);
     assert_eq!(segment(b" \0"), Loss::None);
+}
+
+#[test]
+fn a_comment_beside_a_title_is_part_of_the_text_unless_the_title_goes_too() {
+    let packet = rdf("<rdf:Description dc:title='The gate'/>");
+    let words = PhotoText::of(&jpeg(&[
+        xmp_segment(&packet),
+        orient::segment(0xfe, b"", b"by the gate").unwrap(),
+    ]));
+    assert_eq!(words.lost_in(&JPG), Loss::Part);
+    assert_eq!(words.lost_in(&Still::Bmp), Loss::All);
 }
 
 #[test]

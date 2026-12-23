@@ -165,23 +165,41 @@ pub fn png_exif(file: &[u8]) -> Option<Result<&[u8], ()>> {
 pub(crate) struct Texts<'a> {
     /// Its XMP; Err for one that is compressed or has a wrong CRC.
     pub xmp: Option<Result<&'a [u8], ()>>,
-    /// It has text besides the XMP.
+    /// It has a comment.
+    pub comment: bool,
+    /// It has other text.
     pub others: bool,
 }
 
 const XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
 
+/// Keywords whose text is no word of the picture's: the program that wrote the file, and the times
+/// ImageMagick writes of the file it read and of the writing.
+const TECHNICAL: [&[u8]; 4] = [
+    b"Software",
+    b"date:create",
+    b"date:modify",
+    b"date:timestamp",
+];
+
 pub(crate) fn texts(file: &[u8]) -> Texts<'_> {
     let mut out = Texts {
         xmp: None,
+        comment: false,
         others: false,
     };
     let kinds = [*b"tEXt", *b"zTXt", *b"iTXt"];
     for c in (Chunks::of(file).into_iter().flatten()).filter(|c| kinds.contains(&c.kind)) {
         let packet = c.data.strip_prefix(XMP_KEYWORD);
         if packet.is_none() || out.xmp.is_some() {
-            // The program that wrote the file is no word of the picture's.
-            out.others |= !c.data.starts_with(b"Software\0");
+            let mut words = c.data.splitn(2, |&b| b == 0);
+            match words.next() {
+                Some(k) if k.eq_ignore_ascii_case(b"Comment") => {
+                    out.comment |= words.next().is_some_and(|w| w.iter().any(|&b| b > b' '));
+                }
+                Some(k) if TECHNICAL.contains(&k) => {}
+                _ => out.others = true,
+            }
             continue;
         }
         // Not compressed, then a language and a translated keyword, each up to a NUL.

@@ -4480,6 +4480,27 @@ mod cropping {
     }
 
     #[test]
+    fn a_crop_over_a_photo_with_only_a_comment_names_the_comment() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        photo(&path);
+        let comment = b"\xff\xfe\0\x0dby the gate";
+        let file = reprisefs::orient::with_segment(&std::fs::read(&path).unwrap(), comment);
+        std::fs::write(&path, file.unwrap()).unwrap();
+        let mut ctx = test_ctx();
+        let mut v = opened(path.clone());
+        v.command(title::IMAGE, row::CROP, &ctx);
+        drag(&mut v, (10, 10), (39, 29), &mut ctx);
+        press(&mut v, keysym::RETURN, &mut ctx);
+        v.saveas_picked(path);
+        let asked = question(&v).unwrap();
+        assert!(
+            asked.contains("quality. Its comment is dropped.\n"),
+            "{asked}"
+        );
+    }
+
+    #[test]
     fn a_picture_that_changed_under_the_frame_is_not_cropped() {
         let dir = folder(&[("a.bmp", 40, 20), ("b.bmp", 40, 20)]);
         let path = dir.path().join("a.bmp");
