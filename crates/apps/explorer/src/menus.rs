@@ -1052,7 +1052,7 @@ pub fn item_menu(
     send_to: &[(String, bool, Option<Canvas>)],
 ) -> Menu {
     if state.bin.is_some() {
-        return bin_item_menu();
+        return bin_item_menu(!state.sheetless);
     }
     if state.archive {
         return archive_item_menu(state.extract_entries.as_deref(), state.into_zip);
@@ -1246,8 +1246,8 @@ fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
 }
 
 /// The right-click menu of an item in the Recycle Bin: Restore, Cut, Copy as Path (greyed),
-/// Delete for good, then Properties as the default row.
-fn bin_item_menu() -> Menu {
+/// Delete for good, then Properties as the default row, greyed without a `sheet`.
+fn bin_item_menu(sheet: bool) -> Menu {
     let mut m = Menu::default();
     m.row(row(tr!("menu-bin-item-restore"), true), Command::Restore);
     m.sep();
@@ -1263,7 +1263,7 @@ fn bin_item_menu() -> Menu {
     );
     m.sep();
     m.row(
-        bold(tr!("menu-bin-item-properties"), true),
+        bold(tr!("menu-bin-item-properties"), sheet),
         Command::Properties,
     );
     m
