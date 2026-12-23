@@ -448,7 +448,7 @@ pub fn shape(
 /// that edge there; any other look draws the closing line. `field` (the host's edit) stands in
 /// for the crumbs; `caret` is the window's, shown in the part `focus` names; `px` is the font's
 /// size at scale 1. The field's open lists are the host's to draw last
-/// ([`addressbar::draw_list`]).
+/// ([`addressbar::draw_list`]). Its parts are skipped where the clip leaves the row out.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -463,26 +463,11 @@ pub fn draw(
     cm: &ControlMetrics,
 ) {
     let row = lay.row;
-    let dpx = px * p.s.max(1) as u32;
     c.clear_rect(row.scaled(p.s));
     c.report_glass_top(row.bottom());
-    navbuttons::draw(c, p, &nr.buttons, &lay.buttons);
-    let caret_in = |f: Focus| Caret::new(focus == Some(f) && caret.focused(), caret.shown());
-    let address = caret_in(Focus::Address);
-    match field {
-        Some(ab) => {
-            let al = addressbar::field_layout(ab, lay.address, cm);
-            let focused = focus == Some(Focus::Address);
-            addressbar::draw_field(c, text, p, ab, &al, focused, address, dpx);
-        }
-        None => {
-            let bl = nr.crumbs_layout(lay, text, px, cm);
-            breadcrumb::draw(c, text, p, &nr.crumbs, &bl, false, address, dpx);
-        }
+    if focus.is_some() || c.reaches_rows(row.scaled(p.s), cm.rebar.closing * p.s) {
+        draw_parts(c, text, p, nr, lay, field, focus, caret, px, cm);
     }
-    let searching = focus == Some(Focus::Search);
-    let sc = caret_in(Focus::Search);
-    searchfield::draw_nav(c, text, p, &nr.search, lay.search, searching, sc, dpx);
     let edge = p
         .look
         .style()
@@ -500,6 +485,39 @@ pub fn draw(
         }
         None => rebar::draw_closing_line(c, p, row.x, row.right(), row.bottom()),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_parts(
+    c: &mut Canvas,
+    text: &TextRenderer,
+    p: &Paint,
+    nr: &NavRow,
+    lay: &Layout,
+    field: Option<&AddressBar>,
+    focus: Option<Focus>,
+    caret: Caret,
+    px: u32,
+    cm: &ControlMetrics,
+) {
+    let dpx = px * p.s.max(1) as u32;
+    navbuttons::draw(c, p, &nr.buttons, &lay.buttons);
+    let caret_in = |f: Focus| Caret::new(focus == Some(f) && caret.focused(), caret.shown());
+    let address = caret_in(Focus::Address);
+    match field {
+        Some(ab) => {
+            let al = addressbar::field_layout(ab, lay.address, cm);
+            let focused = focus == Some(Focus::Address);
+            addressbar::draw_field(c, text, p, ab, &al, focused, address, dpx);
+        }
+        None => {
+            let bl = nr.crumbs_layout(lay, text, px, cm);
+            breadcrumb::draw(c, text, p, &nr.crumbs, &bl, false, address, dpx);
+        }
+    }
+    let searching = focus == Some(Focus::Search);
+    let sc = caret_in(Focus::Search);
+    searchfield::draw_nav(c, text, p, &nr.search, lay.search, searching, sc, dpx);
 }
 
 /// The nodes [`access`] made that take the keyboard.

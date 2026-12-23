@@ -197,6 +197,10 @@ pub fn draw_list<R: Rows>(
     px: u32,
     s: i32,
 ) {
+    // A cell's tip is offered by the draw.
+    if lv.tip.is_none() && !c.reaches(rect.scaled(s)) {
+        return;
+    }
     listview::draw(
         c,
         text,

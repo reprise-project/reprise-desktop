@@ -679,6 +679,19 @@ impl Canvas {
         !r.intersect(&self.area()).is_empty()
     }
 
+    /// [`Canvas::reaches`] for a part that stays within `slack` px above and below `r` and may run
+    /// on past its sides, as a label does.
+    pub fn reaches_rows(&self, r: Rect, slack: i32) -> bool {
+        let b = self.bounds();
+        self.reaches(Rect::new(b.x, r.y - slack, b.width, r.height + 2 * slack))
+    }
+
+    /// Whether drawing is limited to a part of the canvas, as in a frame that draws only its moving
+    /// parts again.
+    pub fn clipped(&self) -> bool {
+        self.clip.is_some()
+    }
+
     fn area(&self) -> Rect {
         let b = self.bounds();
         self.clip.map_or(b, |c| c.intersect(&b))
