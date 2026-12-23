@@ -1014,8 +1014,18 @@ fn with_the_files_off_the_desktop_menu_greys_new_and_paste() {
 #[test]
 fn the_desktop_menu_s_undo_row_names_each_kind_of_action() {
     let entry = "1:1".parse().unwrap();
-    let names = [
-        "Move", "Rename", "Delete", "Copy", "Extract", "New", "Restore",
+    let names: [&str; reprisefs::undo::Label::ALL.len()] = [
+        "Move",
+        "Rename",
+        "Delete",
+        "Copy",
+        "Extract",
+        "New",
+        "Restore",
+        "Rotate",
+        "Permissions",
+        "Create Shortcut",
+        "Sort",
     ];
     for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
         let (items, _) = desktop_menu(Pastable::Nothing, true, Some((entry, kind, true)), false);
