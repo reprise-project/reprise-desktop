@@ -24,7 +24,7 @@ use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
 use crate::icontheme::ListingSizes;
 use crate::look::widgets::item::Mark;
-use crate::pointer::{Pointer, Shape};
+use crate::pointer::{Lit, Pointer, Shape};
 use crate::raster::{Canvas, Rect};
 use crate::selection::Selection;
 use crate::textedit::TextEdit;
@@ -305,6 +305,15 @@ impl Default for ShellView {
     }
 }
 
+/// What the pointer lights in a view: kept from [`ShellView::lights`] before an event, for
+/// [`ShellView::relit`] after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lights {
+    list: listview::Lights,
+    /// The note's button.
+    note: Lit<usize>,
+}
+
 /// Moves on each time a [`ShellView`]'s names or their order change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NamesRound(u64);
@@ -332,6 +341,49 @@ impl ShellView {
 
     pub fn unhover(&mut self) -> bool {
         self.hot.take().is_some()
+    }
+
+    pub fn lights(&self) -> Lights {
+        Lights {
+            list: listview::Lights {
+                hot: self.hot,
+                header: self.header.lit(),
+                bars: self.bars.lit(),
+                tip: None,
+            },
+            note: self.note.as_ref().and_then(|n| n.button.lit()),
+        }
+    }
+
+    /// The rects, logical px, that draw otherwise since the view was lit as `was`: the entries,
+    /// column titles and bars the pointer left and those it entered. All else about the view, its
+    /// scroll too, has to be as it was then.
+    pub fn relit(&self, lay: &Layout, was: Lights) -> Vec<Rect> {
+        let now = self.lights();
+        let mut rects = match self.mode {
+            Mode::Details => {
+                let (lv, lv_lay) = details::details_in(self, lay);
+                lv.relit(&lv_lay, was.list)
+            }
+            _ => {
+                let moved = was.list.hot != now.list.hot;
+                let hot = [was.list.hot, now.list.hot];
+                (hot.into_iter().flatten().filter(|_| moved))
+                    .filter_map(|i| Some(lay.cells.get(i)?.intersect(&lay.body)))
+                    .chain(listview::relit_bars(
+                        was.list.bars,
+                        now.list.bars,
+                        lay.vscroll,
+                        lay.hscroll,
+                    ))
+                    .filter(|r| !r.is_empty())
+                    .collect()
+            }
+        };
+        if was.note != now.note {
+            rects.push(lay.body);
+        }
+        rects
     }
 
     pub(crate) fn mark(&self, i: usize) -> Mark {

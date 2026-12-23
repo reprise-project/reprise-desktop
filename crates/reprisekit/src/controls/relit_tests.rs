@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::blue::Variant;
-use crate::controls::listview;
+use crate::controls::{listview, shellview};
 use crate::glass::{self, Settings};
 use crate::interface::Interface;
 use crate::interfaces::theme_with;
@@ -52,6 +52,41 @@ impl<R: listview::Rows> Lit for listview::ListView<R> {
         let lay = listview::layout(self, VIEW, &theme.controls());
         let (p, px) = (theme.paint(), theme.fonts.size_px);
         listview::draw(c, text, &p, self, &lay, self.bars.lit(), px);
+    }
+}
+
+impl Lit for shellview::ShellView {
+    type Lights = shellview::Lights;
+
+    fn lights(&self) -> shellview::Lights {
+        self.lights()
+    }
+
+    fn point(&mut self, theme: &Theme, text: &TextRenderer, x: i32, y: i32) {
+        let lay = shellview::layout(self, VIEW, &theme.controls());
+        let hit = shellview::hit(self, &lay, x, y);
+        self.bars.motion(hit.bar());
+        self.header.motion(match hit {
+            shellview::Hit::Header(i) => Some(i),
+            _ => None,
+        });
+        if item::boxed(&theme.paint()) {
+            self.hover(&lay, x, y);
+        }
+        let on = shellview::on_note_button(self, &lay, text, theme.fonts.size_px, x, y);
+        if let Some(n) = &mut self.note {
+            n.button.motion(on);
+        }
+    }
+
+    fn relit(&self, theme: &Theme, was: shellview::Lights) -> Vec<Rect> {
+        self.relit(&shellview::layout(self, VIEW, &theme.controls()), was)
+    }
+
+    fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer) {
+        let lay = shellview::layout(self, VIEW, &theme.controls());
+        let (p, px) = (theme.paint(), theme.fonts.size_px);
+        shellview::draw(c, text, &p, self, &lay, self.bars.lit(), px);
     }
 }
 
@@ -119,6 +154,29 @@ fn sweep<L: Lit>(what: &str, control: &mut L, theme: &Theme, text: &TextRenderer
     }
 }
 
+fn sweep_views(look: Interface, settings: &Settings) {
+    use shellview::Mode;
+    for (name, theme) in themes(look, settings) {
+        let text = TextRenderer::load(&theme.fonts);
+        for (mode, grouped) in [
+            (Mode::Details, true),
+            (Mode::List, false),
+            (Mode::Icons, true),
+            (Mode::Tiles, false),
+            (Mode::Thumbnails, false),
+        ] {
+            let mut sv = shellview::sample(mode, grouped);
+            // Marks above and below the letters run into the rows beside a name's own.
+            sv.entries[1].name =
+                "\u{1EA4}\u{1E68}gj\u{1E05}\u{1ECB} \u{0E1B}\u{0E31}\u{0E49}".into();
+            sv.names_changed();
+            sv.selection.set_only(Some(2));
+            sv.focus_ring = true;
+            sweep(&format!("{name}, {mode:?}"), &mut sv, &theme, &text);
+        }
+    }
+}
+
 fn sweep_lists(look: Interface, settings: &Settings) {
     for (name, theme) in themes(look, settings) {
         let text = TextRenderer::load(&theme.fonts);
@@ -141,6 +199,26 @@ fn onyx() -> Settings {
         style: glass::Style::Onyx,
         ..Settings::default()
     }
+}
+
+#[test]
+fn classic_views_draw_what_the_pointer_lit_alone() {
+    sweep_views(Interface::Classic, &Settings::default());
+}
+
+#[test]
+fn blue_views_draw_what_the_pointer_lit_alone() {
+    sweep_views(Interface::Blue, &Settings::default());
+}
+
+#[test]
+fn glass_views_draw_what_the_pointer_lit_alone() {
+    sweep_views(Interface::Glass, &Settings::default());
+}
+
+#[test]
+fn onyx_views_draw_what_the_pointer_lit_alone() {
+    sweep_views(Interface::Glass, &onyx());
 }
 
 #[test]
