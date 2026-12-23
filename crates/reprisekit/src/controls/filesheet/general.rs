@@ -538,8 +538,3 @@ pub fn shown_name(file_name: &str, ext: &str, hidden: bool) -> String {
     };
     name.to_string()
 }
-
-pub fn wanted_name(typed: &str, hidden: bool, ext: &str) -> String {
-    let dot = if hidden { "." } else { "" };
-    format!("{dot}{typed}{ext}")
-}

@@ -1643,8 +1643,6 @@ fn the_executable_box_draws_in_each_look() {
 fn hidden_stands_for_the_leading_dot() {
     assert_eq!(shown_name(".notes.txt", ".txt", true), "notes");
     assert_eq!(shown_name("notes.txt", ".txt", false), "notes");
-    assert_eq!(wanted_name("notes", true, ".txt"), ".notes.txt");
-    assert_eq!(wanted_name("notes", false, ""), "notes");
 }
 
 #[test]

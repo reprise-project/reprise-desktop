@@ -333,15 +333,34 @@ impl Props {
         )
     }
 
-    pub fn wanted_name(&self, typed: &str) -> String {
-        let dotted = self
-            .info
-            .path
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+    /// [`Props::new_name`] with a file's type kept ([`reprisefs::names::ending`]), which goes by
+    /// the names without the dot that stands for Hidden: a name of another type is refused, as the
+    /// sheet has no question to ask.
+    pub fn name_to_write(
+        &self,
+        globs: &reprisefs::apps::MimeDb,
+    ) -> Result<Option<std::ffi::OsString>, String> {
+        use reprisefs::names::{Ending, ending, other_type_text};
+        let Some(new) = self.new_name()? else {
+            return Ok(None);
+        };
+        let folder = self.info.is_dir || self.info.links_folder;
+        let Some(name) = new.to_str().filter(|_| !folder) else {
+            return Ok(Some(new));
+        };
+        let old = self.info.file_name();
+        let bare = old.strip_prefix('.');
         let hidden = filesheet::hidden(self.general());
-        let dot = reprisefs::hidden::wants_dot(hidden, dotted, self.info.listed);
-        filesheet::wanted_name(typed, dot, &self.info.hidden_ext)
+        let dot = match reprisefs::hidden::wants_dot(hidden, bare.is_some(), self.info.listed) {
+            true => ".",
+            false => "",
+        };
+        let typed = name.strip_prefix(dot).unwrap_or(name);
+        match ending(bare.unwrap_or(&old), typed, globs) {
+            Ending::Stays => Ok(Some(new)),
+            Ending::PutOn(whole) => Ok(Some(format!("{dot}{whole}").into())),
+            Ending::Changes(was) => Err(other_type_text(&old, name, &was)),
+        }
     }
 
     pub fn hidden(&self) -> Option<bool> {

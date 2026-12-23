@@ -40,6 +40,7 @@ fn info(is_dir: bool) -> FileInfo {
         hidden_ext: ".zip".into(),
         path: PathBuf::from("/home/user/Desktop/New Text Document.zip"),
         is_dir,
+        links_folder: false,
         type_name: if is_dir {
             "File Folder".into()
         } else {
@@ -639,6 +640,77 @@ fn the_sheets_rename_refuses_a_taken_name() {
             .as_deref(),
         Some("report")
     );
+}
+
+#[test]
+fn the_sheets_rename_keeps_a_files_type() {
+    use crate::place::Place;
+    use reprisekit::controls::propsheet::Event;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let desk = dir.path().join("Desk 1.jpg");
+    std::fs::write(&desk, "desk").expect("write");
+    let mut ctx = crate::tests::test_ctx();
+    // The sheet of a desktop file: the window behind it lists another place.
+    let mut ex = crate::tests::test_explorer(Place::Computer, &mut ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:image/jpeg:*.jpg\n50:text/plain:*.txt\n",
+    ]));
+    let typed = |ex: &mut crate::Explorer, name: &str, press: Event, ctx: &mut repriseapp::Ctx| {
+        let sheet = &mut ex.props.as_mut().expect("the sheet").sheet;
+        match &mut sheet.open_mut().item_mut(NAME).expect("Name").control {
+            reprisekit::controls::form::Control::Edit { edit, .. } => {
+                *edit = TextEdit::new(name, false);
+            }
+            _ => panic!("Name is a field"),
+        }
+        ex.props_outcome(press, ctx);
+        ex.finish_puts(ctx);
+    };
+    ex.open_properties(&desk, "Desk 1.jpg", "Desk 1.jpg", &mut ctx);
+    typed(&mut ex, "Desk St. Ives", Event::Apply, &mut ctx);
+    let kept = dir.path().join("Desk St. Ives.jpg");
+    assert!(kept.is_file() && !desk.exists());
+    let sheet = ex.props.as_ref().expect("Apply keeps the sheet");
+    assert_eq!(sheet.name(), "Desk St. Ives.jpg");
+
+    typed(&mut ex, "Desk.txt", Event::Ok, &mut ctx);
+    match ex.dialog() {
+        Some(crate::dialogs::Dialog::Message { text, .. }) => {
+            let name = "Desk St. Ives.jpg";
+            let refused = reprisefs::names::other_type_text(name, "Desk.txt", ".jpg");
+            assert_eq!(*text, refused);
+        }
+        _ => panic!("a refusal box is up"),
+    }
+    assert!(kept.is_file() && ex.props.is_some());
+}
+
+#[test]
+fn the_sheets_rename_keeps_the_type_of_a_file_it_hides_and_lets_a_folders_link_go_free() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let list = dir.path().join("list.txt");
+    std::fs::write(&list, "list").expect("write");
+    let link = dir.path().join("node.js");
+    std::os::unix::fs::symlink(dir.path(), &link).expect("symlink");
+    let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n50:text/javascript:*.js\n"]);
+    let name = |path: &Path, typed: &str, hidden: bool| {
+        let shown = path.file_name().expect("a name").to_string_lossy();
+        let info = reprisefs::props::glance_in(path, &shown, &[], &globs, None).expect("read");
+        let mut p = props(info);
+        let general = p.general_mut();
+        match &mut general.item_mut(NAME).expect("Name").control {
+            reprisekit::controls::form::Control::Edit { edit, .. } => {
+                *edit = TextEdit::new(typed, false);
+            }
+            _ => panic!("Name is a field"),
+        }
+        general.set_check(HIDDEN, hidden);
+        p.name_to_write(&globs).map(|n| n.expect("a new name"))
+    };
+    assert_eq!(name(&list, "todo", true), Ok(".todo.txt".into()));
+    assert_eq!(name(&list, "todo", false), Ok("todo.txt".into()));
+    assert_eq!(name(&list, ".todo", false), Ok(".todo".into()));
+    assert_eq!(name(&link, "node", false), Ok("node".into()));
 }
 
 /// Renaming the shown folder through its own sheet puts the new path in its history slot, so Back

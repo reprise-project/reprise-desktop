@@ -1246,7 +1246,7 @@ impl Explorer {
                 },
             );
         }
-        let new_name = match p.new_name() {
+        let new_name = match p.name_to_write(&self.globs) {
             Ok(name) => name,
             Err(text) => {
                 return self.message_over(Some(sheet), &tr!("props-apply-props-rename"), text, ctx);
@@ -1707,11 +1707,11 @@ impl Explorer {
             (Some(it), _) => Some(it.label().to_string()),
             _ if target != sheet => None,
             (None, typed) if typed.is_empty() => Some(p.info.name.clone()),
-            (None, typed) => {
-                let ext = p.info.hidden_ext.len();
-                let full = p.wanted_name(&typed);
-                Some(full[..full.len() - ext].to_string())
-            }
+            (None, _) => path.file_name().map(|name| {
+                let name = name.to_string_lossy();
+                let shown = name.strip_suffix(p.info.hidden_ext.as_str());
+                shown.unwrap_or(&name).to_string()
+            }),
         };
         let caption = (p.caption != p.info.name).then(|| p.caption.clone());
         let (path, apps, globs) = (
