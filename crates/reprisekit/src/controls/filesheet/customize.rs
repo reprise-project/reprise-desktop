@@ -138,6 +138,7 @@ pub fn set_picture_buttons(
 
 pub const CHANGE_ICON_SIZE: (i32, i32) = (290, 326);
 pub const CHANGE_ICON_LIST: &str = "ci_list";
+pub const CHANGE_ICON_BROWSE: &str = "ci_browse";
 pub const CHANGE_ICON_OK: &str = "ci_ok";
 pub const CHANGE_ICON_CANCEL: &str = "ci_cancel";
 pub const CHANGE_ICON_RESTORE: &str = "ci_restore";
@@ -183,6 +184,8 @@ pub const FOLDER_ICON_NAMES: &[&str] = &[
     "system-shutdown",
 ];
 
+/// The Change Icon box over `icons`: a folder's with `restore`, which has Restore Defaults, else a
+/// launcher's, whose Browse... takes a picture.
 pub fn change_icon_form(
     source: &str,
     mut icons: crate::controls::iconlist::IconList,
@@ -202,10 +205,10 @@ pub fn change_icon_form(
         .enabled(false),
         Item::edit("ci_file", Rect::new(11, 29, 185, 21), source, false),
         button(
-            "ci_browse",
+            CHANGE_ICON_BROWSE,
             Rect::new(203, 29, BUTTON_W, BUTTON_H),
             &tr!("filesheet-customize-browse"),
-            false,
+            !restore,
         ),
         Item::label_at(
             "ci_list_l",
@@ -258,6 +261,22 @@ pub fn change_icon_list_mut(form: &mut Form) -> Option<&mut crate::controls::ico
     match form.item_mut(CHANGE_ICON_LIST).map(|i| &mut i.control) {
         Some(Control::IconList(l)) => Some(l),
         _ => None,
+    }
+}
+
+/// Puts icon `name` first on Change Icon's list, unless it is there already, and picks it.
+pub fn change_icon_add(form: &mut Form, name: &str, icon: crate::raster::Canvas) {
+    let Some(lay) = form.icon_list_layout(CHANGE_ICON_LIST) else {
+        return;
+    };
+    if let Some(l) = change_icon_list_mut(form) {
+        if !l.pick(name) {
+            l.names.insert(0, name.to_string());
+            l.icons.insert(0, Some(icon));
+            l.keyed = None;
+            l.pick(name);
+        }
+        l.follow(&lay);
     }
 }
 

@@ -94,6 +94,7 @@ pub mod screenreader;
 pub mod search;
 pub mod searchproviders;
 pub mod sendto;
+pub mod shortcuticon;
 pub mod software;
 pub mod startentry;
 pub mod stillfile;

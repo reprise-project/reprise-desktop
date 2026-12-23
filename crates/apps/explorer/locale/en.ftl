@@ -713,6 +713,8 @@ props-picture-browse = Browse
 props-picture-open = Open
 props-picture-all-pictures = All Pictures ({ $globs })
 props-picture-all-files = All Files (*.*)
+# The file picked in Change Icon's Browse... for a shortcut is not a picture.
+props-picture-no-icon = { $name } cannot be used as an icon because it is not a picture that can be shown here.
 
 ## The command bar under Glass, and its Organize menu
 commandbar-organize = Organize

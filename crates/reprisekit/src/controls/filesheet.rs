@@ -27,11 +27,11 @@ pub use checksums::{
     checksums_page, compare_text, show_sums, show_verdict,
 };
 pub use customize::{
-    CHANGE_ICON, CHANGE_ICON_CANCEL, CHANGE_ICON_LIST, CHANGE_ICON_OK, CHANGE_ICON_RESTORE,
-    CHANGE_ICON_SIZE, CHOOSE_PICTURE, CUSTOM_ICON, CUSTOM_PREVIEW, FOLDER_ICON_NAMES, PREVIEW_PX,
-    RESTORE_PICTURE, STANDARD_FOLDER_ICON, change_icon_drop, change_icon_form,
-    change_icon_list_mut, change_icon_picked, change_icon_restore, customize_page,
-    set_picture_buttons,
+    CHANGE_ICON, CHANGE_ICON_BROWSE, CHANGE_ICON_CANCEL, CHANGE_ICON_LIST, CHANGE_ICON_OK,
+    CHANGE_ICON_RESTORE, CHANGE_ICON_SIZE, CHOOSE_PICTURE, CUSTOM_ICON, CUSTOM_PREVIEW,
+    FOLDER_ICON_NAMES, PREVIEW_PX, RESTORE_PICTURE, STANDARD_FOLDER_ICON, change_icon_add,
+    change_icon_drop, change_icon_form, change_icon_list_mut, change_icon_picked,
+    change_icon_restore, customize_page, set_picture_buttons,
 };
 pub use drive::{DRIVE_SHEET_H, DriveFacts, EJECT, drive_page};
 pub use general::{

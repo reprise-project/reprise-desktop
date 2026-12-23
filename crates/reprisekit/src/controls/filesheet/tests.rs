@@ -1298,6 +1298,31 @@ fn a_launchers_change_icon_box_has_no_restore() {
 }
 
 #[test]
+fn a_launchers_change_icon_box_takes_a_picture_and_a_folders_does_not() {
+    use crate::controls::form::Control;
+    use crate::controls::iconlist::IconList;
+    let names: Vec<String> = (0..40).map(|n| format!("icon{n}")).collect();
+    let list = || IconList::new(names.clone(), vec![None; 40], Some(39));
+    let browses = |f: &Form| match f.item(CHANGE_ICON_BROWSE).map(|i| &i.control) {
+        Some(Control::Button { enabled, .. }) => *enabled,
+        _ => panic!("the button"),
+    };
+    assert!(!browses(&change_icon_form("hicolor", list(), true)));
+    let mut f = change_icon_form("hicolor", list(), false);
+    assert!(browses(&f));
+
+    let own = "/data/own.png";
+    for _ in 0..2 {
+        change_icon_add(&mut f, own, Canvas::new(32, 32));
+        assert_eq!(change_icon_picked(&f).as_deref(), Some(own));
+        let list = change_icon_list_mut(&mut f).unwrap();
+        assert_eq!((list.names.len(), list.icons.len()), (41, 41), "once");
+        assert_eq!((list.selected, list.left), (Some(0), 0), "first, in view");
+        list.pick("icon3");
+    }
+}
+
+#[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_shortcut_page() {
     let t = text();

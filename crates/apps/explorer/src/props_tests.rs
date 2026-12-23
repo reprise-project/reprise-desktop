@@ -1682,6 +1682,84 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     );
 }
 
+#[test]
+fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
+    use crate::dialogs::Dialog;
+    use crate::place::Place;
+    use crate::props_picture::PICTURE_BROWSE;
+    use reprisekit::controls::filesheet::{CHANGE_ICON, CHANGE_ICON_BROWSE, CHANGE_ICON_OK};
+    use reprisekit::controls::form;
+    use reprisekit::raster::{Canvas, to_png_with_alpha};
+    let _env = (crate::tests::TRASH_ENV.lock()).unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let at = |name: &str| dir.path().join(name);
+    let path = at("tool.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=/bin/sh\nIcon=tool\n";
+    reprisefs::apps::write_launcher(&path, text).expect("write");
+    let mut wide = Canvas::new(600, 300);
+    wide.fill_rect(
+        wide.bounds(),
+        reprisekit::theme::Color::rgb(0x20, 0x40, 0x60),
+    );
+    std::fs::write(at("wide.png"), to_png_with_alpha(&wide)).expect("write");
+    std::fs::write(at("notes.txt"), "no picture").expect("write");
+
+    let mut ctx = crate::tests::test_ctx();
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.open_properties(&path, "Tool", "Tool", &mut ctx);
+    let on_page = |ev| reprisekit::controls::propsheet::Event::Page(1, ev);
+    ex.props_outcome(on_page(form::Event::Pressed(CHANGE_ICON)), &mut ctx);
+    ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_BROWSE), &mut ctx);
+    assert!(ex.picture_browse().is_some(), "the file dialog is up");
+    assert_eq!(
+        ex.parent_of(PICTURE_BROWSE),
+        ex.dialog_win(),
+        "over the box"
+    );
+    ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
+
+    let is_box = |ex: &crate::Explorer| matches!(ex.dialog(), Some(Dialog::ChangeIcon { .. }));
+    ex.icon_picture_picked(at("notes.txt"), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| !is_box(ex));
+    let Some(Dialog::Message { .. }) = ex.dialog() else {
+        panic!("a box says that it is no picture");
+    };
+    ex.dialog_outcome(form::Event::Cancel, &mut ctx);
+    ex.raise_waiting(repriseapp::Reply::none(), &mut ctx);
+    assert!(is_box(&ex), "Change Icon is back");
+
+    let picked = |ex: &crate::Explorer| match ex.dialog() {
+        Some(Dialog::ChangeIcon { form, .. }) => {
+            reprisekit::controls::filesheet::change_icon_picked(form)
+        }
+        _ => None,
+    };
+    ex.icon_picture_picked(at("wide.png"), &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
+        picked(ex).is_some_and(|n| n.starts_with('/'))
+    });
+    let icon = PathBuf::from(picked(&ex).expect("the picture is picked"));
+    assert!(!icon.exists(), "nothing is written before OK");
+    ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_OK), &mut ctx);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let written = std::fs::read_to_string(&path).expect("read");
+    assert!(
+        written.ends_with(&format!("Icon={}\n", icon.display())),
+        "{written}"
+    );
+    let png = std::fs::read(&icon).expect("the picture is in its place");
+    let own = reprisekit::icontheme::png_to_canvas(&png, 1024).expect("a PNG");
+    assert_eq!((own.width, own.height), (256, 256), "small and square");
+    assert_eq!((own.pixels[0], own.pixels[128 * 256]), (0, 0xFF20_4060));
+
+    ex.open_properties(&path, "Tool", "Tool", &mut ctx);
+    ex.icon_chosen(Some("utilities-terminal".to_string()), &mut ctx);
+    ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    assert!(icon.exists(), "a copy of the shortcut may wear it");
+}
+
 /// A symlink's sheet: General (Type "Shortcut", Description its target's
 /// name) and Shortcut, open on Shortcut with the target. Find Target selects
 /// the target; Apply with a new Target points the link there.
