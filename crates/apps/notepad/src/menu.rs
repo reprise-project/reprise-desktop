@@ -53,6 +53,7 @@ pub(crate) mod row {
     pub const TIME_DATE: usize = 14;
     pub const WORD_WRAP: usize = 0;
     pub const FONT: usize = 1;
+    pub const READ_AGAIN: usize = 2;
     pub const ZOOM: usize = 0;
     pub const STATUS_BAR: usize = 1;
     pub const ABOUT: usize = repriseapp::about::HELP_ABOUT;
@@ -81,6 +82,14 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
         ]),
     );
     view.push(mi(&tr!("menu-status-bar"), None, true));
+    let mut format = MenuTree::flat(vec![
+        mi(&tr!("menu-word-wrap"), None, true),
+        mi(&tr!("menu-font"), None, true),
+    ]);
+    format.push_sub(
+        mi(&tr!("menu-read-again"), None, true),
+        MenuTree::flat(encoding_rows().collect()),
+    );
     let flat = |title: String, items: Vec<MenuItem>| (title, MenuTree::flat(items));
     let (help, help_rows) = repriseapp::about::help_menu(&tr!("menu-about"));
     vec![
@@ -119,16 +128,21 @@ pub(crate) fn menus() -> Vec<(String, MenuTree)> {
                 mi(&tr!("menu-time-date"), Some("F5"), true),
             ],
         ),
-        flat(
-            tr!("menu-format"),
-            vec![
-                mi(&tr!("menu-word-wrap"), None, true),
-                mi(&tr!("menu-font"), None, true),
-            ],
-        ),
+        (tr!("menu-format"), format),
         (tr!("menu-view"), view),
         flat(help, help_rows),
     ]
+}
+
+/// The encodings of [`READ_AS`], one of which is marked.
+fn encoding_rows() -> impl Iterator<Item = MenuItem> {
+    (READ_AS.iter()).map(|&(key, _)| MenuItem::entry(shown_encoding(key)).radio(true))
+}
+
+fn mark_encoding(rows: &mut [MenuItem], encoding: Encoding) {
+    for (row, (_, e)) in rows.iter_mut().zip(READ_AS) {
+        row.set_checked(e == encoding);
+    }
 }
 
 impl Notepad {
@@ -204,7 +218,7 @@ impl Notepad {
                 self.scroll_to_caret(ctx);
             }
             (title::FORMAT, row::FONT) => self.open_font(),
-            (title::VIEW, row::ZOOM) => {}
+            (title::VIEW, row::ZOOM) | (title::FORMAT, row::READ_AGAIN) => {}
             (title::VIEW, row::STATUS_BAR) => {
                 self.settings.status_bar = !self.settings.status_bar;
                 self.sync_toggles();
@@ -241,11 +255,12 @@ impl Notepad {
         }
     }
 
-    /// A row picked by its `path` from title `title`'s menu: View > Zoom's rows, else
-    /// [`Notepad::command`].
+    /// A row picked by its `path` from title `title`'s menu: View > Zoom's rows, Format > Read
+    /// Again As's, else [`Notepad::command`].
     pub(crate) fn chosen(&mut self, title: usize, path: &[usize], ctx: &Ctx) -> Reply {
         match path {
             [row::ZOOM, z] if title == title::VIEW => self.zoom_by(*z, ctx),
+            [row::READ_AGAIN, i] if title == title::FORMAT => self.read_again(*i),
             _ => self.command(title, path[0], ctx),
         }
     }
@@ -293,19 +308,15 @@ impl Notepad {
     /// Opens the encodings to read the file again in off the status bar's panel `part`, the one
     /// it was read in marked.
     pub(crate) fn open_encodings(&mut self, part: Rect, ctx: &Ctx) {
-        let heading = MenuItem::heading(tr!("read-again-heading"));
-        let encodings = READ_AS.iter().map(|&(key, encoding)| {
-            MenuItem::entry(shown_encoding(key)).radio(encoding == self.format.encoding)
-        });
-        let rows = std::iter::once(heading).chain(encodings).collect();
+        let mut rows = vec![MenuItem::heading(tr!("read-again-heading"))];
+        rows.extend(encoding_rows());
+        mark_encoding(&mut rows[1..], self.format.encoding);
         self.context = Some(editmenu::Menu::of_rows(rows, part, &self.menu_ctx(ctx)));
     }
 
-    /// Reads the file again in the encoding of row `i` of [`Notepad::open_encodings`]; unsaved
-    /// changes are asked about first.
+    /// Reads the file again in encoding `i` of [`READ_AS`]; unsaved changes are asked about first.
     fn read_again(&mut self, i: usize) -> Reply {
-        let encoding = i.checked_sub(1).and_then(|i| READ_AS.get(i));
-        let (Some(path), Some(&(_, encoding))) = (self.path.clone(), encoding) else {
+        let (Some(path), Some(&(_, encoding))) = (self.path.clone(), READ_AS.get(i)) else {
             return Reply::redraw();
         };
         self.confirm_then(PendingAction::Pick(path, Some(encoding)))
@@ -326,7 +337,8 @@ impl Notepad {
             }
             editmenu::Step::Extra(i) => {
                 self.context = None;
-                return self.read_again(i);
+                // The heading is row 0.
+                return self.read_again(i - 1);
             }
             editmenu::Step::Redraw => return Reply::redraw(),
             editmenu::Step::None => return Reply::none(),
@@ -399,11 +411,15 @@ impl Notepad {
             (title::EDIT, row::FIND_NEXT, has_text),
             (title::EDIT, row::REPLACE, editable),
             (title::EDIT, row::TIME_DATE, editable),
+            (title::FORMAT, row::READ_AGAIN, self.path.is_some()),
         ];
         for (t, r, on) in live {
             if let MenuItem::Entry { enabled, .. } = &mut self.bar.menus[t][r] {
                 *enabled = on;
             }
+        }
+        if let Some(rows) = self.bar.menus[title::FORMAT].child_mut(row::READ_AGAIN) {
+            mark_encoding(rows, self.format.encoding);
         }
     }
 

@@ -5268,6 +5268,49 @@ fn the_status_bars_encoding_reads_the_file_again_in_the_one_picked() {
 }
 
 #[test]
+fn format_read_again_as_marks_the_encoding_and_reads_the_file_in_the_one_picked() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let ctx = test_ctx();
+    let marked = |rows: &[MenuItem]| -> Vec<String> {
+        let marks = rows.iter().filter_map(|r| match r {
+            MenuItem::Entry {
+                label,
+                radio: true,
+                checked: true,
+                ..
+            } => Some(label.clone()),
+            _ => None,
+        });
+        marks.collect()
+    };
+    let mut np = Notepad::new(None);
+    np.sync_menus();
+    let greyed = |np: &Notepad| {
+        let row = &np.bar.menus[title::FORMAT][row::READ_AGAIN];
+        matches!(row, MenuItem::Entry { enabled: false, .. })
+    };
+    assert!(greyed(&np), "no file to read again");
+
+    let mut np = misread(&tmp.path().join("a.txt"));
+    np.sync_menus();
+    assert!(!greyed(&np));
+    let rows = |np: &Notepad| {
+        let format = &np.bar.menus[title::FORMAT];
+        format.child(row::READ_AGAIN).expect("encodings").to_vec()
+    };
+    assert_eq!(marked(&rows(&np)), [shown_encoding("cp1252")]);
+    let cp1250 = READ_AS.iter().position(|r| r.1 == Encoding::Cp1250);
+    np.chosen(
+        title::FORMAT,
+        &[row::READ_AGAIN, cp1250.expect("a row")],
+        &ctx,
+    );
+    assert_eq!(np.edit.text(), "\u{142}");
+    np.sync_menus();
+    assert_eq!(marked(&rows(&np)), [shown_encoding("cp1250")]);
+}
+
+#[test]
 fn reading_the_file_again_asks_about_unsaved_changes_first() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let mut ctx = test_ctx();
