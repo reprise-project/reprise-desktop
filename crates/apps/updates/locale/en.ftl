@@ -113,6 +113,8 @@ column-type = Type
 # The Version cell of a Flatpak update built again under the version installed.
 version-new-build = { $version } (new build)
 check-now = &Check Now
+# Opens the list of installed programs, where they can be uninstalled.
+open-programs = &Programs...
 install = &Install
 restart-now = &Restart Now
 tray-review = &Review Updates
@@ -200,6 +202,14 @@ installer-source-snap = Snap
 installer-source-snap-by = { $publisher } (Snap)
 installer-note-snap-files = Its settings and files are removed too: snap/{ $name } in every user's home folder, and /var/snap/{ $name }. snapd keeps a copy for 31 days, unless that is turned off.
 installer-note-kept-files = Its settings and files in your home folder are kept.
+# $folder is a folder in the home folder, as in ".var/app/org.example.App".
+installer-settings-stay = Its settings and files in your home folder are kept, in { $folder }.
+installer-settings-open = Its settings and files in your home folder are kept, in { $folder }. Close it first to remove them too.
+installer-settings-go = Its settings and files in your home folder, { $folder }, go to the Recycle Bin, and its keyboard shortcuts are forgotten.
+installer-settings-gone = Its settings and files are in the Recycle Bin.
+installer-settings-failed = Its settings and files stay in { $folder } in your home folder: { $why }
+# Shown under the progress bar.
+installer-doing-settings = Moving its settings to the Recycle Bin
 installer-note-no-details = Flatpak could not read its version, size and source.
 # $size is how much disk space they take.
 installer-left-runtimes = { $size } of Flatpak runtimes that no program uses now stay. Clean Up in Disk Usage removes them.
@@ -212,6 +222,30 @@ installer-left-packages =
         [0] {""}
        *[other] { " " }and { NUMBER($before, useGrouping: "false") } left earlier
     }, run "{ $command }" in a terminal.
+installer-note-commands =
+    { $count ->
+        [one] The command { $list } stops
+       *[other] The commands { $list } stop
+    } working in a terminal and in scripts.
+installer-note-not-there = It is not installed any more.
+# $why is what Flatpak or snapd said.
+installer-note-not-known = Reprise could not find out whether it is still installed. { $why }
+installer-note-not-listed = It is part of the system, or something installed or a setting of the system uses it, so Reprise does not uninstall it.
+# $places are files or folders, as in "/etc/fstab, /etc/greetd".
+installer-note-unchecked = Reprise could not check { $places }, which may start it.
+# $places are files, as in "/etc/profile.d/browser.sh".
+installer-note-called = Settings of the system use it: { $places }.
+installer-note-by-itself = Its parts that run in the background or at startup go too.
+installer-source-appimage = AppImage
+installer-note-appimage = The file { $file } goes to the Recycle Bin and its entry leaves Start. Its settings are kept.
+installer-note-appimage-gone = The file { $file } is not there. Its entry leaves Start.
+installer-note-appimage-away = The file { $file } cannot be reached now. Connect its drive first.
+installer-done-appimage = Its settings and files in your home folder are kept.
+installer-note-wine = The program's own uninstaller opens and may ask more questions.
+installer-doing-wine = Its own uninstaller is open and stays open after Close
+installer-doing-wine-stays = Still installed: its uninstaller is open or was closed
+wine-none = Wine is not installed.
+wine-no-answer = Wine did not say whether it is still installed.
 installer-note-no-owner = No installed package holds this program.
 installer-note-no-remover = This program did not come from a package or a Flatpak, so Reprise cannot uninstall it.
 # In the notes with $who, "me" is an install for this user alone, else it is for every user.
@@ -342,3 +376,23 @@ fwupd-request-waiting = { $name } is waiting for you to continue the update.
 fwupd-no-newer = { $name } has no newer firmware.
 fwupd-no-source = The firmware for { $name } has nowhere to download from.
 fwupd-downloading = Downloading the firmware for { $name }
+
+## programlist.rs
+programs-head = Programs installed on this computer:
+programs-list = Programs
+programs-name = Name
+programs-kind = Kind
+programs-size = Size
+programs-kind-program = Program
+programs-kind-command = Command
+programs-kind-flatpak = Flatpak
+programs-kind-flatpak-user = Flatpak (only for you)
+programs-kind-snap = Snap
+programs-kind-appimage = AppImage
+programs-kind-wine = Wine program
+programs-uninstall = &Uninstall...
+programs-reading = Looking for installed programs...
+programs-none = No program here can be uninstalled.
+# Two lines under the list.
+programs-system = A command is a program without an entry in Start, listed only if you installed it.
+programs-more = Parts of the system and commands that other programs use are not listed.

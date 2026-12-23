@@ -69,7 +69,10 @@ const CLOSE_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const ACT_W: i32 = 90;
 const ACT_X: i32 = CLOSE_X - BUTTON_GAP - ACT_W;
 const RESTART_X: i32 = ACT_X - BUTTON_GAP - ACT_W;
-/// The most a narrow client takes off the width: Restart Now then sits a gap from Check Now.
+const PROGRAMS_X: i32 = MARGIN + CHECK_W + BUTTON_GAP;
+const PROGRAMS_W: i32 = 90;
+/// The most a narrow client takes off the width: Restart Now then sits a gap from Check Now, and
+/// Programs... gives way to it.
 const NARROWEST: i32 = RESTART_X - (MARGIN + CHECK_W + BUTTON_GAP);
 /// The smallest client the window can be dragged to, at 100%.
 pub const LEAST: (i32, i32) = (CLIENT.0 - NARROWEST, 260);
@@ -130,6 +133,8 @@ pub enum Outcome {
     None,
     Redraw,
     Check,
+    /// Open the list of installed programs.
+    Programs,
     Install,
     Restart,
     Close,
@@ -197,6 +202,7 @@ impl Window {
                 Rect::default(),
                 button(&tr!("check-now"), true, false),
             ),
+            Item::new("programs", Rect::default(), Control::Blank),
             Item::new("restart", Rect::default(), Control::Blank),
             Item::new("act", Rect::default(), button(&tr!("install"), false, true)),
             Item::new(
@@ -279,6 +285,10 @@ impl Window {
                 Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H),
             ),
             ("check", Rect::new(MARGIN, btn_y, CHECK_W, BUTTON_H)),
+            (
+                "programs",
+                Rect::new(PROGRAMS_X, btn_y, PROGRAMS_W, BUTTON_H),
+            ),
             (
                 "restart",
                 Rect::new(RESTART_X - c.width, btn_y, ACT_W, BUTTON_H),
@@ -498,7 +508,20 @@ impl Window {
         if let Some(item) = self.form.item_mut("restart") {
             item.control = beside;
         }
-        if !self.restart_beside && self.form.focus() == self.form.index_of("restart") {
+        let room = RESTART_X - self.cut.width - BUTTON_GAP - (PROGRAMS_X + PROGRAMS_W);
+        let programs = match self.restart_beside && room < 0 {
+            true => Control::Blank,
+            false => button(&tr!("open-programs"), true, false),
+        };
+        if let Some(item) = self.form.item_mut("programs") {
+            item.control = programs;
+        }
+        let blank = |id: &str| {
+            let item = self.form.item(id);
+            item.is_some_and(|i| i.control == Control::Blank)
+                && self.form.focus() == self.form.index_of(id)
+        };
+        if blank("restart") || blank("programs") {
             self.focus_list(true);
         }
         self.act = if enabled { act } else { Outcome::None };
@@ -600,6 +623,7 @@ impl Window {
         }
         match ev {
             form::Event::Pressed("check") => Outcome::Check,
+            form::Event::Pressed("programs") => Outcome::Programs,
             form::Event::Pressed("restart") if self.restart_beside => Outcome::Restart,
             form::Event::Pressed("act") | form::Event::Default => {
                 std::mem::replace(&mut self.act, Outcome::None)
@@ -1236,6 +1260,21 @@ mod tests {
                     );
                 }
                 assert!(rect("check").right() < rect("restart").x, "{at}");
+                assert!(rect("check").right() < rect("programs").x, "{at}");
+                assert!(rect("programs").right() < rect("act").x, "{at}");
+                let mut due = Window::new(None);
+                due.fit((width, height), forms.text, &cm);
+                let phase = Phase::Installed(Restart::System);
+                due.sync(&phase, &mixed(), false, &env.text, &forms);
+                assert!(due.restart_beside);
+                let end = match &due.form.item("programs").unwrap().control {
+                    Control::Blank => "check",
+                    _ => "programs",
+                };
+                assert!(
+                    due.form.rect(end).unwrap().right() < due.form.rect("restart").unwrap().x,
+                    "{at}: Restart Now covers {end}"
+                );
                 let list = w.list_rect();
                 assert!(list.right() <= width, "{at}: the list is {list:?}");
                 assert!(
@@ -1409,6 +1448,7 @@ mod tests {
         w.list_key(&form::Key::Tab { back: false }, &cm);
         assert!(!w.list_focus);
         assert_eq!(w.form.focus(), w.form.index_of("check"));
+        assert_eq!(w.event(form::Event::Pressed("programs")), Outcome::Programs);
         assert_eq!(w.list_key(&form::Key::Space, &cm), None);
         w.list_key(&form::Key::Tab { back: true }, &cm);
         assert!(w.list_focus);

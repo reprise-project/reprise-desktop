@@ -181,6 +181,42 @@ fn parse_updates(
         .collect()
 }
 
+/// An installed Flatpak app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppOf {
+    pub id: String,
+    pub name: String,
+    /// `ID/ARCH/BRANCH`.
+    pub reference: String,
+    pub size: Option<u64>,
+}
+
+/// The apps in `install`.
+pub fn apps(install: Install) -> Result<Vec<AppOf>, String> {
+    let columns = "--columns=ref,name,size";
+    Ok(parse_apps(&run(&[
+        "list",
+        &flag(install),
+        "--app",
+        columns,
+    ])?))
+}
+
+fn parse_apps(out: &str) -> Vec<AppOf> {
+    let read = |line: &str| {
+        let mut cells = line.split('\t').map(str::trim);
+        let (reference, name, size) = (cells.next()?, cells.next()?, cells.next());
+        let id = reference.split('/').next()?;
+        reprisefs::flatpak::valid_app_id(id).then(|| AppOf {
+            id: id.into(),
+            name: reprisefs::names::shown_line(if name.is_empty() { id } else { name }, 60),
+            reference: reference.into(),
+            size: size.and_then(crate::pkgfile::size_bytes),
+        })
+    };
+    out.lines().filter_map(read).collect()
+}
+
 fn installed(install: Install) -> Result<HashMap<String, (String, String)>, String> {
     Ok(parse_list(&run(&[
         "list",
@@ -1603,6 +1639,33 @@ mod tests {
             out(1 << 8, "error: org.a.App is not installed\n"),
             Err("Org.a.App is not installed.".into())
         );
+    }
+
+    #[test]
+    fn the_installed_apps_read_with_their_refs_and_sizes() {
+        let out = "org.example.Editor/x86_64/stable\tEditor\t2.0\u{a0}MB\n\
+                   org.example.Bare/x86_64/beta\t\t\nnot an app\tx\t1 MB\n";
+        let got = parse_apps(out);
+        let seen: Vec<_> = got
+            .iter()
+            .map(|a| (&*a.id, &*a.name, &*a.reference))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "org.example.Editor",
+                    "Editor",
+                    "org.example.Editor/x86_64/stable"
+                ),
+                (
+                    "org.example.Bare",
+                    "org.example.Bare",
+                    "org.example.Bare/x86_64/beta"
+                ),
+            ]
+        );
+        assert!(got[0].size.is_some() && got[1].size.is_none());
     }
 
     #[test]

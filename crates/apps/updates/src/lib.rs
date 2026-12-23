@@ -16,14 +16,19 @@ mod guard;
 mod installer;
 mod leftover;
 mod model;
+mod ownsettings;
 mod packagekit;
 mod pkgfile;
+mod programlist;
+mod programs;
 mod restart;
 mod snap;
+mod startcalls;
 mod startplace;
 mod stillopen;
 mod tray;
 mod window;
+mod wineprograms;
 mod worker;
 
 use std::collections::BTreeSet;
@@ -632,6 +637,11 @@ impl UpdatesApp {
                 self.check();
                 Reply::redraw()
             }
+            window::Outcome::Programs => Reply {
+                spawn: vec![PROGRAM_LIST.map(Into::into).to_vec()],
+                spawn_app: reprisefs::apps::AppId::new("reprise-install"),
+                ..Reply::redraw()
+            },
             window::Outcome::Install => {
                 self.install();
                 self.push_state();
@@ -655,10 +665,17 @@ impl UpdatesApp {
     }
 }
 
+/// Opens the list of what is installed ([`programlist`]).
+const PROGRAM_LIST: [&str; 2] = ["reprise-updates", "--uninstall"];
+
 /// Runs the program; `args` are the command line after the program's name. `--install FILE` and
-/// `--uninstall FILE` open the install sheet instead (`installer`); without a file (a session
-/// restoring the sheet) they do nothing.
+/// `--uninstall FILE` open the install sheet instead (`installer`), `--uninstall` alone the list of
+/// what can be uninstalled (`programlist`). `--install` without a file (a session restoring the
+/// sheet) does nothing.
 pub fn main(args: Vec<std::ffi::OsString>) {
+    if args.len() == 1 && args[0] == "--uninstall" {
+        return programlist::main();
+    }
     if installer::asks_for_sheet(&args) {
         if let Some(target) = installer::target(&args) {
             installer::main(target);

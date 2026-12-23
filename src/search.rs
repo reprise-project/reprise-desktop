@@ -23,7 +23,6 @@ use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use std::collections::HashMap;
 
 use crate::compositor::State;
-use crate::config::StartMenuStyle;
 
 pub mod providers;
 pub use providers::Provider;
@@ -200,7 +199,8 @@ pub fn windows_first(best_window: Option<u32>, best_app: Option<u32>) -> bool {
 }
 
 /// Whether the settings rows go above the program rows: `query` finds the first of `settings` by
-/// its own name, and finds none of `programs` by name, only by a keyword, generic name or id.
+/// its own name, and finds none of `programs` by name, only by a keyword, generic name or id. A
+/// query that asks to uninstall and nothing more finds [`Setting::Uninstall`] above all programs.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
@@ -208,6 +208,8 @@ pub fn settings_first(
     settings: &[Setting],
 ) -> bool {
     let named = match settings.first() {
+        Some(Setting::Uninstall) if is_uninstall(query) => return true,
+        Some(Setting::Uninstall) => true,
         Some(Setting::Page(p)) => p.find(query) == Some(Hit::Label),
         Some(&Setting::App(i)) => repriseconf::pages::program(apps[i].id.as_str())
             .is_some_and(|p| p.find(query, &apps[i].name) == Some(Hit::Label)),
@@ -236,8 +238,7 @@ pub enum Setting {
     /// A control on the page, by the id `--focus` takes.
     Control(Page, &'static str),
     App(usize),
-    /// How to uninstall a program, for a query that asks ([`asks_uninstall`]): picked, it opens
-    /// Start's program list.
+    /// The list of what can be uninstalled, for a query that asks ([`asks_uninstall`]).
     Uninstall,
 }
 
@@ -259,22 +260,15 @@ impl Setting {
     }
 
     /// What `query` found it by beyond its name, for the row's grey detail: the label of the
-    /// control it focuses, else the keyword; for [`Setting::Uninstall`], where to find it.
-    /// `menu` is the style Start opens in, which names its program list.
-    pub fn detail(self, query: &str, apps: &[AppEntry], menu: StartMenuStyle) -> Option<String> {
+    /// control it focuses, else the keyword; for [`Setting::Uninstall`], what it opens.
+    pub fn detail(self, query: &str, apps: &[AppEntry]) -> Option<String> {
         let found = match self {
             Setting::Page(p) => p.keyword_for(query),
             Setting::Control(p, id) => p.control_label(id),
             Setting::App(i) => {
                 repriseconf::pages::program(apps[i].id.as_str())?.keyword_for(query, &apps[i].name)
             }
-            Setting::Uninstall => {
-                let start = match menu {
-                    StartMenuStyle::Classic => "menu",
-                    StartMenuStyle::Blue | StartMenuStyle::Glass => "panel",
-                };
-                return Some(tr!("start-search-uninstall-detail", start = start));
-            }
+            Setting::Uninstall => return Some(tr!("start-search-uninstall-detail")),
         };
         found.map(String::from)
     }
@@ -288,19 +282,35 @@ const UNINSTALL_WORDS: [&str; 4] = [
     "add or remove programs",
 ];
 const UNINSTALL_MIN_CHARS: usize = 4;
+/// What a query for the list of programs is, or begins with before more words. Only whole: "install"
+/// asks for something else.
+const LIST_WORDS: [&str; 2] = ["programs", "installed"];
+const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
 const UNINSTALL_ICON: &str = "system-software-install";
 
-/// Whether `query` asks how to uninstall a program: from [`UNINSTALL_MIN_CHARS`], it starts one of
-/// [`UNINSTALL_WORDS`] or begins with one of them, in any case and spacing.
+/// Whether `query` asks how to uninstall a program or what is installed: from
+/// [`UNINSTALL_MIN_CHARS`], it starts one of [`UNINSTALL_WORDS`], or it begins with one of them or of
+/// [`LIST_WORDS`], in any case and spacing.
 fn asks_uninstall(query: &str) -> bool {
-    let q = query
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
+    let q = plain_words(query);
+    let begins = |w: &str| (q.strip_prefix(w)).is_some_and(|r| r.is_empty() || r.starts_with(' '));
     q.chars().count() >= UNINSTALL_MIN_CHARS
-        && (UNINSTALL_WORDS.iter())
-            .any(|w| w.starts_with(&q) || q.strip_prefix(w).is_some_and(|r| r.starts_with(' ')))
+        && (UNINSTALL_WORDS
+            .iter()
+            .any(|w| w.starts_with(&q) || begins(w))
+            || LIST_WORDS.iter().any(|w| begins(w)))
+}
+
+/// Whether `query` is one of [`UNINSTALL_WORDS`], of one program or of several.
+fn is_uninstall(query: &str) -> bool {
+    let q = plain_words(query);
+    (UNINSTALL_WORDS.iter()).any(|w| q == *w || w.strip_suffix('s') == Some(&q))
+}
+
+/// `query` in lower case with one space between its words.
+fn plain_words(query: &str) -> String {
+    let words: Vec<_> = query.split_whitespace().collect();
+    words.join(" ").to_lowercase()
 }
 
 /// The settings pages and programs `query` finds, at most `max`: [`Setting::Uninstall`] when it
@@ -843,7 +853,7 @@ impl State {
                     self.launch_app(&entry);
                 }
             }
-            Setting::Uninstall => self.open_start_programs(),
+            Setting::Uninstall => self.spawn_argv_activated(&UNINSTALL_ARGV.map(String::from)),
         }
     }
 
@@ -1271,6 +1281,23 @@ mod tests {
     }
 
     #[test]
+    fn a_query_to_uninstall_lists_its_row_above_a_program_found_by_keyword() {
+        let apps = [
+            installed("org.gnome.Software.desktop", "Software"),
+            installed("putty.desktop", "Uninstall PuTTY"),
+            installed("remmina.desktop", "Remmina"),
+        ];
+        let first = |q: &str, programs: &[usize]| {
+            settings_first(q, &apps, programs, &rank_settings(q, &apps, programs, 8))
+        };
+        for q in ["uninstall", "Remove program", "remove  programs"] {
+            assert!(first(q, &[0, 1]), "{q}");
+        }
+        assert!(first("uninstall gimp", &[0]) && first("unins", &[0]));
+        assert!(!first("uninstall putty", &[1]) && !first("remm", &[2]));
+    }
+
+    #[test]
     fn settings_are_found_by_name_then_by_keyword() {
         let apps = [
             installed("reprise-network.desktop", "Network Connections"),
@@ -1358,16 +1385,17 @@ mod tests {
             "remove  program",
             "Add or Remove",
             "unin",
+            "programs",
+            "Installed",
+            "installed programs",
         ] {
             assert_eq!(rank(q).first(), Some(&Setting::Uninstall), "{q}");
         }
-        for q in ["uni", "removal", "programs", "install"] {
+        for q in ["uni", "removal", "program", "install", "startup programs"] {
             assert!(!rank(q).contains(&Setting::Uninstall), "{q}");
         }
-        let detail = |menu| Setting::Uninstall.detail("uninstall", &[], menu).unwrap();
-        let (classic, glass) = (StartMenuStyle::Classic, StartMenuStyle::Glass);
-        assert_eq!(detail(classic), "Right-click it in Programs");
-        assert_eq!(detail(glass), "Right-click it in All Programs");
+        let detail = Setting::Uninstall.detail("uninstall", &[]);
+        assert_eq!(detail.unwrap(), "Lists what is installed");
     }
 
     #[test]
@@ -1450,7 +1478,7 @@ mod tests {
         let apps = [installed("reprise-network.desktop", "Network Connections")];
         let first = |q: &str| {
             let s = rank_settings(q, &apps, &[], 8)[0];
-            let detail = s.detail(q, &apps, StartMenuStyle::Classic);
+            let detail = s.detail(q, &apps);
             (s, detail.unwrap_or_default())
         };
         assert_eq!(

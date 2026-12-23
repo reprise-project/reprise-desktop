@@ -35,7 +35,7 @@ pub enum Remover {
 }
 
 /// Where snapd writes the desktop files of the snaps' programs.
-const SNAP_APPS: &str = "/var/lib/snapd/desktop/applications";
+pub const SNAP_APPS: &str = "/var/lib/snapd/desktop/applications";
 
 /// Where xdg-desktop-portal keeps the launchers and icons apps install, under the user's data
 /// directory. Each launcher is linked into the user's `applications` folder.

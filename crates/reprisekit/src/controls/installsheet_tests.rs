@@ -26,14 +26,17 @@ fn sheet(stage: Stage) -> Sheet {
             ("Source:".into(), "CachyOS packages".into()),
         ],
         note: "Uninstalling it also removes foot-terminfo.".into(),
+        note_lines: NOTE_LINES,
         stage,
         installed: Installed::No,
         shield: false,
         only_me: None,
+        settings: None,
         run: false,
         clean_up: false,
         open: None,
         save_first: false,
+        runs_on: false,
     }
 }
 
@@ -81,7 +84,7 @@ fn the_sheet_lays_out_on_its_grid_and_keeps_its_size_through_the_stages() {
     let (text, px) = rend();
     let s = sheet(Stage::Asking { ready: true });
     let (w, h) = client(&s);
-    assert_eq!((w, h), (400, 52 + 4 * 16 + 8 + 39 + 14 + 23 + 12));
+    assert_eq!((w, h), (400, 52 + 4 * 16 + 8 + 52 + 14 + 23 + 12));
     let f = form(&s, &text, px, TextUnits::ONE);
     let r = |f: &Form, id: &str| f.item(id).expect("the item exists").rect;
     assert_eq!((r(&f, "icon").x, r(&f, "icon").y), (12, 12));
@@ -205,6 +208,29 @@ fn a_long_note_shows_its_first_lines_and_ends_in_an_ellipsis() {
 }
 
 #[test]
+fn a_sheet_with_room_for_its_note_grows_and_keeps_that_size() {
+    let (text, px) = rend();
+    let mut s = sheet(Stage::Asking { ready: true });
+    let (w, h) = client(&s);
+    s.make_room(&text, px, TextUnits::ONE);
+    assert_eq!(client(&s), (w, h), "a short note needs no more");
+    s.note = "Uninstalling it also removes a program that needs it. ".repeat(6);
+    s.make_room(&text, px, TextUnits::ONE);
+    let grown = client(&s);
+    let f = form(&s, &text, px, TextUnits::ONE);
+    let note = f.item(NOTE).expect("the note").rect;
+    let cancel = f.item(CANCEL).expect("Cancel").rect;
+    assert!(shows_whole(&s, &f, "removes") && grown.1 > h);
+    assert!(note.bottom() <= cancel.y && cancel.bottom() == grown.1 - 12);
+    s.note = "Kept.".into();
+    s.make_room(&text, px, TextUnits::ONE);
+    assert_eq!(client(&s), grown, "it never shrinks");
+    s.note = "word ".repeat(2000);
+    s.make_room(&text, px, TextUnits::ONE);
+    assert_eq!(s.note_lines, MOST_NOTE_LINES);
+}
+
+#[test]
 fn a_word_shows_whole_only_where_no_row_or_note_with_it_is_cut() {
     let (text, px) = rend();
     let host = format!("dl.example.org.{}.example.net", "x".repeat(60));
@@ -260,6 +286,23 @@ fn enter_never_goes_ahead_and_the_focus_rests_on_the_way_out() {
     for ev in [Event::Default, Event::Cancel, Event::Pressed(CLOSE)] {
         assert_eq!(done.choice(&ev), Some(Choice::Close), "{ev:?}");
     }
+}
+
+#[test]
+fn a_sheet_whose_work_goes_on_without_it_closes_while_it_runs() {
+    let (text, px) = rend();
+    let s = Sheet {
+        runs_on: true,
+        ..sheet(running(false))
+    };
+    let f = form(&s, &text, px, TextUnits::ONE);
+    assert_eq!(buttons(&f), [(CLOSE, true)]);
+    assert_eq!(s.choice(&Event::Cancel), Some(Choice::Close));
+    let asking = Sheet {
+        stage: Stage::Asking { ready: true },
+        ..s
+    };
+    assert_eq!(asking.choice(&Event::Cancel), Some(Choice::Cancel));
 }
 
 #[test]
@@ -484,6 +527,30 @@ fn the_question_says_when_the_program_to_uninstall_is_open() {
 }
 
 #[test]
+fn its_settings_too_shows_while_asking_and_greys_while_the_program_is_open() {
+    let (text, px) = rend();
+    let s = |stage| Sheet {
+        settings: Some(true),
+        shield: true,
+        ..sheet(stage)
+    };
+    let asking = s(Stage::Asking { ready: true });
+    let f = form(&asking, &text, px, TextUnits::ONE);
+    assert_eq!(f.checked(SETTINGS), Some(true));
+    assert!(f.can_focus(SETTINGS));
+    let open = Sheet {
+        open: Some("Foot Server".into()),
+        ..asking
+    };
+    let f = form(&open, &text, px, TextUnits::ONE);
+    assert!(!f.can_focus(SETTINGS));
+    for stage in [Stage::Asking { ready: false }, Stage::Done, Stage::Refused] {
+        let f = form(&s(stage), &text, px, TextUnits::ONE);
+        assert!(f.item(SETTINGS).is_none());
+    }
+}
+
+#[test]
 fn a_long_name_does_not_hide_that_the_program_is_open() {
     let (text, px) = rend();
     let long = "A Program With a Name of Many Words ".repeat(5);
@@ -532,10 +599,20 @@ fn an_open_programs_question_and_the_page_with_clean_up_pin_their_pixels_in_ever
         clean_up: true,
         ..sheet(Stage::Done)
     };
+    let settings = Sheet {
+        settings: Some(true),
+        shield: true,
+        ..sheet(Stage::Asking { ready: true })
+    };
+    let states = [
+        ("open", &open),
+        ("clean up", &clean_up),
+        ("settings", &settings),
+    ];
     let mut got = Vec::new();
     for (look, base) in interfaces::every_look() {
         for scale in [1, 2] {
-            for (state, s) in [("open", &open), ("clean up", &clean_up)] {
+            for (state, s) in states {
                 got.push((
                     format!("{look} {state} {scale}"),
                     fnv(&drawn(s, &base, scale)),

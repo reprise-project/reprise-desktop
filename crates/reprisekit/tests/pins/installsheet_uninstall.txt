@@ -1,52 +1,78 @@
-Classic open 1 e90773b301b81767
-Classic clean up 1 4f45fed272ffe76f
-Classic open 2 374bf790f7d5557a
-Classic clean up 2 7664ed02c59c0c02
-Blue Blue open 1 f27b0ebca757c497
-Blue Blue clean up 1 e2643647d331c6ab
-Blue Blue open 2 0169dc456e2498ae
-Blue Blue clean up 2 80906b7658ae0ef1
-Blue Olive open 1 3e8d4c9d64decc12
-Blue Olive clean up 1 6a9aef5177d5bef7
-Blue Olive open 2 91df9c1ee7c7b638
-Blue Olive clean up 2 95375ac60ad0066b
-Blue Silver open 1 c9e693ab5a8cbc5f
-Blue Silver clean up 1 25c3ae31166ab1ba
-Blue Silver open 2 8edbaa1934b538b5
-Blue Silver clean up 2 8d748aa7af60257c
-Blue Slate open 1 17034e3e20328e3d
-Blue Slate clean up 1 31edbacc7e421ce7
-Blue Slate open 2 288ea7d6a796f733
-Blue Slate clean up 2 f064b325cb62b8be
-Blue Sapphire open 1 41660e96872331b2
-Blue Sapphire clean up 1 8a987bc25686e6e1
-Blue Sapphire open 2 9777dc7fbe946ed5
-Blue Sapphire clean up 2 5ac11e2b83edc786
-Blue Obsidian open 1 41660e96872331b2
-Blue Obsidian clean up 1 8a987bc25686e6e1
-Blue Obsidian open 2 9777dc7fbe946ed5
-Blue Obsidian clean up 2 5ac11e2b83edc786
-Blue Ember open 1 74af522d19918cd5
-Blue Ember clean up 1 cc9bdcaeaa44e458
-Blue Ember open 2 417b8a1c302b0abc
-Blue Ember clean up 2 62e680642fd83679
-Blue Cobalt open 1 41660e96872331b2
-Blue Cobalt clean up 1 8a987bc25686e6e1
-Blue Cobalt open 2 9777dc7fbe946ed5
-Blue Cobalt clean up 2 5ac11e2b83edc786
-Blue Carbon open 1 5788a693ff6d97c1
-Blue Carbon clean up 1 a2e876125454fa9a
-Blue Carbon open 2 d2f3978041ffe298
-Blue Carbon clean up 2 effdfc26c551f17a
-Blue Steel open 1 c94376967a2ba63a
-Blue Steel clean up 1 efacebbafc1a005f
-Blue Steel open 2 c18cd37093fdbe36
-Blue Steel clean up 2 164e707e87b9992f
-Glass Light open 1 81d5b8085a91ca25
-Glass Light clean up 1 306b744e90754201
-Glass Light open 2 d5c01b6d00664255
-Glass Light clean up 2 70b7b29ed1fd57a8
-Glass Dark open 1 87f16277fdfa5451
-Glass Dark clean up 1 776e66eb39a5158b
-Glass Dark open 2 7c6706892318efb1
-Glass Dark clean up 2 d43dbcf9db758628
+Classic open 1 93c01d254e972042
+Classic clean up 1 62e7a6d8abd6390a
+Classic settings 1 fdeee9654445c78b
+Classic open 2 51072ce3c4f9582c
+Classic clean up 2 7b331a0ac1e26b9c
+Classic settings 2 38762dc1c4f1cece
+Blue Blue open 1 e595f576a8a03156
+Blue Blue clean up 1 789d80f74c8fcc76
+Blue Blue settings 1 f8faf7439097be22
+Blue Blue open 2 2b1b58db6a5439e0
+Blue Blue clean up 2 d935d65a0797730f
+Blue Blue settings 2 ba7044feab5a100a
+Blue Olive open 1 ae30e06de9b830af
+Blue Olive clean up 1 cabd6dbc2dc2e086
+Blue Olive settings 1 44823aadf2fb487d
+Blue Olive open 2 5259307762aa31da
+Blue Olive clean up 2 f5ae974579743781
+Blue Olive settings 2 1556bf5aa59009d9
+Blue Silver open 1 7204a046e94c74aa
+Blue Silver clean up 1 a5081c71827383f7
+Blue Silver settings 1 3b034757ced0a619
+Blue Silver open 2 eaf1ced5c3427a93
+Blue Silver clean up 2 6c1fbbc55e70a132
+Blue Silver settings 2 ed62c3f7fb890321
+Blue Slate open 1 16f8bd195031cefc
+Blue Slate clean up 1 e6314fc1b99dbfbe
+Blue Slate settings 1 6664017b6456a2ba
+Blue Slate open 2 65f6ea96a0da69e9
+Blue Slate clean up 2 25b56e5113b7d328
+Blue Slate settings 2 59e81f444553cfc4
+Blue Sapphire open 1 e62a2905b7dd3013
+Blue Sapphire clean up 1 4d298a480930a038
+Blue Sapphire settings 1 c9602e88aeb3b82b
+Blue Sapphire open 2 11f7b1de0d653a93
+Blue Sapphire clean up 2 2723d51377cdfd20
+Blue Sapphire settings 2 d4c394abfb752552
+Blue Obsidian open 1 e62a2905b7dd3013
+Blue Obsidian clean up 1 4d298a480930a038
+Blue Obsidian settings 1 c9602e88aeb3b82b
+Blue Obsidian open 2 11f7b1de0d653a93
+Blue Obsidian clean up 2 2723d51377cdfd20
+Blue Obsidian settings 2 d4c394abfb752552
+Blue Ember open 1 8af694cad843005c
+Blue Ember clean up 1 b38f3eea43bf45f9
+Blue Ember settings 1 7a01f51a3a1d7012
+Blue Ember open 2 2e7a6ba76aa93aaa
+Blue Ember clean up 2 f0e58fb61947e2eb
+Blue Ember settings 2 34f6eb2d07df56bc
+Blue Cobalt open 1 e62a2905b7dd3013
+Blue Cobalt clean up 1 4d298a480930a038
+Blue Cobalt settings 1 f3a0c87e64b6d208
+Blue Cobalt open 2 11f7b1de0d653a93
+Blue Cobalt clean up 2 2723d51377cdfd20
+Blue Cobalt settings 2 d234507a8907bf15
+Blue Carbon open 1 a986d709e786a40c
+Blue Carbon clean up 1 b310d57fb8b357c7
+Blue Carbon settings 1 85c89b3bbbbb1008
+Blue Carbon open 2 8756a87c357c5c46
+Blue Carbon clean up 2 16e12f35aa1bf418
+Blue Carbon settings 2 3999a16cf6a40e77
+Blue Steel open 1 ddcc6ac809b8deaf
+Blue Steel clean up 1 6336222b90e016aa
+Blue Steel settings 1 d8dc6fbf3cb93347
+Blue Steel open 2 c5524385b0497dc0
+Blue Steel clean up 2 c67de10189afbb41
+Blue Steel settings 2 01218da9155b7c1e
+Glass Light open 1 5ed1419924e29764
+Glass Light clean up 1 0a2964b7317ff950
+Glass Light settings 1 92e6b69ca26c1378
+Glass Light open 2 8c1e2391e20f08a7
+Glass Light clean up 2 766b8d529f88d86e
+Glass Light settings 2 cee00f2fb3f09bf6
+Glass Dark open 1 41ad8fbcab718244
+Glass Dark clean up 1 0f0e10ccb1ee938a
+Glass Dark settings 1 6e2e8577803f1eeb
+Glass Dark open 2 1fe70b2d01bfc133
+Glass Dark clean up 2 94d6cea71c38ad46
+Glass Dark settings 2 632f1374837a8662

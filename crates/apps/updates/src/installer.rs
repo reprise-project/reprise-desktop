@@ -1,6 +1,7 @@
-//! `--install FILE` (a package, `.flatpakref` or `.flatpak`) and `--uninstall DESKTOP-FILE`: the
-//! install sheet asks first, then PackageKit, Flatpak or snapd does the work under polkit. A launcher an
-//! app installed is deleted here.
+//! `--install FILE` (a package, `.flatpakref` or `.flatpak`) and `--uninstall` with a desktop file or
+//! what the list ([`crate::programs`]) names: the install sheet asks first, then PackageKit, Flatpak,
+//! snapd or, for one under Wine, its own uninstaller does the work. A launcher an app installed is
+//! deleted here, and an AppImage goes to the Recycle Bin.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use repriseapp::keys::form_input;
 use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
-use reprisefs::apps::{AppEntry, AppId, DesktopId};
+use reprisebus::instance::Handoff;
+use reprisefs::apps::{AppEntry, AppId, DesktopId, file_gone};
 use reprisefs::software::{BadRef, Installation, Remover};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::{Event as FormEvent, Form};
@@ -24,9 +26,12 @@ use zbus::Connection;
 use crate::flatpakrun::{self, RefInstall, Unready};
 use crate::leftover::Unneeded;
 use crate::model::{Install, split_package_id};
+use crate::ownsettings::Settings;
+use crate::programs::Named;
+use crate::startcalls::Called;
 use crate::startplace::{self, Entries, InStart};
 use crate::stillopen::Programs;
-use crate::{flatpak, guard, packagekit, pkgfile, snap};
+use crate::{flatpak, guard, packagekit, pkgfile, programs, snap, wineprograms};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
 const DESKTOP_ID: &str = "reprise-install";
@@ -67,6 +72,34 @@ pub enum Target {
     Install(PathBuf),
     /// The program with this desktop file.
     Uninstall(PathBuf),
+    /// The package of this name, which holds only commands.
+    Package(String),
+    /// The app of this ref (`ID/ARCH/BRANCH`) in this installation.
+    Flatpak(Installation, String),
+    /// The snap of this name.
+    Snap(String),
+    /// The program with this key in this Wine prefix.
+    Wine(PathBuf, String),
+}
+
+impl Target {
+    fn verb(&self) -> Verb {
+        match self {
+            Target::Install(_) => Verb::Install,
+            _ => Verb::Uninstall,
+        }
+    }
+
+    /// What the sheet calls it until it has read it.
+    fn first_name(&self) -> String {
+        match self {
+            Target::Install(p) => shown_name(p.file_name()),
+            Target::Uninstall(p) => shown_name(p.file_stem()),
+            Target::Package(n) | Target::Snap(n) => shown_name(Some(n.as_ref())),
+            Target::Flatpak(_, r) => shown_name(r.split('/').next().map(AsRef::as_ref)),
+            Target::Wine(_, key) => shown_name(Some(key.as_ref())),
+        }
+    }
 }
 
 /// Whether `args` (after the program's name) start with `--install` or `--uninstall`.
@@ -79,7 +112,18 @@ pub fn asks_for_sheet(args: &[std::ffi::OsString]) -> bool {
 /// absolute, so no tool it reaches can read it as an option.
 pub fn target(args: &[std::ffi::OsString]) -> Option<Target> {
     let path = |p| std::path::absolute(PathBuf::from(p)).ok();
+    let text = |p: &std::ffi::OsString| p.to_str().map(String::from);
     match args {
+        [flag, by, name] if flag == "--uninstall" => Some(match by.to_str()? {
+            "--package" => Target::Package(text(name)?),
+            "--snap" => Target::Snap(text(name)?),
+            "--flatpak=system" => Target::Flatpak(Installation::System, text(name)?),
+            "--flatpak=user" => Target::Flatpak(Installation::User, text(name)?),
+            _ => return None,
+        }),
+        [flag, by, prefix, key] if flag == "--uninstall" && by == "--wine" => {
+            Some(Target::Wine(path(prefix)?, text(key)?))
+        }
         [flag, p] if flag == "--install" => Some(Target::Install(path(p)?)),
         [flag, p] if flag == "--uninstall" => Some(Target::Uninstall(path(p)?)),
         _ => None,
@@ -106,6 +150,8 @@ pub struct Found {
     pub hosts: Vec<String>,
     /// The programs an uninstall takes away.
     pub programs: Programs,
+    /// The settings that can go with it, which the sheet then offers.
+    pub settings: Option<Settings>,
 }
 
 /// What Install or Uninstall runs.
@@ -131,6 +177,10 @@ enum Plan {
     Pacman { file: PathBuf, name: String },
     /// Delete the portal-installed launcher with this desktop file.
     Launcher(PathBuf),
+    /// Move this AppImage to the Recycle Bin and take its entry out of Start.
+    AppImage(PathBuf),
+    /// Run the own uninstaller of the program `key` in the Wine `prefix`.
+    Wine { prefix: PathBuf, key: String },
 }
 
 impl Plan {
@@ -142,7 +192,7 @@ impl Plan {
                 true
             }
             Plan::Flatpak { at, .. } | Plan::FlatpakRef { at, .. } => *at == Installation::System,
-            Plan::Nothing | Plan::Launcher(_) => false,
+            Plan::Nothing | Plan::Launcher(_) | Plan::AppImage(_) | Plan::Wine { .. } => false,
         }
     }
 
@@ -221,8 +271,8 @@ pub enum Msg {
     Added(Vec<String>),
     /// The note of the page that says it went through, in place of the one it asked with.
     DoneNote(String),
-    /// The uninstall left shared parts that Clean Up in Disk Usage removes.
-    CleanUp,
+    /// Whether shared parts the uninstall left are there, which Clean Up in Disk Usage removes.
+    CleanUp(bool),
     /// The one program the install put in Start, which the last page offers to run.
     Runs(Box<AppEntry>),
     Ended(Result<(), Failure>),
@@ -259,6 +309,15 @@ impl Stopper {
 
 type Poster = repriseapp::Poster<Msg>;
 
+/// What the sheet starts a run with.
+#[derive(Debug, Default)]
+struct Go {
+    /// Its box is checked: an install only for this user, an uninstall with the settings.
+    checked: bool,
+    /// The sheet's right to the front, for a program that asks on in a window of its own.
+    handoff: Handoff,
+}
+
 fn fact(label: &str, value: impl Into<String>) -> (String, String) {
     let v = value.into();
     let v = if v.is_empty() { unknown() } else { v };
@@ -284,16 +343,20 @@ fn names(ids: &[String], native: &str) -> Vec<String> {
         .collect()
 }
 
-/// How many package `names` there are, and them sorted: "a, b, c, d, e, f and 2 more".
+/// How many `names` there are, and them sorted: "a, b, c, d, e, f and 2 more".
 fn named(names: &[String]) -> (usize, String) {
-    const LISTED: usize = 6;
+    named_to(6, names)
+}
+
+/// [`named`] with at most `most` of the names.
+fn named_to(most: usize, names: &[String]) -> (usize, String) {
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     names.sort_unstable();
     names.dedup();
     let n = names.len();
-    let mut list = guard::listed(&names[..n.min(LISTED)]);
-    if n > LISTED {
-        list = tr!("installer-more", list = list, count = n - LISTED);
+    let mut list = guard::listed(&names[..n.min(most)]);
+    if n > most {
+        list = tr!("installer-more", list = list, count = n - most);
     }
     (n, list)
 }
@@ -339,6 +402,13 @@ fn pk_text(e: packagekit::Error, verb: Verb) -> String {
     }
 }
 
+fn snap_text(e: snap::Error) -> String {
+    match e {
+        snap::Error::Failed(why) => why,
+        snap::Error::Dismissed => tr!("installer-password-dismissed"),
+    }
+}
+
 fn install_of(i: Installation) -> Install {
     match i {
         Installation::System => Install::System,
@@ -353,6 +423,7 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
         .file_name()
         .and_then(|n| DesktopId::from_file_name(&n.to_string_lossy()));
     let entry = id.and_then(|id| reprisefs::apps::parse_desktop_any(&text, &id));
+    let image = entry.as_ref().and_then(reprisefs::appimage::of_entry);
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned());
     // The id Start and the launcher run it under: the folders it is in count.
     let id = reprisefs::apps::program_id(&reprisefs::apps::default_dirs(), file);
@@ -365,25 +436,25 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
         ..Found::default()
     };
     found.programs = Programs::new(&id.unwrap_or_default(), &found.name);
+    if let Some(image) = image {
+        let plan = appimage_plan(image, &mut found);
+        return (found, plan);
+    }
     let plan = match reprisefs::software::remover_of(file) {
-        Remover::Flatpak(at) => {
-            let install = install_of(at);
-            let app = (reprisefs::software::flatpak_app(&text, file))
-                .ok_or_else(|| tr!("installer-bad-app-id"))
-                .and_then(|app| flatpak::info(install, &app).map(|info| (app, info)));
-            match app {
-                Ok((app, info)) => {
-                    found.programs.add(&startplace::of_app(at, &app));
-                    found.programs.add_app(&app);
-                    flatpak_plan(app, info, at, &mut found)
-                }
-                Err(e) => {
-                    found.note = e;
-                    Plan::Nothing
-                }
+        Remover::Flatpak(at) => match reprisefs::software::flatpak_app(&text, file) {
+            Some(app) => read_flatpak(app, None, at, &mut found),
+            None => {
+                found.note = tr!("installer-bad-app-id");
+                Plan::Nothing
             }
-        }
-        Remover::Snap => read_snap(&text, file, &mut found),
+        },
+        Remover::Snap => match reprisefs::software::snap_name(&text, file) {
+            Some(name) => read_snap(name, file, &mut found),
+            None => {
+                found.note = tr!("installer-note-no-owner");
+                Plan::Nothing
+            }
+        },
         Remover::Package => match conn {
             Some(c) => zbus::block_on(read_package(c, file, &mut found)),
             None => {
@@ -409,10 +480,209 @@ fn read_program(file: &Path, conn: Option<&Connection>) -> (Found, Plan) {
     (found, plan)
 }
 
+/// Reads the Flatpak app `app` in `at`, by its `reference` where one is known.
+fn read_flatpak(app: String, reference: Option<&str>, at: Installation, found: &mut Found) -> Plan {
+    match flatpak::info(install_of(at), reference.unwrap_or(&app)) {
+        Ok(info) => {
+            found.programs.add(&startplace::of_app(at, &app));
+            found.programs.add_app(&app);
+            found.settings = (info.is_some()).then(|| own_settings(&app)).flatten();
+            flatpak_plan(app, reference, info, at, found)
+        }
+        Err(e) => {
+            found.note = e;
+            Plan::Nothing
+        }
+    }
+}
+
+/// The program `target` names other than by a file, which is one the list offers.
+fn read_named(target: &Target, conn: Option<&Connection>) -> (Found, Plan) {
+    let name = target.first_name();
+    let mut found = Found {
+        programs: Programs::new("", &name),
+        name,
+        ..Found::default()
+    };
+    let plan = match target {
+        Target::Flatpak(at, reference) => {
+            let app = reference.split('/').next().unwrap_or_default().to_string();
+            let apps = flatpak::apps(install_of(*at));
+            match known(apps, |a| a.reference == *reference, &mut found) {
+                Some(a) => {
+                    found.programs = Programs::new(&app, &a.name);
+                    found.icon = Some(app.clone());
+                    found.name = a.name;
+                    read_flatpak(app, Some(reference), *at, &mut found)
+                }
+                None => Plan::Nothing,
+            }
+        }
+        Target::Snap(name) => {
+            let snaps = snap::programs().map_err(snap_text);
+            match known(snaps, |p| p.name == *name, &mut found) {
+                Some(p) => {
+                    found.programs = Programs::new("", &p.title);
+                    found.name = p.title;
+                    let file = p.files.into_iter().next().unwrap_or_default();
+                    read_snap(p.name, &file, &mut found)
+                }
+                None => Plan::Nothing,
+            }
+        }
+        Target::Package(name) => {
+            command_plan(name, programs::package_named(name), conn, &mut found)
+        }
+        Target::Wine(prefix, key) => {
+            let known = (wineprograms::installed(prefix).into_iter()).find(|p| p.key == *key);
+            match known {
+                Some(p) => {
+                    let version = if p.version.is_empty() {
+                        unknown()
+                    } else {
+                        p.version
+                    };
+                    found.name = p.name;
+                    found.icon = Some("wine".into());
+                    found.facts = vec![
+                        fact(&tr!("installer-fact-version"), version),
+                        fact(&tr!("installer-fact-size"), size_text(p.size)),
+                        fact(&tr!("installer-fact-source"), prefix.to_string_lossy()),
+                    ];
+                    found.note = tr!("installer-note-wine");
+                    found.ready = true;
+                    Plan::Wine {
+                        prefix: prefix.clone(),
+                        key: p.key,
+                    }
+                }
+                None => not_there(&mut found),
+            }
+        }
+        Target::Install(_) | Target::Uninstall(_) => Plan::Nothing,
+    };
+    (found, plan)
+}
+
+/// Reads the package `name`, which is `named` in the list, for its commands to go.
+fn command_plan(name: &str, named: Named, conn: Option<&Connection>, found: &mut Found) -> Plan {
+    let (commands, unread) = match named {
+        Named::Command(commands, unread) => (commands, unread),
+        Named::Gone => return not_there(found),
+        Named::Other => {
+            found.refused = true;
+            found.note = tr!("installer-note-not-listed");
+            return Plan::Nothing;
+        }
+    };
+    let Some(c) = conn else {
+        found.note = no_packagekit(Verb::Uninstall);
+        return Plan::Nothing;
+    };
+    let plan = zbus::block_on(async {
+        match packagekit::named(c, name, guard::native_arch()).await {
+            Ok(Some(id)) => package_plan(c, id, found).await,
+            Ok(None) => not_there(found),
+            Err(e) => {
+                found.note = pk_text(e, Verb::Uninstall);
+                Plan::Nothing
+            }
+        }
+    });
+    if matches!(plan, Plan::Remove(_)) {
+        found.note = command_note(&commands, &unread, &found.note);
+    }
+    plan
+}
+
+/// The one of `all` that `is` it; without one the note says that it is gone, or why it can't be told.
+fn known<T>(all: Result<Vec<T>, String>, is: impl Fn(&T) -> bool, found: &mut Found) -> Option<T> {
+    match all {
+        Ok(all) => {
+            let it = all.into_iter().find(is);
+            if it.is_none() {
+                not_there(found);
+            }
+            it
+        }
+        Err(why) => {
+            found.note = tr!("installer-note-not-known", why = why);
+            None
+        }
+    }
+}
+
+/// It went since the list was read, or never was there.
+fn not_there(found: &mut Found) -> Plan {
+    found.note = tr!("installer-note-not-there");
+    Plan::Nothing
+}
+
+/// What stops working with a package that holds the `commands`, beside the note `kept`. The settings
+/// of the system that could not be read for them come first, as a long note is cut at its end.
+fn command_note(commands: &[String], unread: &[String], kept: &str) -> String {
+    let (count, list) = named(commands);
+    let stops = tr!("installer-note-commands", count = count, list = list);
+    if unread.is_empty() {
+        return format!("{kept} {stops}");
+    }
+    let unchecked = tr!("installer-note-unchecked", places = named(unread).1);
+    format!("{unchecked} {stops} {kept}")
+}
+
+/// Moves the AppImage `image` to the Recycle Bin, or takes away its entry alone where it is gone.
+/// One whose drive is away keeps both.
+fn appimage_plan(image: PathBuf, found: &mut Found) -> Plan {
+    let size = image.metadata().ok().map(|m| m.len());
+    let path = reprisefs::names::shown_line(&image.to_string_lossy(), usize::MAX);
+    found.facts = vec![
+        fact(&tr!("installer-fact-size"), size_text(size)),
+        fact(
+            &tr!("installer-fact-source"),
+            tr!("installer-source-appimage"),
+        ),
+    ];
+    found.note = match size {
+        Some(_) => tr!("installer-note-appimage", file = path),
+        None if file_gone(&image) => tr!("installer-note-appimage-gone", file = path),
+        None => {
+            found.note = tr!("installer-note-appimage-away", file = path);
+            return Plan::Nothing;
+        }
+    };
+    found.ready = true;
+    Plan::AppImage(image)
+}
+
+/// Has `trash` take `image`, then `leave_start` its entry: a file that can't go, or may only be
+/// away, leaves both.
+fn remove_appimage(
+    image: &Path,
+    trash: impl FnOnce(&Path) -> std::io::Result<()>,
+    leave_start: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), Failure> {
+    match trash(image) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound || !file_gone(image) => Err(e),
+        _ => leave_start(image),
+    }
+    .map_err(|e| Failure::Text(e.to_string()))
+}
+
+fn to_recycle_bin(path: &Path) -> std::io::Result<()> {
+    reprisefs::trash::trash(path, None).map(|_| ())
+}
+
+/// The settings that can go with the Flatpak `app`.
+fn own_settings(app: &str) -> Option<Settings> {
+    let installs = reprisefs::flatpak::installations();
+    Settings::of(app, &std::env::home_dir()?, &installs)
+}
+
 /// Uninstalls the Flatpak app `app` from `at`. Without `info`, which Flatpak could not tell, the
-/// note says so and it goes by its id.
+/// note says so and it goes by its `reference`, or by its id where none is known.
 fn flatpak_plan(
     app: String,
+    reference: Option<&str>,
     info: Option<flatpak::Info>,
     at: Installation,
     found: &mut Found,
@@ -444,19 +714,17 @@ fn flatpak_plan(
         fact(&tr!("installer-fact-source"), source),
     ];
     found.ready = true;
-    let r = match info.reference.is_empty() {
-        true => app,
-        false => info.reference,
+    let r = match (info.reference.is_empty(), reference) {
+        (false, _) => info.reference,
+        (true, Some(r)) => format!("app/{r}"),
+        (true, None) => app,
     };
     let args = vec!["uninstall".into(), at.flag().into(), r];
     Plan::Flatpak { at, args }
 }
 
-fn read_snap(text: &str, file: &Path, found: &mut Found) -> Plan {
-    let Some(name) = reprisefs::software::snap_name(text, file) else {
-        found.note = tr!("installer-note-no-owner");
-        return Plan::Nothing;
-    };
+/// Reads snap `name`, whose programs snapd wrote entries of beside `file`.
+fn read_snap(name: String, file: &Path, found: &mut Found) -> Plan {
     found.programs.snap = Some(name.clone());
     found.programs.add(&startplace::of_snap(file, &name));
     match snap::info(&name) {
@@ -473,17 +741,23 @@ fn read_snap(text: &str, file: &Path, found: &mut Found) -> Plan {
                     },
                 ),
             ];
-            found.note = tr!("installer-note-snap-files", name = name.as_str());
+            found.note = snap_note(&name, info.runs_by_itself);
             found.ready = true;
             Plan::Snap(name)
         }
         Err(e) => {
-            found.note = match e {
-                snap::Error::Failed(why) => why,
-                snap::Error::Dismissed => tr!("installer-password-dismissed"),
-            };
+            found.note = snap_text(e);
             Plan::Nothing
         }
+    }
+}
+
+/// What goes with the snap `name`.
+fn snap_note(name: &str, runs_by_itself: bool) -> String {
+    let files = tr!("installer-note-snap-files", name = name);
+    match runs_by_itself {
+        true => format!("{} {files}", tr!("installer-note-by-itself")),
+        false => files,
     }
 }
 
@@ -516,10 +790,15 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
             return Plan::Nothing;
         }
     };
+    package_plan(c, id, found).await
+}
+
+/// Reads the installed package `id` and what its dry run removes.
+async fn package_plan(c: &Connection, id: String, found: &mut Found) -> Plan {
     let native = guard::native_arch();
     let name = guard::package_name(&id, native);
-    let entries = startplace::of_package(&name, reprisefs::sysinfo::family());
-    found.programs.add(&entries);
+    let files = startplace::files_of(&name, reprisefs::sysinfo::family());
+    found.programs.add(&startplace::among(&files));
     let version = split_package_id(&id).1;
     let size = packagekit::size(c, &id).await.ok().flatten();
     found.facts = vec![
@@ -532,7 +811,14 @@ async fn read_package(c: &Connection, file: &Path, found: &mut Found) -> Plan {
         ),
     ];
     match packagekit::remove(c, &id, true, &mut |_, _| {}, &mut |_| {}).await {
-        Ok(others) => remove_plan(id, &others, native, guard::essential, found),
+        Ok(others) => {
+            let plan = remove_plan(id, &others, native, guard::essential, found);
+            if !matches!(plan, Plan::Remove(_)) {
+                return plan;
+            }
+            let called = Called::read(Path::new("/"));
+            used_plan(plan, &files, &programs::login_shells(), &called, found)
+        }
         Err(packagekit::Error::SystemPackage(details)) => {
             found.note = guard::held(&details);
             found.refused = true;
@@ -578,6 +864,39 @@ fn remove_plan(
     };
     found.ready = true;
     Plan::Remove(id)
+}
+
+/// `plan` for a package with the files of `list`, one a line, refused when a command of it is among
+/// the `shells` that accounts sign in with. The note names what goes with it before the settings
+/// that call it, as a long note is cut at its end.
+fn used_plan(
+    plan: Plan,
+    list: &str,
+    shells: &BTreeSet<String>,
+    called: &Called,
+    found: &mut Found,
+) -> Plan {
+    let files = programs::listed_files(list);
+    if programs::commands(&files)
+        .iter()
+        .any(|c| shells.contains(c))
+    {
+        found.note = tr!("installer-note-not-listed");
+        (found.ready, found.refused) = (false, true);
+        return Plan::Nothing;
+    }
+    if programs::runs_by_itself(&files) {
+        found.note = format!("{} {}", found.note, tr!("installer-note-by-itself"));
+    }
+    let calls: Vec<String> = (called.naming(&files).into_iter())
+        .map(String::from)
+        .collect();
+    if !calls.is_empty() {
+        let places = named_to(1, &calls).1;
+        let calls = tr!("installer-note-called", places = places);
+        found.note = format!("{} {calls}", found.note);
+    }
+    plan
 }
 
 /// Who a Flatpak is installed for, as the notes' `$who` spells it: every user, then this one.
@@ -868,13 +1187,14 @@ fn lock(s: &Mutex<Stopper>) -> std::sync::MutexGuard<'_, Stopper> {
     s.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Run `plan`, posting its progress.
+/// Run `plan`, posting its progress. `handoff` is for a program that asks on in its own window.
 fn run(
     plan: &Plan,
     verb: Verb,
     conn: Option<&Connection>,
     poster: &Poster,
     stop: &Mutex<Stopper>,
+    handoff: &Handoff,
 ) -> Result<(), Failure> {
     lock(stop).new_run();
     let mut doing = tr!("installer-preparing");
@@ -907,6 +1227,14 @@ fn run(
         }
         (Plan::Launcher(file), _) => reprisefs::software::remove_launcher(file)
             .map_err(|e| Failure::Text(tr!("installer-launcher-failed", why = e.to_string()))),
+        (Plan::AppImage(image), _) => {
+            remove_appimage(image, to_recycle_bin, reprisefs::appimage::remove)
+        }
+        (Plan::Wine { prefix, key }, _) => {
+            report(None, Some(tr!("installer-doing-wine")));
+            let stays = || report(None, Some(tr!("installer-doing-wine-stays")));
+            wineprograms::uninstall(prefix, key, handoff, stays).map_err(Failure::Text)
+        }
         (Plan::Snap(name), _) => snap::remove(name, &mut report).map_err(|e| match e {
             snap::Error::Dismissed => Failure::Dismissed,
             snap::Error::Failed(why) => Failure::Text(why),
@@ -960,7 +1288,7 @@ fn run(
         ))
         .map(|t| t.added)),
     };
-    let cancelled = std::mem::take(&mut lock(stop).cancelled);
+    let cancelled = lock(stop).cancelled;
     match done {
         Err(Failure::Text(_)) if cancelled => Err(Failure::Text(cancelled_text(verb))),
         done => done,
@@ -1079,19 +1407,27 @@ fn copy_parent(file: &Path) -> PathBuf {
     pkgfile::copy_parent(&runtime, Path::new("/var/tmp"), size, pkgfile::free_bytes)
 }
 
-/// Read `target`, post what it is, then run it each time `go` says so and whether only for this
-/// user, until it ends other than
-/// by a dismissed password prompt or a source to name first.
-fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
+/// Read `target`, post what it is, then run it each time `go` says so, until it ends other than by a
+/// dismissed password prompt or a source to name first.
+fn work(target: Target, go: Receiver<Go>, poster: Poster, stop: Arc<Mutex<Stopper>>) {
     let conn = zbus::block_on(Connection::system()).ok();
     let removes = match &target {
-        Target::Uninstall(file) => Some(file.clone()),
-        Target::Install(_) => None,
+        Target::Uninstall(file) => vec![file.clone()],
+        Target::Flatpak(at, r) => {
+            let app = r.split('/').next().unwrap_or_default();
+            startplace::of_app(*at, app).into_values().collect()
+        }
+        Target::Snap(name) => startplace::of_snap_named(name).into_values().collect(),
+        _ => Vec::new(),
     };
     // `_copy` lives until the job ends: the plan installs it.
     let (found, mut plan, verb, _copy) = match &target {
         Target::Uninstall(file) => {
             let (f, p) = read_program(file, conn.as_ref());
+            (f, p, Verb::Uninstall, None)
+        }
+        Target::Package(_) | Target::Flatpak(..) | Target::Snap(_) | Target::Wine(..) => {
+            let (f, p) = read_named(&target, conn.as_ref());
             (f, p, Verb::Uninstall, None)
         }
         Target::Install(file) => match pkgfile::private_copy(file, &copy_parent(file)) {
@@ -1114,6 +1450,7 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         shield: plan.system() && !reprisebus::polkit::is_admin(),
         ..found
     };
+    let (settings, programs) = (found.settings.clone(), found.programs.clone());
     poster.post(Msg::Found(Box::new(found)));
     // On a thread nothing joins: the package manager may take long to answer. An uninstall that
     // starts before it did says nothing of what it left.
@@ -1125,9 +1462,9 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
     let mut old = None;
     // Each installation a run may have added sources to, with the ones it had before.
     let mut before: Vec<(Installation, Vec<(String, String)>)> = Vec::new();
-    while let Ok(only_me) = go.recv() {
+    while let Ok(Go { checked, handoff }) = go.recv() {
         if verb == Verb::Install {
-            plan.install_into(only_me);
+            plan.install_into(checked);
         }
         if let Some(at) = plan.adds_sources(verb)
             && !before.iter().any(|(b, _)| *b == at)
@@ -1136,14 +1473,16 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
             before.push((at, had));
         }
         old = old.or_else(|| unneeded.try_recv().ok().flatten());
-        let copies = removes.as_deref().and_then(reprisefs::apps::Copies::of);
+        let copies: Vec<_> = (removes.iter())
+            .filter_map(|file| reprisefs::apps::Copies::of(file))
+            .collect();
         let had = match verb {
             Verb::Install => plan.exported(),
             Verb::Uninstall => Entries::new(),
         };
-        let ended = run(&plan, verb, conn.as_ref(), &poster, &stop);
-        if let (Ok(_), Some(copies)) = (&ended, copies) {
-            copies.remove();
+        let ended = run(&plan, verb, conn.as_ref(), &poster, &stop, &handoff);
+        if ended.is_ok() {
+            copies.iter().for_each(reprisefs::apps::Copies::remove);
         }
         let added = |(at, had): &(Installation, Vec<(String, String)>)| {
             added_hosts(had, &flatpak::sources(*at).unwrap_or_default())
@@ -1166,12 +1505,27 @@ fn work(target: Target, go: Receiver<bool>, poster: Poster, stop: Arc<Mutex<Stop
         }
         let again = matches!(ended, Err(Failure::Dismissed | Failure::Source(_)));
         let done = ended.is_ok();
+        let mut kept = tr!("installer-note-kept-files");
+        if done && matches!(plan, Plan::AppImage(_) | Plan::Wine { .. }) {
+            poster.post(Msg::DoneNote(match plan {
+                Plan::AppImage(_) => tr!("installer-done-appimage"),
+                _ => String::new(),
+            }));
+        }
+        if let (true, Some(own)) = (done, &settings) {
+            kept = match checked {
+                // A cancel that came too late for the uninstall still spares them.
+                true if !lock(&stop).cancelled => take_settings(own, &programs, &poster),
+                _ => own.note(false, false),
+            };
+            poster.post(Msg::DoneNote(kept.clone()));
+        }
         poster.post(Msg::Ended(ended));
         if done {
             // On a thread nothing joins: Close waits for no look at a mount that hangs.
             std::thread::spawn(move || match verb {
                 Verb::Install => tell_start(&plan.brought(&had), left, &poster),
-                Verb::Uninstall => tell_unneeded(old, &poster),
+                Verb::Uninstall => tell_unneeded(old, &kept, &poster),
             });
             break;
         }
@@ -1198,17 +1552,49 @@ fn tell_start(brought: &Entries, left: Option<String>, poster: &Poster) {
     }
 }
 
-/// Has the last page of an uninstall say what it left that nothing needs, past what nothing needed
-/// before it (`old`).
-fn tell_unneeded(old: Option<Unneeded>, poster: &Poster) {
+/// Moves the settings `own` of the uninstalled `programs` to the Recycle Bin; what the last page
+/// says of them.
+fn take_settings(own: &Settings, programs: &Programs, poster: &Poster) -> String {
+    poster.post(Msg::Progress {
+        fraction: None,
+        doing: tr!("installer-doing-settings"),
+    });
+    let open = programs.open(&reprisebus::appslice::own_slice()).is_some();
+    let installs = reprisefs::flatpak::installations();
+    own.remove(open, &installs, to_recycle_bin)
+}
+
+/// How long the Flatpak installations hold still before the last page looks again.
+const CLEANED_SETTLE: Duration = Duration::from_secs(1);
+
+/// Has the last page of an uninstall say, after what it `kept`, what it left that nothing needs,
+/// past what nothing needed before it (`old`), and follow the runtimes among that until they are
+/// gone.
+fn tell_unneeded(old: Option<Unneeded>, kept: &str, poster: &Poster) {
     let Some(old) = old else {
         return;
     };
-    if let Some(left) = old.note(&old.again(), reprisefs::sysinfo::family()) {
-        let kept = tr!("installer-note-kept-files");
-        poster.post(Msg::DoneNote(format!("{kept} {left}")));
-        if matches!(old, Unneeded::Runtimes(..)) {
-            poster.post(Msg::CleanUp);
+    let runtimes = matches!(old, Unneeded::Runtimes(..));
+    // Watched before the first look, so no change falls between.
+    let watched = runtimes.then(reprisefs::flatpak::installations);
+    let mut watch = watched.and_then(|dirs| flatpak::Watch::new(dirs).ok());
+    let mut told = false;
+    loop {
+        let left = old.note(&old.again(), reprisefs::sysinfo::family());
+        let more = left.is_some();
+        if more || told {
+            poster.post(Msg::DoneNote(match left {
+                Some(left) => format!("{kept} {left}"),
+                None => kept.into(),
+            }));
+        }
+        if runtimes && more != told {
+            poster.post(Msg::CleanUp(more));
+        }
+        told = more;
+        let waited = more && (watch.as_mut()).is_some_and(|w| w.next(CLEANED_SETTLE).is_ok());
+        if !waited {
+            return;
         }
     }
 }
@@ -1266,8 +1652,9 @@ struct Installer {
     form: Option<Form>,
     /// The sheet changed since the form was built.
     stale: bool,
-    /// The programs it uninstalls.
+    /// The programs it uninstalls, and the settings that can go with them.
     programs: Programs,
+    settings: Option<Settings>,
     /// Wakes the sheet for its next look at them.
     waker: Option<repriseapp::Waker>,
     /// When that look is due, while one of them is open.
@@ -1277,7 +1664,7 @@ struct Installer {
     /// The fonts the form was laid out in.
     fonts: Option<FontConfig>,
     worker: Option<Receiver<Msg>>,
-    go: Option<Sender<bool>>,
+    go: Option<Sender<Go>>,
     /// The notes for every user and only for this one, and whether the first asks for an
     /// administrator, while the sheet offers both.
     scopes: Option<([String; 2], bool)>,
@@ -1304,28 +1691,23 @@ fn blank_facts() -> Vec<(String, String)> {
 
 impl Installer {
     fn new(target: Target) -> Installer {
-        let (verb, path) = match &target {
-            Target::Install(p) => (Verb::Install, p),
-            Target::Uninstall(p) => (Verb::Uninstall, p),
-        };
-        let name = match verb {
-            Verb::Install => path.file_name(),
-            Verb::Uninstall => path.file_stem(),
-        };
         let sheet = Sheet {
-            verb,
-            name: shown_name(name),
+            verb: target.verb(),
+            name: target.first_name(),
             icon: None,
             facts: blank_facts(),
             note: String::new(),
+            note_lines: installsheet::NOTE_LINES,
             stage: Stage::Reading,
             installed: Installed::No,
             shield: false,
             only_me: None,
+            settings: None,
             run: false,
             clean_up: false,
             open: None,
             save_first: false,
+            runs_on: matches!(target, Target::Wine(..)),
         };
         let asked = installsheet::client(&sheet);
         Installer {
@@ -1334,6 +1716,7 @@ impl Installer {
             form: None,
             stale: true,
             programs: Programs::default(),
+            settings: None,
             waker: None,
             look_at: None,
             question: None,
@@ -1385,17 +1768,27 @@ impl Installer {
                 if question.is_some() && question != self.question {
                     f.consent_focused(Instant::now());
                 }
-                let on_box = old
-                    .focus()
-                    .is_some_and(|i| old.items[i].id == installsheet::ONLY_ME);
-                if on_box && f.item(installsheet::ONLY_ME).is_some() {
-                    f.focus_id(installsheet::ONLY_ME);
+                let on = old.focus().map(|i| old.items[i].id);
+                for id in [installsheet::ONLY_ME, installsheet::SETTINGS] {
+                    if on == Some(id) && f.item(id).is_some() {
+                        f.focus_id(id);
+                    }
                 }
             }
             self.question = question;
             self.form = Some(f);
         }
         self.form.get_or_insert_with(|| Form::new(Vec::new()))
+    }
+
+    /// The question to uninstall grows until it says whole what else goes and what uses it.
+    fn make_room(&mut self, ctx: &Ctx) {
+        if self.sheet.verb == Verb::Uninstall {
+            let forms = ctx.forms();
+            let had = self.sheet.note_lines;
+            (self.sheet).make_room(&ctx.text, forms.fonts.size_px, forms.text);
+            self.stale |= self.sheet.note_lines != had;
+        }
     }
 
     /// Take what the worker posted. A worker gone before it ended the job (it panicked) ends it
@@ -1439,8 +1832,11 @@ impl Installer {
                 self.icon = f.icon;
                 self.icon_loaded = false;
                 self.programs = f.programs;
+                self.sheet.settings = f.settings.is_some().then_some(false);
+                self.settings = f.settings;
                 self.sheet.save_first = self.programs.snap.is_some();
                 self.look_if_open();
+                self.follow_box();
                 self.set_stage(if f.refused {
                     Stage::Refused
                 } else {
@@ -1483,9 +1879,13 @@ impl Installer {
                 self.sheet.run = true;
                 self.button_came();
             }
-            Msg::CleanUp => {
+            Msg::CleanUp(true) => {
                 self.sheet.clean_up = true;
                 self.button_came();
+            }
+            Msg::CleanUp(false) => {
+                self.sheet.clean_up = false;
+                self.stale = true;
             }
             Msg::Ended(ended) => {
                 reprisebus::launcher::update(DESKTOP_ID, None);
@@ -1529,7 +1929,10 @@ impl Installer {
         let open = self.programs.open(&reprisebus::appslice::own_slice());
         let changed = open != self.sheet.open.as_deref();
         self.sheet.open = open.map(String::from);
-        self.stale |= changed;
+        if changed {
+            self.follow_box();
+            self.stale = true;
+        }
         changed
     }
 
@@ -1548,8 +1951,16 @@ impl Installer {
         }
     }
 
-    /// The note and the shield say what the "Only for me" box picks.
-    fn follow_scope(&mut self) {
+    /// The note and the shield say what the sheet's box picks. The settings of an open program
+    /// stay.
+    fn follow_box(&mut self) {
+        if let Some(own) = &self.settings {
+            let open = self.sheet.open.is_some();
+            let go = self.sheet.settings == Some(true) && !open;
+            self.sheet.settings = Some(go);
+            self.sheet.note = own.note(go, open);
+            self.stale = true;
+        }
         if let (Some(only_me), Some((notes, shield))) = (self.sheet.only_me, &self.scopes) {
             self.sheet.note = notes[usize::from(only_me)].clone();
             self.sheet.shield = *shield && !only_me;
@@ -1574,6 +1985,14 @@ impl Installer {
         }
     }
 
+    fn start_run(&self, handoff: Handoff) {
+        if let Some(go) = &self.go {
+            let on = self.sheet.only_me.or(self.sheet.settings);
+            let checked = on == Some(true);
+            let _ = go.send(Go { checked, handoff });
+        }
+    }
+
     fn choose(&mut self, choice: Choice) -> Reply {
         match choice {
             Choice::Go if self.sheet.stage == (Stage::Asking { ready: true }) => {
@@ -1582,9 +2001,14 @@ impl Installer {
                     doing: tr!("installer-preparing"),
                     cancellable: false,
                 });
-                if let Some(go) = &self.go {
-                    let _ = go.send(self.sheet.only_me == Some(true));
+                if self.sheet.runs_on {
+                    // The program's own uninstaller asks on, in a window that must come in front.
+                    return Reply {
+                        handoffs: 1,
+                        ..Reply::redraw()
+                    };
                 }
+                self.start_run(Handoff::default());
                 Reply::redraw()
             }
             Choice::Go => Reply::none(),
@@ -1602,7 +2026,14 @@ impl Installer {
                 }
                 _ => quit(),
             },
-            Choice::Close => quit(),
+            Choice::Close => {
+                if matches!(self.sheet.stage, Stage::Running { .. }) {
+                    // Wine's uninstaller runs on, and the worker that waits for it goes with the
+                    // sheet.
+                    self.thread = None;
+                }
+                quit()
+            }
             Choice::Run => self.run_installed(),
             Choice::CleanUp => Reply {
                 spawn: vec![CLEAN_UP.map(Into::into).to_vec()],
@@ -1665,16 +2096,23 @@ impl Installer {
         if let Event::StartFailed { text, .. } = ev {
             return self.not_run(text);
         }
+        if let Event::Handoff(handoff) = ev {
+            self.start_run(handoff);
+            return Reply::none();
+        }
         let Some(fev) = form_input(self.form(ctx), &ev, ctx) else {
             return match looked {
                 true => Reply::redraw(),
                 false => Reply::none(),
             };
         };
-        if fev == FormEvent::Changed(installsheet::ONLY_ME) {
-            let on = (self.form.as_ref()).and_then(|f| f.checked(installsheet::ONLY_ME));
-            self.sheet.only_me = on;
-            self.follow_scope();
+        if let FormEvent::Changed(id @ (installsheet::ONLY_ME | installsheet::SETTINGS)) = fev {
+            let on = (self.form.as_ref()).and_then(|f| f.checked(id));
+            match id {
+                installsheet::SETTINGS => self.sheet.settings = on,
+                _ => self.sheet.only_me = on,
+            }
+            self.follow_box();
             return Reply::redraw();
         }
         match self.sheet.choice(&fev) {
@@ -1729,6 +2167,7 @@ impl App for Installer {
         self.units = ctx.forms().text;
         let mut reply = self.dispatch(ev, ctx);
         self.look_again();
+        self.make_room(ctx);
         let size = self.units.size(installsheet::client(&self.sheet));
         reply.ask_size(&mut self.asked, size);
         reply
@@ -1793,7 +2232,10 @@ pub fn main(target: Target) {
 
 #[cfg(test)]
 mod tests {
+    use reprisekit::interface::Interface;
+
     use super::*;
+    use crate::startcalls::tests::root;
 
     fn test_ctx(text_size: u32) -> Ctx {
         Ctx::new(
@@ -1878,13 +2320,13 @@ mod tests {
         let mut ctx = test_ctx(100);
         app.form(&ctx).focus_id(installsheet::ONLY_ME);
         app.sheet.only_me = Some(true);
-        app.follow_scope();
+        app.follow_box();
         assert_eq!((&app.sheet.note, app.sheet.shield), (&me, false));
         let f = app.form(&ctx);
         let focus = f.focus().map(|i| f.items[i].id);
         assert_eq!(focus, Some(installsheet::ONLY_ME), "the focus stays on it");
         app.choose(Choice::Go);
-        assert_eq!(asked.try_recv(), Ok(true));
+        assert_eq!(asked.try_recv().map(|g| g.checked), Ok(true));
         app.worker_msg(Msg::Ended(Err(Failure::Source("dl.example.org".into()))));
         assert!(
             app.sheet.note.contains("to add it for you."),
@@ -2140,7 +2582,13 @@ mod tests {
     #[test]
     fn a_flatpak_whose_details_cannot_be_read_uninstalls_by_its_id() {
         let mut found = Found::default();
-        let plan = flatpak_plan("org.a.App".into(), None, Installation::User, &mut found);
+        let plan = flatpak_plan(
+            "org.a.App".into(),
+            None,
+            None,
+            Installation::User,
+            &mut found,
+        );
         let args = ["uninstall", Installation::User.flag(), "org.a.App"].map(String::from);
         let at = Installation::User;
         assert_eq!(
@@ -2264,7 +2712,7 @@ mod tests {
         let flathub = "dl.flathub.org";
         let mut app = asked("nightly.gnome.example.org", flathub);
         assert_eq!(app.sheet.stage, ready);
-        let long = format!("{flathub}.{}.evil.example", "x".repeat(60));
+        let long = format!("{flathub}.{0}.{0}.evil.example", "x".repeat(60));
         for (source, runtime) in [(long.as_str(), flathub), (flathub, long.as_str())] {
             let mut app = asked(source, runtime);
             assert_eq!(app.sheet.stage, Stage::Refused, "{source} {runtime}");
@@ -2596,6 +3044,209 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_go_only_when_their_box_is_checked_and_the_program_is_closed() {
+        let root = std::env::temp_dir().join(format!("reprise-sheet-own-{}", std::process::id()));
+        let app_id = "org.example.App";
+        for dir in ["var/app", ".var/app"] {
+            let version = if dir == "var/app" {
+                "x86_64/stable"
+            } else {
+                ""
+            };
+            std::fs::create_dir_all(root.join(dir).join(app_id).join(version)).unwrap();
+        }
+        let own = Settings::of(app_id, &root, &[root.join("var")]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let (go, asked) = channel();
+        let mut app = Installer::new(Target::Uninstall("/d/org.example.App.desktop".into()));
+        app.go = Some(go);
+        app.worker_msg(Msg::Found(Box::new(Found {
+            ready: true,
+            settings: Some(own.unwrap()),
+            ..Found::default()
+        })));
+        let ctx = test_ctx(100);
+        assert_eq!(app.form(&ctx).checked(installsheet::SETTINGS), Some(false));
+        assert!(
+            app.sheet
+                .note
+                .contains("are kept, in .var/app/org.example.App")
+        );
+
+        app.sheet.settings = Some(true);
+        app.follow_box();
+        assert!(app.sheet.note.contains("go to the Recycle Bin"));
+        assert_eq!(app.form(&ctx).checked(installsheet::SETTINGS), Some(true));
+        app.choose(Choice::Go);
+        assert_eq!(asked.try_recv().map(|g| g.checked), Ok(true));
+
+        app.set_stage(Stage::Asking { ready: true });
+        app.sheet.open = Some("App".into());
+        app.follow_box();
+        assert!(app.sheet.note.contains("Close it first"));
+        assert_eq!(app.form(&ctx).checked(installsheet::SETTINGS), Some(false));
+        app.choose(Choice::Go);
+        assert_eq!(asked.try_recv().map(|g| g.checked), Ok(false));
+    }
+
+    #[test]
+    fn an_appimage_that_cannot_go_keeps_its_entry() {
+        use std::io::{Error, ErrorKind};
+        let image = Path::new("/apps/App.AppImage");
+        for (trashed, leaves) in [
+            (Ok(()), true),
+            (Err(ErrorKind::NotFound), true),
+            (Err(ErrorKind::CrossesDevices), false),
+            (Err(ErrorKind::PermissionDenied), false),
+        ] {
+            let mut left = false;
+            let trash = |p: &Path| {
+                assert_eq!(p, image);
+                trashed.map_err(Error::from)
+            };
+            let ended = remove_appimage(image, trash, |_| {
+                left = true;
+                Ok(())
+            });
+            assert_eq!((left, ended.is_ok()), (leaves, leaves), "{trashed:?}");
+        }
+    }
+
+    #[test]
+    fn an_appimage_whose_drive_is_away_keeps_its_entry() {
+        let image = Path::new("/run/media/nobody/no-such-drive/App.AppImage");
+        let mut left = false;
+        let not_found = |_: &Path| Err(std::io::ErrorKind::NotFound.into());
+        let ended = remove_appimage(image, not_found, |_| {
+            left = true;
+            Ok(())
+        });
+        assert!(!left && ended.is_err(), "{ended:?}");
+        let mut found = Found::default();
+        let plan = appimage_plan(image.into(), &mut found);
+        assert_eq!((found.ready, plan), (false, Plan::Nothing));
+        assert!(found.note.contains("cannot be reached"), "{}", found.note);
+
+        let gone = Path::new("/no/such/folder/App.AppImage");
+        let plan = appimage_plan(gone.into(), &mut found);
+        assert_eq!((found.ready, plan), (true, Plan::AppImage(gone.into())));
+    }
+
+    #[test]
+    fn a_flatpak_that_cannot_be_read_still_goes_by_its_whole_reference() {
+        let reference = "org.example.App/x86_64/beta";
+        let went_by = |reference, info| {
+            let app = "org.example.App".into();
+            let at = Installation::User;
+            match flatpak_plan(app, reference, info, at, &mut Found::default()) {
+                Plan::Flatpak { args, .. } => args.last().unwrap().clone(),
+                plan => panic!("{plan:?}"),
+            }
+        };
+        assert_eq!(went_by(Some(reference), None), format!("app/{reference}"));
+        let info = flatpak::Info {
+            reference: "app/org.example.App/x86_64/stable".into(),
+            ..flatpak::Info::default()
+        };
+        assert_eq!(went_by(None, Some(info.clone())), info.reference);
+        assert_eq!(went_by(None, None), "org.example.App");
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_does_not_say_that_a_program_is_gone() {
+        let mut found = Found::default();
+        let is = |n: &&str| *n == "k";
+        assert_eq!(known(Ok(vec!["j", "k"]), is, &mut found), Some("k"));
+        assert_eq!(found.note, "");
+        assert_eq!(known(Ok(vec!["j"]), is, &mut found), None);
+        assert_eq!(found.note, tr!("installer-note-not-there"));
+        assert_eq!(known(Err("snapd is busy.".into()), is, &mut found), None);
+        assert!(found.note.contains("could not find out") && found.note.contains("snapd is busy."));
+    }
+
+    #[test]
+    fn the_sheet_closes_while_a_wine_programs_uninstaller_runs() {
+        let running = || Msg::Progress {
+            fraction: None,
+            doing: tr!("installer-doing-wine"),
+        };
+        let mut app = Installer::new(Target::Wine("/p".into(), "Notes".into()));
+        let (waits, held) = channel::<()>();
+        app.thread = Some(std::thread::spawn(move || {
+            let _ = held.recv_timeout(Duration::from_secs(2));
+        }));
+        app.worker_msg(running());
+        let mut ctx = test_ctx(100);
+        assert!(
+            app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx)
+                .quit
+        );
+        for doing in [
+            tr!("installer-doing-wine"),
+            tr!("installer-doing-wine-stays"),
+        ] {
+            app.worker_msg(Msg::Progress {
+                fraction: None,
+                doing: doing.clone(),
+            });
+            let cut = reprisekit::interfaces::form_overflows(|look, forms, text| {
+                let px = forms.fonts.size_px;
+                let form = installsheet::form(&app.sheet, text, px, forms.text);
+                let whole = form.items.iter().any(|i| {
+                    matches!(&i.control, reprisekit::controls::form::Control::Label { text, .. } if *text == doing)
+                });
+                assert!(whole, "{look:?} cuts \"{doing}\"");
+                vec![("running".into(), form)]
+            });
+            assert!(cut.is_empty(), "{}", cut.join("\n"));
+        }
+        drop(app);
+        assert!(waits.send(()).is_ok(), "the end does not wait for Wine");
+
+        let mut app = Installer::new(Target::Package("hexyl".into()));
+        app.worker_msg(running());
+        assert!(
+            !app.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx)
+                .quit
+        );
+    }
+
+    #[test]
+    fn a_target_that_is_not_there_uninstalls_nothing() {
+        let gone = Target::Wine("/no/such/prefix".into(), "{AB}".into());
+        let (found, plan) = read_named(&gone, None);
+        assert_eq!((found.ready, plan), (false, Plan::Nothing));
+        let unlisted = Target::Package("no-such-package".into());
+        let (found, plan) = read_named(&unlisted, None);
+        assert_eq!((found.ready, plan), (false, Plan::Nothing));
+    }
+
+    #[test]
+    fn a_command_that_went_is_not_called_a_part_of_the_system() {
+        for (named, note, refused) in [
+            (Named::Gone, tr!("installer-note-not-there"), false),
+            (Named::Other, tr!("installer-note-not-listed"), true),
+        ] {
+            let mut found = Found::default();
+            let plan = command_plan("hexyl", named, None, &mut found);
+            assert_eq!((found.ready, plan), (false, Plan::Nothing));
+            assert_eq!((found.note, found.refused), (note, refused));
+        }
+    }
+
+    #[test]
+    fn clean_up_goes_once_what_it_removes_is_gone() {
+        let mut app = Installer::new(Target::Uninstall("/d/org.example.App.desktop".into()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        app.worker_msg(Msg::CleanUp(true));
+        app.worker_msg(Msg::DoneNote("Its settings are kept.".into()));
+        app.worker_msg(Msg::CleanUp(false));
+        let ctx = test_ctx(100);
+        assert!(app.form(&ctx).item(installsheet::CLEAN_UP).is_none());
+        assert_eq!(app.sheet.note, "Its settings are kept.");
+    }
+
+    #[test]
     fn an_open_snaps_question_asks_to_save_first() {
         for (snap, first) in [(None, false), (Some("app".to_string()), true)] {
             let mut app = Installer::new(Target::Uninstall("/d/app_app.desktop".into()));
@@ -2616,7 +3267,7 @@ mod tests {
         app.worker_msg(Msg::Ended(Ok(())));
         let ctx = test_ctx(100);
         assert!(app.form(&ctx).item(installsheet::CLEAN_UP).is_none());
-        app.worker_msg(Msg::CleanUp);
+        app.worker_msg(Msg::CleanUp(true));
         let form = app.form(&ctx);
         assert!(form.item(installsheet::CLEAN_UP).is_some());
         assert!(
@@ -2626,6 +3277,185 @@ mod tests {
         let reply = app.choose(Choice::CleanUp);
         assert_eq!(reply.spawn, [["reprise-diskusage", "--cleanup=runtimes"]]);
         assert!(!reply.quit);
+    }
+
+    #[test]
+    fn the_question_says_what_else_an_uninstall_touches_and_shows_it_whole() {
+        let kept = tr!("installer-note-kept-files");
+        let hexyl = ["hexyl".to_string()];
+        assert!(command_note(&hexyl, &[], &kept).starts_with(&kept));
+        let unread = command_note(&hexyl, &["/etc/fstab".into()], &kept);
+        assert!(unread.starts_with("Reprise could not check /etc/fstab, which may start it."));
+        let itself = tr!("installer-note-by-itself");
+        let others = ["foot-terminfo".to_string(), "foot-themes".to_string()];
+        for (note, word) in [
+            (unread, "kept"),
+            (format!("{kept} {itself}"), "startup"),
+            (snap_note("kolourpaint", true), "startup"),
+            (
+                format!("{} {itself}", also(&others, Verb::Uninstall)),
+                "startup",
+            ),
+        ] {
+            let mut app = Installer::new(Target::Package("hexyl".into()));
+            app.worker_msg(Msg::Found(Box::new(Found {
+                note: note.clone(),
+                ready: true,
+                ..Found::default()
+            })));
+            app.form(&test_ctx(100));
+            let form = app.form.as_ref().unwrap();
+            assert!(installsheet::shows_whole(&app.sheet, form, word), "{note}");
+        }
+    }
+
+    #[test]
+    fn a_wine_programs_uninstaller_starts_with_the_sheets_activation() {
+        let mut app = Installer::new(Target::Wine("/p".into(), "{AB}".into()));
+        let (go, go_rx) = channel();
+        app.go = Some(go);
+        app.worker_msg(Msg::Found(Box::new(Found {
+            ready: true,
+            ..Found::default()
+        })));
+        assert_eq!(app.choose(Choice::Go).handoffs, 1);
+        assert!(go_rx.try_recv().is_err(), "it waits for the token");
+        let handoff = Handoff {
+            token: Some("tok".into()),
+            by_key: false,
+        };
+        let handed = Event::Handoff(handoff.clone());
+        app.event(repriseapp::MAIN, handed, &mut test_ctx(100));
+        assert_eq!(go_rx.try_recv().map(|g| g.handoff), Ok(handoff));
+    }
+
+    #[test]
+    fn the_question_names_an_unread_setting_but_for_crypttab() {
+        for (place, told) in [("crypttab", false), ("fstab", true)] {
+            let dir = root(&format!("loop-{place}"), &[("etc/profile", "")]);
+            // A link to itself is one that root can't read either.
+            std::os::unix::fs::symlink(place, dir.join("etc").join(place)).unwrap();
+            let called = Called::read(&dir);
+            std::fs::remove_dir_all(&dir).unwrap();
+            let note = command_note(&["hexyl".into()], &called.unread, "Kept.");
+            assert_eq!(note.contains("could not check"), told, "{note}");
+        }
+    }
+
+    /// [`used_plan`] with `note` for a package with the files of `list` and "/usr/bin/fish" as a
+    /// login shell, on a computer with the settings `files`.
+    fn used(name: &str, list: &str, note: &str, files: &[(&str, &str)]) -> (Plan, Found) {
+        let dir = root(name, files);
+        let called = Called::read(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut found = Found {
+            note: note.into(),
+            ready: true,
+            ..Found::default()
+        };
+        let shells = ["fish".to_string()].into();
+        let plan = Plan::Remove("x;1;;".into());
+        let plan = used_plan(plan, list, &shells, &called, &mut found);
+        (plan, found)
+    }
+
+    #[test]
+    fn a_setting_that_calls_a_program_is_named_and_a_login_shell_is_refused() {
+        let settings = [
+            ("etc/profile.d/browser.sh", "BROWSER=firefox\n"),
+            ("etc/profile.d/own.sh", "firefox\ngimp\n"),
+        ];
+        let itself = tr!("installer-note-by-itself");
+        for (list, note) in [
+            (
+                "/usr/bin/firefox\n/etc/profile.d/own.sh",
+                format!("Kept. {itself} Settings of the system use it: /etc/profile.d/browser.sh."),
+            ),
+            (
+                "/usr/bin/gimp\n/etc/profile.d/own.sh",
+                format!("Kept. {itself}"),
+            ),
+            ("/usr/bin/gedit", "Kept.".into()),
+        ] {
+            let (plan, found) = used("named", list, "Kept.", &settings);
+            assert!(matches!(plan, Plan::Remove(_)) && found.ready && !found.refused);
+            assert_eq!(found.note, note, "{list}");
+        }
+        let (plan, found) = used("shell", "/usr/bin/fish", "Kept.", &settings);
+        assert_eq!(plan, Plan::Nothing);
+        assert!(!found.ready && found.refused);
+    }
+
+    #[test]
+    fn what_goes_with_a_program_shows_whole_before_the_settings_that_call_it() {
+        let settings = [
+            ("usr/share/dbus-1/services/x.service", "Exec=firefox\n"),
+            (
+                "usr/lib/systemd/user/session-restore.service",
+                "ExecStart=/usr/bin/firefox\n",
+            ),
+        ];
+        let others = ["foot-terminfo".to_string(), "foot-themes".to_string()];
+        let also = also(&others, Verb::Uninstall);
+        let itself = tr!("installer-note-by-itself");
+        for (list, goes) in [
+            ("/usr/bin/firefox", also.clone()),
+            (
+                "/usr/bin/firefox\n/usr/lib/systemd/user/x.service",
+                format!("{also} {itself}"),
+            ),
+        ] {
+            let (_, found) = used("goes", list, &also, &settings);
+            let note = found.note.clone();
+            let calls = "use it: /usr/lib/systemd/user/session-restore.service and 1 more.";
+            assert!(note.starts_with(&goes) && note.ends_with(calls), "{note}");
+            let mut app = Installer::new(Target::Uninstall("/a/firefox.desktop".into()));
+            app.worker_msg(Msg::Found(Box::new(found)));
+            app.form(&test_ctx(100));
+            let form = app.form.as_ref().unwrap();
+            assert!(
+                installsheet::shows_whole(&app.sheet, form, "more"),
+                "{note}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_question_with_much_to_say_grows_until_it_shows_it_whole() {
+        let file = "etc/profile.d/a-long-name-for-the-settings-of-a-program.sh";
+        let settings = [(file, "tool\n"), ("etc/profile.d/other.sh", "tool\n")];
+        let list = "/usr/bin/tool\n/usr/lib/systemd/system/tool.service";
+        for (n, name) in [
+            (3, "tool-companion-package"),
+            (9, "gnome-shell-extension-with-a-long-package-name"),
+        ] {
+            let others: Vec<String> = (0..n).map(|i| format!("{name}-{i}")).collect();
+            let (_, found) = used("much", list, &also(&others, Verb::Uninstall), &settings);
+            assert!(found.note.ends_with(&format!("{file} and 1 more.")));
+            for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                for pct in [100, 150] {
+                    let mut ctx = test_ctx(pct);
+                    ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(pct);
+                    ctx.text = reprisekit::text::TextRenderer::load(&ctx.theme.fonts).into();
+                    let mut app = Installer::new(Target::Uninstall("/a/tool.desktop".into()));
+                    app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+                    let before = app.asked;
+                    app.worker_msg(Msg::Found(Box::new(Found {
+                        note: found.note.clone(),
+                        ready: true,
+                        ..Found::default()
+                    })));
+                    app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+                    app.form(&ctx);
+                    let form = app.form.as_ref().unwrap();
+                    let at = format!("{look:?}, {pct}%, {n} packages");
+                    assert!(installsheet::shows_whole(&app.sheet, form, "more"), "{at}");
+                    assert!(app.asked.1 > before.1, "{at}");
+                    let cancel = form.rect(installsheet::CANCEL).unwrap();
+                    assert!(cancel.bottom() <= app.asked.1, "{at}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -2662,7 +3492,14 @@ mod tests {
         let mut app = Installer::new(Target::Install("/d/foot.pkg.tar.zst".into()));
         lock(&app.stop).copy = Some(dir.clone());
         let (poster, _rx) = Poster::channel(repriseapp::Waker::noop());
-        let ran = run(&Plan::Nothing, Verb::Install, None, &poster, &app.stop);
+        let ran = run(
+            &Plan::Nothing,
+            Verb::Install,
+            None,
+            &poster,
+            &app.stop,
+            &Handoff::default(),
+        );
         assert!(ran.is_err());
         app.emergency();
         assert!(!dir.exists(), "emergency removes the copy a run kept");

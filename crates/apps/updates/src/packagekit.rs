@@ -92,6 +92,8 @@ enum Request {
     Update(Vec<String>),
     /// The installed package that owns this file.
     SearchFile(String),
+    /// The installed packages of this name.
+    Resolve(String),
     GetDetails(Vec<String>),
     /// Remove these packages and any that need them.
     Remove {
@@ -157,7 +159,8 @@ fn stepping(status: u32) -> bool {
     )
 }
 
-/// `SearchFiles`' arguments: installed packages only, and a list of paths.
+/// `SearchFiles`' and `Resolve`'s arguments: installed packages only, and a list of paths or
+/// names.
 fn search_files(file: &str) -> (u64, Vec<&str>) {
     (FILTER_INSTALLED, vec![file])
 }
@@ -271,13 +274,17 @@ async fn transaction_within(
             )
             .await
         }
-        Request::SearchFile(file) => {
+        Request::SearchFile(text) | Request::Resolve(text) => {
+            let method = match &request {
+                Request::Resolve(_) => "Resolve",
+                _ => "SearchFiles",
+            };
             conn.call_method(
                 Some(NAME),
                 tid.as_str(),
                 Some(TX_IFACE),
-                "SearchFiles",
-                &search_files(file),
+                method,
+                &search_files(text),
             )
             .await
         }
@@ -501,6 +508,34 @@ pub async fn owner(conn: &Connection, file: &str) -> Result<Option<String>, Erro
     Ok(said.packages.into_iter().next().map(|(_, id, _)| id))
 }
 
+/// The installed package `name`, as [`crate::guard::package_name`] spells it; None unless there is
+/// exactly one.
+pub async fn named(conn: &Connection, name: &str, native: &str) -> Result<Option<String>, Error> {
+    Ok(only_named(resolved(conn, name).await?, name, native))
+}
+
+async fn is_installed(conn: &Connection, name: &str, native: &str) -> Result<bool, Error> {
+    let ids = resolved(conn, name).await?;
+    Ok((ids.iter()).any(|id| guard::package_name(id, native) == name))
+}
+
+/// The installed packages `name`, of any version and architecture, by package id.
+async fn resolved(conn: &Connection, name: &str) -> Result<Vec<String>, Error> {
+    let plain = name.split_once(':').map_or(name, |(plain, _)| plain);
+    let request = Request::Resolve(plain.into());
+    let said = transaction(conn, request, false, &mut |_, _| {}, None).await?;
+    Ok(said.packages.into_iter().map(|(_, id, _)| id).collect())
+}
+
+fn only_named(mut ids: Vec<String>, name: &str, native: &str) -> Option<String> {
+    ids.retain(|id| crate::guard::package_name(id, native) == name);
+    ids.dedup();
+    match &mut ids[..] {
+        [id] => Some(std::mem::take(id)),
+        _ => None,
+    }
+}
+
 /// The installed size of package `id`, in bytes, when PackageKit says.
 pub async fn size(conn: &Connection, id: &str) -> Result<Option<u64>, Error> {
     let said = transaction(
@@ -547,7 +582,8 @@ fn touched(said: Said, own: impl Fn(&str) -> bool) -> Touched {
     t
 }
 
-/// Remove package `id` and any package that needs it. With `simulate` nothing changes, and the
+/// Remove package `id` and any package that needs it, unless it went meanwhile: a backend may ask
+/// for the password and report a removal all the same. With `simulate` nothing changes, and the
 /// answer lists those other packages.
 pub async fn remove(
     conn: &Connection,
@@ -556,13 +592,16 @@ pub async fn remove(
     progress: Progress<'_>,
     watch: Watch<'_>,
 ) -> Result<Vec<String>, Error> {
+    let native = guard::native_arch();
+    let name = guard::package_name(id, native);
+    if !simulate && !is_installed(conn, &name, native).await? {
+        return Err(Error::Failed(tr!("installer-note-not-there")));
+    }
     let request = Request::Remove {
         ids: vec![id.into()],
         simulate,
     };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
-    let native = guard::native_arch();
-    let name = guard::package_name(id, native);
     let t = touched(said, |o| guard::package_name(o, native) == name);
     Ok(t.removed.into_iter().chain(t.added).collect())
 }
@@ -713,6 +752,22 @@ mod tests {
     }
 
     #[test]
+    fn a_name_stands_for_a_package_only_when_exactly_one_has_it() {
+        let ids = |all: &[&str]| all.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+        let hexyl = "hexyl;0.17;amd64;installed";
+        let foreign = "hexyl;0.17;i386;installed";
+        let named = |all: &[&str], name| only_named(ids(all), name, "amd64");
+        assert_eq!(named(&[hexyl, foreign], "hexyl").as_deref(), Some(hexyl));
+        assert_eq!(
+            named(&[hexyl, foreign], "hexyl:i386").as_deref(),
+            Some(foreign)
+        );
+        assert_eq!(named(&["hexyl-doc;1;all;installed"], "hexyl"), None);
+        assert_eq!(named(&[hexyl, "hexyl;0.18;amd64;installed"], "hexyl"), None);
+        assert_eq!(named(&[], "hexyl"), None);
+    }
+
+    #[test]
     fn search_files_sends_a_filter_and_a_list_of_paths() {
         use zbus::zvariant::DynamicType;
         assert_eq!(search_files("/x").signature().to_string(), "(tas)");
@@ -794,7 +849,7 @@ mod tests {
 
         use super::super::{
             EXIT_CANCELLED, EXIT_SUCCESS, Error, NAME, PATH, PROPERTIES, Request, STATUS_DOWNLOAD,
-            TX_IFACE, Tx, cancel, install_file, transaction_within, updates,
+            TX_IFACE, Tx, cancel, install_file, remove, transaction_within, updates,
         };
 
         use reprisebus::testbus::bus;
@@ -915,6 +970,80 @@ mod tests {
                     let conn = connect(&bus.1).await;
                     assert_eq!(updates(&conn, true).await, Ok(Vec::new()));
                     assert_eq!(*seen.lock().unwrap(), asked, "prepared: {prepared}");
+                });
+            }
+        }
+
+        /// A computer with the package `x` or without it, which says that a removal went through
+        /// either way.
+        struct Removes {
+            there: bool,
+            asked: Arc<AtomicBool>,
+        }
+
+        #[zbus::interface(name = "org.freedesktop.PackageKit.Transaction")]
+        impl Removes {
+            fn set_hints(&self, _hints: Vec<String>) {}
+
+            async fn resolve(
+                &self,
+                #[zbus(connection)] conn: &zbus::Connection,
+                _filter: u64,
+                _names: Vec<String>,
+            ) {
+                if self.there {
+                    let row = (1u32, "x;1;any;installed", "");
+                    conn.emit_signal(None::<&str>, TID, TX_IFACE, "Package", &row)
+                        .await
+                        .unwrap();
+                }
+                self.finish(conn).await;
+            }
+
+            async fn remove_packages(
+                &self,
+                #[zbus(connection)] conn: &zbus::Connection,
+                _flags: u64,
+                _ids: Vec<String>,
+                _deps: bool,
+                _autoremove: bool,
+            ) {
+                self.asked.store(true, Ordering::SeqCst);
+                self.finish(conn).await;
+            }
+        }
+
+        impl Removes {
+            async fn finish(&self, conn: &zbus::Connection) {
+                let body = (EXIT_SUCCESS, 0u32);
+                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body)
+                    .await
+                    .unwrap();
+            }
+        }
+
+        #[test]
+        fn a_package_that_went_meanwhile_is_not_removed_again() {
+            for there in [true, false] {
+                let Some(bus) = bus() else {
+                    return;
+                };
+                zbus::block_on(async {
+                    let services = connect(&bus.1).await;
+                    let asked = Arc::<AtomicBool>::default();
+                    let tx = Removes {
+                        there,
+                        asked: asked.clone(),
+                    };
+                    reprisebus::testbus::serve(&services, PATH, Daemon).await;
+                    reprisebus::testbus::serve(&services, TID, tx).await;
+                    services.request_name(NAME).await.unwrap();
+                    let conn = connect(&bus.1).await;
+                    let id = "x;1;any;installed";
+                    let ended = remove(&conn, id, false, &mut |_, _| {}, &mut |_| {}).await;
+                    let gone = Error::Failed("It is not installed any more.".into());
+                    assert_eq!(ended, if there { Ok(Vec::new()) } else { Err(gone) });
+                    assert_eq!(asked.load(Ordering::SeqCst), there);
                 });
             }
         }

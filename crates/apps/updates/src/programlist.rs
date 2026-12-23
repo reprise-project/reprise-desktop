@@ -1,0 +1,658 @@
+//! `--uninstall` alone: the list of the programs that can be uninstalled ([`crate::programs`]). It
+//! removes nothing: Uninstall... opens the install sheet, which asks, and the list reads again once
+//! it has the focus back.
+
+use std::ffi::OsString;
+use std::rc::Rc;
+use std::sync::mpsc::Receiver;
+
+use repriseapp::keys::{dialog_key, form_input};
+use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use reprisefs::apps::AppId;
+use reprisefs::software::Installation;
+use reprisekit::access::{ROOT, Tree};
+use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
+use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::listview::{self, Column, Hit, Input, ListView, Row, Took};
+use reprisekit::controls::metrics::ControlMetrics;
+use reprisekit::look::Paint;
+use reprisekit::raster::{Canvas, Rect};
+use reprisekit::theme::TextUnits;
+use reprisekit::{kit_tr, tr};
+
+use crate::programs::{self, Kind, Program};
+
+const CLIENT: (i32, i32) = (500, 400);
+const MARGIN: i32 = 12;
+const COL_W: i32 = CLIENT.0 - 2 * MARGIN;
+const LIST: Rect = Rect::new(MARGIN, 34, COL_W, 282);
+const NOTE_Y: i32 = 324;
+const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
+const CLOSE_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
+const ACT_W: i32 = 90;
+const COLUMN_W: [i32; 3] = [256, 130, 70];
+const NAME: usize = 0;
+const KIND: usize = 1;
+const SIZE: usize = 2;
+
+const ACT: &str = "act";
+const CLOSE: &str = "close";
+
+fn kind_name(k: Kind) -> String {
+    match k {
+        Kind::Program => tr!("programs-kind-program"),
+        Kind::Command => tr!("programs-kind-command"),
+        Kind::Flatpak(Installation::System) => tr!("programs-kind-flatpak"),
+        Kind::Flatpak(Installation::User) => tr!("programs-kind-flatpak-user"),
+        Kind::Snap => tr!("programs-kind-snap"),
+        Kind::AppImage => tr!("programs-kind-appimage"),
+        Kind::Wine => tr!("programs-kind-wine"),
+    }
+}
+
+fn row(p: &Program, icon: Option<Rc<Canvas>>) -> Row {
+    let size = p.size.map(reprisefs::props::short_size).unwrap_or_default();
+    Row {
+        icon,
+        cells: vec![p.name.clone(), kind_name(p.kind), size],
+    }
+}
+
+/// Puts `all`, which is by name, in the order of `column`.
+fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {
+    all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
+    match column {
+        KIND => all.sort_by_cached_key(|p| kind_name(p.kind)),
+        SIZE => all.sort_by_key(|p| p.size),
+        _ => {}
+    }
+    if !ascending {
+        all.reverse();
+    }
+}
+
+fn items(selected: bool) -> Vec<Item> {
+    let act = Rect::new(CLOSE_X - BUTTON_GAP - ACT_W, BTN_Y, ACT_W, BUTTON_H);
+    let close = Rect::new(CLOSE_X, BTN_Y, BUTTON_W, BUTTON_H);
+    let label = |id, y, text: String| Item::label_at(id, MARGIN, y, COL_W, &text);
+    vec![
+        label("head", MARGIN, tr!("programs-head")),
+        label("system", NOTE_Y, tr!("programs-system")),
+        label("more", NOTE_Y + LINE_H, tr!("programs-more")),
+        Item::button(ACT, act, &tr!("programs-uninstall"), selected, true),
+        Item::button(CLOSE, close, &kit_tr!("close"), true, false),
+    ]
+}
+
+struct ProgramList {
+    form: Form,
+    list: ListView,
+    all: Vec<Program>,
+    order: (usize, bool),
+    list_focus: bool,
+    found: Option<Receiver<Vec<Program>>>,
+    waker: Option<repriseapp::Waker>,
+    /// A sheet was opened, so what is installed may change behind the list.
+    opened: bool,
+    units: TextUnits,
+    /// The list's rect, scroll bar and text size that the names were last given the room of.
+    fitted: Option<(Rect, i32, TextUnits)>,
+    asked: (i32, i32),
+}
+
+impl ProgramList {
+    fn new() -> ProgramList {
+        let titles = [
+            tr!("programs-name"),
+            tr!("programs-kind"),
+            tr!("programs-size"),
+        ];
+        let mut form = Form::new(items(false));
+        form.set_focus(None);
+        ProgramList {
+            form,
+            list: ListView {
+                columns: (titles.iter().zip(COLUMN_W))
+                    .map(|(t, w)| Column::new(t, w))
+                    .collect(),
+                focus_ring: true,
+                sorts: true,
+                sort: Some((NAME, true)),
+                note: Some(tr!("programs-reading")),
+                ..ListView::default()
+            },
+            all: Vec::new(),
+            order: (NAME, true),
+            list_focus: true,
+            found: None,
+            waker: None,
+            opened: false,
+            units: TextUnits::ONE,
+            fitted: None,
+            asked: CLIENT,
+        }
+    }
+
+    /// Reads the programs on a thread nothing joins: the package manager may take long to answer.
+    fn read(&mut self) {
+        let Some(waker) = self.waker.clone().filter(|_| self.found.is_none()) else {
+            return;
+        };
+        let (poster, found) = repriseapp::Poster::channel(waker);
+        std::thread::spawn(move || poster.post(programs::read()));
+        self.found = Some(found);
+    }
+
+    fn list_rect(&self) -> Rect {
+        self.units.rect(LIST)
+    }
+
+    fn selected(&self) -> Option<&Program> {
+        self.all.get(self.list.selection.single()?)
+    }
+
+    /// Shows `all`, with the program that was selected selected still. Where that went none is, as
+    /// nobody chose the one in its place; only the first list opens on its first program.
+    fn fill(&mut self, mut all: Vec<Program>, ctx: &mut Ctx) {
+        let keep = self.selected().map(|p| p.target.clone());
+        let first = self.all.is_empty() && !self.opened && !all.is_empty();
+        sort(&mut all, self.order);
+        self.list.rows = (all.iter())
+            .map(|p| {
+                let icon = (p.icon.as_deref())
+                    .and_then(|n| ctx.icons.get(n, 16))
+                    .or_else(|| ctx.icons.get("application-x-executable", 16));
+                row(p, icon.map(Rc::new))
+            })
+            .collect();
+        self.list.note = all.is_empty().then(|| tr!("programs-none"));
+        self.list.sort = Some(self.order);
+        let at = match keep {
+            Some(k) => all.iter().position(|p| p.target == k),
+            None => first.then_some(0),
+        };
+        self.all = all;
+        let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+        self.list.clamp_top(self.list.slots().saturating_sub(1));
+        self.list.select(at, &lay);
+    }
+
+    fn focus_list(&mut self, on: bool) {
+        self.list_focus = on;
+        self.list.focus_ring = on;
+        if on {
+            self.form.set_focus(None);
+        }
+    }
+
+    fn list_key(&mut self, key: &form::Key, cm: &ControlMetrics) -> Option<Took> {
+        if let form::Key::Tab { back } = *key {
+            if self.list_focus {
+                self.focus_list(false);
+                self.form.focus_edge(back);
+            } else if !self.form.tab_no_wrap(back) {
+                self.focus_list(true);
+            }
+            return Some(Took::Moved);
+        }
+        if !self.list_focus {
+            return None;
+        }
+        let lay = listview::layout(&self.list, self.list_rect(), cm);
+        self.list.key(key, &lay, true)
+    }
+
+    /// What the list does with `ev`, if it takes it.
+    fn list_input(&mut self, ev: &Event, ctx: &mut Ctx) -> Option<Took> {
+        let cm = ctx.theme.controls();
+        let input = match *ev {
+            Event::Key(ref k) => return self.list_key(&dialog_key(k)?, &cm),
+            Event::Pointer(PointerInput::Press {
+                x,
+                y,
+                button: BTN_LEFT,
+                ..
+            }) => Input::Press(x, y),
+            Event::Pointer(PointerInput::Motion { x, y }) => Input::Motion(x, y),
+            Event::Pointer(PointerInput::Release {
+                x,
+                y,
+                button: BTN_LEFT,
+                ..
+            }) => Input::Release(x, y),
+            Event::Pointer(PointerInput::Scroll { x, y, rows }) => Input::Scroll(x, y, rows),
+            _ => return None,
+        };
+        let rect = self.list_rect();
+        let lay = listview::layout(&self.list, rect, &cm);
+        if let Input::Press(x, y) = input
+            && let Hit::Header(column) = self.list.hit(&lay, x, y)
+        {
+            let up = self.order != (column, true);
+            self.order = (column, up);
+            self.fill(self.all.clone(), ctx);
+            return Some(Took::Moved);
+        }
+        let took = self.list.pointer(input, &lay, rect, true)?;
+        if matches!(input, Input::Press(..)) {
+            self.focus_list(true);
+        }
+        Some(took)
+    }
+
+    /// Opens the sheet that asks about the selected program.
+    fn uninstall(&mut self) -> Reply {
+        let Some(p) = self.selected() else {
+            return Reply::none();
+        };
+        let mut argv: Vec<OsString> = vec!["reprise-updates".into(), "--uninstall".into()];
+        argv.extend(p.target.iter().map(OsString::from));
+        self.opened = true;
+        Reply {
+            spawn: vec![argv],
+            spawn_app: AppId::new("reprise-install"),
+            ..Reply::redraw()
+        }
+    }
+
+    fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
+        match ev {
+            Event::Wake => {
+                let Some(all) = self.found.as_ref().and_then(|f| f.try_recv().ok()) else {
+                    return Reply::none();
+                };
+                self.found = None;
+                self.fill(all, ctx);
+                return Reply::redraw();
+            }
+            Event::Focus(true) if self.opened => {
+                self.read();
+                return Reply::redraw();
+            }
+            Event::CloseRequest => return quit(),
+            _ => {}
+        }
+        if let Some(took) = self.list_input(&ev, ctx) {
+            return match took {
+                Took::Same => Reply::none(),
+                _ => Reply::redraw(),
+            };
+        }
+        let Some(ev) = form_input(&mut self.form, &ev, ctx) else {
+            return Reply::none();
+        };
+        if self.form.focus().is_some() {
+            self.focus_list(false);
+        }
+        match ev {
+            form::Event::Pressed(ACT) | form::Event::Default => self.uninstall(),
+            form::Event::Pressed(CLOSE) | form::Event::Cancel => quit(),
+            form::Event::None => Reply::none(),
+            _ => Reply::redraw(),
+        }
+    }
+
+    /// Uninstall... follows whether a program is selected, and the names get what the other
+    /// columns leave beside the scroll bar.
+    fn sync(&mut self, ctx: &Ctx) {
+        let cm = ctx.theme.controls();
+        let room = (self.list_rect(), cm.scroll, cm.text);
+        // Only for new room: somebody may have dragged a column wider.
+        if self.fitted.replace(room) != Some(room) {
+            self.list.fill_beside_bar(NAME, room.0, &cm);
+        }
+        let forms = ctx.forms();
+        let paint = forms.paint();
+        let on = self.selected().is_some();
+        if self.form.units() != paint.text || self.form.can_focus(ACT) != on {
+            let focus = self.form.focus().map(|i| self.form.items[i].id);
+            let mut form = Form::new(items(on));
+            form.drawn_with(&paint);
+            form.set_focus(None);
+            if let Some(id) = focus {
+                form.focus_id(id);
+            }
+            self.form = form;
+            if focus.is_some() && self.form.focus().is_none() {
+                self.focus_list(true);
+            }
+        }
+    }
+}
+
+fn quit() -> Reply {
+    Reply {
+        quit: true,
+        ..Reply::none()
+    }
+}
+
+impl App for ProgramList {
+    fn title(&self) -> String {
+        kit_tr!("installsheet-title-uninstall")
+    }
+
+    fn app_id(&self) -> String {
+        "reprise.install".into()
+    }
+
+    fn initial_size(&self) -> (i32, i32) {
+        self.asked
+    }
+
+    fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
+        self.waker = Some(waker);
+        self.read();
+        repriseapp::Start::Continue
+    }
+
+    fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
+        self.units = ctx.forms().text;
+        let motion = match ev {
+            Event::Pointer(PointerInput::Motion { x, y }) => Some((x, y)),
+            _ => None,
+        };
+        if matches!(ev, Event::Pointer(PointerInput::Leave)) {
+            self.list.tip = None;
+        }
+        self.sync(ctx);
+        let mut reply = self.dispatch(ev, ctx);
+        self.sync(ctx);
+        if let Some((x, y)) = motion {
+            let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+            reply.pointer = self.list.shape(&lay, x, y);
+            let px = ctx.theme.fonts.size_px;
+            reply.redraw |= self.list.rest_at(&lay, x, y, &ctx.text, px);
+        }
+        let size = self.units.size(CLIENT);
+        reply.ask_size(&mut self.asked, size);
+        reply
+    }
+
+    fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
+        self.sync(ctx);
+        let forms = ctx.forms();
+        fn one(p: Paint<'_>) -> Paint<'_> {
+            Paint { s: 1, ..p }
+        }
+        c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
+        let px = forms.fonts.size_px;
+        form::draw(c, &ctx.text, &one(forms.paint()), &self.form, true, px);
+        let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+        let paint = self.form.on_content(&one(ctx.theme.paint()));
+        let px = ctx.theme.fonts.size_px;
+        listview::draw(c, &ctx.text, &paint, &self.list, &lay, None, px);
+    }
+}
+
+impl repriseapp::Extended for ProgramList {
+    fn fixed(&self) -> bool {
+        true
+    }
+
+    fn caption(&self, _win: WinId) -> Caption {
+        Caption::Fixed
+    }
+
+    fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        let px = ctx.forms().fonts.size_px;
+        let focus = self.form.access(tree, ROOT, &ctx.text, px);
+        let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+        let row = (self.list).access(&lay, tree, ROOT, "programs", &tr!("programs-list"));
+        if let Some(f) = if self.list_focus { Some(row) } else { focus } {
+            tree.set_focus(f);
+        }
+    }
+
+    fn reader(&mut self, _win: WinId, act: repriseapp::Reader, ctx: &Ctx) -> bool {
+        match act {
+            repriseapp::Reader::Reveal { row, .. } => {
+                let lay = listview::layout(&self.list, self.list_rect(), &ctx.theme.controls());
+                self.list.reveal(row, &lay)
+            }
+            repriseapp::Reader::Focus((x, y)) => {
+                let px = ctx.forms().fonts.size_px;
+                let moved = self.form.focus_at(x, y, &ctx.text, px) != form::Event::None;
+                if moved {
+                    self.focus_list(false);
+                }
+                moved
+            }
+        }
+    }
+}
+
+pub fn main() {
+    reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
+    repriseapp::run(Box::new(ProgramList::new())).unwrap_or_else(|e| e.exit());
+}
+
+#[cfg(test)]
+mod tests {
+    use reprisekit::interface::Interface;
+    use reprisekit::theme::Theme;
+
+    use super::*;
+
+    /// `theme` at the text size `pct`, as the host hands it to a program.
+    fn ctx(theme: Theme, pct: u32) -> Ctx {
+        let theme = theme.with_text_size(pct);
+        let text = reprisekit::text::TextRenderer::load(&theme.fonts).into();
+        let icons = reprisekit::icontheme::IconTheme::load("test", &[]);
+        let icons = reprisekit::icontheme::IconCache::new(icons);
+        Ctx::new(theme, text, icons, repriseapp::Waker::noop())
+            .with_size(CLIENT)
+            .with_text_size(pct)
+    }
+
+    /// The worker's list `all` comes in, as after a read.
+    fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
+        let (poster, found) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+        poster.post(all);
+        app.found = Some(found);
+        app.event(repriseapp::MAIN, Event::Wake, ctx);
+    }
+
+    fn press(app: &mut ProgramList, (x, y): (i32, i32), ctx: &mut Ctx) {
+        let press = PointerInput::Press {
+            x,
+            y,
+            button: BTN_LEFT,
+            time: 0,
+            mods: Default::default(),
+        };
+        app.event(repriseapp::MAIN, Event::Pointer(press), ctx);
+    }
+
+    /// The middle of column `i`'s title.
+    fn title(app: &ProgramList, i: usize, ctx: &Ctx) -> (i32, i32) {
+        let lay = listview::layout(&app.list, app.list_rect(), &ctx.theme.controls());
+        let left: i32 = app.list.columns[..i].iter().map(|c| lay.col_w(c)).sum();
+        let x = lay.header.x + left + lay.col_w(&app.list.columns[i]) / 2;
+        (x, lay.header.y + lay.header.height / 2)
+    }
+
+    fn chosen(app: &ProgramList) -> Option<&str> {
+        app.selected().map(|p| p.name.as_str())
+    }
+
+    fn program(name: &str, kind: Kind, size: Option<u64>) -> Program {
+        Program {
+            name: name.into(),
+            kind,
+            size,
+            icon: None,
+            target: vec!["--package".into(), name.into()],
+        }
+    }
+
+    fn some() -> Vec<Program> {
+        vec![
+            program("hexyl", Kind::Command, Some(2 << 20)),
+            program("Editor", Kind::Program, Some(9 << 20)),
+            program("PuTTY", Kind::Wine, None),
+        ]
+    }
+
+    fn names(all: &[Program]) -> Vec<&str> {
+        all.iter().map(|p| p.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_title_sorts_the_programs_by_its_column() {
+        let mut all = some();
+        sort(&mut all, (NAME, true));
+        assert_eq!(names(&all), ["Editor", "hexyl", "PuTTY"]);
+        sort(&mut all, (SIZE, false));
+        assert_eq!(names(&all), ["Editor", "hexyl", "PuTTY"]);
+        sort(&mut all, (SIZE, true));
+        assert_eq!(names(&all), ["PuTTY", "hexyl", "Editor"]);
+    }
+
+    #[test]
+    fn the_window_fits_its_text() {
+        let over = reprisekit::interfaces::form_overflows(|_, _, _| {
+            [true, false]
+                .map(|on| (format!("selected {on}"), Form::new(items(on))))
+                .into()
+        });
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    #[test]
+    fn uninstall_opens_the_sheet_for_the_selected_program_and_the_list_then_reads_again() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut app = ProgramList::new();
+        assert!(app.uninstall().spawn.is_empty(), "nothing is read yet");
+        app.fill(some(), &mut ctx);
+        app.sync(&ctx);
+        assert!(app.form.can_focus(ACT));
+        app.list.selection.set_only(Some(1));
+        let reply = app.uninstall();
+        assert_eq!(
+            reply.spawn,
+            [["reprise-updates", "--uninstall", "--package", "hexyl"]]
+        );
+        assert!(app.opened && !reply.quit);
+        app.fill(vec![program("hexyl", Kind::Command, None)], &mut ctx);
+        assert_eq!(app.selected().unwrap().name, "hexyl");
+        app.fill(Vec::new(), &mut ctx);
+        app.sync(&ctx);
+        assert!(!app.form.can_focus(ACT) && app.list.note.is_some());
+    }
+
+    #[test]
+    fn a_click_on_a_title_keeps_the_chosen_program() {
+        let mut ctx = ctx(Theme::default(), 100);
+        for name in ["hexyl", "Editor", "PuTTY"] {
+            let mut app = ProgramList::new();
+            came(&mut app, some(), &mut ctx);
+            assert_eq!(chosen(&app), Some("Editor"), "the list opens on its first");
+            let at = names(&app.all).iter().position(|n| *n == name);
+            app.list.selection.set_only(at);
+            for column in [KIND, KIND, SIZE, SIZE, NAME, NAME] {
+                let before = app.order;
+                let at = title(&app, column, &ctx);
+                press(&mut app, at, &mut ctx);
+                assert_ne!(app.order, before, "it sorted");
+                assert_eq!(chosen(&app), Some(name), "by {:?}", app.order);
+            }
+            let spawn = app.uninstall().spawn;
+            assert_eq!(
+                spawn,
+                [["reprise-updates", "--uninstall", "--package", name]]
+            );
+        }
+    }
+
+    #[test]
+    fn reading_again_keeps_the_chosen_program_and_chooses_no_other_when_it_went() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let mut app = ProgramList::new();
+        came(&mut app, some(), &mut ctx);
+        let at = title(&app, SIZE, &ctx);
+        press(&mut app, at, &mut ctx);
+        app.list.selection.set_only(Some(1));
+        assert_eq!(chosen(&app), Some("hexyl"));
+        app.uninstall();
+        app.form.focus_id(ACT);
+        app.focus_list(false);
+        let mut more = some();
+        more.push(program("acpi", Kind::Command, Some(1 << 10)));
+        came(&mut app, more, &mut ctx);
+        assert_eq!(names(&app.all), ["PuTTY", "acpi", "hexyl", "Editor"]);
+        assert_eq!(chosen(&app), Some("hexyl"));
+        assert!(!app.list_focus);
+        let mut left = some();
+        left.remove(0);
+        for _ in 0..2 {
+            came(&mut app, left.clone(), &mut ctx);
+            assert_eq!(chosen(&app), None);
+            assert!(!app.form.can_focus(ACT) && app.list_focus);
+            assert!(app.uninstall().spawn.is_empty());
+        }
+        let at = title(&app, NAME, &ctx);
+        press(&mut app, at, &mut ctx);
+        assert_eq!(chosen(&app), None, "sorting chooses nothing");
+    }
+
+    #[test]
+    fn the_columns_fit_beside_the_scroll_bar_in_every_look() {
+        let many: Vec<Program> = (0..60)
+            .map(|i| program(&format!("tool-{i}"), Kind::Command, None))
+            .collect();
+        let mut unfit = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            for pct in [100, 150] {
+                let mut ctx = ctx(reprisekit::interfaces::theme_for(look), pct);
+                let mut app = ProgramList::new();
+                came(&mut app, many.clone(), &mut ctx);
+                let cm = ctx.theme.controls();
+                let lay = listview::layout(&app.list, app.list_rect(), &cm);
+                let at = format!("{look:?}, {pct}%");
+                assert!(lay.scrollbar.is_some(), "{at}");
+                let room = lay.body.width - lay.total_w;
+                if lay.hscroll.is_some() || !(0..3).contains(&room) {
+                    unfit.push(format!("{at}: {room} px left"));
+                }
+                app.list.resize_column(KIND, 200);
+                app.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+                assert_eq!(app.list.columns[KIND].width, 200, "{at}: dragged wider");
+            }
+        }
+        assert!(unfit.is_empty(), "{unfit:?}");
+    }
+
+    #[test]
+    fn every_target_the_list_hands_over_is_one_the_sheet_takes() {
+        use crate::installer::{Target, target};
+        let sheet = |words: &[&str]| {
+            let args: Vec<_> = (std::iter::once(&"--uninstall").chain(words))
+                .map(OsString::from)
+                .collect();
+            target(&args)
+        };
+        let reference = "org.example.App/x86_64/stable";
+        for (words, want) in [
+            (&["--package", "hexyl"][..], Target::Package("hexyl".into())),
+            (&["--snap", "k"], Target::Snap("k".into())),
+            (
+                &["--flatpak=user", reference],
+                Target::Flatpak(Installation::User, reference.into()),
+            ),
+            (
+                &["--flatpak=system", reference],
+                Target::Flatpak(Installation::System, reference.into()),
+            ),
+            (
+                &["--wine", "/home/user/.wine", "{AB}"],
+                Target::Wine("/home/user/.wine".into(), "{AB}".into()),
+            ),
+            (&["/a/x.desktop"], Target::Uninstall("/a/x.desktop".into())),
+        ] {
+            assert_eq!(sheet(words), Some(want), "{words:?}");
+        }
+        assert_eq!(sheet(&["--other", "x"]), None);
+        assert_eq!(sheet(&[]), None);
+    }
+}
