@@ -85,18 +85,8 @@ fn from_shm(buffer: &WlBuffer) -> Option<IconSource> {
         // readable for `len` bytes while this closure runs.
         let pool = unsafe { std::slice::from_raw_parts(ptr, len) };
         let (w, h) = (d.width.max(0) as usize, d.height.max(0) as usize);
-        let pixels = convert(
-            pool.get(d.offset.max(0) as usize..)?,
-            w,
-            h,
-            d.stride.max(0) as usize,
-            format,
-        )?;
-        Some(IconSource {
-            width: w as u32,
-            height: h as u32,
-            pixels,
-        })
+        let pixels = pool.get(d.offset.max(0) as usize..)?;
+        convert(pixels, w, h, d.stride.max(0) as usize, format)
     })
     .ok()
     .flatten()

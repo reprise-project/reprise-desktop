@@ -7,6 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use reprisekit::icon::{IconSource, MAX_CLIENT_ICON, closer_to_target, premultiply};
+use reprisekit::raster::Canvas;
 use smithay::input::dnd::DndAction;
 use smithay::reexports::calloop::channel::Sender;
 
@@ -127,8 +128,8 @@ const FOCUS_ANSWER: Duration = Duration::from_secs(1);
 /// A one-axis maximize request this soon after one naming the other axis is the same request.
 const AXIS_PAIR_GAP: Duration = Duration::from_millis(100);
 
-/// The most `_NET_WM_ICON` CARDINALs read (8 MiB): a 1024x1024 image, which `best_icon` skips,
-/// and every size up to `MAX_CLIENT_ICON` after it.
+/// The most `_NET_WM_ICON` CARDINALs read (8 MiB): a 1024x1024 image and every size up to
+/// `MAX_CLIENT_ICON` after it.
 const MAX_ICON_LEN: u32 = 1 << 21;
 
 pub struct Helper {
@@ -989,9 +990,8 @@ impl IdleClock {
     }
 }
 
-/// The `_NET_WM_ICON` image (width, height, ARGB pixels, repeated) whose width is closest to the preferred size, premultiplied. Images over `MAX_CLIENT_ICON` a side, empty ones and a truncated last one are skipped.
+/// The `_NET_WM_ICON` image (width, height, ARGB pixels, repeated) whose width is closest to the preferred size, premultiplied, one over `MAX_CLIENT_ICON` a side scaled down to it. Empty ones and a truncated last one are skipped.
 pub fn best_icon(data: &[u32]) -> Option<IconSource> {
-    let max = MAX_CLIENT_ICON as u32;
     let mut best: Option<(u32, u32, &[u32])> = None;
     let mut rest = data;
     while let [w, h, tail @ ..] = rest {
@@ -1000,15 +1000,26 @@ pub fn best_icon(data: &[u32]) -> Option<IconSource> {
             break;
         }
         let (pixels, next) = tail.split_at(n);
-        let usable = *w > 0 && *h > 0 && *w <= max && *h <= max;
-        if usable && closer_to_target(*w as i32, best.map(|b| b.0 as i32)) {
+        if n > 0 && closer_to_target(*w as i32, best.map(|b| b.0 as i32)) {
             best = Some((*w, *h, pixels));
         }
         rest = next;
     }
-    best.map(|(width, height, pixels)| IconSource {
-        width,
-        height,
+    let (w, h, pixels) = best?;
+    let max = MAX_CLIENT_ICON as u32;
+    let long = w.max(h);
+    if long > max {
+        let fit = |side: u32| (side * max / long).max(1);
+        return Some(
+            Canvas::resample_box_from(w, h, fit(w), fit(h), |x, y| {
+                premultiply(pixels[(y * w + x) as usize])
+            })
+            .into(),
+        );
+    }
+    Some(IconSource {
+        width: w,
+        height: h,
         pixels: pixels.iter().map(|&p| premultiply(p)).collect(),
     })
 }
@@ -1209,10 +1220,19 @@ mod tests {
     }
 
     #[test]
-    fn a_truncated_or_oversized_icon_is_skipped() {
+    fn a_window_whose_one_icon_is_large_wears_it_scaled_down() {
+        let icon = best_icon(&image(688, 344, 0xff11_2233)).expect("an icon");
+        assert_eq!((icon.width, icon.height), (512, 256));
+        assert_eq!(icon.pixels.len(), 512 * 256);
+        assert!(icon.pixels.iter().all(|p| *p == 0xff11_2233));
+        let mut data = image(688, 688, 0xff00_00ff);
+        data.extend(image(48, 48, 0xff00_ff00));
+        assert_eq!(best_icon(&data).expect("the 48 px icon").width, 48);
+    }
+
+    #[test]
+    fn a_truncated_or_empty_icon_is_skipped() {
         let mut data = image(16, 16, 0xff00_00ff);
-        data.extend([MAX_CLIENT_ICON as u32 + 1, 1]);
-        data.extend(std::iter::repeat_n(0, MAX_CLIENT_ICON + 1));
         data.extend([64, 64, 0, 0]);
         let icon = best_icon(&data).expect("the 16 px icon");
         assert_eq!(icon.width, 16);
