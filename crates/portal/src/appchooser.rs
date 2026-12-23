@@ -74,7 +74,7 @@ impl AppChooser {
         let asker = self.frontend.check(&hdr).await?;
         if choices.is_empty() {
             log::info!("AppChooser for {app_id:?}: no choices");
-            let Some((path, input)) = no_program(&options) else {
+            let Some((path, input)) = no_program(&options, reprisefs::wine::entry) else {
                 return Ok((crate::RESPONSE_OTHER, HashMap::new()));
             };
             let owner = (&self.link, parent_window.as_str());
@@ -176,21 +176,27 @@ impl Input {
 }
 
 /// The box for a file no program opens, and the file its Show in Folder button selects. The box
-/// never starts the file: Explorer asks before it runs a program. None for a link.
-fn no_program(options: &HashMap<String, Variant<'_>>) -> Option<(PathBuf, crate::access::Input)> {
+/// never starts the file: Explorer asks before it runs a program, an AppImage or a file for `wine`
+/// ([`reprisefs::wine::entry`]). None for a link.
+fn no_program(
+    options: &HashMap<String, Variant<'_>>,
+    wine: impl FnOnce() -> Option<reprisefs::apps::AppEntry>,
+) -> Option<(PathBuf, crate::access::Input)> {
     let input = Input::from_call(None, Vec::new(), options);
     let Some(Variant::Str(uri)) = options.get("uri") else {
         return None;
     };
     let path = reprisefs::dropdata::file_uri_path(uri)?;
-    let appimage = (input.content_type.as_deref()).is_some_and(|t| t.contains("appimage"));
+    let runs = (input.content_type.as_deref()).is_some_and(|t| {
+        t.contains("appimage") || wine().is_some_and(|w| reprisefs::wine::runs(&w, t))
+    });
     let name = shown_name(&uri_name(uri));
     let ask = crate::access::Input {
         modal: input.modal,
         title: tr!("noprogram-title"),
         subtitle: tr!("noprogram-prompt", file = name.as_str()),
-        body: match appimage {
-            true => tr!("noprogram-appimage"),
+        body: match runs {
+            true => tr!("noprogram-runs"),
             false => tr!("noprogram-body"),
         },
         icon: Some("dialog-information".into()),
@@ -313,14 +319,24 @@ mod tests {
             "file:///home/u/Downloads/My%20App.AppImage",
             "application/vnd.appimage",
         );
-        let (path, ask) = no_program(&app).unwrap();
+        let wine = || {
+            let text = "[Desktop Entry]\nType=Application\nName=Wine\nExec=wine %f\n\
+                        MimeType=application/x-ms-dos-executable;\n";
+            reprisefs::apps::parse_desktop(text, &"reprise-wine.desktop".parse().unwrap())
+        };
+        let (path, ask) = no_program(&app, || None).unwrap();
         assert_eq!(path, Path::new("/home/u/Downloads/My App.AppImage"));
         assert!(ask.subtitle.contains("My App.AppImage"));
-        assert_eq!(ask.body, tr!("noprogram-appimage"));
-        let (_, ask) = no_program(&options("file:///x/a.xyz", "application/x-xyz")).unwrap();
+        assert_eq!(ask.body, tr!("noprogram-runs"));
+        let exe = options("file:///x/a.exe", "application/x-ms-dos-executable");
+        let (_, ask) = no_program(&exe, wine).unwrap();
+        assert_eq!(ask.body, tr!("noprogram-runs"));
+        let (_, ask) = no_program(&exe, || None).unwrap();
+        assert_eq!(ask.body, tr!("noprogram-body"), "no Wine to run it");
+        let (_, ask) = no_program(&options("file:///x/a.xyz", "application/x-xyz"), wine).unwrap();
         assert_eq!(ask.body, tr!("noprogram-body"));
-        assert!(no_program(&options("xyz://a/b", "x-scheme-handler/xyz")).is_none());
-        assert!(no_program(&HashMap::new()).is_none());
+        assert!(no_program(&options("xyz://a/b", "x-scheme-handler/xyz"), wine).is_none());
+        assert!(no_program(&HashMap::new(), wine).is_none());
     }
 
     #[test]

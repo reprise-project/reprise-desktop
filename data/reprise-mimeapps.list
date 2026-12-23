@@ -5,6 +5,13 @@
 # picked something else in Open With.
 [Default Applications]
 text/plain=reprise-notepad.desktop
+# Editors that run in a terminal declare these types, so each line names the
+# editors with a window that declare it, then Notepad.
+application/x-shellscript=geany.desktop;bluefish.desktop;emacs.desktop;gvim.desktop;reprise-notepad.desktop
+text/x-shellscript=geany.desktop;bluefish.desktop;emacs.desktop;gvim.desktop;reprise-notepad.desktop
+application/x-perl=geany.desktop;bluefish.desktop;emacs.desktop;gvim.desktop;reprise-notepad.desktop
+text/x-perl=geany.desktop;bluefish.desktop;emacs.desktop;gvim.desktop;reprise-notepad.desktop
+text/x-python=org.thonny.Thonny.desktop;thonny.desktop;org.spyder_ide.spyder.desktop;spyder.desktop;pycharm.desktop;idle.desktop;idle3.desktop;geany.desktop;bluefish.desktop;emacs.desktop;gvim.desktop;reprise-notepad.desktop
 inode/directory=reprise-explorer.desktop
 font/ttf=reprise-fonts.desktop
 font/otf=reprise-fonts.desktop

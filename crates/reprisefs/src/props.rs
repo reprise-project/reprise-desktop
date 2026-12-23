@@ -1324,9 +1324,13 @@ impl Defaults {
     /// user's own.
     fn of(lists: Vec<(String, PathBuf)>, config: Option<&Path>) -> Defaults {
         let own = |(_, p): &&(String, PathBuf)| p.parent() == config;
+        let parse = |(text, p): &(String, PathBuf)| MimeList {
+            shipped: p.ends_with("reprise-mimeapps.list") && p.parent() != config,
+            ..MimeList::parse(text)
+        };
         Defaults {
             own: lists.iter().take_while(own).count(),
-            lists: lists.iter().map(|(t, _)| MimeList::parse(t)).collect(),
+            lists: lists.iter().map(parse).collect(),
         }
     }
 
@@ -1343,26 +1347,30 @@ impl Defaults {
         default_in_lists(&self.lists, &self.tree(), mime, apps)
     }
 
-    /// The program that opens the file at `path` of type `mime`: for a script that may not run
-    /// ([`crate::program::is_script_to_read`]) whose type has no [`Defaults::chosen_default`], the
-    /// text editor the user's own lists name, else Notepad, so its text shows whatever program
-    /// declares the type; else [`Defaults::default_app`]. Reads the file's first bytes.
+    /// The program that opens the file at `path` of type `mime`: for a script that opens as text
+    /// ([`crate::program::is_script_to_read`]) the one for its type ([`script_app`]), else the text
+    /// editor the user's own lists name, else Notepad; for any other file
+    /// [`Defaults::default_app`]. Reads the file's first bytes.
     pub fn opener<'a>(
         &self,
         path: &Path,
         mime: Option<&str>,
         apps: &'a [AppEntry],
     ) -> Option<&'a AppEntry> {
-        let chosen = || mime.is_some_and(|m| self.chosen_default(m, apps).is_some());
-        if crate::program::is_script_to_read(path, mime) && !chosen() {
-            let own = &self.lists[..self.own];
-            let editor = chosen_in_lists(own, &self.tree(), "text/plain", apps).map(|i| &apps[i]);
-            let notepad = || apps.iter().find(|a| a.id.stem() == "reprise-notepad");
-            if let Some(app) = editor.or_else(notepad) {
-                return Some(app);
-            }
-        }
-        self.default_app(mime?, apps).map(|i| &apps[i])
+        let script = || {
+            let tree = self.tree();
+            // Reprise's list is for the programs that read only the lists.
+            let lists: Vec<&MimeList> = self.lists.iter().filter(|l| !l.shipped).collect();
+            let editor = || chosen_in_lists(&self.lists[..self.own], &tree, "text/plain", apps);
+            (mime.and_then(|m| script_app(&lists, &tree, m, apps)))
+                .or_else(editor)
+                .or_else(|| apps.iter().position(is_notepad))
+        };
+        crate::program::is_script_to_read(path, mime)
+            .then(script)
+            .flatten()
+            .or_else(|| self.default_app(mime?, apps))
+            .map(|i| &apps[i])
     }
 
     /// [`Defaults::default_app`] for `mime` itself, never a parent type's: a type with no program
@@ -1400,7 +1408,7 @@ pub fn removed_in_lists(
     mime: &str,
     id: &apps::DesktopId,
 ) -> bool {
-    removed_in(lists, &tree.names(mime), id.as_str())
+    removed_in(&refs(lists), &tree.names(mime), id.as_str())
 }
 
 /// Every mime-apps list a default is looked up in, in the spec's order, then each applications
@@ -1471,6 +1479,8 @@ pub fn user_mimeapps() -> std::io::Result<PathBuf> {
 pub struct MimeList {
     /// Keyed by group and lowercased type; the first line of a type in a group counts.
     ids: HashMap<(String, String), Vec<String>>,
+    /// The list Reprise installs, `data/reprise-mimeapps.list`.
+    shipped: bool,
 }
 
 impl MimeList {
@@ -1488,7 +1498,10 @@ impl MimeList {
             let key = (g.clone(), k.trim().to_ascii_lowercase());
             ids.entry(key).or_insert_with(|| apps::split_list(Some(v)));
         }
-        MimeList { ids }
+        MimeList {
+            ids,
+            shipped: false,
+        }
     }
 
     /// The ids `group`'s line for `mime` names, in its order.
@@ -1526,6 +1539,7 @@ fn default_step(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<(usize, String)> {
+    let lists = refs(lists);
     let mut seen: Vec<String> = Vec::new();
     for step in tree.lineage(mime) {
         let canonical = tree.canonical(&step);
@@ -1533,19 +1547,55 @@ fn default_step(
             continue;
         }
         seen.push(canonical);
-        if let Some(found) = default_of_names(lists, &tree.names(&step), apps) {
+        if let Some(found) = default_of_names(&lists, &tree.names(&step), apps, |_| true) {
             return Some((found, step));
         }
     }
     None
 }
 
+fn refs(lists: &[MimeList]) -> Vec<&MimeList> {
+    lists.iter().collect()
+}
+
+fn is_notepad(app: &AppEntry) -> bool {
+    app.id.stem() == "reprise-notepad"
+}
+
+/// The program for a script of type `mime` that opens as text, for `mime` and then each script type
+/// above it: the default a list names, else the first program with a window that declares it. One
+/// that runs in a terminal opens a script only as a default. None for plain text, whose program is
+/// the text editor.
+fn script_app(
+    lists: &[&MimeList],
+    tree: &MimeTree,
+    mime: &str,
+    apps: &[AppEntry],
+) -> Option<usize> {
+    let shows =
+        |a: &AppEntry| !a.terminal && !is_notepad(a) && !crate::program::is_wine_association(a);
+    (tree.lineage(mime).iter().enumerate())
+        .filter(|(i, step)| *i == 0 || crate::program::is_script_type(tree, step))
+        .filter(|(_, step)| tree.canonical(step) != "text/plain")
+        .find_map(|(_, step)| {
+            let names = tree.names(step);
+            listed_in(lists, "Default Applications", &names, apps, |_| true)
+                .or_else(|| default_of_names(lists, &names, apps, shows))
+        })
+}
+
 /// The program the lists name for one of `names` (a type and its aliases), else the first one a
-/// `mimeinfo.cache` lists, else the first by name of the offered programs declaring one.
-fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> Option<usize> {
-    let installed = |id: &str| apps.iter().position(|a| a.id == id);
+/// `mimeinfo.cache` lists, else the first by name of the offered programs declaring one, of those
+/// that `takes` lets through.
+fn default_of_names(
+    lists: &[&MimeList],
+    names: &[String],
+    apps: &[AppEntry],
+    takes: impl Fn(&AppEntry) -> bool,
+) -> Option<usize> {
+    let installed = |id: &str| apps.iter().position(|a| a.id == id && takes(a));
     let removed = |id: &str| removed_in(lists, names, id);
-    let listed = |group| listed_in(lists, group, names, apps);
+    let listed = |group| listed_in(lists, group, names, apps, &takes);
     let cached = || {
         (lists.iter())
             .flat_map(|l| names.iter().flat_map(move |m| l.ids("MIME Cache", m)))
@@ -1557,6 +1607,7 @@ fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> 
             .enumerate()
             .filter(|(_, a)| {
                 a.offered()
+                    && takes(a)
                     && !removed(a.id.as_str())
                     && a.mime_types
                         .iter()
@@ -1575,7 +1626,7 @@ fn default_of_names(lists: &[MimeList], names: &[String], apps: &[AppEntry]) -> 
 /// above it naming it back under `[Added Associations]` or `[Default Applications]`. A removal
 /// reaches every program, whichever data dir holds its desktop file: a simpler reach than the
 /// spec's per-directory one.
-fn removed_in(lists: &[MimeList], names: &[String], id: &str) -> bool {
+fn removed_in(lists: &[&MimeList], names: &[String], id: &str) -> bool {
     let names_it = |l: &MimeList, group| {
         names
             .iter()
@@ -1590,17 +1641,18 @@ fn removed_in(lists: &[MimeList], names: &[String], id: &str) -> bool {
 }
 
 /// The first installed program a list's `group` names for one of `names`, in list order, that
-/// [`removed_in`] does not take off.
+/// `takes` lets through and [`removed_in`] does not take off.
 fn listed_in(
-    lists: &[MimeList],
+    lists: &[&MimeList],
     group: &str,
     names: &[String],
     apps: &[AppEntry],
+    takes: impl Fn(&AppEntry) -> bool,
 ) -> Option<usize> {
     (lists.iter())
         .flat_map(|l| names.iter().flat_map(move |m| l.ids(group, m)))
         .filter(|id| !removed_in(lists, names, id))
-        .find_map(|id| apps.iter().position(|a| a.id == *id))
+        .find_map(|id| apps.iter().position(|a| a.id == *id && takes(a)))
 }
 
 /// [`Defaults::own_default_app`] over `lists`, as [`default_in_lists`] is to [`default_app`].
@@ -1610,7 +1662,7 @@ pub fn own_default_in_lists(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
-    default_of_names(lists, &tree.names(mime), apps)
+    default_of_names(&refs(lists), &tree.names(mime), apps, |_| true)
 }
 
 /// The program a mimeapps.list `[Default Applications]` line names for `mime` or an alias: a
@@ -1635,7 +1687,8 @@ pub fn chosen_in_lists(
     mime: &str,
     apps: &[AppEntry],
 ) -> Option<usize> {
-    listed_in(lists, "Default Applications", &tree.names(mime), apps)
+    let names = tree.names(mime);
+    listed_in(&refs(lists), "Default Applications", &names, apps, |_| true)
 }
 
 /// Whether a file of `mime` gets Print: text, images and PDFs, when `lp` is installed.
