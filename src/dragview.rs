@@ -902,7 +902,7 @@ impl State {
                         let files = (sources.iter()).all(|s| {
                             matches!(s, DragSource::Icon { .. } | DragSource::File { .. })
                         });
-                        return (app.takes_files() && files).then(|| DropTarget::Launch {
+                        return (app.opens_files() && files).then(|| DropTarget::Launch {
                             path: entry.path.clone(),
                             app: app.clone(),
                         });

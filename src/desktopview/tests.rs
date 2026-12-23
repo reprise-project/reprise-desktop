@@ -2710,6 +2710,17 @@ fn an_appimage_of_the_menu_takes_files_dropped_on_its_icon() {
     assert_eq!(launches(&h).as_deref(), Some("CAD"));
     let target = h.state.drop_target_at(&files, at).unwrap();
     h.state.perform_all(&files, &target, DropOp::Copy);
+    assert_eq!(asked_to_open_in(&h), (image.clone(), vec![path.clone()]));
+
+    h.state.close_all_dialogs();
+    let copy = h.state.app_index.first().unwrap().clone();
+    h.state.app_index = Vec::new();
+    let entries = &mut h.state.desktop.as_mut().unwrap().entries;
+    entries[0].target = Target::Launch(Box::new(copy));
+    entries[0].path = "/d/CAD.desktop".into();
+    assert_eq!(launches(&h).as_deref(), Some("CAD"), "its entry's copy");
+    let target = h.state.drop_target_at(&files, at).unwrap();
+    h.state.perform_all(&files, &target, DropOp::Copy);
     assert_eq!(asked_to_open_in(&h), (image, vec![path]));
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }

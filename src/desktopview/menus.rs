@@ -549,7 +549,7 @@ impl State {
                     allow_launching: entry.allow_launching,
                     launcher: matches!(entry.target, Target::Launch(_)),
                     start_menu,
-                    takes_files: matches!(&entry.target, Target::Launch(app) if app.takes_files()),
+                    takes_files: matches!(&entry.target, Target::Launch(app) if app.opens_files()),
                     in_set: self.selection_around(index).len() > 1,
                     script: matches!(entry.target, Target::Run(_, Program::Script))
                         .then_some(self.config.script_open),

@@ -517,6 +517,35 @@ fn a_launcher_takes_neither_itself_nor_web_addresses() {
 }
 
 #[test]
+fn a_file_dropped_on_an_appimages_start_menu_entry_asks_to_open_in_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let image = dir.path().join("cad.AppImage");
+    std::fs::write(&image, b"\x7fELF").expect("write");
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
+    let name = entry.file_name().unwrap().to_str().unwrap();
+    let exec = image.display();
+    let text = format!("[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {exec}\n");
+    reprisefs::apps::write_launcher(&dir.path().join(name), &text).expect("write");
+    let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.sv.mode = Mode::Icons;
+    ex.draw_list_icons(&mut ctx);
+
+    let other = tempfile::tempdir().expect("a temp dir");
+    let src = other.path().join("clip.scad");
+    std::fs::write(&src, "x").expect("write");
+    let at = centre(&ex, &ctx, index_of(&ex, name));
+    let reply = drop_at(&mut ex, &mut ctx, at, vec![src.clone()], DragAction::Copy);
+    assert!(reply.spawn.is_empty(), "{reply:?}");
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the AppImage's question is up");
+    };
+    assert_eq!(c.paths, [image, src]);
+}
+
+#[test]
 fn a_launcher_dropped_on_itself_through_a_link_opens_only_the_other_files() {
     let mut ctx = test_ctx();
     let (dir, _bin, editor, mut ex) = launchers(&mut ctx);

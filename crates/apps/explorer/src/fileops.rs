@@ -1087,6 +1087,12 @@ impl Explorer {
         paths: &[PathBuf],
         ctx: &mut Ctx,
     ) -> Reply {
+        if let Some(image) = reprisefs::appimage::of_entry(app) {
+            return match paths {
+                [] => Reply::none(),
+                _ => self.open_in_image(image, paths.to_vec(), run_question(), ctx),
+            };
+        }
         let terminal = repriseconf::current().terminal.clone();
         let (app, paths) = (app.clone(), paths.to_vec());
         self.spawn_read_job(ctx, move || {

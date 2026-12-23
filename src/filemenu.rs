@@ -55,7 +55,7 @@ fn found_menu(
         background: crate::desktopview::is_background(&facts.target),
         allow_launching: facts.allow_launching,
         launcher: matches!(facts.target, Target::Launch(_)),
-        takes_files: matches!(&facts.target, Target::Launch(app) if app.takes_files()),
+        takes_files: matches!(&facts.target, Target::Launch(app) if app.opens_files()),
         script: matches!(facts.target, Target::Run(_, Program::Script)).then_some(script_open),
         compress,
         disk_image: matches!(facts.target, Target::Open(_))
