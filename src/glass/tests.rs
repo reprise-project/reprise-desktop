@@ -1721,13 +1721,6 @@ fn frame(renderer: &mut GlesRenderer, laid: &Laid, material: Material) -> Vec<u3
     target.read(renderer).unwrap().pixels
 }
 
-/// Whether pixels `a` and `b` differ by more than a step in a channel. A fresh start's still glass
-/// samples a feed-sized picture where moved glass samples an output-sized one, at other texture
-/// coordinates: other steps compare exactly.
-fn apart(a: u32, b: u32) -> bool {
-    (0..4).any(|c| ((a >> (8 * c)) & 0xff).abs_diff((b >> (8 * c)) & 0xff) > 1)
-}
-
 #[test]
 fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
     let Ok(mut renderer) = reprisefx::headless::renderer() else {
@@ -1799,13 +1792,8 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
                 "both private backdrops kept, unused"
             );
         }
-        let output_sized =
-            (live.ctx.beneath.borrow().values()).any(|b| b.backdrop.within.is_some());
         let differ: Vec<_> = (drawn.iter().zip(&fresh).enumerate())
-            .filter(|(_, (a, b))| match output_sized {
-                true => apart(**a, **b),
-                false => a != b,
-            })
+            .filter(|(_, (a, b))| a != b)
             .map(|(i, (a, b))| (i % 640, i / 640, format!("{a:08x} {b:08x}")))
             .collect();
         assert!(
@@ -3079,10 +3067,36 @@ fn screen_pixels(
     ctx: &GlassCtx,
     scene: &DeskScene,
     output: &Output,
-    (hold, under): (Hold, Under),
+    asked: (Hold, Under),
 ) -> Vec<u32> {
+    screen_pixels_in(renderer, ctx, scene, output, trail_settings(), asked)
+}
+
+fn screen_pixels_in(
+    renderer: &mut GlesRenderer,
+    ctx: &GlassCtx,
+    scene: &DeskScene,
+    output: &Output,
+    settings: Settings,
+    asked: (Hold, Under),
+) -> Vec<u32> {
+    let elements = screen_elements(renderer, ctx, scene, output, settings, asked);
+    let size = ctx.pass.get().output;
+    let mut target = crate::offscreen::Target::new(renderer, size, 1.0).unwrap();
+    target.render(renderer, &elements).unwrap();
+    target.read(renderer).unwrap().pixels
+}
+
+fn screen_elements(
+    renderer: &mut GlesRenderer,
+    ctx: &GlassCtx,
+    scene: &DeskScene,
+    output: &Output,
+    settings: Settings,
+    (hold, under): (Hold, Under),
+) -> Vec<SceneElement<GlesRenderer>> {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    ctx.begin(output, trail_settings(), Quality::Full, hold);
+    ctx.begin(output, settings, Quality::Full, hold);
     ctx.update_screen_backdrop(renderer, scene, output, clear, true, under);
     let scale = Scale::from(output.current_scale().fractional_scale());
     let mut elements = scene.render_elements_for(renderer, output);
@@ -3090,10 +3104,7 @@ fn screen_pixels(
         ctx.update_backdrop(renderer, scene, output, clear, true);
         elements = scene.render_elements_for(renderer, output);
     }
-    let size = ctx.pass.get().output;
-    let mut target = crate::offscreen::Target::new(renderer, size, 1.0).unwrap();
-    target.render(renderer, &elements).unwrap();
-    target.read(renderer).unwrap().pixels
+    elements
 }
 
 const NOW: (Hold, Under) = (Hold::No, Under::Anywhere);
@@ -3363,4 +3374,323 @@ fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
         (Hold::No, video),
     );
     assert_eq!(private_bytes(&h.ctx), 0);
+}
+
+#[test]
+fn a_strip_is_the_feeds_bounds_on_a_grid_and_only_where_it_halves_a_large_output() {
+    let r = |x: i32, y: i32, w: i32, h: i32| {
+        Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into())
+    };
+    let of = |feeds: &[_], (w, h): (i32, i32), d| strip(feeds, (w, h).into(), d);
+    let bar = r(0, 984, 1920, 96);
+    assert_eq!(of(&[bar], (1920, 1080), 2), Some(r(0, 936, 1920, 144)));
+    let menu = r(0, 700, 430, 380);
+    assert_eq!(
+        of(&[bar, menu], (1920, 1080), 2),
+        Some(r(0, 648, 1920, 432))
+    );
+    let side = r(1800, 0, 120, 1080);
+    assert_eq!(of(&[side], (1920, 1080), 2), Some(r(1800, 0, 120, 1080)));
+    assert_eq!(
+        of(&[r(500, 300, 100, 100)], (1920, 1080), 2),
+        Some(r(480, 288, 120, 144))
+    );
+    assert_eq!(
+        of(&[bar, r(0, 539, 9, 9)], (1920, 1080), 2),
+        None,
+        "over half"
+    );
+    assert_eq!(
+        of(&[r(0, 1000, 1920, 80)], (1920, 1080), 4),
+        None,
+        "a small backdrop"
+    );
+    assert_eq!(of(&[], (1920, 1080), 2), None, "no glass");
+}
+
+/// A striped desktop with a bar of glass at the output's foot and a glass window, hidden at first.
+struct Desk {
+    ctx: Rc<GlassCtx>,
+    scene: DeskScene,
+    output: Output,
+    stripe: reprisescene::RectId,
+    window: TreeId,
+    bar: TreeId,
+    _glass: [(TreeId, Backdrop); 2],
+}
+
+fn desk((w, h): (i32, i32), scale: i32) -> Desk {
+    let ctx = GlassCtx::new();
+    ctx.clock.set(Some(Instant::now()));
+    let output = test_output_of(w * scale, h * scale);
+    let scaled = smithay::output::Scale::Integer(scale);
+    output.change_current_state(None, None, Some(scaled), None);
+    let mut scene = DeskScene::new();
+    let root = scene.root();
+    let desktop = scene.tree_create(root);
+    scene.rect_create(desktop, (w, h), [0.2, 0.4, 0.7, 1.0]);
+    let mut stripe = |i: i32| {
+        let c = [(i % 3) as f32 / 2.0, (i % 5) as f32 / 4.0, 0.3, 1.0];
+        let r = scene.rect_create(desktop, (5 + i % 7, h), c);
+        scene.set_position(r, i * 23, i % 2 * (h - 33));
+        r
+    };
+    let first = stripe(1);
+    (2..w / 23).for_each(|i| _ = stripe(i));
+    let windows = scene.tree_create(root);
+    let bar = glass_window(&mut scene, &ctx, windows, (0, h - 40), (w, 40), None);
+    let window = glass_window(&mut scene, &ctx, windows, (200, 60), (411, 303), None);
+    scene.set_enabled(window.0, false);
+    Desk {
+        stripe: first,
+        window: window.0,
+        bar: bar.0,
+        _glass: [bar, window],
+        ctx,
+        scene,
+        output,
+    }
+}
+
+impl Desk {
+    fn area(&self) -> Rectangle<i32, Physical> {
+        self.ctx.backdrops.borrow()["test"].area
+    }
+
+    fn whole(&self) -> Rectangle<i32, Physical> {
+        Rectangle::from_size(self.output.current_mode().unwrap().size)
+    }
+
+    /// The area held after a frame `secs` later than the last.
+    fn area_after(&self, renderer: &mut GlesRenderer, secs: u64) -> Rectangle<i32, Physical> {
+        let now = self.ctx.clock.get().unwrap() + Duration::from_secs(secs);
+        self.ctx.clock.set(Some(now));
+        let settings = trail_settings();
+        screen_elements(
+            renderer,
+            &self.ctx,
+            &self.scene,
+            &self.output,
+            settings,
+            NOW,
+        );
+        self.area()
+    }
+}
+
+type DeskStep = (&'static str, u64, bool, fn(&mut Desk));
+
+#[test]
+fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_no_pixel_changed() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let onyx = Settings {
+        style: reprisekit::glass::Style::Onyx,
+        material: Material::Smoked,
+        ..Settings::default()
+    };
+    let steps: [DeskStep; 7] = [
+        ("the bar alone", 0, true, |_| {}),
+        ("a change under the bar", 1, true, |d| {
+            d.scene.rect_set_color(d.stripe, [1.0, 0.0, 0.0, 1.0])
+        }),
+        ("a window opens", 2, false, |d| {
+            d.scene.set_enabled(d.window, true)
+        }),
+        ("it moves", 3, false, |d| {
+            d.scene.set_position(d.window, 321, 97)
+        }),
+        ("it closes", 4, false, |d| {
+            d.scene.set_enabled(d.window, false)
+        }),
+        ("five minutes on", 305, true, |_| {}),
+        ("another change under the bar", 306, true, |d| {
+            d.scene.set_position(d.stripe, 77, 1)
+        }),
+    ];
+    for (size, scale) in [((1920, 1080), 1), ((1440, 810), 2)] {
+        for settings in [Settings::default(), onyx] {
+            let [mut fitted, mut whole] = [desk(size, scale), desk(size, scale)];
+            // The other desk's backdrop is made whole and never settles.
+            whole.scene.set_enabled(whole.window, true);
+            screen_pixels_in(
+                &mut renderer,
+                &whole.ctx,
+                &whole.scene,
+                &whole.output,
+                settings,
+                NOW,
+            );
+            whole.scene.set_enabled(whole.window, false);
+            let t0 = fitted.ctx.clock.get().expect("desk sets the clock");
+            for (what, at, small, step) in steps {
+                let now = Some(t0 + Duration::from_secs(at));
+                let [a, b] = [&mut fitted, &mut whole].map(|d| {
+                    step(d);
+                    d.ctx.clock.set(now);
+                    screen_pixels_in(&mut renderer, &d.ctx, &d.scene, &d.output, settings, NOW)
+                });
+                for b in whole.ctx.backdrops.borrow_mut().values_mut() {
+                    b.spread = Some(t0 + Duration::from_secs(600));
+                }
+                let case = format!("{:?} at scale {scale}, {what}", settings.style);
+                assert_eq!(whole.area(), whole.whole(), "{case}: the whole desk's");
+                match small {
+                    true => assert!(2 * fitted.area().size.h < whole.area().size.h, "{case}"),
+                    false => assert_eq!(fitted.area(), whole.area(), "{case}"),
+                }
+                let differ = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+                assert_eq!(differ, 0, "{case}: pixels unlike the whole backdrop's");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_held_frame_draws_a_backdrop_that_lacks_what_new_glass_reads() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let mut d = desk((1920, 1080), 1);
+    screen_pixels(&mut renderer, &d.ctx, &d.scene, &d.output, NOW);
+    let strip = d.area();
+    let held = (Hold::Keep(Under::Nothing), Under::Nothing);
+    screen_pixels(&mut renderer, &d.ctx, &d.scene, &d.output, held);
+    assert_eq!(d.area(), strip, "the bar's own held frame");
+    d.scene.set_enabled(d.window, true);
+    screen_pixels(&mut renderer, &d.ctx, &d.scene, &d.output, held);
+    assert_eq!(d.area(), d.whole(), "a window's glass in a held frame");
+}
+
+#[test]
+fn a_popup_that_closed_leaves_the_bars_strip_again() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let mut d = desk((1920, 1080), 1);
+    let bar = d.area_after(r, 0);
+    d.scene.set_position(d.window, 200, 737);
+    d.scene.set_enabled(d.window, true);
+    assert_eq!(
+        d.area_after(r, 1),
+        bar,
+        "on the bar's edge both draw from their own"
+    );
+    d.scene.set_position(d.window, 200, 704);
+    assert_eq!(
+        d.area_after(r, 1),
+        d.whole(),
+        "clear of it the popup reads this one"
+    );
+    let popup = d.area_after(r, 301);
+    assert!(popup.contains_rect(bar) && popup != bar && popup != d.whole());
+    d.scene.set_enabled(d.window, false);
+    assert_eq!(d.area_after(r, 1), popup, "just closed");
+    assert_eq!(d.area_after(r, 301), bar, "closed for a while");
+}
+
+#[test]
+fn a_drag_on_another_output_leaves_the_strip_as_it_is() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let d = desk((1920, 1080), 1);
+    let shown = d.area_after(r, 0);
+    let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
+    (d.ctx).begin(&d.output, Settings::default(), Quality::Coarse, Hold::No);
+    (d.ctx).update_backdrop(r, &d.scene, &d.output, clear, true);
+    assert_eq!(d.area(), shown);
+}
+
+#[test]
+fn a_hidden_bar_that_slides_in_leaves_the_strip_as_it_is() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let shown = desk((1920, 1080), 1).area_after(r, 0);
+    let mut d = desk((1920, 1080), 1);
+    for y in [1078, 1076, 1060, 1040] {
+        d.scene.set_position(d.bar, 0, y);
+        assert_eq!(d.area_after(r, 0), shown, "the bar at {y}");
+    }
+}
+
+#[test]
+fn an_output_without_glass_holds_a_cell_until_some_shows() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let bar = desk((1920, 1080), 1).area_after(r, 0);
+    let mut d = desk((1920, 1080), 1);
+    d.scene.set_enabled(d.bar, false);
+    let cell = d.area_after(r, 0);
+    assert_eq!(cell.size, (120, 72).into());
+    d.scene.set_enabled(d.bar, true);
+    assert_eq!(d.area_after(r, 1), bar, "the bar's, in one step");
+    d.scene.set_enabled(d.window, true);
+    assert_eq!(d.area_after(r, 1), d.whole());
+    d.scene.set_enabled(d.window, false);
+    d.scene.set_enabled(d.bar, false);
+    assert_eq!(d.area_after(r, 1), d.whole(), "all glass just gone");
+    assert_eq!(d.area_after(r, 301), cell, "gone for a while");
+    d.scene.set_position(d.window, 200, 704);
+    d.scene.set_enabled(d.window, true);
+    let low = d.area_after(r, 1);
+    assert!(low != cell && low != d.whole());
+    assert_eq!(d.area_after(r, 301), low, "a low window open for a while");
+    d.scene.set_enabled(d.window, false);
+    assert_eq!(d.area_after(r, 1), low, "just closed");
+    assert_eq!(d.area_after(r, 301), cell, "closed for a while");
+}
+
+#[test]
+fn another_scale_of_the_same_mode_draws_as_a_fresh_start_would() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    for (from, to) in [(2.0, 1.0), (1.0, 2.0), (1.25, 2.5)] {
+        let shown = |d: &Desk, r: &mut GlesRenderer, scale: f64| {
+            let scale = smithay::output::Scale::Fractional(scale);
+            (d.output).change_current_state(None, None, Some(scale), None);
+            screen_pixels(r, &d.ctx, &d.scene, &d.output, NOW)
+        };
+        let [live, fresh] = [desk((320, 200), 2), desk((320, 200), 2)];
+        shown(&live, r, from);
+        let (a, b) = (shown(&live, r, to), shown(&fresh, r, to));
+        assert_eq!(live.area(), fresh.area(), "{from} to {to}");
+        let differ = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "{from} to {to}: pixels unlike a fresh start's");
+    }
+}
+
+#[test]
+fn another_mode_with_as_many_texels_makes_the_backdrop_anew() {
+    let Ok(mut renderer) = reprisefx::headless::renderer() else {
+        reprisekit::pins::skipped("no renderer");
+        return;
+    };
+    let r = &mut renderer;
+    let want = desk((1920, 1080), 1).area_after(r, 0);
+    let d = desk((1920, 1080), 2);
+    assert_ne!(d.area_after(r, 0), want);
+    let mode = smithay::output::Mode {
+        size: (1920, 1080).into(),
+        refresh: 60_000,
+    };
+    let scale = smithay::output::Scale::Integer(1);
+    (d.output).change_current_state(Some(mode), None, Some(scale), None);
+    assert_eq!(d.area_after(r, 1), want);
 }

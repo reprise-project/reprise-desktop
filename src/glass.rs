@@ -3,6 +3,9 @@
 //! Glass blurs the output's backdrop with chrome left out (`GlassCtx::update_backdrop`); glass over
 //! chrome or under other glass (`[glass] blur_frames`) blurs a backdrop of its own, with the glass
 //! beneath it drawn in.
+//! The output's backdrop holds only the part of the output its glass reads while that is small (the
+//! taskbar's on a bare desktop, `strip`), and all of it from the update that reads more until none
+//! did for [`SPREAD_IDLE`].
 //! During a drag with `[glass] fast_drag`, a screen frame of an output the dragged window shows on
 //! draws its glass from the pictures as they stand and they are brought up to date after it
 //! (`trails_on`).
@@ -117,6 +120,10 @@ impl Beneath {
 /// its damage tracker drawing only what changed in between.
 const KEEP_IDLE: Duration = Duration::from_secs(2);
 
+/// How long an output's backdrop stays output-sized after its glass last read that much of it. Its
+/// growth can make that frame late, so it may come only after a real pause.
+const SPREAD_IDLE: Duration = Duration::from_secs(5 * 60);
+
 /// How many private backdrops an output holds output-sized at once: each is three textures the
 /// size of the output.
 const OUTPUT_SIZED: usize = 2;
@@ -167,6 +174,7 @@ smithay::render_elements! {
     Private<=GlesRenderer>;
     Moved=RelocateRenderElement<CropRenderElement<Shared>>,
     Whole=Shared,
+    Shifted=RelocateRenderElement<Shared>,
     Cut=CropRenderElement<Shared>,
     Piece=NamespacedElement<CropRenderElement<Shared>>,
 }
@@ -275,6 +283,54 @@ fn shrunk(r: Rectangle<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
     Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
+/// Texels an output's whole backdrop has at least (a MiB) before it holds a strip.
+const STRIP_FROM: i64 = 256 * 1024;
+
+/// The part of an output of `seen` pixels a backdrop holds for glass that takes `rooms` (output
+/// pixels), `d` of them per texel: their bounds, rounded out to sixteenths of the output on the
+/// blur's coarsest texel grid. None when the whole output costs little more.
+fn strip(
+    rooms: &[Rectangle<i32, Physical>],
+    seen: Size<i32, Physical>,
+    d: i32,
+) -> Option<Rectangle<i32, Physical>> {
+    let bounds = rooms.iter().copied().reduce(|a, b| a.merge(b))?;
+    let up = |v: i32, step: i32| (v + step - 1) / step * step;
+    let (w, h) = (up(seen.w / 16, 8).max(8), up(seen.h / 16, 8).max(8));
+    let (x, y) = (bounds.loc.x / w * w, bounds.loc.y / h * h);
+    let right = up(bounds.loc.x + bounds.size.w, w).min(seen.w);
+    let bottom = up(bounds.loc.y + bounds.size.h, h).min(seen.h);
+    let r = Rectangle::new((x, y).into(), (right - x, bottom - y).into());
+    let area = |s: Size<i32, Physical>| i64::from(s.w) * i64::from(s.h);
+    let whole = area(seen);
+    (whole >= STRIP_FROM * i64::from(d * d) && 2 * area(r.size) <= whole).then_some(r)
+}
+
+/// What the backdrop of an output with no glass holds: a cell of [`strip`]'s grid, or all of a small
+/// output.
+fn cell(seen: Size<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
+    strip(&[Rectangle::from_size((1, 1).into())], seen, d).unwrap_or(Rectangle::from_size(seen))
+}
+
+/// What an output's backdrop that holds `held` holds next, for glass that fits in `strip` (None:
+/// only in `whole`) and has not needed all of `held` for a while (`settled`). It grows to `whole`
+/// at once, so moving glass makes its textures one time.
+fn next_area(
+    held: Option<Rectangle<i32, Physical>>,
+    strip: Option<Rectangle<i32, Physical>>,
+    whole: Rectangle<i32, Physical>,
+    settled: bool,
+) -> Rectangle<i32, Physical> {
+    match (held, strip) {
+        (None, Some(s)) => s,
+        (Some(h), Some(s)) if h.contains_rect(s) => match settled {
+            true => s,
+            false => h,
+        },
+        _ => whole,
+    }
+}
+
 /// A shown glass node in stacking order, with what its glass reads.
 struct Stacked {
     glass: Rc<Glass>,
@@ -289,7 +345,8 @@ struct Stacked {
 struct OutputBackdrop {
     texture: GlesTexture,
     tracker: OutputDamageTracker,
-    /// Its size, texels, and its view scale's bits.
+    /// The size it was made for, output pixels (the output's; a private one's own), and the output
+    /// scale's bits.
     key: (Size<i32, Physical>, u64),
     /// The part of the output it holds, output pixels.
     area: Rectangle<i32, Physical>,
@@ -321,6 +378,8 @@ struct OutputBackdrop {
     kept: Vec<Rectangle<i32, Physical>>,
     /// The dragged window showed on the output at its last screen frame ([`GlassCtx::trails_on`]).
     dragged: bool,
+    /// When glass last needed all that `area` holds, or a drag blurred.
+    spread: Option<Instant>,
 }
 
 /// Whether a frame keeps the last blur (`[glass] blur_rate`'s cap is not up).
@@ -525,20 +584,6 @@ impl GlassCtx {
             false => Vec::new(),
         };
         {
-            let mut backdrops = self.backdrops.borrow_mut();
-            if backdrops
-                .get(&name)
-                .is_none_or(|b| b.key != OutputBackdrop::key(seen, scale))
-            {
-                let whole = Rectangle::from_size(seen);
-                let Some(fresh) = OutputBackdrop::new(renderer, whole, scale, &name) else {
-                    return;
-                };
-                backdrops.insert(name.clone(), fresh);
-            }
-            let Some(b) = backdrops.get_mut(&name) else {
-                return;
-            };
             let d = reprisefx::blur::backdrop_downscale(scale);
             let view = View::new(area, scale / f64::from(d));
             let reads = self.reads_on(scene, area, seen, scale, &own);
@@ -562,10 +607,24 @@ impl GlassCtx {
                 cuts.iter().any(|c| c.overlaps(g))
             };
             let whole = !walked.iter().any(|e| capturing(e) && in_cuts(e));
+            let mut backdrops = self.backdrops.borrow_mut();
+            let room = whole.then(|| self.room_on(scene, area, seen, scale, &own));
+            let Some(b) = self.fitted(renderer, &mut backdrops, &name, room, seen, scale) else {
+                return;
+            };
+            let at = Point::from((b.area.loc.x / d, b.area.loc.y / d));
             let mut elements: Vec<Private> = Vec::new();
             if whole {
                 let drawn = walked.iter().filter(|e| !capturing(e));
-                elements.extend(drawn.map(|e| Private::Whole(Shared(e.clone()))));
+                let to = Point::from((-at.x, -at.y));
+                elements.extend(drawn.map(|e| {
+                    let e = Shared(e.clone());
+                    Private::Shifted(RelocateRenderElement::from_element(
+                        e,
+                        to,
+                        Relocate::Relative,
+                    ))
+                }));
             } else {
                 let feeds = reads.iter().filter_map(|r| r.feed);
                 for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {
@@ -584,7 +643,8 @@ impl GlassCtx {
                 // The texture holds what the other way drew, not what the tracker last saw.
                 b.drawn = false;
             }
-            b.within = whole.then_some(cuts);
+            let local = |r: Rectangle<i32, Physical>| Rectangle::new(r.loc - at, r.size);
+            b.within = whole.then(|| cuts.into_iter().map(local).collect());
             *self.source.borrow_mut() = self.redraw(renderer, b, &elements, clear, output, &needed);
             let pass = self.pass.get();
             b.look = Some((pass.settings, pass.quality));
@@ -600,6 +660,55 @@ impl GlassCtx {
         }
     }
 
+    /// The backdrop of the output named `name`, `seen` pixels at `scale`, made anew when it does not
+    /// hold what it should for glass that takes `room` ([`next_area`]); None needs all of the output.
+    fn fitted<'a>(
+        &self,
+        renderer: &mut GlesRenderer,
+        backdrops: &'a mut HashMap<String, OutputBackdrop>,
+        name: &str,
+        room: Option<Vec<Rectangle<i32, Physical>>>,
+        seen: Size<i32, Physical>,
+        scale: f64,
+    ) -> Option<&'a mut OutputBackdrop> {
+        let made_for = OutputBackdrop::key(seen, scale);
+        let whole = Rectangle::from_size(seen);
+        let held = backdrops.get(name).filter(|b| b.key == made_for);
+        let d = reprisefx::blur::backdrop_downscale(scale);
+        let cell = cell(seen, d);
+        let empty = room.as_ref().is_some_and(Vec::is_empty);
+        let fits = match empty {
+            true => Some(cell),
+            false => room.and_then(|r| strip(&r, seen, d)),
+        };
+        let now = self.now();
+        let settled = held.is_none_or(|b| b.settled(now));
+        let before = held.map(|b| b.area);
+        let holds = match before {
+            Some(a) if empty && !settled => a,
+            // A backdrop no glass needs gives way without growing first.
+            _ => {
+                let held = before.filter(|a| *a != cell && !empty);
+                next_area(held, fits, whole, settled)
+            }
+        };
+        if before != Some(holds) {
+            let mut fresh = OutputBackdrop::new(renderer, holds, scale, name)?;
+            fresh.key = made_for;
+            if let Some(b) = backdrops.remove(name).filter(|b| b.key == made_for) {
+                fresh.picture = b.picture;
+                (fresh.dragged, fresh.spread) = (b.dragged, b.spread);
+            }
+            backdrops.insert(name.to_string(), fresh);
+        }
+        let b = backdrops.get_mut(name)?;
+        let grew = holds == whole && before != Some(whole);
+        if grew || fits.is_none_or(|f| f == holds) || self.pass.get().quality == Quality::Coarse {
+            b.spread = Some(now);
+        }
+        Some(b)
+    }
+
     /// What the glass shown on the output at `area` reads from its picture, glass drawn from its
     /// own backdrop (`own`) aside: only changes there are drawn and blurred, the rest wait until
     /// glass reads them.
@@ -612,11 +721,31 @@ impl GlassCtx {
         own: &[Stacked],
     ) -> Vec<Reads> {
         let pass = self.pass.get();
-        let keep = |n: &Placed| {
-            self.sees(n) && !(own.iter()).any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
-        };
+        let keep = |n: &Placed| self.sees_beside(n, own);
         let reads = self.reads_where(scene, area, seen, scale, &pass, keep);
         reads.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// Whether the output shows `n` and it draws from the output's backdrop, not one of `own`.
+    fn sees_beside(&self, n: &Placed, own: &[Stacked]) -> bool {
+        self.sees(n) && !(own.iter()).any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
+    }
+
+    /// The [`room`] of the glass of [`GlassCtx::reads_on`].
+    fn room_on(
+        &self,
+        scene: &DeskScene,
+        area: Rectangle<i32, Logical>,
+        seen: Size<i32, Physical>,
+        scale: f64,
+        own: &[Stacked],
+    ) -> Vec<Rectangle<i32, Physical>> {
+        let pass = self.pass.get();
+        let keep = |n: &Placed| self.sees_beside(n, own);
+        let rooms = self.panes_where(scene, area, scale, keep, |pane, at| {
+            room(pane, at, seen, scale, &pass)
+        });
+        rooms.into_iter().filter_map(|(_, r)| r).collect()
     }
 
     /// What the glass shown on the output at `area` that `keep` picks reads from its picture in
@@ -630,6 +759,20 @@ impl GlassCtx {
         pass: &Pass,
         keep: impl Fn(&Placed) -> bool,
     ) -> Vec<(*const Glass, Reads)> {
+        self.panes_where(scene, area, scale, keep, |pane, at| {
+            Reads::of(pane, at, seen, scale, pass)
+        })
+    }
+
+    /// `read` of each pane shown on the output at `area` that `keep` picks, and where it lies there.
+    fn panes_where<R>(
+        &self,
+        scene: &DeskScene,
+        area: Rectangle<i32, Logical>,
+        scale: f64,
+        keep: impl Fn(&Placed) -> bool,
+        read: impl Fn(&Pane, Point<f64, Physical>) -> R,
+    ) -> Vec<(*const Glass, R)> {
         self.nodes
             .borrow()
             .iter()
@@ -642,10 +785,7 @@ impl GlassCtx {
                 let pane = n.pane.borrow();
                 Rectangle::new(at, pane.extent()).overlaps(area).then(|| {
                     let at = (at - area.loc).to_f64().to_physical(scale);
-                    (
-                        Weak::as_ptr(&n.glass),
-                        Reads::of(&pane, at, seen, scale, pass),
-                    )
+                    (Weak::as_ptr(&n.glass), read(&pane, at))
                 })
             })
             .collect()
@@ -974,7 +1114,7 @@ impl GlassCtx {
             hold: pass.hold.keeps(),
             needed: Some(needed),
         };
-        let view = Scale::from(f64::from_bits(b.key.1));
+        let view = Scale::from(f64::from_bits(b.key.1) / f64::from(d));
         let mut draw = |frame: &mut GlesFrame<'_, '_>| {
             draw_damaged(frame, elements, view, &damage, clear, None)
         };
@@ -1023,9 +1163,15 @@ impl GlassCtx {
             b.key == OutputBackdrop::key(seen, scale)
                 && b.look == Some((pass.settings, pass.quality))
         };
+        // An output that shows no glass gives its backdrop back in an update.
+        let d = reprisefx::blur::backdrop_downscale(output.current_scale().fractional_scale());
+        let cell = cell(pass.output, d);
+        let outlived = |b: &OutputBackdrop| b.hidden && b.area != cell && b.settled(self.now());
         if wanted
             && let Some(b) = self.backdrops.borrow_mut().get_mut(&name)
-            && (b.hidden || (pass.hold.keeps() && b.drawn && same(b)))
+            && !outlived(b)
+            && (b.hidden
+                || (pass.hold.keeps() && b.drawn && same(b) && self.holds_reads(scene, output, b)))
         {
             // A held blur shows the picture as it was, so its backdrops need no drawing either.
             if let (false, Hold::Keep(under)) = (b.hidden, pass.hold) {
@@ -1083,6 +1229,14 @@ impl GlassCtx {
                 .map_or(&b.needed, |k| &beneath[k].backdrop.needed);
             (reads.needed.iter()).all(|r| r.subtract_rects(held.iter().copied()).is_empty())
         })
+    }
+
+    /// Whether `b`, the backdrop of `output`, holds all that the glass drawing from it reads now.
+    fn holds_reads(&self, scene: &DeskScene, output: &Output, b: &OutputBackdrop) -> bool {
+        b.area.size == self.pass.get().output
+            || (self.reads_now(scene, output, &self.beneath.borrow()).iter()).all(|(own, reads)| {
+                own.is_some() || reads.needed.iter().all(|r| b.area.contains_rect(*r))
+            })
     }
 
     /// As `update_screen_backdrop`, for a frame that copies `output` (a capture, a mirror): what
@@ -1444,9 +1598,12 @@ pub(crate) fn draw_damaged<E: RenderElement<GlesRenderer>>(
 impl OutputBackdrop {
     /// The key of a backdrop holding `size` output pixels.
     fn key(size: Size<i32, Physical>, scale: f64) -> (Size<i32, Physical>, u64) {
-        let d = reprisefx::blur::backdrop_downscale(scale);
-        let texels = Size::from(((size.w + d - 1) / d, (size.h + d - 1) / d));
-        (texels, (scale / f64::from(d)).to_bits())
+        (size, scale.to_bits())
+    }
+
+    /// Whether no glass has needed all it holds for a while ([`SPREAD_IDLE`]).
+    fn settled(&self, now: Instant) -> bool {
+        (self.spread).is_none_or(|t| now.saturating_duration_since(t) > SPREAD_IDLE)
     }
 
     /// A backdrop holding `area` of the output, output pixels.
@@ -1457,7 +1614,10 @@ impl OutputBackdrop {
         name: &str,
     ) -> Option<OutputBackdrop> {
         let key = OutputBackdrop::key(area.size, scale);
-        let (size, view) = (key.0, f64::from_bits(key.1));
+        let d = reprisefx::blur::backdrop_downscale(scale);
+        let size: Size<i32, Physical> =
+            ((area.size.w + d - 1) / d, (area.size.h + d - 1) / d).into();
+        let view = scale / f64::from(d);
         let texture: GlesTexture = renderer
             .create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())
             .map_err(|e| log::warn!("glass: no backdrop for {name}: {e}"))
@@ -1480,6 +1640,7 @@ impl OutputBackdrop {
             within: None,
             kept: Vec::new(),
             dragged: false,
+            spread: None,
         })
     }
 }
@@ -1607,6 +1768,27 @@ fn held_feed(
     };
     let feeds = [reads.feed, Reads::of(pane, at, seen, scale, &other).feed];
     feeds.into_iter().flatten().reduce(|a, b| a.merge(b))
+}
+
+/// What the output's backdrop keeps for `pane`'s glass, so that it holds still through what does not
+/// move the glass far: its feed at both qualities (a drag on another output is coarse here too), and
+/// for glass partly off the output (a hidden bar) also once it has slid in.
+fn room(
+    pane: &Pane,
+    at: Point<f64, Physical>,
+    seen: Size<i32, Physical>,
+    scale: f64,
+    pass: &Pass,
+) -> Option<Rectangle<i32, Physical>> {
+    let size = pane.extent().to_f64().to_physical(scale);
+    let onto = |v: f64, len: f64, most: i32| v.min(f64::from(most) - len).max(0.0);
+    let slid = Point::from((onto(at.x, size.w, seen.w), onto(at.y, size.h, seen.h)));
+    ([at, slid].into_iter())
+        .filter_map(|at| {
+            let reads = Reads::of(pane, at, seen, scale, pass);
+            held_feed(pane, at, seen, scale, pass, &reads)
+        })
+        .reduce(|a, b| a.merge(b))
 }
 
 /// The coarsest texel, output pixels, of glass drawn with `s` at `scale` at either quality: a
