@@ -282,7 +282,11 @@ impl Run {
             match effect {
                 Effect::ResolveName { id, name } => {
                     let uid = resolve(&name);
-                    out.extend(self.on(Input::Resolved { id, uid }));
+                    out.extend(self.on(Input::Resolved {
+                        id,
+                        uid,
+                        failed: false,
+                    }));
                 }
                 effect => out.push(effect),
             }
@@ -1180,14 +1184,19 @@ fn a_name_whose_look_up_never_answers_holds_only_its_own_login() {
     ));
     assert_eq!(run.greeter(create("bert")), vec![refused(BUSY)]);
     assert_eq!(
-        run.on(Input::Resolved { id, uid: None }),
+        run.on(Input::Resolved {
+            id,
+            uid: None,
+            failed: true
+        }),
         spawn(2, Mode::Login, "anna"),
         "the runtime's timeout answers with no uid, and the name stands as typed"
     );
     assert_eq!(
         run.on(Input::Resolved {
             id,
-            uid: Some(1000)
+            uid: Some(1000),
+            failed: false
         }),
         vec![],
         "a late answer finds nothing waiting"
@@ -1206,7 +1215,233 @@ fn a_login_cancelled_while_its_name_resolves_never_opens() {
         run.greeter(GreeterRequest::CancelSession),
         reply(GreeterReply::Success)
     );
-    assert_eq!(run.on(Input::Resolved { id, uid: None }), vec![]);
+    let late = Input::Resolved {
+        id,
+        uid: None,
+        failed: false,
+    };
+    assert_eq!(run.on(late), vec![]);
+}
+
+/// A login screen greeted under `config` with an account for each (user name, full name) in
+/// `people`, all known to the user database, as are root and the unlisted `daemon`.
+fn greeted_with(config: LoginConfig, people: &[(&str, &str)]) -> Run {
+    let mut run = Run::up(config, Remembered::default());
+    run.resolve = Some(|name| match name {
+        "root" => Some(0),
+        "daemon" => Some(2),
+        "mia" => Some(1000),
+        "mia2" => Some(1001),
+        "leo" => Some(1002),
+        _ => None,
+    });
+    run.world.users = (people.iter())
+        .map(|(name, real_name)| UserEntry {
+            real_name: (*real_name).into(),
+            ..user(name)
+        })
+        .collect();
+    run.greeting();
+    run
+}
+
+#[test]
+fn a_full_name_logs_its_account_on_whatever_its_case_and_end_spaces() {
+    for typed in ["Mia Kovacs", "mia KOVACS", "  Mia Kovacs "] {
+        let mut run = greeted_with(LoginConfig::default(), &[("mia", "Mia Kovacs")]);
+        assert_eq!(
+            run.greeter(create(typed)),
+            spawn(2, Mode::Login, "mia"),
+            "{typed:?}"
+        );
+    }
+    for typed in ["Mia", "Mia  Kovacs", "Kovacs", "", " "] {
+        let mut run = greeted_with(LoginConfig::default(), &[("mia", "Mia Kovacs")]);
+        assert_eq!(
+            run.greeter(create(typed)),
+            spawn(2, Mode::Login, typed),
+            "{typed:?} is not the whole name"
+        );
+    }
+}
+
+#[test]
+fn a_user_name_wins_over_the_same_full_name_even_when_its_account_is_not_listed() {
+    let people = [("mia", "leo"), ("leo", "Leo Kovacs"), ("mia2", "daemon")];
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(run.greeter(create("leo")), spawn(2, Mode::Login, "leo"));
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(
+        run.greeter(create("daemon")),
+        spawn(2, Mode::Login, "daemon")
+    );
+}
+
+#[test]
+fn a_full_name_that_is_another_accounts_user_name_in_any_case_logs_neither_on() {
+    let people = [("mia", "leo"), ("leo", "Leo Kovacs")];
+    for people in [people, [people[1], people[0]]] {
+        for typed in ["LEO", "Leo", " leo ", "leo "] {
+            let mut run = greeted_with(LoginConfig::default(), &people);
+            assert_eq!(
+                run.greeter(create(typed)),
+                spawn(2, Mode::Login, typed),
+                "{typed:?} is not mia"
+            );
+        }
+        let mut run = greeted_with(LoginConfig::default(), &people);
+        assert_eq!(
+            run.greeter(create("leo kovacs")),
+            spawn(2, Mode::Login, "leo")
+        );
+    }
+    let mut run = greeted_with(LoginConfig::default(), &[("leo", "Leo"), ("mia", "mia")]);
+    assert_eq!(
+        run.greeter(create("LEO")),
+        spawn(2, Mode::Login, "leo"),
+        "the account's own full name"
+    );
+}
+
+#[test]
+fn a_full_name_two_accounts_share_logs_neither_on() {
+    let people = [("mia", "Mia Kovacs"), ("mia2", "MIA KOVACS")];
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(
+        run.greeter(create("Mia Kovacs")),
+        spawn(2, Mode::Login, "Mia Kovacs")
+    );
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(run.greeter(create("mia2")), spawn(2, Mode::Login, "mia2"));
+}
+
+#[test]
+fn a_full_name_shared_with_an_account_past_the_listed_ones_logs_neither_on() {
+    let mut people = vec![("mia", "Mia Kovacs")];
+    people.extend([("leo", "Leo Kovacs"); MAX_USERS - 1]);
+    people.push(("mia2", "Mia Kovacs"));
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(
+        run.greeter(create("Mia Kovacs")),
+        spawn(2, Mode::Login, "Mia Kovacs")
+    );
+    people.pop();
+    people.push(("mia2", "Mia Second"));
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(
+        run.greeter(create("Mia Kovacs")),
+        spawn(2, Mode::Login, "mia")
+    );
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    assert_eq!(
+        run.greeter(create("Mia Second")),
+        spawn(2, Mode::Login, "Mia Second"),
+        "no login screen lists it"
+    );
+}
+
+#[test]
+fn an_account_without_a_full_name_is_no_full_name_of_its_own() {
+    let mut run = greeted_with(LoginConfig::default(), &[("mia", "mia")]);
+    assert_eq!(run.greeter(create("MIA")), spawn(2, Mode::Login, "MIA"));
+}
+
+#[test]
+fn no_full_name_is_taken_while_the_accounts_are_not_shown() {
+    let hidden = LoginConfig {
+        show_users: false,
+        ..LoginConfig::default()
+    };
+    let mut run = greeted_with(hidden, &[("mia", "Mia Kovacs")]);
+    assert_eq!(
+        run.greeter(create("Mia Kovacs")),
+        spawn(2, Mode::Login, "Mia Kovacs")
+    );
+    let mut run = greeted_with(LoginConfig::default(), &[("mia", "Mia Kovacs")]);
+    run.d.config.login.show_users = false;
+    assert_eq!(
+        run.greeter(create("Mia Kovacs"))[..2],
+        spawn(2, Mode::Login, "Mia Kovacs"),
+        "turned off since the greeting"
+    );
+}
+
+#[test]
+fn only_classic_takes_a_full_name() {
+    for interface in [Interface::Blue, Interface::Glass] {
+        let config = LoginConfig {
+            interface: Some(interface),
+            ..LoginConfig::default()
+        };
+        let mut run = greeted_with(config, &[("mia", "Mia Kovacs")]);
+        assert_eq!(
+            run.greeter(create("Mia Kovacs")),
+            spawn(2, Mode::Login, "Mia Kovacs")
+        );
+    }
+}
+
+#[test]
+fn a_failed_look_up_takes_the_name_as_typed() {
+    let mut run = greeted_with(LoginConfig::default(), &[("mia", "Mia Kovacs")]);
+    run.resolve = None;
+    let asked = run.greeter(create("Mia Kovacs"));
+    let [Effect::ResolveName { id, .. }] = asked[..] else {
+        panic!("one ResolveName, got {asked:?}");
+    };
+    let failed = Input::Resolved {
+        id,
+        uid: None,
+        failed: true,
+    };
+    assert_eq!(run.on(failed), spawn(2, Mode::Login, "Mia Kovacs"));
+}
+
+#[test]
+fn an_account_gone_since_the_greeting_is_looked_up_by_its_full_name_once() {
+    let mut run = greeted_with(LoginConfig::default(), &[("ada", "Ada")]);
+    assert_eq!(run.greeter(create("Ada")), spawn(2, Mode::Login, "ada"));
+}
+
+#[test]
+fn a_wrong_password_under_a_full_name_reads_as_under_an_unknown_name_and_counts_for_the_account() {
+    let failed = |run: &mut Run, w: u32, typed: &str| {
+        run.greeter(create(typed));
+        run.worker(w, secret("Password:"));
+        run.greeter(answer("wrong"));
+        let told = run.worker(
+            w,
+            FromWorker::Failed {
+                kind: ErrorKind::Auth,
+                text: "Authentication failure".into(),
+            },
+        );
+        run.exited(w);
+        told
+    };
+    let people = [("mia", "Mia Kovacs")];
+    let mut run = greeted_with(LoginConfig::default(), &people);
+    let unknown = failed(&mut run, 2, "Nobody Here");
+    assert_eq!(failed(&mut run, 3, "Mia Kovacs"), unknown);
+    assert_eq!(failed(&mut run, 4, "mia"), unknown);
+    assert_eq!(failed(&mut run, 5, "mia kovacs"), unknown);
+    for typed in ["mia", "Mia Kovacs"] {
+        assert_eq!(
+            run.greeter(create(typed)),
+            wait_reply(ErrorKind::Backoff, BACKING_OFF),
+            "{typed:?} is the same account, three failures in"
+        );
+    }
+}
+
+#[test]
+fn an_administrators_full_name_answers_the_power_box() {
+    let mut run = greeted_with(LoginConfig::default(), &[("mia", "Mia Kovacs")]);
+    let power_as = GreeterRequest::PowerAs {
+        action: PowerAction::PowerOff,
+        user: "Mia Kovacs".into(),
+    };
+    assert_eq!(run.greeter(power_as)[0], spawn(2, Mode::Check, "mia")[0]);
 }
 
 #[test]

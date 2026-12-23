@@ -968,7 +968,12 @@ impl Runtime {
                 let events = self.events.clone();
                 let Some(hold) = self.name_job.hold() else {
                     log::warn!("the last login name look-up still runs; the name counts as typed");
-                    let _ = events.send(Event::Input(Input::Resolved { id, uid: None }));
+                    let failed = Input::Resolved {
+                        id,
+                        uid: None,
+                        failed: true,
+                    };
+                    let _ = events.send(Event::Input(failed));
                     return;
                 };
                 tokio::task::spawn_local(async move {
@@ -976,8 +981,7 @@ impl Runtime {
                         let _hold = hold;
                         users::lookup(&name).map(|e| e.map(|e| e.uid))
                     };
-                    let uid = resolve(RESOLVE_WAIT, job).await;
-                    let _ = events.send(Event::Input(Input::Resolved { id, uid }));
+                    let _ = events.send(Event::Input(resolve(id, RESOLVE_WAIT, job).await));
                 });
             }
             Effect::OpenIntake { uid } => self.links.open(uid),
@@ -1189,20 +1193,31 @@ impl Drop for OneJobHold {
     }
 }
 
-/// The uid `job` resolves a login name to, run off the loop; `None` when it fails or runs past
-/// `wait`.
+/// The answer to `Effect::ResolveName` `id` from `job`, run off the loop, marked failed when it
+/// fails or runs past `wait`.
 async fn resolve(
+    id: u32,
     wait: Duration,
     job: impl FnOnce() -> io::Result<Option<u32>> + Send + 'static,
-) -> Option<u32> {
+) -> Input {
     let why = match tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await {
-        Ok(Ok(Ok(uid))) => return uid,
+        Ok(Ok(Ok(uid))) => {
+            return Input::Resolved {
+                id,
+                uid,
+                failed: false,
+            };
+        }
         Ok(Ok(Err(e))) => e.to_string(),
         Ok(Err(e)) => e.to_string(),
         Err(_) => format!("it took over {wait:?}"),
     };
     log::warn!("looking up a login name: {why}");
-    None
+    Input::Resolved {
+        id,
+        uid: None,
+        failed: true,
+    }
 }
 
 /// The answer to `Effect::LookUp` from `job`, run off the loop. One that fails or takes past
@@ -2107,7 +2122,15 @@ mod tests {
             for e in d.handle(Instant::now(), world, input) {
                 match e {
                     Effect::ResolveName { id, .. } => {
-                        out.extend(drive(d, world, Input::Resolved { id, uid: None }));
+                        out.extend(drive(
+                            d,
+                            world,
+                            Input::Resolved {
+                                id,
+                                uid: None,
+                                failed: false,
+                            },
+                        ));
                     }
                     e => out.push(e),
                 }
@@ -2503,14 +2526,25 @@ mod tests {
             let _ = held.recv();
             Ok(Some(1000))
         };
-        assert_eq!(resolve(Duration::from_millis(20), hung).await, None);
+        assert_eq!(
+            resolve(7, Duration::from_millis(20), hung).await,
+            Input::Resolved {
+                id: 7,
+                uid: None,
+                failed: true
+            }
+        );
         assert!(
             names.hold().is_none(),
             "the hung look-up still holds its thread"
         );
         assert_eq!(
-            resolve(Duration::from_secs(5), || Ok(Some(1001))).await,
-            Some(1001)
+            resolve(8, Duration::from_secs(5), || Ok(Some(1001))).await,
+            Input::Resolved {
+                id: 8,
+                uid: Some(1001),
+                failed: false
+            }
         );
         drop(release);
     }

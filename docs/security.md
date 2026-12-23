@@ -92,6 +92,8 @@ Sound cards follow the seat through the device access that logind gives the acti
 
 Under a display manager such as SDDM, Switch User locks the session before it asks the display manager's seat (`XDG_SEAT_PATH`) for its login screen with `SwitchToGreeter`. SDDM unlocks the session through logind when the same user logs in again, except a session it logged on automatically. LightDM offers the same interface.
 
+Classic's login screen, which lists no accounts, takes an account's full name for its user name (case and spaces at the ends ignored), for a login and for the administrator's name that Shut Down and Restart ask for. `reprise-login` looks for one only after NSS says that no account has the typed text as its user name, and only among the accounts the Blue and Glass login screens list, so with `show_users = false` it takes none. A full name two accounts share stands for neither, nor does one that is another of these accounts' user name in any case. From there on the login is the account's own: the same PAM check, back-off and messages as under its user name. One wrong password reads the same for a full name, a user name and an unknown name. Where `pam_faillock` locks an account after repeated failures, its message tells that the account exists, whichever of its names was typed. What was typed is not logged.
+
 When another session is running, Shut Down and Restart on the login screen require an admin password (`reprise-login-check` for `wheel`, `sudo` or `admin`, never root), delaying refusals by 3 s.
 
 ## Remote Desktop
