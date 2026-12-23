@@ -1025,6 +1025,38 @@ fn browse_covers_new_task() {
 }
 
 #[test]
+fn the_ready_copy_picks_the_folder_then_its_place_and_fills_the_task() {
+    let t = tempfile::tempdir().expect("a temp dir");
+    let [letters, stick] = ["Letters", "STICK"].map(|n| t.path().join(n));
+    for d in [&letters, &stick] {
+        std::fs::create_dir(d).expect("mkdir");
+    }
+    let mut w = window();
+    w.app.open_new();
+    let new = w.app.new_task.take().expect("New Task is up");
+    w.app.new_task = Some(new.with_helper("/usr/bin/reprise-schedtasks".as_ref()));
+    let mut ctx = ctx();
+    w.app.browse_for(Picks::CopyFrom, newtask::home, &ctx);
+    for (title, folder) in [
+        ("Choose the Folder to Copy", &letters),
+        ("Choose Where the Copy Goes", &stick),
+    ] {
+        let child = w.app.children().into_iter().find(|c| c.id == BROWSE);
+        assert_eq!(child.expect("the box is up").title, title);
+        let d = w.app.browse.as_mut().expect("the box is up");
+        assert_eq!(d.mode(), DlgMode::Folder);
+        d.type_file_name(&folder.display().to_string());
+        w.app.event(BROWSE, key(keysym::RETURN, None), &mut ctx);
+    }
+    assert!(w.app.browse.is_none());
+    let form = &w.app.new_task.as_ref().expect("New Task stays").form;
+    let args = units::split_args(form.edit_text(newtask::ARGS)).expect("whole quotes");
+    let job = foldercopy::Job::wanted(&args);
+    assert_eq!(job, Some(foldercopy::Job::new(&letters, &stick)));
+    assert_eq!(form.edit_text(newtask::NAME), "Copy Letters to STICK");
+}
+
+#[test]
 fn delete_asks_first_and_only_for_a_task_new_task_made() {
     let mut w = window();
     w.tell(Update::Tasks(Ok(vec![backup(), made()])));
@@ -1231,7 +1263,8 @@ fn drawn() -> Vec<(String, Canvas)> {
     w.pick("backup.timer");
     w.app.act(Act::Properties);
     w.app.act(Act::Output);
-    w.app.new_task = Some(newtask::NewTaskBox::new(|| (2026, 11, 26, 10, 30), false));
+    let new = newtask::NewTaskBox::new(|| (2026, 11, 26, 10, 30), false);
+    w.app.new_task = Some(new.with_helper("/usr/bin/reprise-schedtasks".as_ref()));
     w.app.date = Some(datepick::DatePick::new(
         (2026, 11, 27),
         (2026, 11, 26),

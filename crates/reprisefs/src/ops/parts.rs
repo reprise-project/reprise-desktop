@@ -7,17 +7,20 @@
 //! only a part recorded on this machine, as the entry it is now, so an entry merely named like a
 //! part, one renamed into a part's name, and a part another machine sharing the folder is building
 //! all stay. A record still empty names no entry: its part, if any, stays and the record goes.
+//! Only a folder's nightly copy goes by the name alone, a day later ([`clear_old`]).
 
 use crate::undo::FileId;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::ffi::{CString, OsStr, OsString};
+use std::ffi::{CStr, CString, OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 const PREFIX: &str = ".reprise-";
 const SUFFIX: &str = ".part";
@@ -427,6 +430,26 @@ fn alive(pid: u32, start: u64) -> bool {
     }
 }
 
+/// Removes the part `name` in `dir` that a killed program of this user's left a day or more before
+/// `now`, and says whether it did: on a drive that numbers its files anew each time it is plugged in
+/// (FAT), or got another number itself, [`sweep`] finds no record of one.
+pub(super) fn clear_old(dir: BorrowedFd, name: &CStr, now: SystemTime) -> bool {
+    const DAY: i64 = 86_400;
+    let Some((pid, start)) = owner(OsStr::from_bytes(name.to_bytes())) else {
+        return false;
+    };
+    let now = now.duration_since(SystemTime::UNIX_EPOCH);
+    let now = now.map_or(0, |t| t.as_secs() as i64);
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    !alive(pid, start)
+        && super::at::stat_at(dir, name).is_ok_and(|st| {
+            let file = st.st_mode & libc::S_IFMT == libc::S_IFREG;
+            file && st.st_uid == uid && now - st.st_mtime.max(st.st_ctime) >= DAY
+        })
+        && super::unlink_at(dir, name, 0).is_ok()
+}
+
 /// Remove the parts in `dir` that a killed program left, once per folder per process. Only this
 /// user's recorded parts go, through [`super::remove_built`]; records are not synced, so a power
 /// loss can leave a part that stays.
@@ -623,6 +646,31 @@ mod tests {
             "the copy's own part is no longer recorded"
         );
         fs::remove_file(record_path(&running)).unwrap();
+    }
+
+    #[test]
+    fn a_part_without_a_record_goes_by_its_name_a_day_later() {
+        let t = tempfile::tempdir().expect("tempdir");
+        let part = t.path().join(format!("{PREFIX}{}-7{SUFFIX}", gone_pid()));
+        let own = t.path().join(own());
+        for path in [&part, &own] {
+            std::fs::write(path, "x").expect("write");
+        }
+        let dir = std::fs::File::open(t.path()).expect("open");
+        let later = |hours: u64| {
+            let now = SystemTime::now() + std::time::Duration::from_secs(hours * 3600);
+            for path in [&part, &own] {
+                let name = super::super::at::c_name(path.file_name().expect("a name"));
+                clear_old(dir.as_fd(), &name.expect("no NUL"), now);
+            }
+            [part.exists(), own.exists()]
+        };
+        assert_eq!(later(23), [true, true], "another machine may write it");
+        assert_eq!(
+            later(25),
+            [false, true],
+            "a program that runs keeps its own"
+        );
     }
 
     #[test]

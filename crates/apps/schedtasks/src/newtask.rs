@@ -2,6 +2,7 @@
 //! fields make a task; a line says what is missing, and another the schedule in words.
 
 use crate::datepick::Date;
+use crate::foldercopy::Job;
 use crate::model;
 use crate::units::{self, NewTask, Problem, Schedule, WEEKDAYS};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -12,7 +13,7 @@ use reprisekit::raster::Rect;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
-pub const CLIENT: (i32, i32) = (400, 338);
+pub const CLIENT: (i32, i32) = (400, 366);
 
 const X: i32 = 12;
 const FIELD_X: i32 = 100;
@@ -25,6 +26,7 @@ pub const NAME: &str = "name";
 pub const PROGRAM: &str = "program";
 pub const BROWSE: &str = "browse";
 pub const ARGS: &str = "args";
+pub const COPY: &str = "copy";
 pub const KIND: &str = "kind";
 pub const DAY: &str = "day";
 pub const DATE: &str = "date";
@@ -100,6 +102,8 @@ pub enum Outcome {
     None,
     Redraw,
     Browse,
+    /// The boxes open that pick a folder and where its copies go ([`NewTaskBox::copies`]).
+    CopyFolder,
     /// The calendar box opens on this date.
     Calendar(Date),
     Create(NewTask),
@@ -189,7 +193,7 @@ impl NewTaskBox {
         let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
         let (y, mo, d) = next_day(clock());
         let row = |i: i32| X + i * PITCH;
-        let sy = row(3) + 10;
+        let sy = row(4) + 10;
         let my = sy + 4 * PITCH;
         let by = CLIENT.1 - X - BUTTON_H;
         let items = vec![
@@ -207,6 +211,7 @@ impl NewTaskBox {
             ),
             label("args_label", row(2), &tr!("new-args")),
             field(ARGS, row(2), FIELD_W),
+            Item::button_at(COPY, FIELD_X, row(3), 140, &tr!("new-copy"), true),
             Item::new(
                 "sep",
                 Rect::new(X, sy - 6, CLIENT.0 - 2 * X, 2),
@@ -318,6 +323,14 @@ impl NewTaskBox {
         b
     }
 
+    /// The box on `helper` in place of the one on `PATH`, which a test's host may lack.
+    #[cfg(test)]
+    pub fn with_helper(mut self, helper: &Path) -> NewTaskBox {
+        self.helper = Some(helper.into());
+        self.sync();
+        self
+    }
+
     /// The box refusing the names in `taken`, but for the one Edit opened on.
     pub fn with_taken(mut self, taken: Vec<String>) -> NewTaskBox {
         self.taken = taken;
@@ -385,6 +398,9 @@ impl NewTaskBox {
         let program = units::find_program(typed, path.as_deref())
             .ok_or_else(|| tr!("new-no-such-program", program = typed))?;
         let args = units::split_args(self.form.edit_text(ARGS)).map_err(problem)?;
+        if let Some(why) = (self.copy_of(&program, &args)).and_then(|job| job.refused()) {
+            return Err(why);
+        }
         let schedule = self.schedule()?;
         let ticked = self.form.checked(MISSED) == Some(true);
         let task = NewTask {
@@ -396,6 +412,13 @@ impl NewTaskBox {
         };
         units::check(&task, self.helper.as_deref()).map_err(problem)?;
         Ok(task)
+    }
+
+    /// What `program` with `args` copies, when it is the ready copy.
+    fn copy_of(&self, program: &Path, args: &[String]) -> Option<Job> {
+        (self.helper.as_deref() == Some(program))
+            .then(|| Job::wanted(args))
+            .flatten()
     }
 
     /// Greys what the Run row leaves unused, fills the Day combo for it, and shows the setting
@@ -442,9 +465,12 @@ impl NewTaskBox {
                 schedule: Schedule::Monthly { day, .. },
                 ..
             }) if *day > 28 => tr!("new-short-months", day = *day as i64),
+            Ok(t) if self.copy_of(&t.program, &t.args).is_some() => tr!("new-copy-hint"),
             Ok(_) => String::new(),
         };
+        let helper = self.helper.is_some();
         let f = &mut self.form;
+        f.set_enabled(COPY, helper);
         f.set_text(SETTING, &setting);
         f.set_text(HINT, &hint);
         f.set_enabled(CREATE, task.is_ok());
@@ -453,6 +479,27 @@ impl NewTaskBox {
     /// The program field holds `path`, picked with Browse.
     pub fn browsed(&mut self, path: &Path) {
         self.form.show_edit_text(PROGRAM, &path.to_string_lossy());
+        self.sync();
+    }
+
+    /// The fields hold the task that does `job`, named after its folders unless a name is typed. A
+    /// new task makes up a run it missed.
+    pub fn copies(&mut self, job: &Job) {
+        let Some(helper) = self.helper.clone() else {
+            return;
+        };
+        let f = &mut self.form;
+        let last = (units::split_args(f.edit_text(ARGS)).ok()).and_then(|args| Job::wanted(&args));
+        let name = f.edit_text(NAME).trim();
+        let ours = name.is_empty() || last.is_some_and(|last| copy_name(&last) == name);
+        f.show_edit_text(PROGRAM, &helper.to_string_lossy());
+        f.show_edit_text(ARGS, &units::join_args(&job.args()));
+        if ours {
+            f.show_edit_text(NAME, &copy_name(job));
+        }
+        if self.editing.is_none() {
+            f.set_check(MISSED, true);
+        }
         self.sync();
     }
 
@@ -471,8 +518,7 @@ impl NewTaskBox {
                 .parent()
                 .filter(|d| d.is_absolute() && d.is_dir())
                 .map(Path::to_path_buf)
-                .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-                .unwrap_or_else(|| PathBuf::from("/"))
+                .unwrap_or_else(home)
         }
     }
 
@@ -480,6 +526,7 @@ impl NewTaskBox {
         let out = match ev {
             form::Event::Pressed(CANCEL) | form::Event::Cancel => return Outcome::Cancel,
             form::Event::Pressed(BROWSE) => return Outcome::Browse,
+            form::Event::Pressed(COPY) => return Outcome::CopyFolder,
             form::Event::Pressed(CALENDAR) => {
                 let typed = parse_date(self.form.edit_text(DATE));
                 return Outcome::Calendar(typed.unwrap_or_else(|| next_day((self.clock)())));
@@ -494,6 +541,20 @@ impl NewTaskBox {
         self.sync();
         out
     }
+}
+
+/// The name of the task that does `job`.
+fn copy_name(job: &Job) -> String {
+    let [folder, place] = [&job.from, &job.into].map(|p| {
+        let name = p.file_name().unwrap_or(p.as_os_str());
+        name.to_string_lossy().into_owned()
+    });
+    tr!("new-copy-name", folder = folder, place = place)
+}
+
+/// The home folder, where a file box opens that no other folder is known for.
+pub fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 /// `s` as the list's Schedule column words it.
@@ -660,9 +721,22 @@ mod tests {
             pick(&mut skips, Kind::Monthly);
             skips.form.set_combo(DAY, 28);
             skips.sync();
+            let copy = |into: &str| {
+                let mut b = filled();
+                b.helper = Some("/bin/sh".into());
+                b.copies(&Job::new(
+                    Path::new("/home/ann/Old/Letters"),
+                    Path::new(into),
+                ));
+                b
+            };
+            let (copies, inside) = (copy("/run/media/ann/STICK"), copy("/home/ann/Old"));
+            assert_ne!(label(&copies, HINT), label(&inside, HINT));
             vec![
                 ("new task".to_string(), NewTaskBox::new(|| NOW, true).form),
                 ("short months".to_string(), skips.form),
+                ("copy".to_string(), copies.form),
+                ("copy into itself".to_string(), inside.form),
             ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -936,6 +1010,45 @@ mod tests {
             pick(&mut b, Kind::AtLogOn);
             assert!(enabled(&b, CREATE), "the other rows need no helper");
         }
+    }
+
+    #[test]
+    fn the_ready_copy_fills_the_task_and_refuses_a_place_in_the_folder_itself() {
+        let helper = tempfile::NamedTempFile::new().expect("a file");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(helper.path(), mode).expect("chmod");
+        let mut b = NewTaskBox::new(|| NOW, false);
+        b.helper = Some(helper.path().into());
+        b.sync();
+        assert_eq!(b.event(form::Event::Pressed(COPY)), Outcome::CopyFolder);
+        let letters = Path::new("/home/ann/My Letters");
+        let job = |into: &str| Job::new(letters, Path::new(into));
+        b.copies(&job("/run/media/ann/STICK"));
+        let task = b.task().expect("a whole task");
+        assert_eq!(task.name, "Copy My Letters to STICK");
+        assert_eq!(task.program, helper.path());
+        assert_eq!(Job::wanted(&task.args), Some(job("/run/media/ann/STICK")));
+        assert!(task.run_missed, "a day the computer was off is made up");
+        assert_eq!(
+            label(&b, HINT),
+            "Copies new and changed files, and deletes none there."
+        );
+        let name = |b: &NewTaskBox| b.form.edit_text(NAME).to_string();
+        for (into, named) in [
+            ("/home/ann/My Letters/Old", "Copy My Letters to Old"),
+            ("/home/ann", "Copy My Letters to ann"),
+        ] {
+            b.copies(&job(into));
+            assert!(!enabled(&b, CREATE), "{into}");
+            assert_eq!(label(&b, HINT), "A folder cannot be copied into itself.");
+            assert_eq!(name(&b), named, "it follows the folders");
+        }
+        b.form.show_edit_text(NAME, "Every night");
+        b.copies(&job("/run/media/ann/STICK"));
+        assert_eq!(name(&b), "Every night", "a typed one stays");
+        b.helper = None;
+        b.sync();
+        assert!(!enabled(&b, COPY), "nothing to run it with");
     }
 
     #[test]

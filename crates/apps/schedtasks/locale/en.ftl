@@ -145,6 +145,14 @@ new-name = &Name:
 new-program = &Program:
 new-browse = &Browse...
 new-args = &Arguments:
+# The button under Arguments: two boxes pick a folder and where its copies go, and the fields are filled.
+new-copy = Copy a &Folder To...
+# The name the task gets. $folder is the folder's name and $place that of the drive or folder it goes to.
+new-copy-name = Copy { $folder } to { $place }
+new-copy-hint = Copies new and changed files, and deletes none there.
+new-copy-inside = A folder cannot be copied into itself.
+# ~/Letters/Old/Letters into ~, where ~/Letters would take its files.
+new-copy-over = A folder cannot be copied over a folder it is in.
 new-kind = &Run:
 new-day = &Day:
 new-date = Da&te:
@@ -189,6 +197,62 @@ new-logon-now = The task also runs once now, when it is made.
 browse-title = Browse
 browse-open = Open
 browse-all = All Files (*.*)
+copy-from-title = Choose the Folder to Copy
+copy-into-title = Choose Where the Copy Goes
+copy-choose = OK
+
+## What the ready folder copy prints, shown by View Output
+copy-no-folder = { $folder } is not there. If it is on another drive, plug the drive in and run the task again.
+# $path is a file or folder and $why ends without a full stop: Access is denied
+copy-failed = Cannot copy { $path }: { $why }.
+# After the first ones of many with one $why.
+copy-failed-more = { $more ->
+    [one] 1 more could not be copied for the same reason.
+   *[other] { $more } more could not be copied for the same reason.
+}
+# $path is a socket or a device.
+copy-no-file = { $path } was left out, as it holds no data to copy.
+# This and the next two that end in -more stand for the rest of many, whose first ones are named above.
+copy-no-file-more = { $more ->
+    [one] 1 more was left out, as it holds no data to copy.
+   *[other] { $more } more were left out, as they hold no data to copy.
+}
+# The drive is not mounted, or another one is in its place.
+copy-other-drive = Nothing was copied, as { $folder } is not on the drive this task was made for. Connect that drive and run the task again. To use the drive that is there now, choose Edit and pick the folders again.
+copy-no-place = Nothing was copied, as { $folder } cannot be opened: { $why }.
+# In place of $why.
+copy-now-a-link = It is a link now, and was a folder when the task was made
+copy-start = Copying { $from } to { $into }.
+copy-newer = { $path } was not copied, as the one there is newer.
+copy-newer-more = { $more ->
+    [one] 1 more was not copied, as the one there is newer.
+   *[other] { $more } more were not copied, as the ones there are newer.
+}
+copy-gone = { $path } was gone before it could be copied.
+copy-gone-more = { $more ->
+    [one] 1 more was gone before it could be copied.
+   *[other] { $more } more were gone before they could be copied.
+}
+# Another program changed the copy meanwhile. $name is one of the two, such as "plan (2).txt".
+copy-beside = The copy of { $path } changed there while it was replaced. Both are there, one as { $name }.
+# The paths of the first ones follow, each on a line of its own, and copy-links-more when there are more.
+copy-links = { $links ->
+    [one] 1 link was left out, as the drive there cannot hold links:
+   *[other] { $links } links were left out, as the drive there cannot hold links:
+}
+copy-links-more = { $more ->
+    [one] and 1 more link
+   *[other] and { $more } more links
+}
+copy-done = { $copied ->
+    [one] 1 file copied.
+   *[other] { $copied } files copied.
+}
+# The files and folders that could not be copied; the lines above name them.
+copy-failures = { $failed ->
+    [one] 1 file or folder could not be copied.
+   *[other] { $failed } files or folders could not be copied.
+}
 
 ## The calendar box for a one-time task's date; the first two are spoken names
 date-month = Month

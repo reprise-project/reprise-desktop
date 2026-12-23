@@ -126,6 +126,53 @@ pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
     crate::places::mount_by_id(&mountinfo, id?)
 }
 
+/// The drive or share a folder is on, told from another one that is mounted at the same place later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drive {
+    /// Where it is mounted.
+    pub at: PathBuf,
+    /// A drive's UUID, a share's address; empty for a drive without a UUID.
+    pub id: String,
+}
+
+impl Drive {
+    /// The drive the folder `path` is on.
+    pub fn of(path: &Path) -> io::Result<Drive> {
+        Self::holding(&std::fs::File::open(path)?)
+    }
+
+    /// The drive of the open folder `dir`. Opening it mounted what an automount point stands for.
+    fn holding(dir: &std::fs::File) -> io::Result<Drive> {
+        use std::os::fd::AsRawFd;
+        let unknown = || io::Error::other("the mount table does not list it");
+        let dot = format!("/proc/self/fd/{}/.", dir.as_raw_fd());
+        let id = mount_of(Path::new(&dot))?.1.ok_or_else(unknown)?;
+        let table = std::fs::read("/proc/self/mountinfo")?;
+        let (_, at) = crate::places::mount_by_id(&table, id).ok_or_else(unknown)?;
+        let source = crate::places::mount_source_by_id(&table, id).ok_or_else(unknown)?;
+        // A btrfs may be of several devices, and any of them the source.
+        let id = match crate::usage::fs_info(dir) {
+            Some(uuid) => uuid.iter().map(|b| format!("{b:02x}")).collect(),
+            None if source.starts_with("/dev/") => crate::bincap::drive_key(&source, Path::new("")),
+            None => source,
+        };
+        Ok(Drive { at, id })
+    }
+
+    /// Opens the folder `path`, no part of which may be a link; None when it is on another drive
+    /// than this one.
+    pub fn open(&self, path: &Path) -> io::Result<Option<std::fs::File>> {
+        let dir = super::at::open_resolved(
+            super::at::cwd(),
+            &super::at::c_path(path)?,
+            libc::O_RDONLY | libc::O_DIRECTORY,
+            libc::RESOLVE_NO_SYMLINKS,
+        )?;
+        let dir = std::fs::File::from(dir);
+        Ok((Self::holding(&dir)? == *self).then_some(dir))
+    }
+}
+
 /// The device of a path, not followed through a link.
 pub(super) type DevOf<'a> = &'a dyn Fn(&Path) -> io::Result<u64>;
 

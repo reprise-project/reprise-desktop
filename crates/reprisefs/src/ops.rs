@@ -44,22 +44,22 @@ pub(crate) use fileio::{
 };
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
-pub(crate) use mounts::{crosses_mounts, mount_points};
 pub use mounts::{
-    file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
+    Drive, file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
 };
+pub(crate) use mounts::{crosses_mounts, mount_points};
 pub(crate) use parts::{Part, collect_left, settle_left};
 pub(crate) use put::refused_there;
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE};
+pub use put::{
+    CopyNote, Over, PutError, copy_newer, into_own_tree, put_in, put_in_with, put_program_in,
+    same_device, same_file, same_folder,
+};
 pub(crate) use put::{
     Landing, Restored, Unlanded, Unmerged, go_on, land_part, merge_back, merge_clashes,
     merge_restoring, move_as, move_if_free, put_in_until, refuse_stuck_move, remove_moved, rename2,
     sync_landed, unsupported,
-};
-pub use put::{
-    Over, PutError, into_own_tree, put_in, put_in_with, put_program_in, same_device, same_file,
-    same_folder,
 };
 
 use reprisekit::tr;

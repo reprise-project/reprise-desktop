@@ -659,6 +659,21 @@ pub(crate) fn mount_by_id(mountinfo: &[u8], id: u64) -> Option<(u64, PathBuf)> {
     })
 }
 
+/// What the mount with id `id` has mounted, per `mountinfo`: a device, or a share by its address.
+pub(crate) fn mount_source_by_id(mountinfo: &[u8], id: u64) -> Option<String> {
+    let want = id.to_string();
+    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        if fields.next()? != want.as_bytes() {
+            return None;
+        }
+        // The optional fields before the dash vary in number.
+        fields.find(|f| *f == b"-")?;
+        let source = mount_path(fields.nth(1)?);
+        Some(source.to_string_lossy().into_owned())
+    })
+}
+
 /// Whether the drive or share that folder `shown` was on is gone: nothing below the folder it was
 /// mounted in is left. That is udisks' for a user's drives (`/run/media/USER`, `/media/USER`, or
 /// the folder over it for a mount right there) or `gvfs` ([`crate::netshare::mounts_dir`]). `left`
@@ -1400,6 +1415,11 @@ mod tests {
         assert_eq!(dev(36), Some(libc::makedev(0, 35)));
         assert_eq!(dev(40), dev(36));
         assert_ne!(dev(95), dev(36));
+        let shared = b"95 36 0:61 / /mnt rw shared:4 - fuse.sshfs ann@nas:/my\\040files rw\n";
+        let source = |info, id| mount_source_by_id(info, id);
+        assert_eq!(source(info, 95).as_deref(), Some("/dev/sdb1"));
+        assert_eq!(source(shared, 95).as_deref(), Some("ann@nas:/my files"));
+        assert_eq!(source(info, 1), None);
         assert!(drive_mount(&point(95).unwrap()));
         assert!(!drive_mount(&point(40).unwrap()));
     }

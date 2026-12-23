@@ -59,7 +59,9 @@ fn replace_file(
         shown: dest,
         expect,
         gone: true,
+        settled: false,
         bins: None,
+        most: None,
     };
     let over = &mut Over::default();
     super::put::replace_file(src, &there, from, link, moving, stop, over)
