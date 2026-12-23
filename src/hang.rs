@@ -1025,6 +1025,7 @@ impl State {
         }
         log::info!("end program: ending pid {}", proc.pid);
         self.arm_dying_check();
+        crate::session::taken_over(self, |r| r.pid == Some(proc.pid));
         self.end_process(proc);
     }
 
