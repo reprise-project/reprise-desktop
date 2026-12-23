@@ -146,6 +146,11 @@ pub enum TrayEvent {
     /// Programs whose notifications came before the first app index named them: (key, name).
     NotifyNames(Vec<(String, String)>),
     CloseRequest(u32),
+    /// The connection `sender` closes notification `id`, which is not open or not its own.
+    TakeBack {
+        id: u32,
+        sender: String,
+    },
     /// A notification's sender left the bus (its unique name): its actions
     /// have nobody to run them.
     NotifySenderGone(String),
@@ -1238,6 +1243,10 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
         }
         TrayEvent::CloseRequest(id) => {
             crate::notifyview::close(state, id, crate::notifyview::REASON_CLOSED);
+            false
+        }
+        TrayEvent::TakeBack { id, sender } => {
+            crate::notifyview::take_back(state, id, &sender);
             false
         }
         TrayEvent::NotifySenderGone(name) => {

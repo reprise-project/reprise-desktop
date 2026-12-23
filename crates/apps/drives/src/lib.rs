@@ -285,10 +285,15 @@ impl DrivesApp {
 
     /// `[storage] low_space_percent` is read at each round, so a change applies to the next.
     fn space_read(&mut self, round: &[space::Reading]) {
-        let low = self
+        let round = self
             .warned
             .feed(round, repriseconf::current().low_space_percent);
-        for r in low {
+        for tag in self.space_over(&round.over) {
+            if let Some(t) = &self.tray {
+                t.withdraw(tag);
+            }
+        }
+        for r in round.warn {
             let (summary, body) = space::balloon(r);
             log::info!("{body}");
             let tag = self.tag();
@@ -296,9 +301,17 @@ impl DrivesApp {
             if let Some(t) = &self.tray {
                 let buttons = space::buttons(r);
                 let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
-                t.notify_buttons(&summary, &body, tag, &buttons);
+                t.notify_resident(&summary, &body, tag, &buttons);
             }
         }
+    }
+
+    /// Forgets the low disk space balloons of the disks in `over` and returns their tags.
+    fn space_over(&mut self, over: &[u64]) -> Vec<u32> {
+        (self.space_asks)
+            .extract_if(|_, r| over.contains(&r.dev))
+            .map(|(tag, _)| tag)
+            .collect()
     }
 
     /// Button `i` of low disk space balloon `tag`: Open opens the disk, Clean Up... opens Disk
@@ -1038,6 +1051,37 @@ mod tests {
         )
         .with_size(unlock::CLIENT)
         .with_text_size(text_size)
+    }
+
+    #[test]
+    fn a_low_space_balloon_goes_once_its_disk_has_room_again() {
+        use reprisetray::Seen;
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = DrivesApp {
+            tray: Some(tray),
+            ..DrivesApp::default()
+        };
+        let disk = |dev, free| space::Reading {
+            dev,
+            mount: "/".into(),
+            free,
+            total: 100 << 30,
+            bin: false,
+        };
+        app.space_read(&[disk(1, 0), disk(2, 0)]);
+        assert_eq!(app.space_asks.len(), 2);
+        let stays = |s: &Seen| matches!(s, Seen::Resident(_));
+        let shown = sent.stream();
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().all(stays), "a click leaves it to the withdraw");
+        let first = *(app.space_asks.iter())
+            .find(|(_, r)| r.dev == 1)
+            .map(|(tag, _)| tag)
+            .unwrap();
+        app.space_read(&[disk(1, 50 << 30), disk(2, 0)]);
+        assert_eq!(sent.stream(), [Seen::Withdrawn(first)]);
+        let left: Vec<u64> = app.space_asks.values().map(|r| r.dev).collect();
+        assert_eq!(left, [2]);
     }
 
     #[test]

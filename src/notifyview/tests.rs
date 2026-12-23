@@ -243,6 +243,34 @@ fn note(id: u32, app: &str) -> Notification {
 }
 
 #[test]
+fn a_program_takes_its_resident_news_out_of_the_history_after_the_user_closed_it() {
+    let mut h = crate::harness::Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let from = |id: u32, resident: bool| {
+        let mut n = note(id, "Drives");
+        n.sender = ":1.7".into();
+        n.resident = resident;
+        n
+    };
+    for (id, resident) in [(1, true), (2, false), (3, true)] {
+        show(&mut h.state, from(id, resident));
+        close(&mut h.state, id, REASON_DISMISSED);
+        take_back(&mut h.state, id, ":1.8");
+        assert!(
+            h.state.notify.log.get(id).is_some(),
+            "another program's word is nothing"
+        );
+        if id != 3 {
+            take_back(&mut h.state, id, ":1.7");
+        }
+    }
+    let left: Vec<u32> = (h.state.notify.log.entries.iter())
+        .map(|e| e.n.id)
+        .collect();
+    assert_eq!(left, [3, 2], "the first went, the ordinary one stays");
+}
+
+#[test]
 fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_showed() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);

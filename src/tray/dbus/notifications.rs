@@ -266,10 +266,12 @@ impl Notifications {
     }
 
     async fn close_notification(&self, id: u32, #[zbus(header)] hdr: Header<'_>) {
-        let sender = hdr.sender().map_or("", |s| s.as_str());
-        if lock(&self.senders).owns(id, sender) {
-            emit(&self.events, self.eventfd, TrayEvent::CloseRequest(id));
-        }
+        let sender = hdr.sender().map_or("", |s| s.as_str()).to_string();
+        let event = match lock(&self.senders).owns(id, &sender) {
+            true => TrayEvent::CloseRequest(id),
+            false => TrayEvent::TakeBack { id, sender },
+        };
+        emit(&self.events, self.eventfd, event);
     }
 
     fn get_capabilities(&self) -> Vec<String> {

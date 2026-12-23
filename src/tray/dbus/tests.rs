@@ -714,6 +714,50 @@ fn a_notifications_signals_go_only_to_its_sender() {
     );
 }
 
+#[test]
+fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
+    let Some(bus) = reprisebus::testbus::bus() else {
+        return;
+    };
+    let (tx, events) = std::sync::mpsc::channel();
+    // SAFETY: eventfd takes no pointers; the result is checked below.
+    let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+    assert!(fd >= 0, "eventfd failed");
+    // SAFETY: `fd` was just opened and nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let senders = Arc::<Mutex<Senders>>::default();
+    let notes = Notifications {
+        events: tx,
+        eventfd: fd.as_raw_fd(),
+        next_id: Arc::new(AtomicU32::new(1)),
+        senders: senders.clone(),
+        programs: Arc::default(),
+        icons: hicolor(),
+        identities: Arc::default(),
+        apps: Arc::new(Mutex::new(Arc::from([]))),
+    };
+    zbus::block_on(async {
+        let server = reprisebus::testbus::connect(&bus.1).await;
+        reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
+        let client = reprisebus::testbus::connect(&bus.1).await;
+        let me = client.unique_name().unwrap().to_string();
+        let open = (me.clone(), "drives".to_string(), None);
+        lock(&senders).0.insert(5, open);
+        let mut asked = Vec::new();
+        for _ in 0..2 {
+            let to = server.unique_name().unwrap().to_owned();
+            let close = "CloseNotification";
+            let call =
+                client.call_method(Some(to), NOTIFY_PATH, Some(NOTIFY_NAME), close, &(5u32,));
+            call.await.unwrap();
+            asked.push(events.try_recv().unwrap());
+            lock(&senders).0.remove(&5);
+        }
+        assert!(matches!(asked[0], TrayEvent::CloseRequest(5)));
+        assert!(matches!(&asked[1], TrayEvent::TakeBack { id: 5, sender } if *sender == me));
+    });
+}
+
 fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loop {
     Loop {
         conn,

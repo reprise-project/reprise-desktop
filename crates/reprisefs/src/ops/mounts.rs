@@ -117,6 +117,15 @@ fn mount_of(path: &Path) -> io::Result<(u64, Option<u64>)> {
     Ok((dev, id))
 }
 
+/// The device number of the file system holding `path`, one for all the subvolumes of a btrfs, and
+/// where the mount `path` is reached through sits. None where the kernel or the mount table does
+/// not say.
+pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
+    let (_, id) = mount_of(&std::fs::canonicalize(path).ok()?).ok()?;
+    let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
+    crate::places::mount_by_id(&mountinfo, id?)
+}
+
 /// The device of a path, not followed through a link.
 pub(super) type DevOf<'a> = &'a dyn Fn(&Path) -> io::Result<u64>;
 
