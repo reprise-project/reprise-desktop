@@ -7,9 +7,9 @@
 //!   no box up, the deadline goes to Parting too, so an end whose reports never come still asks the
 //!   windows. End Now there overrules only the listed holders and goes to Parting.
 //! - Parting asks the windows of the programs that answer only by closing, which are all but
-//!   Reprise's own, and closes nothing of Reprise's; an end that did not ask the portal, so does
-//!   not know what holds Reprise's own, asks those here and the others in Closing. A hold taken
-//!   meanwhile shows the box at once.
+//!   Reprise's own, and closes nothing of Reprise's; an end that did not or could not ask the
+//!   portal, so does not know what holds Reprise's own, asks those here and the others in Closing.
+//!   A hold taken meanwhile shows the box at once.
 //!   It goes to Closing once none of those programs has a window and nothing holds the end, or on
 //!   End Now, which ends the programs its box lists.
 //! - End Now ends only processes behind rows the box drew, and never overrides a logind block

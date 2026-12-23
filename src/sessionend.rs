@@ -1,7 +1,7 @@
 //! Ending the session: Log Off, Turn Off and Restart close programs first so nothing unsaved is lost without a word.
 //! An end asks the programs before it closes anything, then closes those that answer only by closing or with a
 //! question of their own, then Reprise's own, which answered the first question, then goes on. An end that asks no
-//! portal closes Reprise's own first, as they come back with their files. [`machine`] holds the stages and what each
+//! portal, or could not reach it, closes Reprise's own first, as they come back with their files. [`machine`] holds the stages and what each
 //! event does there. A Cancel starts again what closed because it was asked ([`cancel`]).
 //! The poll thread reports the holders: logind's block inhibitors and the
 //! portal's Logout holds, after `SessionEnd.Query(true)` moved its Inhibit monitors to query-end and their answers came
@@ -136,7 +136,7 @@ struct Parting {
     /// The windows open as the first was asked: a box over one that is not among them is a
     /// program's answer.
     before: Vec<WindowId>,
-    /// Reprise's programs were not asked what holds them, so they are the first to close.
+    /// Reprise's programs did not say what holds them, so they are the first to close.
     own_first: bool,
     /// Whether each process is a Reprise program, read from `/proc` once.
     own: std::cell::RefCell<std::collections::HashMap<i32, bool>>,
@@ -488,7 +488,7 @@ fn start(
         unasked: Vec::new(),
         drawn_from: None,
         parting: Parting {
-            own_first: !ask_portal,
+            own_first: !ask_portal || no_reports,
             ..Parting::default()
         },
     });
@@ -520,6 +520,7 @@ fn feed(state: &mut State, event: Event) {
         return;
     };
     let was = e.stage;
+    let unchecked = unchecked_asking(e);
     let (stage, effects) = machine::step(was, event, std::time::Instant::now());
     if stage != was {
         log::info!("session end: {was:?} to {stage:?} on {event:?}");
@@ -530,7 +531,12 @@ fn feed(state: &mut State, event: Event) {
             Effect::Arm(after) => arm(state, after),
             Effect::Prompt => sync_prompt(state),
             Effect::Overrule => overrule(state),
-            Effect::Part => start_parting(state),
+            Effect::Part => {
+                if let Some(e) = state.ending.as_mut() {
+                    e.parting.own_first |= unchecked;
+                }
+                start_parting(state);
+            }
             Effect::Close => start_closing(state),
             Effect::AskWindows => ask_windows(state),
             Effect::AskAgain => ask_again(state),
@@ -6078,10 +6084,30 @@ mod tests {
         let e = h.state.ending.as_ref().unwrap();
         let ended = holder_pids(&programs(&h.state), &holding_now(e));
         assert!(ended.is_empty(), "End Now ends no process: {ended:?}");
+        let own = programs(&h.state)[0].pid.unwrap();
+        e.parting.own.borrow_mut().insert(own, true);
         answer(&mut h.state, Choice::EndNow);
         h.roundtrip(&mut c);
         assert_eq!(c.side.closes.len(), 1, "Notepad is asked to close");
         assert_eq!(stage(&h), Some(Stage::Parting { prompted: false }));
+    }
+
+    #[test]
+    fn an_unchecked_end_now_asks_reprises_own_programs_first() {
+        let (mut h, mut c, [note, _]) = two_programs();
+        unchecked(&mut h);
+        feed(&mut h.state, Event::Deadline);
+        age_end_now(&mut h);
+        answer(&mut h.state, Choice::EndNow);
+        assert_eq!(
+            closes(&mut h, &mut c),
+            [1, 0],
+            "Notepad may have a question"
+        );
+        c[0].destroy(note);
+        h.roundtrip(&mut c[0]);
+        tick(&mut h.state);
+        assert_eq!(closes(&mut h, &mut c), [1, 1]);
     }
 
     #[test]
@@ -6130,6 +6156,9 @@ mod tests {
         let i = prompt_index(&h.state).expect("the hold shows the box at once");
         let form = h.state.dialogs.views[i].dialog.form().unwrap();
         assert!(endsession::unchecked(form.open_page()));
+        let own = programs(&h.state)[0].pid.unwrap();
+        let e = h.state.ending.as_ref().unwrap();
+        e.parting.own.borrow_mut().insert(own, true);
         answer(&mut h.state, Choice::EndNow);
         h.roundtrip(&mut c);
         let e = h.state.ending.as_ref().unwrap();
