@@ -115,6 +115,7 @@ fn forms() -> Vec<form::Form> {
     let plan = sortphotos::Plan {
         folders: vec![("2024-07".into(), 128), ("2024-08".into(), 1)],
         blocked: vec![("2023-12".into(), 2)],
+        by_name: vec![("2024-08".into(), vec!["IMG-20240801-WA0001.jpg".into()])],
         along: 5,
         companions: 1,
         undated: 3,

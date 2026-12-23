@@ -826,10 +826,20 @@ sortphotos-by-month = By year and &month (2024-07)
 # The files are a photo's raw file, its edits and the short film of a Live Photo.
 sortphotos-along = &Take the files that belong to a photo along
 # Over the list of folders; $count below is the photos that go into one.
-sortphotos-folders = The photos move into these &folders:
+sortphotos-folders = The files move into these &folders:
 sortphotos-photos = { $count ->
-        [one] { $count } photo
-       *[other] { $count } photos
+        [one] { $count } file
+       *[other] { $count } files
+    }
+# Photos and films that carry no date, but whose name does, like IMG_20230501_120010.jpg.
+sortphotos-by-name = { $count ->
+        [one] { $count } file has its date from its name.
+       *[other] { $count } files have their date from their names.
+    }
+# In the tip of a folder. $names are up to ten of those files' names, $more how many others there are.
+sortphotos-by-name-tip = { $more ->
+        [0] Date from the name: { $names }
+       *[other] Date from the name: { $names } and { $more } more
     }
 # In the list's notes while each photo's date is read.
 sortphotos-reading = Reading the dates of the photos...
@@ -838,13 +848,13 @@ sortphotos-go-along = { $count ->
        *[other] { $count } files go along with their photos.
     }
 sortphotos-undated = { $count ->
-        [one] { $count } photo has no date Explorer can read. It stays.
-       *[other] { $count } photos have no date Explorer can read. They stay.
+        [one] { $count } file has no date Explorer can read. It stays.
+       *[other] { $count } files have no date Explorer can read. They stay.
     }
 # Photos in a folder that already has the name they would move to.
 sortphotos-placed = { $count ->
-        [one] { $count } photo is in its folder already.
-       *[other] { $count } photos are in their folder already.
+        [one] { $count } file is in its folder already.
+       *[other] { $count } files are in their folder already.
     }
 # Files with a photo's name but another ending (its edits, film or raw), which a sort leaves.
 sortphotos-companions = { $count ->
@@ -858,7 +868,7 @@ sortphotos-blocked = { $count ->
     }
 # That row's tip. $name is the file's name, like 2024.
 sortphotos-blocked-tip = A file named { $name } is in the way of the folder. Rename it to sort these photos.
-sortphotos-none = This folder holds no photos.
+sortphotos-none = This folder holds no photos or films.
 sortphotos-sort = &Sort
 
 ## The Rename dialog for several items

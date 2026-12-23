@@ -1,4 +1,4 @@
-//! Photos by the date their camera wrote in them: the read of each photo's date ([`read_all`]),
+//! Photos and films by the date their camera wrote in them, else the one in their name: the read of each photo's date ([`read_all`]),
 //! the plan of a move into a folder per year or month ([`plan`]) and the name a rename by date
 //! gives ([`stem`]). A date is the camera's own clock, so a folder or name never depends on where
 //! the computer stands.
@@ -36,19 +36,37 @@ impl By {
     }
 }
 
-/// The name of a photo of `t` without its extension, `2024-07-15 20.05.00`: names list by date and
-/// every drive takes them.
-pub fn stem(t: Taken) -> String {
-    format!(
-        "{:04}-{:02}-{:02} {:02}.{:02}.{:02}",
-        t.year, t.month, t.day, t.hour, t.minute, t.second
-    )
+/// Where a photo's date comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    InFile,
+    InName,
+    /// The name gives a day alone.
+    DayInName,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Date {
+    /// At midnight for a [`Said::DayInName`].
+    pub at: Taken,
+    pub said: Said,
+}
+
+/// The name of a photo of `date` without its extension, `2024-07-15 20.05.00`, or `2024-07-15` for a
+/// day alone: names list by date and every drive takes them.
+pub fn stem(date: Date) -> String {
+    let t = date.at;
+    let day = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day);
+    match date.said {
+        Said::DayInName => day,
+        _ => format!("{day} {:02}.{:02}.{:02}", t.hour, t.minute, t.second),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Photo {
     pub path: PathBuf,
-    pub taken: Option<Taken>,
+    pub taken: Option<Date>,
 }
 
 /// The extensions of cameras' raw files.
@@ -188,8 +206,11 @@ pub struct Move {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub moves: Vec<Move>,
-    /// The folders they go to by name, with how many photos go into each.
+    /// The folders they go to by name, with how many files go into each, those that go along among
+    /// them.
     pub folders: BTreeMap<String, usize>,
+    /// The names of the photos whose date is the one in their name, by the folder they go to.
+    pub by_name: BTreeMap<String, Vec<String>>,
     /// The folders that cannot be made, as a file has their name, with the photos that stay for it.
     pub blocked: BTreeMap<String, usize>,
     /// The files that go along with a photo.
@@ -205,14 +226,22 @@ pub struct Plan {
 /// The sort of `photos`, taking the files that belong to them `along` or leaving them.
 pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
     let mut out = Plan::default();
-    let (raw, photos): (Vec<_>, Vec<_>) = photos.iter().partition(|p| is_raw(&p.path));
-    let named: HashSet<&OsStr> = photos.iter().flat_map(|p| names(&p.path)).collect();
+    let live = |p: &Photo| (p.path.file_name()).is_some_and(|name| beside.live.contains(name));
+    let (films, photos): (Vec<_>, Vec<_>) = photos.iter().partition(|p| live(p));
+    let (raw, photos): (Vec<_>, Vec<_>) = photos.into_iter().partition(|p| is_raw(&p.path));
+    let named: HashSet<&OsStr> = (photos.iter().filter(|p| !leaves(&p.path)))
+        .flat_map(|p| names(&p.path))
+        .collect();
     out.undated = (raw.iter())
         .filter(|p| p.path.file_stem().is_none_or(|s| !named.contains(s)))
         .count();
+    let led: HashSet<&OsStr> = raw.iter().filter_map(|p| p.path.file_stem()).collect();
+    out.companions = (films.iter().filter_map(|p| p.path.file_stem()))
+        .filter(|s| !named.contains(s) && !led.contains(s))
+        .count();
     let mut moves = Vec::new();
     for p in &photos {
-        let Some(folder) = p.taken.map(|t| by.folder(t)) else {
+        let Some(folder) = p.taken.map(|t| by.folder(t.at)) else {
             out.undated += 1;
             continue;
         };
@@ -226,6 +255,11 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
             continue;
         }
         *out.folders.entry(folder.clone()).or_default() += 1;
+        if p.taken.is_some_and(|t| t.said != Said::InFile) {
+            let name = p.path.file_name().unwrap_or_default().to_string_lossy();
+            let names = out.by_name.entry(folder.clone()).or_default();
+            names.push(name.into_owned());
+        }
         moves.push((&p.path, folder));
     }
     let own: HashSet<&OsStr> = photos.iter().filter_map(|p| p.path.file_name()).collect();
@@ -249,6 +283,7 @@ pub fn plan(photos: &[Photo], by: By, along: bool, beside: &Beside) -> Plan {
                 continue;
             }
             out.along += 1;
+            *out.folders.entry(folder.clone()).or_default() += 1;
             let with = raw.map_or_else(|| photo.clone(), |raw| photo.with_file_name(raw));
             (out.moves).push(of(photo.with_file_name(name), Some(with)));
         }
@@ -266,9 +301,11 @@ pub(crate) fn along<'a>(
     beside: &'a Beside,
 ) -> BTreeMap<usize, Vec<&'a OsStr>> {
     let stays = |p: &Path| is_export(p) && !p.file_name().is_some_and(picked);
-    let named: HashSet<&OsStr> = (photos.iter().filter(|p| !is_raw(p) && !stays(p)))
-        .flat_map(|p| names(p))
-        .collect();
+    let named: HashSet<&OsStr> = (photos
+        .iter()
+        .filter(|p| !is_raw(p) && !leaves(p) && !stays(p)))
+    .flat_map(|p| names(p))
+    .collect();
     let leads = |p: &Path| !is_raw(p) || p.file_stem().is_none_or(|s| !named.contains(s));
     let leading = || (photos.iter().copied().enumerate()).filter(|(_, p)| leads(p));
     let own: HashSet<&OsStr> = leading().filter_map(|(_, p)| p.file_name()).collect();
@@ -278,6 +315,12 @@ pub(crate) fn along<'a>(
             (i, files.filter(|name| beside.goes_along(name)).collect())
         })
         .collect()
+}
+
+/// Whether `photo` is a film, which leaves a picture or raw file of its name the files that have
+/// only that name.
+fn leaves(photo: &Path) -> bool {
+    !is_raw(photo) && !has_ext(photo, &PICTURE)
 }
 
 /// The names files that belong to `photo` have before their own extension.
@@ -309,6 +352,10 @@ fn belonging<'a>(
     picked: &dyn Fn(&OsStr) -> bool,
     beside: &'a Beside,
 ) -> BTreeMap<usize, Vec<(&'a OsStr, Option<&'a OsStr>)>> {
+    let pictured: HashSet<&OsStr> = (beside.files.iter().map(Path::new))
+        .filter(|f| is_raw(f) || has_ext(f, &PICTURE))
+        .filter_map(Path::file_stem)
+        .collect();
     let mut staying: HashMap<&OsStr, usize> = HashMap::new();
     let pictures = (beside.files.iter().map(Path::new))
         .filter(|f| has_ext(f, &PICTURE) && !beside.links.contains(f.as_os_str()))
@@ -326,7 +373,10 @@ fn belonging<'a>(
         if leads && other.is_some_and(|&other| other <= rank(photo)) {
             shares.insert(i);
         }
-        for name in names(photo) {
+        let left = photo
+            .file_stem()
+            .filter(|s| leaves(photo) && pictured.contains(s));
+        for name in names(photo).filter(|n| Some(*n) != left) {
             first.entry(name).or_insert(i);
         }
         whole.extend(photo.file_name().map(|name| (name, i)));
@@ -362,7 +412,7 @@ fn belonging<'a>(
 /// Every folder a sort of `photos` may name, by year and by month.
 pub fn folder_names(photos: &[Photo]) -> BTreeSet<String> {
     (photos.iter().filter_map(|p| p.taken))
-        .flat_map(|t| [By::Year.folder(t), By::Month.folder(t)])
+        .flat_map(|t| [By::Year.folder(t.at), By::Month.folder(t.at)])
         .collect()
 }
 
@@ -377,12 +427,40 @@ pub fn taken(path: &Path) -> Option<Taken> {
     orient::exif_taken_at(&exif?)
 }
 
-/// The date of each of `paths`, each read by `read` ([`taken`]), which holds it to a deadline. The first that misses it fails them all, as the drive no longer answers. None once
+/// When the photo or film `path` was taken: what is written in it, else the date in its name. A raw
+/// file has none. A name's date with a time goes before a film's in UTC, as some cameras write their
+/// own time there.
+pub fn date(path: &Path) -> Option<Date> {
+    if is_raw(path) {
+        return None;
+    }
+    let now = Taken::now()?;
+    let in_file = |at: Option<Taken>| {
+        at.filter(|t| *t <= now).map(|at| Date {
+            at,
+            said: Said::InFile,
+        })
+    };
+    if let Some(at) = taken(path) {
+        return Some(Date {
+            at,
+            said: Said::InFile,
+        });
+    }
+    let film = crate::film::read(path).unwrap_or_default();
+    let named = crate::namedate::read(&path.file_name()?.to_string_lossy(), now);
+    in_file(film.created)
+        .or(named.filter(|d| d.said == Said::InName))
+        .or_else(|| in_file(film.taken))
+        .or(named)
+}
+
+/// The date of each of `paths`, each read by `read` ([`date`]), which holds it to a deadline. The first that misses it fails them all, as the drive no longer answers. None once
 /// `stop` is set.
 pub fn read_all(
     paths: Vec<PathBuf>,
     stop: &Arc<AtomicBool>,
-    read: impl Fn(&Path) -> std::io::Result<Option<Taken>>,
+    read: impl Fn(&Path) -> std::io::Result<Option<Date>>,
 ) -> Option<std::io::Result<Vec<Photo>>> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
@@ -401,7 +479,12 @@ pub fn read_all(
 mod tests {
     use super::*;
 
-    fn at(year: i32, month: i32) -> Option<Taken> {
+    fn at(year: i32, month: i32) -> Option<Date> {
+        let said = Said::InFile;
+        moment(year, month).map(|at| Date { at, said })
+    }
+
+    fn moment(year: i32, month: i32) -> Option<Taken> {
         Some(Taken {
             year,
             month,
@@ -412,7 +495,7 @@ mod tests {
         })
     }
 
-    fn photo(path: &str, taken: Option<Taken>) -> Photo {
+    fn photo(path: &str, taken: Option<Date>) -> Photo {
         Photo {
             path: path.into(),
             taken,
@@ -523,7 +606,7 @@ mod tests {
                 ("/p/a.jpg.xmp", "2024", with),
             ]
         );
-        assert_eq!(sorted.folders, [("2024".to_string(), 1)].into());
+        assert_eq!(sorted.folders, [("2024".to_string(), 7)].into());
         assert_eq!(
             (sorted.along, sorted.companions),
             (6, 3),
@@ -533,6 +616,7 @@ mod tests {
         let left = plan(&photos, By::Year, false, &beside);
         assert_eq!(moved(&left), [("/p/a.jpg", "2024", None)]);
         assert_eq!((left.along, left.companions, left.undated), (0, 9, 2));
+        assert_eq!(left.folders, [("2024".to_string(), 1)].into());
     }
 
     #[test]
@@ -588,9 +672,129 @@ mod tests {
     }
 
     #[test]
+    fn a_name_says_the_date_only_of_a_photo_or_film_that_carries_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let date = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            super::date(&path)
+        };
+        let day = |d: Option<Date>| d.map(|d| (stem(d), d.said));
+        let film = crate::film::tests::sample(1_600_000_000, 3, Some("2020-09-13T14:26:40+0200"));
+        let in_file = Some(("2020-09-13 14.26.40".to_string(), Said::InFile));
+        assert_eq!(day(date("VID_20230501_120010.mp4", &film)), in_file);
+        let ahead =
+            crate::film::tests::sample(4_000_000_000 - 2_082_844_800 + 2_000_000_000, 3, None);
+        let in_name = Some(("2023-05-01 12.00.10".to_string(), Said::InName));
+        assert_eq!(
+            day(date("VID_20230501_120010.mp4", &ahead)),
+            in_name,
+            "a film of the future"
+        );
+        assert_eq!(day(date("IMG_20230501_120010.jpg", b"")), in_name);
+        let alone = Some(("2023-05-01".to_string(), Said::DayInName));
+        assert_eq!(day(date("IMG-20230501-WA0001.jpg", b"")), alone);
+        assert_eq!(
+            day(date("2023-05-01 (2).jpg", b"")),
+            alone,
+            "as a rename names it"
+        );
+        assert_eq!(date("IMG_20230501_120010.dng", b""), None, "a raw file");
+        assert_eq!(date("clip.mp4", b""), None);
+    }
+
+    #[test]
+    fn a_time_in_a_films_name_goes_before_the_films_own_in_utc_but_a_day_alone_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let date = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, crate::film::tests::sample(1_600_000_000, 3, None)).unwrap();
+            super::date(&path).unwrap()
+        };
+        let in_file = Date {
+            at: Taken::local(1_600_000_000).unwrap(),
+            said: Said::InFile,
+        };
+        assert_eq!(date("clip.mp4"), in_file);
+        assert_eq!(date("VID-20230501-WA0001.mp4"), in_file);
+        let named = date("VID_20200913_142640.mp4");
+        assert_eq!(
+            (stem(named), named.said),
+            ("2020-09-13 14.26.40".into(), Said::InName)
+        );
+    }
+
+    #[test]
     fn only_a_film_that_says_it_is_short_is_a_live_photos() {
         let live = [None, Some(0), Some(1), Some(10), Some(11)].map(is_live);
         assert_eq!(live, [false, false, true, true, false]);
+    }
+
+    #[test]
+    fn films_sort_by_themselves_unless_they_are_a_live_photos() {
+        let by_name = |year, month| {
+            at(year, month).map(|d| Date {
+                said: Said::InName,
+                ..d
+            })
+        };
+        let photos = [
+            photo("/p/a.MOV", at(2020, 1)),
+            photo("/p/a.jpg", None),
+            photo("/p/b.mov", at(2021, 1)),
+            photo("/p/b.jpg", at(2024, 1)),
+            photo("/p/c.mp4", by_name(2022, 1)),
+            photo("/p/d.mov", at(2020, 1)),
+        ];
+        let beside = Beside {
+            files: [
+                "a.MOV",
+                "a.jpg",
+                "a.nef",
+                "a.xmp",
+                "a.MOV.xmp",
+                "b.mov",
+                "b.jpg",
+                "c.mp4",
+                "c.xmp",
+                "d.mov",
+                "d.jpg",
+            ]
+            .map(OsString::from)
+            .into(),
+            live: ["b.mov", "d.mov"].map(OsString::from).into(),
+            ..Beside::default()
+        };
+        let sorted = plan(&photos, By::Year, true, &beside);
+        assert_eq!(
+            moved(&sorted),
+            [
+                ("/p/a.MOV", "2020", None),
+                ("/p/a.MOV.xmp", "2020", Some("/p/a.MOV")),
+                ("/p/b.jpg", "2024", None),
+                ("/p/b.mov", "2024", Some("/p/b.jpg")),
+                ("/p/c.mp4", "2022", None),
+                ("/p/c.xmp", "2022", Some("/p/c.mp4")),
+            ],
+            "a.jpg stays with its raw file and edits"
+        );
+        assert_eq!(
+            sorted.by_name,
+            [("2022".to_string(), vec!["c.mp4".to_string()])].into()
+        );
+        assert_eq!(
+            (sorted.undated, sorted.companions),
+            (1, 1),
+            "a.jpg; d.mov without d.jpg"
+        );
+        let photos = [photo("/p/e.mov", at(2020, 1)), photo("/p/e.nef", None)];
+        let beside = Beside {
+            files: ["e.mov", "e.nef", "e.nef.xmp"].map(OsString::from).into(),
+            ..Beside::default()
+        };
+        let sorted = plan(&photos, By::Year, true, &beside);
+        assert_eq!(moved(&sorted), [("/p/e.mov", "2020", None)]);
+        assert_eq!(sorted.undated, 1, "a long film does not lead a raw file");
     }
 
     #[test]
@@ -714,7 +918,7 @@ mod tests {
             b"2024:07:15 20:05:00\0",
         ]
         .concat();
-        let want = at(2024, 7);
+        let want = moment(2024, 7);
         let px = [90u8; 12];
         use crate::stillfile::{Jxl, Pixels, PngLevel, Still, encode};
         for how in [Still::Jpg(90), Still::Png(PngLevel::Fast)] {

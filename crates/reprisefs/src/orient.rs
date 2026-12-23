@@ -714,6 +714,25 @@ impl Taken {
         })
     }
 
+    /// Seconds from the epoch to this time in UTC.
+    pub(crate) fn as_utc(self) -> i64 {
+        // Years from March, so a leap day ends one.
+        let months = i64::from(self.month + 9) % 12;
+        let year = i64::from(self.year) - i64::from(months >= 10);
+        let day = (153 * months + 2) / 5 + i64::from(self.day) - 1;
+        let days = 365 * year + year / 4 - year / 100 + year / 400 + day - 719_468;
+        let time = 3600 * self.hour + 60 * self.minute + self.second;
+        86_400 * days + i64::from(time)
+    }
+
+    /// The computer's clock.
+    pub fn now() -> Option<Taken> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Taken::local(now.as_secs() as i64)
+    }
+
     /// The time `secs` since the epoch in the computer's time zone; None for one before 1970.
     pub fn local(secs: i64) -> Option<Taken> {
         let tm = (secs >= 0).then(|| crate::locale::localtime(secs))?;
