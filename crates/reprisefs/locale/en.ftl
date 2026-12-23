@@ -70,8 +70,8 @@ extract-failed-many =
     }
 extract-cancelled = the operation was cancelled.
 extract-too-many = it holds { NUMBER($entries, useGrouping: "false") } entries, more than the { NUMBER($most, useGrouping: "false") } one extraction here takes.
-extract-no-room = it expands to { $size }, more than the { $room } the free space here allows.
-extract-lone-no-room = it expands to more than the { $room } the free space here allows.
+extract-no-room = it takes { $size } once extracted, and there is room for { $room } here.
+extract-lone-no-room = it takes more than { $room } once extracted, and there is no room for that here.
 extract-climbs = it holds { $entry }, which would land outside the folder.
 extract-link-out = it holds { $entry }, a link to outside the folder.
 extract-path-too-long = it holds a path too long to extract here.
@@ -92,8 +92,9 @@ extract-and-others =
        *[other] { $why }, and { NUMBER($others, useGrouping: "false") } other items could not be extracted
     }
 archive-unread = bsdtar could not read it.
+archive-unknown = it is not an archive that can be opened here, or it is damaged.
 archive-too-many = it holds more than { NUMBER($most, useGrouping: "false") } items.
-archive-no-room = it takes { $size }, more than the free space here allows.
+archive-no-room = it takes { $size }, and there is not that much room here.
 archive-more-than-listed = it holds more than its listing says.
 archive-other-size = it holds less than its listing says.
 archive-drag-too-large = the items picked take { $size }, more than a drag copies out of a compressed folder ({ $most }). Use Copy To Folder... or Extract All... instead.
@@ -226,14 +227,16 @@ copy-in-the-way = Something else has this name there
 copy-mounted-there = Another drive is mounted there
 copy-into-itself = It is the folder the copy goes into
 # A name a FAT, exFAT or NTFS drive refuses; it also follows "Cannot rename NAME: ". $char is the
-# character, or "control", "space", "dot", or "several" for more than one, which $chars lists.
+# character, or "control", "space", "dot", or "several" for more than one, which $chars lists,
+# each as copy-unfit-char.
 copy-unfit-name = { $char ->
     [control] This drive cannot hold a name with a line break or another control character.
     [space] This drive cannot hold a name that ends with a space.
     [dot] This drive cannot hold a name that ends with a dot.
-    [several] The characters { $chars } cannot be in a name on this drive.
+    [several] This drive cannot hold a name with the characters { $chars }.
    *[other] This drive cannot hold a name with the character '{ $char }'.
 }
+copy-unfit-char = '{ $char }'
 # The folder on a drive that items go into takes nothing from this person. $kind is root, person (the
 # full name is $name) or unknown.
 copy-folder-theirs = { $kind ->
@@ -754,7 +757,7 @@ ask-link-target = It is a link to { $target }
 ask-allow-launching = Allow &Launching
 ask-open-as-text = Open as &Text
 ask-launcher-changed = This file changed after Reprise showed it. Read it again before you allow it.
-ask-launcher-intro = A launcher that isn't trusted yet runs the program below. Launching it can change or delete your files. Allow it only if you know where it came from, or open it as text to read it first.
+ask-launcher-intro = You have not allowed this shortcut to start its program yet. It runs what is below, which can change or delete your files. Allow it only if you know where it came from, or open it as text to read it first.
 # One line of the launcher box: a fixed label, then $value from the file.
 ask-launcher-line =
     { $field ->

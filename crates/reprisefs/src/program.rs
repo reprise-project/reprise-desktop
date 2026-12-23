@@ -1017,7 +1017,7 @@ mod tests {
         let ask = ask_for("Name=/bin/sh\nIcon=gimp\nExec=%c -c \"echo  \\\"hi\\\"\" %i %f");
         let text = &ask.text;
         assert!(
-            text.starts_with("A launcher that isn't trusted yet runs the program below."),
+            text.starts_with("You have not allowed this shortcut to start its program yet."),
             "fixed text first: {text}"
         );
         assert_eq!(line(text, "File"), ["gimp.desktop"]);

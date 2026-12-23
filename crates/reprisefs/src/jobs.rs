@@ -2879,7 +2879,7 @@ mod tests {
         let e = std::io::Error::from_raw_os_error(libc::EINVAL);
         let answer = ask(Path::new("/src/What: when?.txt"), e);
         ops::FS_TYPE.set(None);
-        let why = "The characters : ? cannot be in a name on this drive.";
+        let why = "This drive cannot hold a name with the characters ':'\u{a0}'?'.";
         assert_eq!(answer, (Decision::Abort, ops::Why::Failed(why.into())));
         assert!(declined.get());
     }

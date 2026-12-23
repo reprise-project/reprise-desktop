@@ -41,7 +41,11 @@ fn unfit(name: &str) -> Option<(String, String)> {
         ([c], _) => c.clone(),
         _ => "several".into(),
     };
-    Some((char, bad.join(" ")))
+    let quoted: Vec<String> = (bad.iter())
+        .map(|c| tr!("copy-unfit-char", char = c.as_str()))
+        .collect();
+    // No break between them: a line that starts with one reads as punctuation.
+    Some((char, quoted.join("\u{a0}")))
 }
 
 /// `e`, met as an entry took `name` in the folder `dir`, saying what the name holds when that is
@@ -86,7 +90,7 @@ mod tests {
         assert_eq!(fat("What: when.txt"), with(':'));
         assert_eq!(
             fat("What: when?? now: here.txt"),
-            "The characters : ? cannot be in a name on this drive."
+            "This drive cannot hold a name with the characters ':'\u{a0}'?'."
         );
         assert_eq!(fat("when?.txt"), with('?'));
         assert_eq!(
