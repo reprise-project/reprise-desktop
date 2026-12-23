@@ -166,7 +166,7 @@ impl PendingRemoval {
                     Removal::Restore {
                         files,
                         record,
-                        over,
+                        over: over.map(Box::new),
                         into: into.clone(),
                     },
                 )

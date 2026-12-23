@@ -352,10 +352,12 @@ impl Bins {
         if within_bin(dir) {
             return None;
         }
-        let root = self.bin_at(&dir.canonicalize().ok()?.join("-"), false)?;
+        // A link is on its own drive, not on that of the folder it leads to.
+        let dir = dir.canonicalize().ok()?;
+        let root = self.bin_at(&dir.join("-"), false)?;
         let rule = self.rule_for(&root);
         let cap = self.cap(&root);
-        (!rule.remove_immediately && recyclable_in(&root, dir)).then_some((root, cap))
+        (!rule.remove_immediately && recyclable_in(&root, &dir)).then_some((root, cap))
     }
 
     pub fn home_top(&self) -> Option<&Path> {

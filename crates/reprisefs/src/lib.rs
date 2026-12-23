@@ -128,6 +128,20 @@ pub(crate) mod testfs {
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
     }
 
+    /// Two temp folders, each on a file system of its own.
+    pub fn two_drives() -> (tempfile::TempDir, tempfile::TempDir) {
+        use std::os::unix::fs::MetadataExt;
+        let (near, far) = (tempfile::tempdir(), tempfile::tempdir_in("/dev/shm"));
+        let drives = (near.unwrap(), far.unwrap());
+        let dev = |t: &tempfile::TempDir| t.path().metadata().unwrap().dev();
+        assert_ne!(
+            dev(&drives.0),
+            dev(&drives.1),
+            "TMPDIR has to be on another file system than /dev/shm"
+        );
+        drives
+    }
+
     /// Whether a folder's mode keeps this process out, as it does not for root or a process with
     /// `CAP_DAC_READ_SEARCH`.
     pub fn modes_bind() -> bool {

@@ -2746,6 +2746,11 @@ fn put_over(
     if into_own_tree(src, dir, op, is_app) {
         return Err(PutError::Subfolder.into());
     }
+    if let Some(asked) = replace.and_then(|r| r.folder.as_ref())
+        && *asked != resolved(dir)
+    {
+        return Err(io::Error::other(reprisekit::tr!("put-link-changed")).into());
+    }
     match op {
         DropOp::Move if !is_app && same_dir => Err(PutError::SameFolder.into()),
         DropOp::Move if !is_app => {

@@ -123,6 +123,8 @@ pub struct Found {
     /// A folder's files that a merge would put over a file, by path under the folder, each as
     /// the prompt will show it.
     pub inside: Vec<(PathBuf, Seen)>,
+    /// The folder a put goes to, its links resolved ([`Replacing::folder`]).
+    pub folder: Option<PathBuf>,
 }
 
 /// What a Yes puts an item over: what held its name as the prompt saw it and, for a folder
@@ -144,6 +146,9 @@ pub struct Replacing {
     /// Those of `files` whose question said that the one there is deleted for good, by path under
     /// the folder ("" the item itself): every other one goes to the Recycle Bin, or stays.
     pub gone: BTreeSet<PathBuf>,
+    /// Where the links to the put's folder led when the prompt came: the put fails once they lead
+    /// elsewhere.
+    pub folder: Option<PathBuf>,
 }
 
 impl Replacing {
@@ -213,6 +218,7 @@ fn clash_among(
         clash,
         seen: Seen::of(&dest)?,
         inside,
+        folder: dir.canonicalize().ok(),
     })
 }
 
@@ -255,6 +261,7 @@ pub fn restore_clashes<'a>(
             clash,
             seen: Seen::of(original)?,
             inside,
+            folder: None,
         })
     };
     items
@@ -364,13 +371,23 @@ impl Clashes {
         items: impl IntoIterator<Item = (&'a Path, DropOp)>,
         into: impl Fn(usize) -> PathBuf,
     ) -> Clashes {
+        Clashes::read_in(crate::trash::Bins::system, found, items, into)
+    }
+
+    /// [`Clashes::read`] with `bins` for the session's.
+    pub(crate) fn read_in<'a>(
+        bins: impl FnOnce() -> Option<crate::trash::Bins>,
+        found: Vec<Option<Found>>,
+        items: impl IntoIterator<Item = (&'a Path, DropOp)>,
+        into: impl Fn(usize) -> PathBuf,
+    ) -> Clashes {
         if found.iter().all(Option::is_none) {
             return Clashes {
                 found,
                 ..Clashes::default()
             };
         }
-        let bins = crate::trash::Bins::system();
+        let bins = bins();
         let puts: Vec<Put> = (items.into_iter().enumerate())
             .map(|(i, (src, op))| {
                 let dest = into(i).join(src.file_name().unwrap_or_default());
@@ -489,17 +506,17 @@ fn past_free_room(
     let mut drives: BTreeMap<u64, Drive> = BTreeMap::new();
     let mut costs: BTreeMap<FileAt, (u64, u64)> = BTreeMap::new();
     for (i, (src, op, dest)) in puts.iter().enumerate() {
-        let folder = dest.ancestors().skip(1).find(|dir| dir.exists());
-        let Some((folder, dev)) = folder.and_then(|dir| Some((dir, Seen::of(dir)?.dev))) else {
+        let folder = dest.ancestors().skip(1).find_map(|d| d.canonicalize().ok());
+        let Some((dev, folder)) = folder.and_then(|dir| Some((Seen::of(&dir)?.dev, dir))) else {
             continue;
         };
         let renamed =
-            || *op == DropOp::Move && !crate::ops::crosses_mounts(src, folder).unwrap_or(true);
+            || *op == DropOp::Move && !crate::ops::crosses_mounts(src, &folder).unwrap_or(true);
         if *op == DropOp::Shortcut || renamed() {
             continue;
         }
         let drive = drives.entry(dev).or_insert_with(|| Drive {
-            free: free(folder),
+            free: free(&folder),
             ..Drive::default()
         });
         let counted = written(src, Path::new(""), end, &mut |under, new| {
@@ -854,6 +871,7 @@ impl Asker {
         };
         let over = |i: usize, found: &Found| Replacing {
             seen: found.seen,
+            folder: found.folder.clone(),
             gone: (self.gone.contains(&(i, None)))
                 .then(PathBuf::new)
                 .into_iter()
@@ -1133,6 +1151,7 @@ mod tests {
             clash: kind,
             seen: Seen::default(),
             inside: Vec::new(),
+            folder: None,
         })
     }
 
@@ -1150,6 +1169,7 @@ mod tests {
         beside: BTreeSet::new(),
         skipped: BTreeSet::new(),
         gone: BTreeSet::new(),
+        folder: None,
     });
 
     /// A folder clash whose merge would put files `names` over files.
@@ -1183,6 +1203,7 @@ mod tests {
             beside: BTreeSet::new(),
             skipped: no.iter().map(PathBuf::from).collect(),
             gone: BTreeSet::new(),
+            folder: None,
         })
     }
 
@@ -1795,6 +1816,36 @@ mod tests {
             BTreeSet::from_iter(all()),
             "in a zip each is"
         );
+    }
+
+    /// The room of the drive that a link leads to counts, not that of the drive the link is on.
+    #[test]
+    fn a_put_through_a_link_needs_room_on_the_drive_it_leads_to() {
+        let (t, far) = crate::testfs::two_drives();
+        std::os::unix::fs::symlink(far.path(), t.path().join("link")).unwrap();
+        let near = t.path().join("near");
+        std::fs::create_dir(&near).unwrap();
+        for file in [near.join("a"), far.path().join("a"), far.path().join("b")] {
+            std::fs::write(file, [0; 8192]).unwrap();
+        }
+        let bins = crate::trash::Bins::new(
+            t.path().join("Trash"),
+            [t.path(), far.path()].map(Path::to_path_buf).into(),
+        );
+        let lost = |src: PathBuf, dest: PathBuf| {
+            let found = vec![c(Clash::File).map(|found| Found {
+                seen: Seen::of(&dest).unwrap(),
+                ..found
+            })];
+            let puts = [(src.as_path(), DropOp::Move, dest)];
+            !gone_for_good(&found, &puts, Some(&bins), |_| Some(0), COUNT_WITHIN).is_empty()
+        };
+        let through = |name: &str| t.path().join("link").join(name);
+        assert!(
+            lost(near.join("a"), through("a")),
+            "a copy to the far drive"
+        );
+        assert!(!lost(far.path().join("b"), through("a")), "a rename there");
     }
 
     #[test]
