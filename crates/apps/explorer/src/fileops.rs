@@ -555,8 +555,8 @@ impl Explorer {
             return Reply::none();
         }
         let picked: Vec<usize> = self.picked().map(|(i, _)| i).collect();
-        for (i, e) in self.sv.entries.iter_mut().enumerate() {
-            e.cut = cut && picked.contains(&i);
+        for ((i, e), it) in self.sv.entries.iter_mut().enumerate().zip(&self.items) {
+            e.cut = cut && picked.contains(&i) || self.looked_through.contains(&it.path);
         }
         let bin_cut = if self.place == Place::RecycleBin {
             (self.picked())
@@ -2839,10 +2839,11 @@ impl Explorer {
         let paths = paths.to_vec();
         let erase = erase.to_vec();
         let from = self.title_of(&self.place);
+        let dimmed = self.dim(&paths);
         use reprisefs::bincap::{Plan, TooBigStep};
         // The walk that measures a folder for its bin's cap takes as long as the folder is big, so
-        // it runs on a job with no deadline.
-        self.spawn_job(ctx, move || {
+        // it runs on a job with no deadline, the rows dimmed meanwhile.
+        let look = move || -> JobDone {
             let bins = reprisefs::trash::Bins::system();
             if erase.len() == paths.len() && erase.iter().all(|e| *e) {
                 let plan = paths.into_iter().map(|p| (p, Plan::Erase)).collect();
@@ -2853,8 +2854,44 @@ impl Explorer {
                 TooBigStep::Done(plan) => delete_planned(bins, plan, from),
                 _ => Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| ex.too_big_step(asker, ctx)),
             }
+        };
+        let lit = dimmed.clone();
+        let spawned = self.spawn_job(ctx, move || {
+            let looked = look();
+            Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                ex.undim(&lit);
+                Reply::redraw().and(looked(ex, ctx))
+            })
         });
-        Reply::none()
+        if !spawned {
+            self.undim(&dimmed);
+        }
+        Reply::redraw()
+    }
+
+    /// Dims the rows of `paths` as a Cut does, in a new listing too, until [`Explorer::undim`];
+    /// those that were not dimmed yet.
+    fn dim(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        let mut dimmed = Vec::new();
+        for path in paths {
+            let row = self.index_of(path).and_then(|i| self.sv.entries.get_mut(i));
+            if let Some(e) = row.filter(|e| !e.cut) {
+                e.cut = true;
+                dimmed.push(path.clone());
+            }
+        }
+        self.looked_through.extend(dimmed.iter().cloned());
+        dimmed
+    }
+
+    fn undim(&mut self, dimmed: &[PathBuf]) {
+        for path in dimmed {
+            self.looked_through.remove(path);
+            let row = self.index_of(path).and_then(|i| self.sv.entries.get_mut(i));
+            if let Some(e) = row {
+                e.cut = false;
+            }
+        }
     }
 
     pub(crate) fn too_big_step(
