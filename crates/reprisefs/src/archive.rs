@@ -54,6 +54,8 @@ pub struct Entry {
     pub modified: Option<i64>,
     /// Its permission bits as listed.
     pub mode: u32,
+    /// Its checksum by the central directory; none but a zip's has one.
+    pub crc: Option<u32>,
 }
 
 /// An entry directly inside one of an archive's folders. A folder the archive holds only by the
@@ -311,6 +313,7 @@ fn list_with_links(
     })?;
     if let Some(dir) = dir {
         set_times(&mut entries, zip_times(&dir));
+        set_sums(&mut entries, &dir);
     }
     Ok((entries, links))
 }
@@ -322,25 +325,38 @@ fn zip_times(dir: &[u8]) -> Vec<(PathBuf, i64)> {
         .collect()
 }
 
-/// Gives `entries`, listed from the zip `zip` by [`list_counting`], the times [`list_keyed`] gives
-/// them.
-pub(crate) fn time_as_listed(zip: &Path, entries: &mut [Entry]) {
+/// Gives `entries`, listed from the zip `zip` by [`list_counting`], the checksums [`list_keyed`]
+/// gives them.
+pub(crate) fn sum_as_listed(zip: &Path, entries: &mut [Entry]) {
     if let Some(dir) = zip_directory(zip) {
-        set_times(entries, zip_times(&dir));
+        set_sums(entries, &dir);
     }
 }
 
-/// Gives each of `entries` named in `times` that time; a name listed twice takes it on its last
-/// row, the one Extract leaves on disk.
+/// Gives each of `entries` its checksum in a zip's central directory `dir`.
+fn set_sums(entries: &mut [Entry], dir: &[u8]) {
+    let sums = (zip_records(dir).flatten())
+        .filter_map(|r| Some((clean(r.name)?, r.crc as u32)))
+        .collect();
+    set_each(entries, sums, |e, crc| e.crc = Some(crc));
+}
+
+/// Gives each of `entries` named in `times` that time.
 fn set_times(entries: &mut [Entry], times: Vec<(PathBuf, i64)>) {
+    set_each(entries, times, |e, t| e.modified = Some(t));
+}
+
+/// Calls `set` on each of `entries` named in `values` with its value; a name listed twice takes it
+/// on its last row, the one Extract leaves on disk.
+fn set_each<T: Copy>(entries: &mut [Entry], values: Vec<(PathBuf, T)>, set: fn(&mut Entry, T)) {
     let at: BTreeMap<&Path, usize> = (entries.iter().enumerate())
         .map(|(i, e)| (e.path.as_path(), i))
         .collect();
-    let found: Vec<(usize, i64)> = (times.iter())
-        .filter_map(|(p, t)| Some((*at.get(p.as_path())?, *t)))
+    let found: Vec<(usize, T)> = (values.iter())
+        .filter_map(|(p, v)| Some((*at.get(p.as_path())?, *v)))
         .collect();
-    for (i, t) in found {
-        entries[i].modified = Some(t);
+    for (i, v) in found {
+        set(&mut entries[i], v);
     }
 }
 
@@ -1069,6 +1085,7 @@ fn listed_entry(line: &[u8], now: i64) -> Option<Entry> {
         size: if kind == Kind::File { size } else { 0 },
         modified: listed_time(month?, day?, third?, now),
         mode: listed_mode(line),
+        crc: None,
     })
 }
 
@@ -2659,6 +2676,7 @@ pub(crate) mod tests {
             size,
             modified: None,
             mode: 0o644,
+            crc: None,
         }
     }
 
@@ -2866,6 +2884,7 @@ pub(crate) mod tests {
             [entry("big", Kind::File, 4 << 20)].map(|e| Entry {
                 modified: entries[0].modified,
                 mode: entries[0].mode,
+                crc: entries[0].crc,
                 ..e
             })
         );
@@ -4126,6 +4145,7 @@ pub(crate) mod tests {
                 size: 0,
                 modified: Some(secs),
                 mode: 0o644,
+                crc: None,
             };
             set_listed_time(&file, &e);
             assert_eq!(file.metadata().unwrap().mtime(), secs);

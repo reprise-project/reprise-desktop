@@ -1178,9 +1178,11 @@ fn rewrite_watched(
             .filter(|e| e.kind == Kind::File && kinds.contains_key(e.path.as_path()))
             .cloned()
             .collect();
-        archive::time_as_listed(zip, &mut over);
+        archive::sum_as_listed(zip, &mut over);
         let (over, shown) = (by_path(&over), by_path(shown));
-        let unasked = (over.iter()).filter(|(path, e)| shown.get(*path) != Some(*e));
+        // A rewrite can give an entry it keeps another time or mode, never other bytes.
+        let held = |e: &&Entry| (e.kind, e.size, e.crc);
+        let unasked = (over.iter()).filter(|(path, e)| shown.get(*path).map(held) != Some(held(e)));
         if let Some((path, _)) = unasked.min_by_key(|(path, _)| **path) {
             let name = path.display().to_string();
             return Err(tr!("archive-update-unasked", name = name));
@@ -3141,6 +3143,7 @@ mod tests {
             size,
             modified: None,
             mode: 0o644,
+            crc: None,
         };
         let roots = [PathBuf::from("a.txt")];
         assert_eq!(
