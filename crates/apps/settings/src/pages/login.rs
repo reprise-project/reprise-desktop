@@ -389,12 +389,30 @@ fn screens_note(c: &MachineConfig) -> String {
     }
 }
 
-/// The automatic logon combo's users: `users`, then the one `c` names when they lack it.
-fn autologin_rows(c: &MachineConfig, users: &[String]) -> Vec<String> {
+/// An account the automatic logon combo offers, by its full and user names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutoUser {
+    pub login: String,
+    shown: String,
+}
+
+impl AutoUser {
+    pub fn new(login: String, full_name: &str) -> AutoUser {
+        let shown = match full_name {
+            "" => login.clone(),
+            name => tr!("pages-login-account", name = name, account = login.as_str()),
+        };
+        AutoUser { login, shown }
+    }
+}
+
+/// The automatic logon combo's rows: `users`, then the one `c` names when they lack it, by its
+/// user name.
+fn autologin_rows(c: &MachineConfig, users: &[AutoUser]) -> Vec<String> {
     let mut rows = vec![nobody()];
-    rows.extend(users.iter().cloned());
+    rows.extend(users.iter().map(|u| u.shown.clone()));
     if let Some(u) = &c.login.autologin_user
-        && !users.contains(u)
+        && !users.iter().any(|a| a.login == *u)
     {
         rows.push(u.clone());
     }
@@ -424,7 +442,7 @@ fn set_updown(page: &mut Form, id: &str, v: u32) {
 pub fn show_login(
     page: &mut Form,
     c: &MachineConfig,
-    users: &[String],
+    users: &[AutoUser],
     prints: Option<&Prints>,
     picture: Picture<'_>,
 ) {
@@ -442,11 +460,7 @@ pub fn show_login(
     page.set_combo_rows(LOGIN_SCHEME, &labels, scheme, DROP_ROWS);
     let rows = autologin_rows(c, users);
     let picked_user = match &c.login.autologin_user {
-        Some(u) => rows
-            .iter()
-            .skip(1)
-            .position(|r| r == u)
-            .map_or(0, |i| i + 1),
+        Some(u) => (users.iter().position(|a| a.login == *u)).map_or(rows.len() - 1, |i| i + 1),
         None => 0,
     };
     page.set_combo_rows(LOGIN_AUTOLOGIN, &rows, picked_user, DROP_ROWS);
@@ -521,9 +535,9 @@ pub fn read_login_background(page: &Form, c: &mut MachineConfig, picture: Pictur
 }
 
 /// Read control `id` back into `c`, which the page shows; false when `id` is none of the page's
-/// settings. Only the control that moved is read, so a value no row stands for is kept, except a
+/// settings. `users` are those it offers for automatic logon. Only the control that moved is read, so a value no row stands for is kept, except a
 /// colour scheme the newly picked interface lacks, which goes back to the default.
-pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
+pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUser]) -> bool {
     let combo = |id| match page.item(id).map(|i| &i.control) {
         Some(Control::Combo(c)) => Some((c.selected, c.items.get(c.selected)?.text.clone())),
         _ => None,
@@ -554,8 +568,10 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig) -> bool {
             }
         }
         LOGIN_AUTOLOGIN => {
-            if let Some((row, name)) = combo(id) {
-                c.login.autologin_user = (row > 0).then_some(name);
+            if let Some((row, text)) = combo(id) {
+                // The row of an account that is not among `users` is its user name.
+                let login = (users.iter().find(|a| a.shown == text)).map(|a| a.login.clone());
+                c.login.autologin_user = (row > 0).then(|| login.unwrap_or(text));
             }
         }
         LOGIN_REMOTE => c.remote.enabled = page.checked(id) == Some(true),

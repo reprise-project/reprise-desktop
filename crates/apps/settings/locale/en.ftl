@@ -564,6 +564,8 @@ pages-login-color-scheme = &Color scheme:
 pages-login-show-users = &Show users
 pages-login-animate-the-screen = A&nimate the screen
 pages-login-log-on-automatically-as = Log on a&utomatically as:
+# An account in the list of the setting above: its full name and its user name.
+pages-login-account = { $name } ({ $account })
 pages-login-background = &Background:
 pages-login-browse = Bro&wse...
 pages-login-use-my-display-settings = Use M&y Display Settings

@@ -2368,7 +2368,8 @@ fn the_login_screen_group_pins_its_pixels_in_every_look() {
     c.outputs = ["DP-1", "eDP-1"]
         .map(repriselogin::machine::LoginOutput::named)
         .into();
-    show_login(&mut f, &c, &["anna".into()], None, Default::default());
+    let anna = AutoUser::new("anna".into(), "");
+    show_login(&mut f, &c, &[anna], None, Default::default());
     let set = row_pins(&f, row);
     check_rows("login_screen_group", &["defaults", "set"], &[unset, set]);
 }

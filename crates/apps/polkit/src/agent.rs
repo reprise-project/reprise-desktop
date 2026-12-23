@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::dialog::User;
 use zbus::OwnedVariant;
 use zbus::message::Header;
 use zbus_polkit::policykit1::Subject;
@@ -56,7 +57,7 @@ pub struct Request {
     pub cookie: String,
     pub message: String,
     pub purpose: Purpose,
-    pub users: Vec<String>,
+    pub users: Vec<User>,
     pub selected: usize,
     pub done: async_channel::Sender<Outcome>,
 }
@@ -319,10 +320,12 @@ impl Agent {
             .and_then(|p| p.parse().ok());
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
-        let (users, me, shown) = blocking::unblock(move || {
+        let (users, names, me, shown) = blocking::unblock(move || {
             let shown = crate::taskmgr::message(&action, &policy_message, caller, pid)
                 .or_else(|| crate::accounts::message(&action, &policy_message, caller));
-            (users_of(&identities), current_user(), shown)
+            let users = users_of(&identities);
+            let names: Vec<_> = users.iter().map(|u| crate::accounts::named(u)).collect();
+            (users, names, current_user(), shown)
         })
         .await;
         log::info!("authentication for {action_id} as one of {users:?}");
@@ -331,6 +334,9 @@ impl Agent {
         }
         let selected = preselect(&users, me.as_deref());
         let purpose = purpose(action_id, &users, me.as_deref());
+        let users = (users.into_iter().zip(names))
+            .map(|(login, shown)| User { login, shown })
+            .collect();
         let (done, wait) = async_channel::bounded(1);
         let request = Request {
             cookie: cookie.to_string(),

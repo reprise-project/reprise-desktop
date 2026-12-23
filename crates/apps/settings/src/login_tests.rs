@@ -377,6 +377,44 @@ fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
 }
 
 #[test]
+fn automatic_logon_offers_full_names_and_saves_the_user_name() {
+    let dir = tmp("full-names");
+    let path = dir.join("login.toml");
+    std::fs::write(&path, "[login]\nautologin_user = \"gone\"\n").unwrap();
+    let mut a = app(&dir);
+    a.login_source = || {
+        let mut source = repriselogin::users::sample();
+        for e in &mut source.entries {
+            if e.name == "anna" {
+                e.gecos = "Anna Berg,room 4".into();
+            }
+        }
+        source
+    };
+    open_login(&mut a);
+    let rows = ["Nobody", "Anna Berg (anna)", "old", "zoe", "gone"];
+    assert_eq!(combo_rows(login(&a), "login_autologin"), rows);
+    assert_eq!(combo_text(login(&a), "login_autologin"), "gone");
+    let user = |a: &SettingsApp| a.login.as_ref().unwrap().want.login.autologin_user.clone();
+    for (row, login) in [
+        (1, Some("anna")),
+        (4, Some("gone")),
+        (0, None),
+        (3, Some("zoe")),
+    ] {
+        pick(&mut a, "login_autologin", row);
+        assert_eq!(user(&a).as_deref(), login);
+    }
+    pick(&mut a, "login_autologin", 1);
+    changed(&mut a, Page::LoginManager, "login_interface");
+    assert_eq!(
+        combo_text(login(&a), "login_autologin"),
+        "Anna Berg (anna)",
+        "the page shows its settings again"
+    );
+}
+
+#[test]
 fn a_front_file_without_a_thumbprint_line_shows_an_empty_one() {
     let old = pages::Prints::parse("3F:9A:01\n").unwrap();
     assert_eq!(old.fingerprint, "3F:9A:01");

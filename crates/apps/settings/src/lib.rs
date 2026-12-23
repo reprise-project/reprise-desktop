@@ -620,7 +620,7 @@ struct SettingsApp {
     /// What each event plays from each installed sound theme ([`homeread::Themes`]).
     sound_events: HashMap<String, repriseaudio::sounds::EventSounds>,
     sound_player: soundhost::Player,
-    login_users: Option<Receiver<Vec<String>>>,
+    login_users: Option<Receiver<Vec<pages::AutoUser>>>,
     login_job: Option<loginhost::Saving>,
     /// The page's next read of the front's fingerprint.
     login_poll: Option<Receiver<Option<pages::Prints>>>,

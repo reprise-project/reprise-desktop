@@ -1,4 +1,4 @@
-//! The user picture, read off the loop.
+//! The user picture and full name, read off the loop.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -130,8 +130,8 @@ impl UserPictures {
 }
 
 impl State {
-    /// Reads the user picture at `sizes` device pixels on a file job; an open panel shows what
-    /// it finds. Each Start open reads again, so a new picture shows at the next.
+    /// Reads the user picture at `sizes` device pixels, and the user's full name, on a file job;
+    /// an open panel and the lock show what it finds. Each Start open and each lock reads again.
     pub fn read_user_pictures(&mut self, sizes: Vec<i32>) {
         let Some((id, sizes)) = self.start_pictures.start(sizes, Instant::now()) else {
             return;
@@ -139,14 +139,27 @@ impl State {
         self.spawn_fs_job(move || {
             let paths = user_picture_paths();
             let found = read_pictures(&paths, &sizes);
+            let renamed = reprisefs::sysinfo::reread_own_name();
             Box::new(move |state: &mut State| {
-                if !state.start_pictures.land(id, found) {
-                    return;
+                // The name is kept whichever read landed last.
+                if renamed {
+                    state.show_start_name();
                 }
-                crate::lockview::picture_read(state);
-                state.show_start_picture();
+                if state.start_pictures.land(id, found) || renamed {
+                    crate::lockview::user_read(state);
+                    state.show_start_picture();
+                }
             })
         });
+    }
+
+    /// An open panel shows the user's name as it is now.
+    pub(crate) fn show_start_name(&mut self) {
+        if let Some(p) = self.start_panel.as_mut() {
+            p.model.user = crate::lock::shown_name();
+            self.redraw_start_panel();
+            self.relist_start_places();
+        }
     }
 
     /// An open panel shows [`State::start_user_picture`] as it stands now.

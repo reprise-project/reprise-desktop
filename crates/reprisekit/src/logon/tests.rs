@@ -885,6 +885,34 @@ fn locked(i: Interface, switch_user: bool) -> Logon {
 }
 
 #[test]
+fn the_lock_shows_the_full_name_and_unlocks_the_user_name() {
+    let mia = LogonUser {
+        name: "mia".into(),
+        real_name: "Mia Long".into(),
+        picture: None,
+        note: None,
+        stock: 0,
+    };
+    for i in ALL {
+        let mut m = Logon::locked(i, mia.clone(), true, true);
+        assert_eq!(m.name.text(), "Mia Long", "{i:?}");
+        assert_eq!(m.user().as_deref(), Some("mia"), "{i:?}");
+        assert!(!m.rename("Mia Long"), "{i:?}");
+        assert!(m.rename("Mia Short"), "{i:?}");
+        assert_eq!(m.users[0].shown(), "Mia Short", "{i:?}");
+        assert_eq!((m.name.text(), m.name.is_read_only()), ("Mia Short", true));
+        assert_eq!(m.user().as_deref(), Some("mia"), "{i:?}");
+        assert!(m.rename(""), "{i:?}");
+        assert_eq!(m.name.text(), "mia", "{i:?}: no full name");
+    }
+    let mut login = Logon::new(Interface::Classic, vec![mia], true, None);
+    assert!(
+        !login.rename("Mia Short"),
+        "a login screen reads its users again"
+    );
+}
+
+#[test]
 fn the_lock_opens_on_its_users_password_with_the_name_fixed() {
     for i in ALL {
         let m = locked(i, true);
@@ -905,21 +933,21 @@ fn the_lock_opens_on_its_users_password_with_the_name_fixed() {
 fn escape_and_cancel_on_the_lock_only_clear_the_password() {
     for i in ALL {
         let mut m = locked(i, true);
-        let screen = m.screen;
+        let (screen, name) = (m.screen, m.users[0].shown().to_string());
         typed(&mut m, "half");
         assert_eq!(m.key(LogonKey::Escape), Some(LogonAction::Cancel), "{i:?}");
         assert!(m.password.text().is_empty(), "{i:?}: the password is wiped");
         assert_eq!((m.screen, m.focus), (screen, Part::Password), "{i:?}");
-        assert_eq!(m.name.text(), "user0", "{i:?}: the name stays");
+        assert_eq!(m.name.text(), name, "{i:?}: the name stays");
         assert!(m.name.is_read_only(), "{i:?}: and stays fixed");
         typed(&mut m, "again");
         m.click(Part::Cancel);
         assert!(m.password.text().is_empty(), "{i:?}: Cancel wipes it too");
-        assert_eq!((m.screen, m.name.text()), (screen, "user0"));
+        assert_eq!((m.screen, m.name.text()), (screen, name.as_str()));
         m.click(Part::Name);
         typed(&mut m, "x");
         m.key(LogonKey::Edit(EditKey::Backspace { word: true }));
-        assert_eq!(m.name.text(), "user0", "{i:?}: nothing edits the name");
+        assert_eq!(m.name.text(), name, "{i:?}: nothing edits the name");
     }
 }
 

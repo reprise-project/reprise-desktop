@@ -11,7 +11,9 @@ polkit-title =
     }
 
 ## Password box
+# Above the user name: several users to pick from, or the only one who can allow it.
 run-as-following-user = The following user:
+run-as-only-user = Type the password of this user:
 run-as-user-name = &User name:
 run-as-password = &Password:
 run-as-failed = The user name or password is incorrect.

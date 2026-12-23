@@ -32,19 +32,20 @@ const ACTIONS: [&str; 5] = [
 /// `message`, whose command line the caller wrote; None for any other action. `caller` is the pid
 /// polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    let named = |login: &str| {
-        let entry = repriselogin::users::lookup(login).ok().flatten();
-        shown_name(login, entry.as_ref().map(|e| e.gecos.as_str()))
-    };
     message_in(Path::new("/proc"), action_id, message, caller, &named)
 }
 
-/// The account `login` as "Mia Long (mia)", from its passwd entry's `gecos`. The user name stays:
-/// an account's owner may choose the full name.
-fn shown_name(login: &str, gecos: Option<&str>) -> String {
-    let full = gecos.and_then(|g| g.split(',').next()).unwrap_or_default();
-    match shown(full.trim(), NAME_MAX) {
-        full if full.is_empty() => login.to_string(),
+/// [`shown_name`] of the account passwd has as `login`. It may ask a server.
+pub fn named(login: &str) -> String {
+    let entry = repriselogin::users::lookup(login).ok().flatten();
+    shown_name(login, entry.as_ref().map_or("", |e| e.full_name()))
+}
+
+/// The account `login` as "Mia Long (mia)", `full` being its full name. The user name stays: an
+/// account's owner may choose the full name.
+fn shown_name(login: &str, full: &str) -> String {
+    match shown(full, NAME_MAX) {
+        full if full.is_empty() || full == login => login.to_string(),
         full => crate::tr!("polkit-account", name = full, account = login),
     }
 }
@@ -157,8 +158,8 @@ mod tests {
         let status = format!("Tgid:\t900\nUid:\t1000\t{euid}\t{euid}\t{euid}\n");
         std::fs::write(caller.join("status"), status).unwrap();
         let named = |login: &str| match login {
-            "mia" => shown_name(login, Some("Mia Long,room 4")),
-            _ => shown_name(login, None),
+            "mia" => shown_name(login, "Mia Long"),
+            _ => shown_name(login, ""),
         };
         let shown = message_in(&proc, action, "Polkit's\nown.", Some(900), &named);
         std::fs::remove_dir_all(proc).unwrap();
@@ -212,8 +213,9 @@ mod tests {
 
     #[test]
     fn a_full_name_is_cut_and_never_stands_alone() {
-        assert_eq!(shown_name("mia", Some("")), "mia");
-        let long = shown_name("mia", Some(&"M\n".repeat(200)));
+        assert_eq!(shown_name("mia", ""), "mia");
+        assert_eq!(shown_name("root", "root"), "root");
+        let long = shown_name("mia", &"M\n".repeat(200));
         assert!(long.ends_with(" (mia)") && !long.contains('\n'), "{long}");
         assert!(long.chars().count() < 80, "{long}");
     }
