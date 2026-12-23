@@ -51,7 +51,9 @@ void main() {
         float wa = exp(a * a * k);
         float wb = exp(b * b * k);
         float w = wa + wb;
-        float o = (a * wa + b * wb) / w;
+        // On the sampler's grid of 1/256 texel and off the edges of its steps: a texture of another
+        // size, whose coordinates round differently, then reads the same.
+        float o = (floor((a * wa + b * wb) / w * 256.0 + 0.5) + 0.25) / 256.0;
         sum += (texture2D(tex, v_coords + dir * o) + texture2D(tex, v_coords - dir * o)) * w;
         total += 2.0 * w;
     }
@@ -126,6 +128,8 @@ uniform vec4 lens_box;
 // lookup at its edge moves, in framebuffer pixels (0 keeps nothing).
 uniform vec4 keep;
 uniform float keep_reach;
+// Framebuffer pixels per texel of the backdrop texture.
+uniform vec2 texel;
 
 float sd_round_box(vec2 p, vec2 half_size, vec4 r) {
     float rr = p.x > 0.0 ? (p.y > 0.0 ? r.z : r.y) : (p.y > 0.0 ? r.w : r.x);
@@ -160,11 +164,19 @@ vec2 kept(vec2 p) {
     return n * keep_reach * t * t;
 }
 
+// Where the backdrop texture holds the point q: on the sampler's grid of 1/256 texel and off the
+// edges of its steps, so a texture that holds another part of the output reads the same.
+vec2 look(vec2 q) {
+    vec2 grid = texel / 256.0;
+    return ((floor(q / grid + 0.5) + 0.25) * grid - cap.xy) / cap.zw;
+}
+
 void main() {
-    vec2 p = cap.xy + v_coords * cap.zw;
+    // Pixel centres lie on halves; the interpolated coordinate is a little off them.
+    vec2 p = floor((cap.xy + v_coords * cap.zw) * 2.0 + 0.5) * 0.5;
     float d = sd_round_box(p - size * 0.5, size * 0.5, radii);
     float cover = clamp(0.5 - d, 0.0, 1.0);
-    vec2 uv = v_coords + kept(p) / cap.zw;
+    vec2 at = p + kept(p);
     vec3 b;
     float light = 0.0;
     float shade = 0.0;
@@ -177,10 +189,10 @@ void main() {
         n /= max(length(n), 1e-4);
         float depth = max(-sd_lens(p), 0.0);
         float t = 1.0 - smoothstep(0.0, lens.x, depth);
-        vec2 bend = n * (lens.y * t * t) / cap.zw;
-        b = vec3(texture2D(tex, uv + bend * (1.0 + DISPERSION)).r,
-                 texture2D(tex, uv + bend).g,
-                 texture2D(tex, uv + bend * (1.0 - DISPERSION)).b);
+        vec2 bend = n * (lens.y * t * t);
+        b = vec3(texture2D(tex, look(at + bend * (1.0 + DISPERSION))).r,
+                 texture2D(tex, look(at + bend)).g,
+                 texture2D(tex, look(at + bend * (1.0 - DISPERSION))).b);
         float g = dot(b, vec3(0.299, 0.587, 0.114));
         b = clamp(g + (b - g) * VIBRANCE, 0.0, 1.0);
         vec2 to_light = vec2(-sin(radians(LIGHT_ANGLE)), -cos(radians(LIGHT_ANGLE)));
@@ -196,7 +208,7 @@ void main() {
         float s = (depth - SHADE_AT * lens.w) / (SHADE_WIDTH * lens.w);
         shade = SHADE * exp(-s * s);
     } else {
-        b = texture2D(tex, uv).rgb;
+        b = texture2D(tex, look(at)).rgb;
     }
     float l = dot(b, vec3(0.299, 0.587, 0.114));
     vec3 c = clamp(b + lift.y * (colour * l - lift.x * b - (colour - lift.x) * 0.5), 0.0, 1.0);
@@ -703,6 +715,7 @@ impl Programs {
                 UniformName::new("lens_box", UniformType::_4f),
                 UniformName::new("keep", UniformType::_4f),
                 UniformName::new("keep_reach", UniformType::_1f),
+                UniformName::new("texel", UniformType::_2f),
             ],
         )?;
         let streak = renderer.compile_custom_texture_shader(

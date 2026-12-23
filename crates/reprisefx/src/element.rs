@@ -713,6 +713,7 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 Uniform::new("lens_box", lens.map_or([0.0; 4], |l| l.area)),
                 Uniform::new("keep", keep.map_or([0.0; 4], |h| local(h, b))),
                 Uniform::new("keep_reach", keep.map_or(0.0, |_| keep_reach as f32)),
+                Uniform::new("texel", [(1.0 / kx) as f32, (1.0 / ky) as f32]),
             ];
             frame.render_texture_from_to(
                 picture,
