@@ -1019,7 +1019,16 @@ impl Step {
             true => Ok(()),
             false => {
                 let next = self.next.as_ref().map_or(Ok(()), Undoable::ready);
-                match next.and_then(|()| self.step.reverse(bins, self.erase, self.since, out)) {
+                // The bin records the file's own name, which `path` may have in another case.
+                let own = match (&self.next, &self.step) {
+                    (Some(_), Undoable::Copied(path, landed)) => {
+                        let path = path.with_file_name(trash::own_name(path));
+                        Some(Undoable::Copied(path, *landed))
+                    }
+                    _ => None,
+                };
+                let step = own.as_ref().unwrap_or(&self.step);
+                match next.and_then(|()| step.reverse(bins, self.erase, self.since, out)) {
                     Err(e) => {
                         let own = self.several && !self.step.stops(&e);
                         let shown = own.then(|| self.shown_again(out)).flatten();

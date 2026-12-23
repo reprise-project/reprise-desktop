@@ -6193,7 +6193,11 @@ struct Binned {
 
 impl Binned {
     fn new() -> Binned {
-        let t = tempfile::tempdir().unwrap();
+        Binned::new_in(&std::env::temp_dir())
+    }
+
+    fn new_in(dir: &Path) -> Binned {
+        let t = tempfile::tempdir_in(dir).unwrap();
         let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
         for d in ["src", "dest"] {
             fs::create_dir(t.path().join(d)).unwrap();
@@ -6582,6 +6586,94 @@ fn a_put_moves_nothing_once_the_link_to_its_folder_was_changed_after_the_questio
         assert_eq!(b.read("asked/a.txt"), "new", "{op:?}: a Retry");
         assert_eq!(b.binned(), ["dest/a.txt"], "{op:?}");
     }
+}
+
+/// A hard link stands in for the other case in which a drive that ignores it finds a file.
+#[test]
+fn what_goes_to_the_bin_for_a_replace_or_its_undo_records_the_name_its_folder_lists() {
+    let unlisted = |name: Option<&str>| crate::trash::UNLISTED.set(name.map(Into::into));
+    let go = AtomicBool::new(false);
+    let b = Binned::new();
+    b.write("src/A.TXT", "new");
+    b.write("dest/a.txt", "old");
+    fs::hard_link(b.p("dest/a.txt"), b.p("dest/A.TXT")).unwrap();
+    unlisted(Some("A.TXT"));
+    let landing = b.put("A.TXT", DropOp::Copy, &go).unwrap();
+    unlisted(None);
+    assert_eq!(b.binned(), ["dest/a.txt"]);
+    fs::remove_file(b.p("dest/a.txt")).unwrap();
+    let mut u = b.history("A.TXT", DropOp::Copy, landing);
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    assert_eq!(b.read("dest/a.txt"), "old");
+    assert!(!b.p("dest/A.TXT").exists());
+
+    let b = Binned::new();
+    b.write("src/A.TXT", "new");
+    b.write("dest/A.TXT", "old");
+    let landing = b.put("A.TXT", DropOp::Copy, &go).unwrap();
+    fs::hard_link(b.p("dest/A.TXT"), b.p("dest/a.txt")).unwrap();
+    let mut u = b.history("A.TXT", DropOp::Copy, landing);
+    unlisted(Some("A.TXT"));
+    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+    unlisted(None);
+    // The old one waits in the bin, as the link still holds its name.
+    assert_eq!(b.binned(), ["dest/A.TXT", "dest/a.txt"]);
+}
+
+/// On a tmpfs that ignores case, where the kernel has one.
+#[test]
+fn undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count() {
+    const INSIDE: &str = "REPRISE_CASE_TEST";
+    if std::env::var_os(INSIDE).is_none() {
+        let name = "undo_gives_a_replaced_file_its_own_name_back_where_case_does_not_count";
+        crate::testfs::in_own_namespace(&format!("ops::tests::{name}"), INSIDE);
+        return;
+    }
+    let mount = tempfile::tempdir().unwrap();
+    let top = mount.path().join("top");
+    let run = |program: &str, args: &[&str], path: &Path| {
+        let done = std::process::Command::new(program)
+            .args(args)
+            .arg(path)
+            .status();
+        done.is_ok_and(|s| s.success())
+    };
+    if !run(
+        "mount",
+        &["-t", "tmpfs", "-o", "casefold", "tmpfs"],
+        mount.path(),
+    ) || fs::create_dir(&top).is_err()
+        || !run("chattr", &["+F"], &top)
+    {
+        eprintln!("skipped: no tmpfs here that ignores case");
+        return;
+    }
+    each_way(|way| {
+        for op in [DropOp::Copy, DropOp::Move] {
+            for (name, new, old) in [
+                ("A.TXT", "A.TXT", "a.txt"),
+                ("R", "R/in/A.TXT", "R/in/a.txt"),
+            ] {
+                let b = Binned::new_in(&top);
+                b.write(&format!("src/{new}"), "new");
+                b.write(&format!("dest/{old}"), "old");
+                let before = b.tree();
+                let landing = b.put(name, op, &AtomicBool::new(false)).unwrap();
+                assert_eq!(b.read(&format!("dest/{old}")), "new", "{way} {op:?}");
+                let mut u = b.history(name, op, landing);
+                for turn in ["Undo", "Undo after a Redo"] {
+                    u.undo_in(Some(&b.bins), false).unwrap().unwrap();
+                    assert_eq!(b.tree(), before, "{way} {op:?} {name}: {turn}");
+                    let Some(redone) = u.redo_in(Some(&b.bins)) else {
+                        assert_eq!((name, op), ("R", DropOp::Move), "{way}: made folders again");
+                        break;
+                    };
+                    redone.unwrap();
+                    assert_eq!(b.read(&format!("dest/{old}")), "new", "{way} {op:?} {name}");
+                }
+            }
+        }
+    });
 }
 
 /// Between the old file's way to the bin and the new one's to its name, where a file system has
