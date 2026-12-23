@@ -263,8 +263,8 @@ pub enum Dialog {
         read: bool,
         /// Wears the warning icon ([`Explorer::warning_over`]) in place of the error icon.
         warning: bool,
-        /// Opens once the box is closed ([`Explorer::warning_before`]).
-        next: Option<Box<crate::fileops::FileIn>>,
+        /// Starts once the box is closed ([`Explorer::warning_before`]).
+        next: Option<crate::fileops::Next>,
     },
     Confirm(Confirm),
     /// Confirm File or Folder Replace; its form is built again for each draw and key.
@@ -690,18 +690,18 @@ impl Explorer {
         self.raise_message(sheet, title, text.into(), true, None)
     }
 
-    /// [`Explorer::warning_over`] for the folder window, `next` opening only once the box is closed,
+    /// [`Explorer::warning_over`] for the folder window, `next` starting only once the box is closed,
     /// so no program's window covers it.
     pub(crate) fn warning_before(
         &mut self,
-        next: Option<crate::fileops::FileIn>,
+        next: Option<crate::fileops::Next>,
         title: &str,
         text: impl Into<Message>,
         ctx: &mut Ctx,
     ) -> Reply {
         self.wear_warning_icon(ctx);
         repriseapp::sound::event(repriseapp::sound::Event::Warning);
-        self.raise_message(None, title, text.into(), true, next.map(Box::new))
+        self.raise_message(None, title, text.into(), true, next)
     }
 
     /// Raise a Yes and No box over `text` with the warning icon; the answer goes to `about`.
@@ -728,7 +728,7 @@ impl Explorer {
         title: &str,
         text: Message,
         warning: bool,
-        next: Option<Box<crate::fileops::FileIn>>,
+        next: Option<crate::fileops::Next>,
     ) -> Reply {
         self.raise(Dialog::Message {
             title: title.to_string(),
@@ -1978,7 +1978,7 @@ impl Explorer {
             } => self.cancel_connection(),
             Dialog::Message {
                 next: Some(next), ..
-            } => self.open_file_in(*next, ctx),
+            } => self.start_next(next, ctx),
             Dialog::Question {
                 about: crate::shares::Asking::NewEnding(typed, name),
                 ..

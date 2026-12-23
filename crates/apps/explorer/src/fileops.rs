@@ -454,6 +454,17 @@ pub(crate) struct FileIn {
     pub file: PathBuf,
 }
 
+/// What starts once a box about it is closed ([`Explorer::warning_before`]).
+pub(crate) enum Next {
+    Open(Box<FileIn>),
+    /// Songs of this type, played or with `enqueue` added to the playlist.
+    Play {
+        mime: String,
+        paths: Vec<PathBuf>,
+        enqueue: bool,
+    },
+}
+
 pub(crate) fn file_label(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -889,17 +900,33 @@ impl Explorer {
                     };
                     return ex.warning_over(None, &title, text, ctx);
                 };
-                let played = ex.play_read(&mime, &paths, enqueue, ctx);
-                if !found.more || ex.dialog().is_some() {
-                    return played;
+                let to = if enqueue { "yes" } else { "no" };
+                let part = found.more.then(|| {
+                    tr!(
+                        "play-folder-part",
+                        folder = name.as_str(),
+                        enqueue = to,
+                        count = paths.len()
+                    )
+                });
+                let shut = found.unread.map(|(folder, why)| {
+                    tr!(
+                        "play-folder-shut",
+                        folder = file_label(&folder),
+                        enqueue = to,
+                        why = reprisekit::ioerr::why(&why)
+                    )
+                });
+                let left_out: Vec<String> = part.into_iter().chain(shut).collect();
+                if left_out.is_empty() {
+                    return ex.play_read(&mime, &paths, enqueue, ctx);
                 }
-                let text = tr!(
-                    "play-folder-part",
-                    folder = name.as_str(),
-                    enqueue = if enqueue { "yes" } else { "no" },
-                    count = paths.len()
-                );
-                played.and(ex.warning_over(None, &title, text, ctx))
+                let next = Next::Play {
+                    mime,
+                    paths,
+                    enqueue,
+                };
+                ex.warning_before(Some(next), &title, left_out.join("\n\n"), ctx)
             },
         )
     }
@@ -3541,9 +3568,11 @@ impl Explorer {
         {
             let id = app.id.clone();
             let (shown, name) = (id.to_string(), app.name.clone());
-            let next = (c.sheet.is_none()).then(|| FileIn {
-                app: app.clone(),
-                file: c.path.clone(),
+            let next = (c.sheet.is_none()).then(|| {
+                Next::Open(Box::new(FileIn {
+                    app: app.clone(),
+                    file: c.path.clone(),
+                }))
             });
             let written =
                 DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
@@ -3552,7 +3581,7 @@ impl Explorer {
                 let why = match written.wait(repriseapp::CLOSE_WAIT) {
                     Some(Ok(())) => {
                         return Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                            next.map_or(Reply::none(), |n| ex.open_file_in(n, ctx))
+                            next.map_or(Reply::none(), |n| ex.start_next(n, ctx))
                         });
                     }
                     Some(Err(e)) => e.to_string(),
@@ -3581,8 +3610,19 @@ impl Explorer {
         self.open_file_in(FileIn { app, file: c.path }, ctx)
     }
 
+    pub(crate) fn start_next(&mut self, next: Next, ctx: &mut Ctx) -> Reply {
+        match next {
+            Next::Open(file) => self.open_file_in(*file, ctx),
+            Next::Play {
+                mime,
+                paths,
+                enqueue,
+            } => self.play_read(&mime, &paths, enqueue, ctx),
+        }
+    }
+
     /// Opens a file in the program picked for it.
-    pub(crate) fn open_file_in(&mut self, FileIn { app, file }: FileIn, ctx: &mut Ctx) -> Reply {
+    fn open_file_in(&mut self, FileIn { app, file }: FileIn, ctx: &mut Ctx) -> Reply {
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let opened = self.open_in_image(image, vec![file], run_question(), ctx);
             return Reply {

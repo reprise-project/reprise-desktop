@@ -424,16 +424,22 @@ play-folder-no-songs = There are no songs in '{ $folder }'.
 play-folder-unread = Cannot read '{ $folder }': { $why }
 # The folder holds more items than are looked through. $count is how many are.
 play-folder-none-among = There are no songs among the first { $count } items in '{ $folder }'. Open a folder in it, and play the songs there.
-# The songs were started or, with $enqueue "yes", added to the playlist. $count is how many.
+# Before the songs start or, with $enqueue "yes", go to the playlist. $count is how many.
 play-folder-part = { $enqueue ->
     [yes] '{ $folder }' is too large to add whole. Only the first { $count ->
-        [one] song was
-       *[other] { $count } songs were
+        [one] song is
+       *[other] { $count } songs are
     } added to the playlist.
    *[no] '{ $folder }' is too large to play whole. Only the first { $count ->
         [one] song plays.
        *[other] { $count } songs play.
     }
+}
+# Before the other songs of the folder start or, with $enqueue "yes", go to the playlist. $folder is
+# one in it, and $why the system's reason: "Access is denied"
+play-folder-shut = { $enqueue ->
+    [yes] The songs in '{ $folder }' are not added to the playlist, as the folder cannot be read: { $why }
+   *[no] The songs in '{ $folder }' do not play, as the folder cannot be read: { $why }
 }
 # Add to Playlist, where the player of the first song or video has no way to be handed more files.
 play-cannot-enqueue =
