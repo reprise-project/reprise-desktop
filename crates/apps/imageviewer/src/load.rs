@@ -8,6 +8,7 @@ use repriseapp::decode::{
 };
 use reprisefs::bincap::Fate;
 use reprisefs::icc::Embedded;
+use reprisefs::owners::Others;
 use reprisefs::phototext::PhotoText;
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
@@ -144,10 +145,12 @@ pub enum Msg {
         key: RenderKey,
         canvas: Canvas,
     },
-    /// Whether Delete erases and asks, as the Recycle Bin settings and the drive have it.
+    /// Whether Delete erases and asks, as the Recycle Bin settings, the drive and whose file it is
+    /// have it.
     Fate {
         path: PathBuf,
         mode: reprisefs::bincap::DeleteMode,
+        others: Others,
     },
     Deleted {
         path: PathBuf,
@@ -252,10 +255,10 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
     })
 }
 
-fn fate(path: &std::path::Path, erase: bool) -> reprisefs::bincap::DeleteMode {
+fn fate(path: &std::path::Path, erase: bool, others: &Others) -> reprisefs::bincap::DeleteMode {
     let bins = reprisefs::trash::Bins::system();
     let f = bins.as_ref().map_or(Fate::NoBin, |b| b.fate(path));
-    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm);
+    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm) || others.ask();
     reprisefs::bincap::delete_mode(confirm, &[f], erase)
 }
 
@@ -394,10 +397,14 @@ pub fn run(job: Job) -> Msg {
                 canvas: reprisekit::controls::imageview::render(&picture, key.turns, (w, h)),
             }
         }
-        Job::Fate { path, erase } => Msg::Fate {
-            mode: fate(&path, erase),
-            path,
-        },
+        Job::Fate { path, erase } => {
+            let others = reprisefs::owners::others(std::slice::from_ref(&path));
+            Msg::Fate {
+                mode: fate(&path, erase, &others),
+                path,
+                others,
+            }
+        }
         Job::Delete { path, erase } => Msg::Deleted {
             result: delete(&path, erase),
             path,

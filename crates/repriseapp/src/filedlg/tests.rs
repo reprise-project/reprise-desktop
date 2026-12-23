@@ -2546,6 +2546,31 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
 }
 
 #[test]
+fn delete_of_a_folder_holding_files_of_others_says_whose_they_are() {
+    let t = tempfile::tempdir().unwrap();
+    let mut h = host_in(t.path());
+    let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
+    let mut dlg = open_dlg(&mut h);
+    let others = reprisefs::owners::Others {
+        people: vec!["Anna".into()],
+        files: 3,
+        ..Default::default()
+    };
+    h.deleted(Deleting::Mode {
+        paths: vec![t.path().join("docs")],
+        name: "docs".into(),
+        mode: bincap::delete_mode(others.ask(), &[bincap::Fate::Recycle], false),
+        others,
+        is_dir: true,
+    });
+    let text = asked(&mut h, &mut dlg, &mut icons).1;
+    assert!(
+        text.starts_with("3 files in this folder belong to Anna. Are you sure"),
+        "{text}"
+    );
+}
+
+#[test]
 fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     use reprisekit::textedit::keysym;
     let t = tempfile::tempdir().unwrap();

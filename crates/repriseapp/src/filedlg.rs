@@ -680,6 +680,7 @@ enum Deleting {
         paths: Vec<PathBuf>,
         name: String,
         mode: bincap::DeleteMode,
+        others: reprisefs::owners::Others,
         is_dir: bool,
     },
     /// Measured against their Recycle Bins, with the folders among them.
@@ -1998,12 +1999,15 @@ impl Host {
             return;
         }
         self.spawn_delete(move || {
-            let mode = dialogops::delete_mode(&paths, shift);
+            let others = reprisefs::owners::others(&paths);
+            let mut mode = dialogops::delete_mode(&paths, shift);
+            mode.ask |= others.ask();
             let is_dir = matches!(paths.as_slice(), [one] if one.is_dir() && !one.is_symlink());
             Deleting::Mode {
                 paths,
                 name,
                 mode,
+                others,
                 is_dir,
             }
         });
@@ -2021,6 +2025,7 @@ impl Host {
                 paths,
                 name,
                 mode,
+                others,
                 is_dir,
             } => {
                 if !mode.ask {
@@ -2030,6 +2035,7 @@ impl Host {
                 let erases = mode.erases();
                 let (title, text) =
                     bincap::delete_prompt(kind, &name, paths.len(), erases, mode.no_bin);
+                let text = others.lead(kind, text);
                 let template = match kind {
                     ConfirmKind::Multiple => Template::MultiDelete,
                     ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,

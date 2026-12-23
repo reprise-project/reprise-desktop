@@ -4,6 +4,7 @@ use super::*;
 use repriseapp::asks::Answer;
 use repriseapp::filedlg::Driven;
 use reprisefs::bincap::{ConfirmKind, DeleteMode, delete_prompt};
+use reprisefs::owners::Others;
 use reprisekit::controls::dlgtemplate::{self, Template};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use reprisekit::controls::msgbox;
@@ -72,7 +73,7 @@ impl Viewer {
     }
 
     /// The worker's answer to [`Viewer::ask_delete`]: the prompt, or the delete at once.
-    pub(crate) fn fated(&mut self, path: PathBuf, mode: DeleteMode) -> bool {
+    pub(crate) fn fated(&mut self, path: PathBuf, mode: DeleteMode, others: &Others) -> bool {
         if self.folder.current() != Some(path.as_path())
             || self.delete.iter().any(|(_, (p, _))| *p == path)
         {
@@ -88,6 +89,7 @@ impl Viewer {
         let name = reprisefs::bincap::label(&path);
         let (title, text) =
             delete_prompt(ConfirmKind::File, &name, 1, mode.erases_all(), mode.no_bin);
+        let text = others.lead(ConfirmKind::File, text);
         let buttons = vec![dlgtemplate::yes(), dlgtemplate::no()];
         let default = dlgtemplate::delete_default_index(&buttons, mode.erases_all());
         let fields = msgbox::Fields {

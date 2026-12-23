@@ -563,7 +563,7 @@ impl Viewer {
                 }
                 self.rendered = Some((key, canvas));
             }
-            Msg::Fate { path, mode } => return self.fated(path, mode),
+            Msg::Fate { path, mode, others } => return self.fated(path, mode, &others),
             Msg::Deleted { path, result } => self.deleted(&path, result),
             Msg::Due => self.due(),
         }
