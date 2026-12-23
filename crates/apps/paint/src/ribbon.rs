@@ -776,8 +776,8 @@ impl Paint {
         }
     }
 
-    /// A key while the ribbon shows: F10, Ctrl+F1 and Alt+letter reach it always, the rest while
-    /// it holds the keyboard. `None` leaves the key to the window.
+    /// A key while the ribbon shows: F10, Ctrl+F1 and Alt+letter reach it always, the rest but the
+    /// window's Ctrl shortcuts while it holds the keyboard. `None` leaves the key to the window.
     pub(crate) fn ribbon_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let l = self.lay(ctx);
         let rl = self.ribbon_layout(l.ribbon?, ctx);
@@ -801,6 +801,11 @@ impl Paint {
         }
         if !self.ribbon.active() {
             return None;
+        }
+        // An open menu keeps a shortcut from the window; a focus or key tips give way to it.
+        if k.mods.ctrl && !self.ribbon.menu_open() {
+            self.ribbon.close();
+            return Some(self.key(k.clone(), ctx).and(Reply::redraw()));
         }
         let a = match key {
             Some(key) => self.ribbon.key(&rl, key, &cx),

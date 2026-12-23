@@ -774,6 +774,128 @@ fn text_typed_in_the_box_lands_on_the_picture_when_clicked_outside() {
     assert!(p.doc.hist.can_undo());
 }
 
+fn letter(ch: char) -> Event {
+    Event::Key(KeyInput {
+        sym: ch as u32,
+        utf8: Some(ch.to_string()),
+        mods: Mods::default(),
+        edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
+    })
+}
+
+#[test]
+fn a_pick_in_the_fonts_bar_gives_the_keyboard_back_and_loses_no_typing() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+    p.event(FONTS, letter('H'), &mut ctx);
+    assert_eq!(
+        p.text.edit.text(),
+        "H",
+        "typing in the bar with no field picked reaches the text"
+    );
+    let r = p.event(FONTS, alt('b'), &mut ctx);
+    assert!(p.text.font.bold);
+    assert_eq!(r.raise, None, "the keyboard stays where it presses a box");
+    p.event(FONTS, key(keysym::TAB, false), &mut ctx);
+    p.fonts.as_mut().unwrap().focus_id("size");
+    p.event(FONTS, key(keysym::F4, false), &mut ctx);
+    assert!(p.fonts.as_ref().unwrap().popup_open());
+    let end = KeyInput {
+        sym: keysym::END,
+        utf8: None,
+        mods: Mods::default(),
+        edit: reprisekit::textedit::key_for(keysym::END, false, false, None),
+    };
+    p.event(FONTS, Event::Key(end), &mut ctx);
+    let r = p.event(FONTS, key(keysym::RETURN, false), &mut ctx);
+    assert_eq!(p.text.font.px, *textbox::SIZES.last().unwrap());
+    assert_eq!(r.raise, Some(MAIN));
+    p.event(FONTS, letter('i'), &mut ctx);
+    assert_eq!(
+        p.text.edit.text(),
+        "Hi",
+        "nor is what comes before it moves"
+    );
+    p.fonts.as_mut().unwrap().focus_id("size");
+    p.event(FONTS, key(keysym::F4, false), &mut ctx);
+    let r = p.event(FONTS, key(keysym::ESCAPE, false), &mut ctx);
+    assert!(!p.fonts.as_ref().unwrap().popup_open());
+    assert_eq!(r.raise, Some(MAIN));
+    p.event(FONTS, letter('g'), &mut ctx);
+    let r = p.event(FONTS, key(keysym::ESCAPE, false), &mut ctx);
+    assert_eq!(r.raise, Some(MAIN));
+    assert!(p.doc.text_box.is_some());
+    assert_eq!(p.text.edit.text(), "Hig", "Escape leaves the text");
+}
+
+#[test]
+fn a_second_click_on_an_arrow_of_the_fonts_bar_gives_the_keyboard_back() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    drag(&mut p, &mut ctx, (10, 10), (120, 40), BTN_LEFT);
+    for field in ["family", "size"] {
+        let r = p.fonts.as_ref().unwrap().rect(field).unwrap();
+        let (x, y) = (r.right() - 6, r.y + r.height / 2);
+        p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
+        p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
+        assert!(p.fonts.as_ref().unwrap().popup_open(), "{field}");
+        let reply = p.event(FONTS, press(x, y, BTN_LEFT), &mut ctx);
+        p.event(FONTS, release(x, y, BTN_LEFT), &mut ctx);
+        assert!(!p.fonts.as_ref().unwrap().popup_open(), "{field}");
+        assert_eq!(reply.raise, Some(MAIN), "{field}");
+        p.event(FONTS, letter('7'), &mut ctx);
+    }
+    assert_eq!(p.text.edit.text(), "77");
+    assert_eq!(p.text.font, textbox::Font::default());
+}
+
+#[test]
+fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
+    let zoomed = |win: WinId, sym: u32| {
+        let mut ctx = test_ctx();
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(2400, 1800, WHITE);
+        pick(&mut p, &mut ctx, Tool::Text);
+        if win == FONTS {
+            ctx.size = (550, 36);
+        }
+        let size = ctx.size;
+        p.event(win, key(sym, true), &mut ctx);
+        assert_eq!(ctx.size, size);
+        (p.zoom, p.hscroll.top, p.vscroll.top)
+    };
+    for (sym, from) in [(0x31, "fit"), (keysym::KP_ADD, "in")] {
+        assert_eq!(zoomed(FONTS, sym), zoomed(MAIN, sym), "{from}");
+    }
+}
+
+#[test]
+fn shift_let_go_in_the_fonts_bar_no_longer_constrains_a_shape() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    pick(&mut p, &mut ctx, Tool::Text);
+    let shift = |sym| KeyInput {
+        sym,
+        utf8: None,
+        mods: Mods {
+            shift: sym != keysym::SHIFT_L,
+            ..Mods::default()
+        },
+        edit: None,
+    };
+    p.event(FONTS, Event::Key(shift(keysym::SHIFT_L)), &mut ctx);
+    assert!(p.shift);
+    p.event(FONTS, Event::Key(shift(keysym::ISO_LEFT_TAB)), &mut ctx);
+    assert!(p.fonts.as_ref().unwrap().focus().is_some());
+    p.event(FONTS, Event::KeyUp(shift(keysym::SHIFT_L)), &mut ctx);
+    assert!(!p.shift);
+}
+
 #[test]
 fn a_shift_pick_in_the_text_box_is_the_primary_selection_and_a_middle_click_pastes() {
     use reprisekit::textedit::keysym;
@@ -4353,6 +4475,31 @@ fn the_ribbon_picks_tools_colours_and_the_size() {
         "a right click sets the second colour"
     );
     assert_eq!(p.doc.primary, 0xFF00_00FF);
+}
+
+#[test]
+fn ctrl_z_undoes_after_escape_closes_a_ribbon_list_and_from_a_focused_button() {
+    let mut ctx = glass_ctx((1200, 600));
+    let mut p = Paint::new(None);
+    let mut undoes = |p: &mut Paint, reach: &dyn Fn(&mut Paint, &mut Ctx)| {
+        pick(p, &mut ctx, Tool::Pencil);
+        drag(p, &mut ctx, (10, 10), (60, 10), BTN_LEFT);
+        assert!(p.doc.hist.can_undo());
+        reach(p, &mut ctx);
+        p.event(MAIN, key(0x7a, true), &mut ctx);
+        assert!(!p.ribbon.active());
+        !p.doc.hist.can_undo()
+    };
+    assert!(undoes(&mut p, &|p, ctx| {
+        click_command(p, ctx, &tr!("ribbon-select"), Piece::Main);
+        assert!(p.ribbon.menu_open());
+        p.event(MAIN, key(keysym::ESCAPE, false), ctx);
+    }));
+    assert!(undoes(&mut p, &|p, ctx| {
+        p.event(MAIN, key(keysym::F10, false), ctx);
+        p.event(MAIN, key(keysym::RIGHT, false), ctx);
+        assert!(p.ribbon.active(), "the keyboard is on the ribbon");
+    }));
 }
 
 #[test]

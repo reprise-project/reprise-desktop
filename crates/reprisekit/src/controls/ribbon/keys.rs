@@ -133,11 +133,11 @@ impl Ribbon {
         let Some(m) = &mut self.menu else {
             return Action::None;
         };
-        let from = m.from;
+        let from = m.by_key.then_some(m.from);
         let act = m.chain.key(&m.tree, mk, cx);
         let out = self.menu_acted(act);
         if self.menu.is_none() && out == Action::Redraw {
-            self.focus = Some(from);
+            self.focus = from;
         }
         match out {
             Action::None => Action::Redraw,

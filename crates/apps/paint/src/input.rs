@@ -136,7 +136,7 @@ impl Paint {
         }
     }
 
-    fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
+    pub(crate) fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
         if matches!(k.sym, SHIFT_L | SHIFT_R) {
             self.shift = true;
         }

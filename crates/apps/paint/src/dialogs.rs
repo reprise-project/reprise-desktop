@@ -6,10 +6,12 @@ use crate::bitmap::skewed_size;
 use repriseapp::asks::Answer;
 use repriseapp::picture::{Effect, resize_bytes};
 use repriseapp::resizeform::{self, number};
+use repriseapp::{BTN_LEFT, PointerInput};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::Combo;
 use reprisekit::controls::form::{CHECK, Control, Item};
 use reprisekit::controls::msgbox;
+use reprisekit::textedit::keysym;
 use std::time::Instant;
 
 /// The largest side a picture may be given, in pixels.
@@ -513,19 +515,80 @@ impl Paint {
         {
             self.text.font.family = first.clone();
         }
-        self.fonts = Some(fonts_form(&self.families, &self.text.font));
+        let mut f = fonts_form(&self.families, &self.text.font);
+        f.set_focus(None);
+        self.fonts = Some(f);
     }
 
+    /// Whether `ev`, sent to the Fonts bar, is for the picture: typing while none of the bar's
+    /// fields is picked, and a Ctrl shortcut that no edit field takes. Escape only leaves the bar:
+    /// the picture would drop the text.
+    fn passes_fonts(&self, ev: &Event) -> bool {
+        let Some(f) = self.fonts.as_ref().filter(|f| !f.popup_open()) else {
+            return false;
+        };
+        let idle = f.focus().is_none();
+        match ev {
+            Event::Key(k) if k.sym == keysym::ESCAPE => false,
+            Event::Key(k) if k.mods.ctrl => f.focused_edit().is_none(),
+            Event::Key(k) => {
+                idle && !k.mods.alt && !matches!(k.sym, keysym::TAB | keysym::ISO_LEFT_TAB)
+            }
+            Event::KeyUp(_) | Event::Pasted(_) | Event::PastedImage(_) | Event::PastedFiles(..) => {
+                idle
+            }
+            _ => false,
+        }
+    }
+
+    /// The Fonts bar's events. A pick or a click that is done, a click that closes a list, Enter
+    /// and Escape give the keyboard back to the picture, where the text is typed.
     pub(crate) fn fonts_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         if ev == Event::CloseRequest {
             self.fonts = None;
             self.fonts_closed = true;
             return Reply::redraw_all();
         }
+        // The picture may have had its press, as Shift+Tab's when no field was picked.
+        if matches!(&ev, Event::KeyUp(k) if keysym::is_shift(k.sym)) {
+            self.shift = false;
+        }
+        if self.passes_fonts(&ev) {
+            let bar = std::mem::replace(&mut ctx.size, self.main_size);
+            let mut reply = self.main_event(ev, ctx);
+            ctx.size = bar;
+            reply.redraw_wins.push(MAIN);
+            return reply;
+        }
         let Some(f) = &mut self.fonts else {
             return Reply::none();
         };
-        match repriseapp::keys::form_input(f, &ev, ctx) {
+        let was_open = f.popup_open();
+        let out = repriseapp::keys::form_input(f, &ev, ctx);
+        let left_press = matches!(
+            ev,
+            Event::Pointer(PointerInput::Press {
+                button: BTN_LEFT,
+                ..
+            })
+        );
+        let clicked = matches!(
+            ev,
+            Event::Pointer(PointerInput::Press { .. } | PointerInput::Release { .. })
+        );
+        let done = f.take_chosen().is_some()
+            || left_press && was_open && !f.popup_open()
+            || matches!(&ev, Event::Key(k) if k.sym == keysym::ESCAPE)
+            || match out {
+                Some(form::Event::Changed(_)) => clicked,
+                Some(form::Event::Default) => true,
+                _ => false,
+            };
+        let left = ev == Event::Focus(false) && !f.popup_open();
+        if done || left {
+            f.set_focus(None);
+        }
+        let reply = match out {
             Some(form::Event::Changed(_)) => {
                 if let Some(i) = f.combo_selected(FAMILY)
                     && let Some(name) = self.families.get(i)
@@ -546,6 +609,11 @@ impl Paint {
             }
             Some(form::Event::None) | None => Reply::none(),
             Some(_) => Reply::redraw(),
+        };
+        Reply {
+            redraw: reply.redraw || done || left,
+            raise: done.then_some(MAIN),
+            ..reply
         }
     }
 }
