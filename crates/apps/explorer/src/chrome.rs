@@ -318,6 +318,19 @@ impl Explorer {
                 free = reprisefs::props::short_size_floor(free)
             );
         }
+        if let Place::Archive(file, inner) = &self.place
+            && chosen.is_empty()
+            && self.search.shown().is_none()
+        {
+            let links = (self.archives).links_in(file, inner, self.folders.show_hidden);
+            if links > 0 {
+                self.status.panels[0].text = tr!(
+                    "status-objects-links",
+                    objects = self.items.len(),
+                    links = links
+                );
+            }
+        }
         if chosen.is_empty()
             && !self.items.is_empty()
             && self.search.shown().is_none()

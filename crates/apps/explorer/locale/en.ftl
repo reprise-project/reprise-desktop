@@ -622,6 +622,15 @@ status-objects-free =
         [one] { NUMBER($objects, useGrouping: "false") } object (Disk free space: { $free })
        *[other] { NUMBER($objects, useGrouping: "false") } objects (Disk free space: { $free })
     }
+# A compressed folder that holds links, which its listing leaves out; Extract All... brings them out.
+status-objects-links =
+    { $objects ->
+        [one] { NUMBER($objects, useGrouping: "false") } object
+       *[other] { NUMBER($objects, useGrouping: "false") } objects
+    } ({ $links ->
+        [one] { NUMBER($links, useGrouping: "false") } link not shown; Extract All brings it out
+       *[other] { NUMBER($links, useGrouping: "false") } links not shown; Extract All brings them out
+    })
 status-bin-original-location = Original Location: { $dir }
 status-bin-type = Type: { $kind }
 status-bin-date-modified = Date Modified: { $when }

@@ -291,19 +291,31 @@ pub(crate) fn list_keyed(
     key: Option<&Key>,
     m: &Meter,
 ) -> Result<Vec<Entry>, String> {
+    list_with_links(archive, key, m).map(|(entries, _)| entries)
+}
+
+/// [`list_keyed`], and the paths of the links it leaves out.
+fn list_with_links(
+    archive: &Path,
+    key: Option<&Key>,
+    m: &Meter,
+) -> Result<(Vec<Entry>, Vec<PathBuf>), String> {
     let dir = zip_directory(archive);
     let locked = dir.as_deref().and_then(|d| directory_locked(d, 0));
     if key.is_none() && locked.is_some_and(|(any, _)| any) {
         return Err(tr!("archive-locked"));
     }
-    let (mut entries, _) = list_within(archive, m, MAX_NAME_BYTES, &mut |_| {})?;
+    let mut links = Vec::new();
+    let (mut entries, _) = list_within(archive, m, MAX_NAME_BYTES, &mut |path, link| {
+        links.extend(path.filter(|_| link).map(Path::to_path_buf));
+    })?;
     if let Some(dir) = dir {
         let times = (zip_records(&dir).flatten())
             .filter_map(|r| Some((clean(r.name)?, zip_time(&r)?)))
             .collect();
         set_times(&mut entries, times);
     }
-    Ok(entries)
+    Ok((entries, links))
 }
 
 /// Gives each of `entries` named in `times` that time; a name listed twice takes it on its last
@@ -451,14 +463,16 @@ pub(crate) fn list_counting(
     if key.is_none() && zip_encrypted(archive) {
         return Err(tr!("archive-locked"));
     }
-    list_within(archive, m, MAX_NAME_BYTES, left_out)
+    list_within(archive, m, MAX_NAME_BYTES, &mut |path, _| left_out(path))
 }
 
+/// [`list_counting`] with at most `most_names` bytes of names; `left_out` is also told whether the
+/// entry is a link.
 fn list_within(
     archive: &Path,
     m: &Meter,
     most_names: usize,
-    left_out: &mut dyn FnMut(Option<&Path>),
+    left_out: &mut dyn FnMut(Option<&Path>, bool),
 ) -> Result<(Vec<Entry>, u64), String> {
     let why = |f: Failure| f.why();
     let budget = cpu_secs(archive_bytes(archive));
@@ -477,12 +491,13 @@ fn list_within(
         }
         let Some(e) = listed_entry(line, now) else {
             let name = left_out_name(line).unwrap_or_default();
+            let link = matches!(line.first(), Some(b'l' | b'h'));
             match clean(&name) {
                 Some(path) => {
                     names += path.as_os_str().len();
-                    left_out(Some(&path));
+                    left_out(Some(&path), link);
                 }
-                None if leaves(&name) => left_out(None),
+                None if leaves(&name) => left_out(None, link),
                 None => {}
             }
             return names <= most_names;
@@ -1199,6 +1214,8 @@ struct ListingsInner {
     /// The last [`KEPT_LISTINGS`] archives [`Listings::entries_beside`] listed, apart from
     /// `listed` so they never push the view's out.
     beside: VecDeque<(PathBuf, Stamp, Listed)>,
+    /// The links each archive last listed holds, oldest first ([`Listings::links_in`]).
+    links: VecDeque<(PathBuf, Vec<PathBuf>)>,
     /// The listings beside under way, one per archive, which its other readers and the view join.
     flights: Vec<(PathBuf, Stamp, Arc<Flight>)>,
     /// Cancelled by [`Listings::close_beside`]: no listing beside starts again, and readers
@@ -1359,7 +1376,7 @@ impl Listings {
             break (inner.key(archive, Some(stamp)), closed);
         };
         self.before_list(archive, &flight.meter);
-        let listed = list_keyed(archive, key.as_ref(), &flight.meter).map(Arc::new);
+        let listed = self.list(archive, key.as_ref(), &flight.meter);
         drop(key);
         let listed = match flight.meter.cancelled() {
             true => Err(Failure::Cancelled.why()),
@@ -1437,7 +1454,7 @@ impl Listings {
                 let key =
                     (self.0.lock().unwrap_or_else(|e| e.into_inner())).key(archive, Some(stamp));
                 self.before_list(archive, &flight.meter);
-                list_keyed(archive, key.as_ref(), &flight.meter).map(Arc::new)
+                self.list(archive, key.as_ref(), &flight.meter)
             }
         };
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -1454,6 +1471,35 @@ impl Listings {
         flight.land(listed.clone());
         self.fill_times(archive, stamp);
         Some(listed)
+    }
+
+    /// [`list_with_links`], keeping the links for [`Listings::links_in`].
+    fn list(&self, archive: &Path, key: Option<&Key>, m: &Meter) -> Listed {
+        let (entries, links) = list_with_links(archive, key, m)?;
+        let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        inner.links.retain(|(p, _)| p != archive);
+        if inner.links.len() >= 2 * KEPT_LISTINGS {
+            inner.links.pop_front();
+        }
+        inner.links.push_back((archive.to_path_buf(), links));
+        Ok(Arc::new(entries))
+    }
+
+    /// The links directly in the folder `inner` of `archive` as last listed, which its entries
+    /// leave out and extracting the whole archive brings out; those with a dot name only with
+    /// `hidden`.
+    pub fn links_in(&self, archive: &Path, inner: &Path, hidden: bool) -> usize {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((_, links)) = state.links.iter().find(|(p, _)| p == archive) else {
+            return 0;
+        };
+        let dotted = |p: &Path| {
+            p.file_name()
+                .is_some_and(|n| n.as_bytes().starts_with(b"."))
+        };
+        (links.iter())
+            .filter(|p| p.parent() == Some(inner) && (hidden || !dotted(p)))
+            .count()
     }
 
     #[cfg(test)]
@@ -2954,11 +3000,11 @@ pub(crate) mod tests {
         let archive = t.path().join("many.tar.gz");
         let m = Meter::default();
         assert_eq!(
-            list_within(&archive, &m, 5000, &mut |_| {}).map(|(e, _)| e.len()),
+            list_within(&archive, &m, 5000, &mut |_, _| {}).map(|(e, _)| e.len()),
             Ok(50)
         );
         assert_eq!(
-            list_within(&archive, &m, 4000, &mut |_| {}).map(|(e, _)| e),
+            list_within(&archive, &m, 4000, &mut |_, _| {}).map(|(e, _)| e),
             Err("its names add up to more than 3.90 KB.".into())
         );
     }
@@ -2979,6 +3025,38 @@ pub(crate) mod tests {
         bsdtar(t.path(), &["-rf", "t.tar", "b"]);
         let two = l.entries(&tar).unwrap();
         assert_eq!(two.len(), 2, "a changed archive lists again");
+    }
+
+    #[test]
+    fn a_listing_counts_the_links_a_folder_of_the_archive_holds() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path().join("d");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(t.path().join("a"), "a").unwrap();
+        for link in ["l", ".dot", "d/one", "d/two"] {
+            std::os::unix::fs::symlink("a", t.path().join(link)).unwrap();
+        }
+        std::fs::hard_link(t.path().join("a"), t.path().join("same")).unwrap();
+        let names = ["a", "l", ".dot", "d"];
+        bsdtar(t.path(), &[&["-a", "-cf", "t.zip"][..], &names].concat());
+        bsdtar(
+            t.path(),
+            &[&["-cf", "t.tar"][..], &names, &["same"]].concat(),
+        );
+        let (zip, tar) = (t.path().join("t.zip"), t.path().join("t.tar"));
+        let l = Listings::default();
+        let top = Path::new("");
+        assert_eq!(l.links_in(&zip, top, true), 0, "not listed yet");
+        l.entries(&zip).unwrap();
+        l.entries_beside(&tar).unwrap();
+        assert_eq!(l.links_in(&zip, top, false), 1);
+        assert_eq!(l.links_in(&zip, top, true), 2, "the dot name too");
+        assert_eq!(l.links_in(&zip, Path::new("d"), false), 2);
+        assert_eq!(l.links_in(&tar, top, false), 2, "a hard link is one");
+        std::fs::remove_file(&zip).unwrap();
+        bsdtar(t.path(), &["-a", "-cf", "t.zip", "a"]);
+        l.entries(&zip).unwrap();
+        assert_eq!(l.links_in(&zip, top, true), 0, "listed again");
     }
 
     #[test]
