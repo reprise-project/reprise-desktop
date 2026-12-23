@@ -56,7 +56,7 @@ impl InStart {
     pub fn note(&self) -> Option<String> {
         let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
         let (count, folders) = (self.apps.len(), guard::listed(&folders));
-        let name = shown_line(&self.apps.first()?.name, NAME_MAX);
+        let name = said_name(self.apps.first()?);
         Some(tr!(
             "installer-in-start",
             count = count,
@@ -72,6 +72,11 @@ impl InStart {
             _ => None,
         }
     }
+}
+
+/// The name the sheet's notes call `app`.
+pub fn said_name(app: &AppEntry) -> String {
+    shown_line(&app.name, NAME_MAX)
 }
 
 /// The desktop entries of the installed package `name`, as dpkg or pacman names it.

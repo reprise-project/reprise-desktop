@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use repriseapp::keys::form_input;
 use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
@@ -29,6 +29,19 @@ use crate::{flatpak, guard, packagekit, pkgfile, snap};
 
 /// The desktop entry that opens package files, whose task button shows the progress.
 const DESKTOP_ID: &str = "reprise-install";
+
+/// How long Run waits to hear whether the program is gone.
+const GONE_WAIT: Duration = Duration::from_millis(300);
+
+/// Whether `app` is known to be gone, asked on a thread nothing joins: a folder on `PATH` may be on
+/// a dead mount.
+fn is_gone(app: &AppEntry) -> bool {
+    let (tx, rx) = channel();
+    let app = app.clone();
+    std::thread::spawn(move || tx.send(reprisefs::apps::gone(&app).is_some()));
+    rx.recv_timeout(GONE_WAIT).unwrap_or(false)
+}
+
 fn no_packagekit(verb: Verb) -> String {
     tr!("installer-no-packagekit", verb = guard::spelled(verb))
 }
@@ -1517,6 +1530,10 @@ impl Installer {
         let Some(app) = &self.runs else {
             return Reply::none();
         };
+        if is_gone(app) {
+            let name = startplace::said_name(app);
+            return self.not_run(tr!("installer-run-gone", name = name));
+        }
         match reprisefs::apps::program_argv(app, &repriseconf::current().terminal) {
             Ok(argv) => Reply {
                 spawn: vec![argv],
@@ -2232,8 +2249,8 @@ mod tests {
             assert!(app.sheet.run);
             app.choose(Choice::Run)
         };
-        let started = run(&mut app, "tool --new %U");
-        assert_eq!(started.spawn, [["tool", "--new"]]);
+        let started = run(&mut app, "true --new %U");
+        assert_eq!(started.spawn, [["true", "--new"]]);
         let scope = started.spawn_app.as_ref().map(AppId::as_str);
         assert_eq!(scope, Some("org.example.Tool"));
         assert_eq!(started.spawn_dir, Some("/opt".into()));
@@ -2252,6 +2269,28 @@ mod tests {
         };
         app.event(repriseapp::MAIN, failed, &mut ctx);
         assert_eq!(app.sheet.note, "It did not start.");
+    }
+
+    #[test]
+    fn run_of_a_program_gone_since_its_install_names_it_and_starts_nothing() {
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        app.worker_msg(Msg::Ended(Ok(())));
+        for exec in [
+            "/no-such/bin/xfce4-terminal",
+            "/usr/bin/env flatpak run --command=t --file-forwarding org.example.NotThere @@u %U @@",
+        ] {
+            let text =
+                format!("[Desktop Entry]\nType=Application\nName=Xfce Terminal\nExec={exec}\n");
+            let id = "org.example.NotThere.desktop".parse().unwrap();
+            let entry = reprisefs::apps::parse_desktop_any(&text, &id).unwrap();
+            app.worker_msg(Msg::Runs(Box::new(entry)));
+            app.sheet.note.clear();
+            assert!(app.choose(Choice::Run).spawn.is_empty(), "{exec}");
+            assert_eq!(
+                app.sheet.note,
+                "Xfce Terminal did not start because it is no longer installed."
+            );
+        }
     }
 
     #[test]
