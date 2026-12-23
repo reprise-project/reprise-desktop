@@ -24,6 +24,7 @@ mod bindir;
 pub mod bydate;
 pub mod checksum;
 pub mod cleanup;
+pub mod cmdline;
 pub mod complete;
 pub mod compress;
 pub mod configfile;

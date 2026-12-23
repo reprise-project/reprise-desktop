@@ -649,7 +649,7 @@ pub(crate) fn role_name(p: &ProcRow) -> String {
 }
 
 /// The names sibling `rows` show: each process's name with its role after it, or with its
-/// [`crate::roles::hint`] where siblings without a role share its name and differ in their
+/// [`reprisefs::cmdline::hint`] where siblings without a role share its name and differ in their
 /// hints. A process that showed its hint is added to `hinted` and keeps it while it runs, so a
 /// row neither renames nor moves when its twin ends.
 fn shown_names(rows: &[Proc], procs: &[ProcRow], hinted: &mut HashSet<NodeKey>) -> Vec<String> {

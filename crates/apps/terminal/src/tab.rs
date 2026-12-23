@@ -161,7 +161,7 @@ fn folder_label(dir: &Path) -> String {
 const FG_CHECKS: u8 = 10;
 
 /// The process group holding a tab's foreground while it is not the shell: the group leader's
-/// name, and the title it set while it held the foreground.
+/// command ([`cwd::command`]), and the title it set while it held the foreground.
 struct Fg {
     pgrp: u32,
     name: String,
@@ -513,8 +513,8 @@ impl Tab {
         self.exit
     }
 
-    /// The foreground program's title, else its name, while it is not the shell; else the
-    /// shell's title.
+    /// The foreground program's title, else its command ([`cwd::command`]), while it is not the
+    /// shell; else the shell's title.
     pub fn title(&self) -> &str {
         match &self.fg {
             Some(fg) => fg.title.as_deref().unwrap_or(&fg.name),
@@ -543,9 +543,10 @@ impl Tab {
         self.read_fg();
     }
 
-    /// Note which process group holds the foreground and its leader's name, read each time since
-    /// the leader may exec after the fork (`nice vim`). A new group keeps no title from the
-    /// last; the same group keeps its name once its leader has exited.
+    /// Note which process group holds the foreground and its leader's command, read each time
+    /// since the leader may exec after the fork (`nice vim`). A new group keeps no title from the
+    /// last; the same group keeps its command once its leader has exited, which leaves a name but
+    /// no arguments until the shell reaps it.
     fn read_fg(&mut self) {
         let pgrp = (self.exit.is_none())
             .then(|| cwd::fg_pgrp(self.pid))
@@ -553,9 +554,10 @@ impl Tab {
             .filter(|&g| g != self.pid);
         let last = self.fg.take().filter(|f| Some(f.pgrp) == pgrp);
         self.fg = pgrp.and_then(|pgrp| {
-            let name = cwd::comm(pgrp).map(|n| shown_title(&n));
+            let args = cwd::args(pgrp);
+            let name = cwd::comm(pgrp).map(|n| shown_title(&cwd::command(&n, &args)));
             let (name, title) = match last {
-                Some(f) => (name.unwrap_or(f.name), f.title),
+                Some(f) => (name.filter(|_| !args.is_empty()).unwrap_or(f.name), f.title),
                 None => (name?, None),
             };
             Some(Fg { pgrp, name, title })

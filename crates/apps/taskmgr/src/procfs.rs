@@ -149,7 +149,7 @@ pub fn parse_meminfo(s: &str) -> MemInfo {
 }
 
 /// `/proc/<pid>/cmdline`: the arguments joined by spaces, the first alone, and what they say of
-/// the process ([`crate::roles`]).
+/// the process ([`crate::roles`], [`reprisefs::cmdline`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cmdline {
     pub line: String,
@@ -173,7 +173,7 @@ pub fn parse_cmdline(b: &[u8], comm: &str) -> Cmdline {
         line,
         argv0: args.first().map_or_else(String::new, |a| a.to_string()),
         role: roles::role(&words),
-        hint: roles::hint(&words),
+        hint: reprisefs::cmdline::hint(&words),
     }
 }
 
