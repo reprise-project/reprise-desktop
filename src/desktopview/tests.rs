@@ -4788,6 +4788,43 @@ fn a_paste_beside_its_source_selects_the_copy_once_the_desktop_lists_it() {
 }
 
 #[test]
+fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected() {
+    use crate::dragview::{DragSource, DropOp, DropTarget};
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-paste-beside", &["a.txt", "z.txt"]);
+    let old = icon(&h, "a.txt");
+    h.state
+        .desktop
+        .as_mut()
+        .unwrap()
+        .selection
+        .set_only(Some(old));
+    let files = ["a.txt", "b.txt"].map(|n| DragSource::file(desk.join("../elsewhere").join(n)));
+    let target = DropTarget::Desktop((3, 1).into());
+    h.state
+        .put_all(&files, &target, DropOp::Copy, &Default::default());
+    for landed in ["a (2).txt", "b.txt"] {
+        std::fs::write(desk.join(landed), "").unwrap();
+    }
+    h.state.rescan_desktop();
+
+    let grid = h.state.desktop_grid();
+    let area = h.state.desks()[0].area;
+    let at = |name: &str| {
+        let r = cell_of(&h, name);
+        crate::desktop::cell_at(grid, area, r.x, r.y)
+    };
+    let (col, row) = at("a.txt");
+    assert_eq!(at("z.txt"), (col, row + 1));
+    let next = "the free cell nearest the old one";
+    assert_eq!(at("a (2).txt"), (col, row + 2), "{next}");
+    assert_eq!(at("b.txt"), (3, 1), "where it was pasted");
+    let view = h.state.desktop.as_ref().unwrap();
+    let picked = ["a (2).txt", "b.txt"].map(|n| icon(&h, n));
+    assert_eq!(view.selection.set, BTreeSet::from(picked));
+}
+
+#[test]
 fn two_pastes_landing_in_one_scan_select_both_and_a_changed_selection_stays() {
     use crate::dragview::{DropOp, DropTarget};
     crate::spawn::record();

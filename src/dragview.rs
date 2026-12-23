@@ -1062,6 +1062,18 @@ impl State {
                     .first()
                     .and_then(index_of)
                     .and_then(|i| view.cells.get(i));
+                // Keep Both lands an item from elsewhere next to the icon that holds its name.
+                let old = |s: &DragSource| match s {
+                    DragSource::File { path, name }
+                        if op != DropOp::Shortcut && !found.here.contains(path) =>
+                    {
+                        let own = found.binned.get(path).and_then(Option::as_ref);
+                        let i = desktop_entry_named(&view.entries, own.unwrap_or(name))?;
+                        let r = view.cells.get(i).filter(|r| area.contains(r.x, r.y))?;
+                        Some(grid_of(r))
+                    }
+                    _ => None,
+                };
                 // Cells are settled here on the loop; the file work runs on a thread and the names come back.
                 let mut puts: Vec<Put> = Vec::new();
                 let mut places: Vec<(String, DeskCell)> = Vec::new();
@@ -1076,7 +1088,7 @@ impl State {
                             cell.0 + (r.x - g.x).div_euclid(grid.w),
                             cell.1 + (r.y - g.y).div_euclid(grid.h),
                         ),
-                        _ => cell,
+                        _ => old(source).unwrap_or(cell),
                     };
                     let cell = desktop::free_cell_near(grid, area, &taken, wanted);
                     taken.insert(cell);
