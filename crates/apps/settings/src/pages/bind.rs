@@ -1042,6 +1042,11 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in ["notify_style_label", "glass_notification_style"] {
         np.set_enabled(id, s.interface == "glass");
     }
+    let note = match s.interface == "glass" {
+        true => String::new(),
+        false => tr!("pages-system-only-glass-draws-balloons-in-a"),
+    };
+    np.set_text(crate::notifypage::STYLE_NOTE, &note);
     follow_contents(&mut sheet.pages[Page::Search.index()], s.launcher_files);
     let tb = &mut sheet.pages[Page::Taskbar.index()];
     for id in REVEAL_CONTROLS {

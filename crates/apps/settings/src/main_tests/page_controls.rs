@@ -518,7 +518,7 @@ fn the_content_search_note_and_check_grey_without_localsearch() {
     assert_eq!(
         note(&a),
         (
-            "Install localsearch to find files by their contents.".to_string(),
+            "To find files by their contents, install localsearch.".to_string(),
             false
         )
     );
@@ -678,7 +678,7 @@ fn the_calendar_events_row_greys_without_evolution_data_server() {
     read(&mut a, false);
     assert_eq!(
         row(&a, "taskbar_events_note"),
-        ("(install evolution-data-server)".to_string(), false)
+        ("(needs evolution-data-server)".to_string(), false)
     );
     assert!(!row(&a, "taskbar_calendar_events").1, "the check box greys");
     read(&mut a, true);

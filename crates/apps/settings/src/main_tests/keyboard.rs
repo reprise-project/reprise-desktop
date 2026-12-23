@@ -198,7 +198,11 @@ fn the_on_screen_keyboard_note_names_the_next_step() {
             _ => unreachable!("a note"),
         }
     };
-    assert!(note(&a).starts_with("Install squeekboard"), "{}", note(&a));
+    assert!(
+        note(&a).starts_with("For touch, install squeekboard"),
+        "{}",
+        note(&a)
+    );
     let there = crate::homeread::Themes {
         squeekboard: true,
         ..Default::default()

@@ -434,7 +434,13 @@ fn the_notification_style_greys_with_a_note_outside_glass() {
         lines(&classic, p, notifypage::STYLE_NOTE),
         ["Only Glass draws notifications in a style."]
     );
-    assert!(enabled_on(&under("glass"), p, "glass_notification_style"));
+    let glass = under("glass");
+    assert!(enabled_on(&glass, p, "glass_notification_style"));
+    assert_eq!(
+        lines(&glass, p, notifypage::STYLE_NOTE),
+        [""],
+        "live, it says nothing"
+    );
 }
 
 #[test]
