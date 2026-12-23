@@ -124,11 +124,19 @@ impl Task {
         }
     }
 
+    /// The timer's start waits for the desktop after a log on, and a run missed meanwhile starts with
+    /// it. Until then the manager knows no next run.
+    fn waiting(&self) -> bool {
+        self.run_missed && self.timer_state == "activating"
+    }
+
     pub fn status(&self) -> String {
         if !self.on() {
             tr!("status-disabled")
         } else if self.running() {
             tr!("status-running")
+        } else if self.waiting() {
+            tr!("status-waiting")
         } else if self.run_unread {
             String::new()
         } else if self.failed() && self.result == "signal" {
@@ -163,6 +171,9 @@ impl Task {
     }
 
     pub fn next_text(&self, is_12h: bool) -> String {
+        if self.next.is_none() && self.waiting() {
+            return tr!("when-missed");
+        }
         self.next
             .filter(|_| self.on())
             .map_or_else(String::new, |us| when(us, is_12h))
@@ -577,6 +588,24 @@ mod tests {
             "Every day at 3:00; 1 h after the timer starts"
         );
         assert_eq!(t.settings(), ["OnCalendar=*-*-* 03:00:00", "OnActive=1h"]);
+    }
+
+    #[test]
+    fn a_task_whose_missed_run_waits_for_the_desktop_says_so() {
+        let mut t = Task {
+            timer_state: "activating".into(),
+            file_state: "enabled".into(),
+            service_state: "inactive".into(),
+            run_missed: true,
+            ..Task::default()
+        };
+        let texts = |t: &Task| [t.next_text(false), t.last_text(false), t.status()];
+        assert_eq!(texts(&t), ["Shortly if missed", "Never", "Waiting"]);
+        t.service_state = "active".into();
+        assert_eq!(t.status(), "Running");
+        t.service_state = "inactive".into();
+        t.timer_state = "active".into();
+        assert_eq!(texts(&t), ["", "Never", "Ready"]);
     }
 
     #[test]

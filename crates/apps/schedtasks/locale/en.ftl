@@ -45,6 +45,8 @@ status-unanswered = The service manager did not list the tasks: { $why }
 ## A task's status
 status-ready = Ready
 status-running = Running
+# Just after a log on, until the desktop is up and a missed run can start.
+status-waiting = Waiting
 status-disabled = Disabled
 status-failed = Failed
 status-stopped = Stopped
@@ -87,6 +89,8 @@ span-seconds = { $n } s
 
 ## Runs
 when-never = Never
+# The next run of such a task: it starts as soon as the desktop is up if its last date was missed.
+when-missed = Shortly if missed
 result-not-run = Not run yet
 result-success = Succeeded
 result-exit = Exited with status { $status }
