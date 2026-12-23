@@ -227,7 +227,6 @@ impl State {
         } else if let Some(i) = holder.and_then(|id| self.dialog_index(id)) {
             self.raise_family(i);
         }
-        self.place_boxes_among_windows();
         self.blur_dialogs_without_keyboard();
         self.restart_caret();
         self.redraw_dialogs();
@@ -313,16 +312,28 @@ impl State {
         }
     }
 
-    /// Move dialog `index` off `other`, a window's box that came up under it.
-    pub(crate) fn clear_dialog_of(&mut self, index: usize, other: Rect) {
-        let Some(v) = self.dialogs.views.get(index) else {
-            return;
+    /// Whether dialog `index` covers some of window `w`'s frame.
+    pub(crate) fn dialog_covers(&self, index: usize, w: crate::window::WindowId) -> bool {
+        let (Some(v), Some(w)) = (self.dialogs.views.get(index), self.win(w)) else {
+            return false;
         };
-        let (w, h) = v.layout.size;
-        if Rect::new(v.x, v.y, w, h).intersects(other) {
-            let (x, y) = dialog::clear_of(other, self.usable_area(Some(&v.output)), (w, h));
-            self.move_dialog(index, x, y);
+        let (width, height) = v.layout.size;
+        Rect::new(v.x, v.y, width, height).intersects(w.frame_rect())
+    }
+
+    /// Move dialog `index` off `w`, a window's box that came up under it; whether it had to.
+    pub(crate) fn clear_dialog_of(&mut self, index: usize, w: crate::window::WindowId) -> bool {
+        if !self.dialog_covers(index, w) {
+            return false;
         }
+        let Some(other) = self.win(w).map(|w| w.frame_rect()) else {
+            return false;
+        };
+        let v = &self.dialogs.views[index];
+        let area = self.usable_area(Some(&v.output));
+        let (x, y) = dialog::clear_of(other, area, v.layout.size);
+        self.move_dialog(index, x, y);
+        true
     }
 
     /// Raise dialog `index` with its family (`raise_order`) and give the keyboard to the top one,
@@ -334,7 +345,6 @@ impl State {
         let moved = self.raise_family(index);
         let activated = self.activate_dialogs();
         let blurred = self.blur_dialogs_without_keyboard();
-        self.place_boxes_among_windows();
         if activated || blurred || moved {
             self.restart_caret();
             self.redraw_dialogs();
@@ -370,27 +380,6 @@ impl State {
             }
         }
         first_moved.is_some()
-    }
-
-    /// Put the boxes among the windows ([`Dialog::among_windows`]) where they stand: while the
-    /// dialogs have the keyboard, in `layers.menu` with the others, so no window kept on top, mini
-    /// view or full-screen window covers them; else on top of `layers.windows`, under the window
-    /// taking the focus. A dialog opened over one stays over it.
-    fn place_boxes_among_windows(&mut self) {
-        let layer = match self.dialog_has_keyboard() {
-            true => self.layers.menu,
-            false => self.layers.windows,
-        };
-        let mut placed = false;
-        for v in &self.dialogs.views {
-            if v.dialog.among_windows() {
-                self.scene.reparent(v.tree, layer);
-                self.scene.raise_to_top(v.tree);
-                placed = true;
-            } else if placed && layer == self.layers.menu {
-                self.scene.raise_to_top(v.tree);
-            }
-        }
     }
 
     /// Keeps the windows standing over dialogs (`Window::over_dialog`) above every dialog, the
@@ -474,7 +463,6 @@ impl State {
             return;
         }
         self.dialogs.active = false;
-        self.place_boxes_among_windows();
         self.blur_dialogs_without_keyboard();
         self.redraw_dialogs();
         self.sync_dialog_tasks(false);

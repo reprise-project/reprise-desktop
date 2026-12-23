@@ -55,6 +55,25 @@ pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
     told
 }
 
+/// What this process logged from Info up since the first call.
+pub fn logged() -> Vec<String> {
+    static LINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    struct Lines;
+    impl log::Log for Lines {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, r: &log::Record) {
+            crate::mutex::lock(&LINES).push(r.args().to_string());
+        }
+        fn flush(&self) {}
+    }
+    if log::set_logger(&Lines).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    crate::mutex::lock(&LINES).clone()
+}
+
 /// How long a call on a [`connect`] connection waits for its reply, so a call nobody answers
 /// fails the test in seconds.
 pub const REPLY: Duration = Duration::from_secs(10);

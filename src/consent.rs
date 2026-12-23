@@ -316,7 +316,8 @@ impl State {
 
     /// [`State::consent_refuses_press`] for a button, finger or tablet tip going down at `pos`.
     /// One on the keyring prompt a grant focused, or on a consent form, while another window or
-    /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing.
+    /// dialog has the keyboard gives the prompt the keyboard, starting its arm, and reaches nothing,
+    /// but for a form that takes that click ([`Arm::clicked_in`]).
     /// One of an app's RemoteDesktop session on a consent prompt it may not answer changes nothing
     /// but to have the prompt say why.
     pub fn consent_refuses_down(&mut self, pos: Point<f64, Logical>) -> bool {
@@ -330,7 +331,10 @@ impl State {
             && Some(v.id) != self.active_dialog_id()
         {
             self.raise_dialog(index);
-            return true;
+            if let Some(arm) = self.consent_dialog_mut().and_then(Form::arm_mut) {
+                arm.clicked_in(Instant::now());
+            }
+            return self.consent_refuses_press(pos);
         }
         if let Hit::Surface {
             window: Some(w),

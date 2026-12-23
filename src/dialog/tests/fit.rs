@@ -50,6 +50,7 @@ fn measured_forms() -> Vec<Measured> {
             icon: None,
             critical: false,
             unchecked: false,
+            closed: endsession::Closed::None,
             room: None,
         }),
         Measured::Location(locationprompt::Fields {

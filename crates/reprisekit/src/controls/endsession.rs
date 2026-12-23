@@ -27,6 +27,17 @@ pub struct Row {
     pub reason: String,
 }
 
+/// Whether programs have closed because the session end asked them to, and what Cancel does for
+/// them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Closed {
+    #[default]
+    None,
+    /// Cancel starts those again that it can.
+    Return,
+    Stay,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
     pub goal: Goal,
@@ -38,6 +49,7 @@ pub struct Fields {
     /// The host could not check whether the programs have unsaved work, and End Now asks them to
     /// close: the text says so.
     pub unchecked: bool,
+    pub closed: Closed,
     /// The client height at 100% the prompt must fit in, on a short screen: its list gives up
     /// rows for it, down to [`MIN_ROWS`], and scrolls.
     pub room: Option<i32>,
@@ -72,7 +84,11 @@ impl Fields {
         match (self.critical, self.unchecked) {
             (true, _) => tr!("endsession-outro-critical"),
             (false, true) => tr!("endsession-outro-unchecked"),
-            (false, false) => tr!("endsession-outro"),
+            (false, false) => match self.closed {
+                Closed::None => tr!("endsession-outro"),
+                Closed::Return => tr!("endsession-outro-closed", back = "yes"),
+                Closed::Stay => tr!("endsession-outro-closed", back = "no"),
+            },
         }
     }
 
@@ -185,8 +201,8 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     }
 }
 
-/// The client size the prompt needs. It depends on the goal, `critical` and `room` alone, so
-/// refilling the list never moves the frame.
+/// The client size the prompt needs. It depends on no row, so refilling the list never moves the
+/// frame.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
 }
@@ -366,6 +382,7 @@ mod tests {
             icon: None,
             critical: false,
             unchecked: false,
+            closed: Closed::None,
             room: None,
         }
     }

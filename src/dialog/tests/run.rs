@@ -1105,9 +1105,11 @@ fn a_box_kept_clear_of_another_stays_centred_when_it_can_and_goes_beside_it_else
     let away = Rect::new(20, 20, 300, 200);
     assert_eq!(clear(away).1, (760, 375), "centred");
     let centre = Rect::new(710, 425, 500, 200);
-    assert_eq!(clear(centre).1, (760, 637), "below");
+    assert_eq!(clear(centre).1, (760, 113), "above");
+    let high = Rect::new(710, 200, 500, 200);
+    assert_eq!(clear(high).1, (760, 412), "below");
     for other in [
-        Rect::new(710, 700, 500, 200),
+        Rect::new(710, 300, 500, 200),
         Rect::new(500, 100, 500, 900),
         Rect::new(900, 0, 900, 1050),
     ] {

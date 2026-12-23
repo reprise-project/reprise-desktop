@@ -395,7 +395,8 @@ impl Hold<'_> {
             Some(why) => match inhibit(self.conn, &why) {
                 Ok(h) => Some((why, h)),
                 Err(e) => {
-                    log::info!("query-end monitor: hold {why:?}: {e}");
+                    // The reason may quote an unsaved text.
+                    log::info!("query-end monitor: hold: {e}");
                     return;
                 }
             },
@@ -749,6 +750,25 @@ mod tests {
         worker.join().unwrap();
         says(&heard, &[copying, copying, "close 0", "close 1"]);
         drop(portal);
+    }
+
+    #[test]
+    fn a_refused_query_end_hold_logs_no_word_of_the_unsaved_text() {
+        if bus().is_none() {
+            return;
+        }
+        crate::testbus::logged();
+        let (heard, handles) = (Heard::default(), Handles::default());
+        let (_bus, _portal, conn) = frontend(Answer::RefuseInhibit, &heard, &handles);
+        let mut hold = Hold {
+            conn: &conn,
+            held: None,
+        };
+        hold.follow(Some("Not saved: \"Dear diary\"".into()));
+        let logged = crate::testbus::logged();
+        let said = |s: &str| logged.iter().any(|l| l.contains(s));
+        assert!(said("query-end monitor: hold: "), "{logged:?}");
+        assert!(!said("Dear diary"), "{logged:?}");
     }
 
     #[test]

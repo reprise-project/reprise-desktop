@@ -135,19 +135,14 @@ impl Dialog {
             Goal::LogOff => "system-log-out",
             Goal::TurnOff | Goal::Restart => "system-shutdown",
         };
+        let measured = Measured::EndSession(fields.clone());
+        let mut form = FormDialog::measured(measured, FormKind::EndSession, text, px, u);
+        // It opens beside the question that has the keyboard, so the click that takes it over counts.
+        form.form.set_armed();
+        let style = Style::Form(Box::new(form));
         Dialog {
             icon: Some(icon.into()),
-            ..Dialog::new(
-                fields.title(),
-                Style::Form(Box::new(FormDialog::measured(
-                    Measured::EndSession(fields.clone()),
-                    FormKind::EndSession,
-                    text,
-                    px,
-                    u,
-                ))),
-                Placement::Center,
-            )
+            ..Dialog::new(fields.title(), style, Placement::Center)
         }
     }
 
@@ -171,6 +166,21 @@ impl Dialog {
             ))),
             Placement::Center,
         )
+    }
+
+    /// Have the session-end prompt say what became of the programs that closed; true when that is
+    /// new, and the prompt is to be fitted again.
+    pub(crate) fn set_closed(&mut self, closed: reprisekit::controls::endsession::Closed) -> bool {
+        let Style::Form(f) = &mut self.style else {
+            return false;
+        };
+        match &mut f.measured {
+            Some(Measured::EndSession(fields)) if fields.closed != closed => {
+                fields.closed = closed;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn end_session_form(&mut self) -> Option<&mut reprisekit::controls::form::Form> {

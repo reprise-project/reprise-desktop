@@ -104,12 +104,16 @@ filter-all = All Files (*.*)
 ## Message boxes
 # Why Notepad holds off a log off, beside its window's title in the list of programs that must close.
 logout-unsaved = The text has unsaved changes
-# The same, where the text can be told from another: $what is logout-changes-in or logout-words.
-logout-not-saved = Not saved: { $what }
+# The same, where the file's folder or the first words tell the text from another. $kept is "yes" when
 # Notepad has the text in its recovery file, and offers it again at its next start.
-logout-kept = Kept by Notepad: { $what }
-logout-changes-in = changes in { $folder }
-logout-words = "{ $words }"
+logout-in-folder = { $kept ->
+        [yes] Kept by Notepad: changes in { $folder }
+       *[no] Not saved: changes in { $folder }
+    }
+logout-words = { $kept ->
+        [yes] Kept by Notepad: "{ $words }"
+       *[no] Not saved: "{ $words }"
+    }
 changed-on-disk =
     { $name } has changed on disk since you opened it.
     Save anyway?

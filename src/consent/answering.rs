@@ -344,6 +344,7 @@ fn the_right_never_reaches_the_session_end_box() {
         icon: None,
         critical: false,
         unchecked: false,
+        closed: Default::default(),
         room: None,
     };
     let t = &h.state.config.theme;

@@ -279,6 +279,11 @@ endsession-intro-log-off = These programs must close before Reprise can log off.
 endsession-intro-turn-off = These programs must close before the computer can turn off. Save your work and close them.
 endsession-intro-restart = These programs must close before the computer can restart. Save your work and close them.
 endsession-outro = To end the programs now, click End Now. Unsaved work is lost unless the list says it is kept. To go back to your programs, click Cancel.
+# The same once programs have closed. $back is "yes" when Cancel starts them again, "no" when it does not.
+endsession-outro-closed = To end the programs now, click End Now. Unsaved work is lost unless the list says it is kept. To go back to your programs, click Cancel. { $back ->
+        [yes] Programs that have already closed then start again, many of them without their documents, and some stay closed.
+       *[no] Programs that have already closed stay closed.
+    }
 # The session-end box when Reprise could not ask the programs whether they hold unsaved work.
 endsession-intro-unchecked = Reprise could not check whether these programs have unsaved work. Save your work and close them before { $goal ->
         [log-off] Reprise logs off.

@@ -141,10 +141,13 @@ pub enum Placement {
     ClearOf(Rect),
 }
 
-/// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else below,
-/// above, right or left of it, else where it covers the least.
+/// Top-left of a dialog `size` in `area` that leaves `other` in sight: centred, else above,
+/// below, right or left of it, else where it covers the least of `other`'s buttons, then of the
+/// rest.
 pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
     const GAP: i32 = 12;
+    /// The bottom of a box that holds its buttons.
+    const BUTTONS: i32 = 56;
     let across = other.x + (other.width - size.0) / 2;
     let down = other.y + (other.height - size.1) / 2;
     let places = [
@@ -152,14 +155,18 @@ pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
             area.x + (area.width - size.0) / 2,
             area.y + (area.height - size.1) / 2,
         ),
-        (across, other.bottom() + GAP),
         (across, other.y - GAP - size.1),
+        (across, other.bottom() + GAP),
         (other.right() + GAP, down),
         (other.x - GAP - size.0, down),
     ];
+    let buttons = BUTTONS.min(other.height);
+    let buttons = Rect::new(other.x, other.bottom() - buttons, other.width, buttons);
     let covered = |&(x, y): &(i32, i32)| {
-        let c = Rect::new(x, y, size.0, size.1).intersect(&other);
-        i64::from(c.width.max(0)) * i64::from(c.height.max(0))
+        [buttons, other].map(|r| {
+            let c = Rect::new(x, y, size.0, size.1).intersect(&r);
+            i64::from(c.width.max(0)) * i64::from(c.height.max(0))
+        })
     };
     let kept = places.map(|p| crate::window::keep_inside(p, size, area));
     kept.into_iter().min_by_key(covered).unwrap_or(places[0])
@@ -309,13 +316,8 @@ impl Dialog {
     /// Whether the dialog has a taskbar button: End Program, which stands for an unresponsive
     /// program, and a box among the windows ([`Dialog::among_windows`]).
     pub fn on_taskbar(&self) -> bool {
-        self.end_program_proc().is_some() || self.among_windows()
-    }
-
-    /// Whether the box sits among the windows, so a window the user turns to steps over it: the
-    /// session end's box, which waits on those windows' programs.
-    pub fn among_windows(&self) -> bool {
-        matches!(&self.style, Style::Form(f) if f.kind == Kind::EndSession)
+        let ends_session = matches!(&self.style, Style::Form(f) if f.kind == Kind::EndSession);
+        ends_session || self.end_program_proc().is_some()
     }
 
     pub fn tray(&self) -> Option<&TrayCustomize> {
