@@ -178,6 +178,8 @@ print-why-cups = { $file } did not print: { $why }
 print-errors-title = Explorer
 menu-item-extract-all = Extract A&ll...
 menu-item-extract = E&xtract
+# $folder is the name of the folder the items picked in a compressed folder come out into.
+menu-item-extract-to = E&xtract to { $folder }
 menu-item-copy = &Copy
 menu-item-delete = &Delete
 menu-item-rename = Rena&me

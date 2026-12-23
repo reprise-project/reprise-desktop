@@ -247,6 +247,13 @@ impl Explorer {
         self.extract_to.clone().filter(|_| archive)
     }
 
+    /// The name of [`Explorer::extract_folder`], as the item menu's Extract says it.
+    pub(crate) fn extract_entries_label(&self) -> Option<String> {
+        const MOST: usize = 40;
+        let title = Place::Folder(self.extract_folder()?).title_in(&self.shares.shares);
+        Some(reprisefs::names::shown_line(&title, MOST))
+    }
+
     /// Extract in a compressed folder: the selected entries come out as Copy To Folder... puts
     /// them, into [`Explorer::extract_folder`].
     pub(crate) fn extract_entries(&mut self, ctx: &mut Ctx) -> Reply {

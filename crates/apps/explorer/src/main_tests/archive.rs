@@ -964,6 +964,12 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
     assert_eq!(ex.extract_folder().as_deref(), Some(dir.path()));
+    let name = dir.path().file_name().and_then(|n| n.to_str());
+    assert_eq!(
+        ex.menu_state().extract_entries.as_deref(),
+        name,
+        "the item menu says where to"
+    );
     ex.select_paths(&[zip.join("docs/a.txt")]);
     ex.run(Command::ExtractEntries, &mut ctx);
     finish_copies(&mut ex, &mut ctx);
@@ -977,6 +983,7 @@ fn extract_in_a_compressed_folder_puts_the_selection_beside_the_zip_with_its_dat
     if !reprisefs::ops::can_write(dir.path()) {
         let shut = test_explorer(Place::Archive(zip.clone(), PathBuf::from("docs")), &mut ctx);
         assert_eq!(shut.extract_folder(), None, "a folder that takes no writes");
+        assert_eq!(shut.menu_state().extract_entries, None);
     }
     let open = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(dir.path(), open).expect("chmod");

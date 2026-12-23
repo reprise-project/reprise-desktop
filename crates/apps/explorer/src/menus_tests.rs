@@ -789,24 +789,24 @@ fn an_archives_menu_extracts_all_here_or_into_its_folder() {
 
 #[test]
 fn a_compressed_folders_entries_open_copy_or_extract_and_nothing_else() {
-    for extracts in [true, false] {
+    for (extracts, extract) in [(Some("R&D"), "Extract to R&D"), (None, "Extract")] {
         let s = MenuState {
             archive: true,
-            extract_entries: extracts,
+            extract_entries: extracts.map(String::from),
             read_only: true,
             ..MenuState::default()
         };
         for kind in [ItemKind::File, ItemKind::Folder] {
             let m = item_menu(&s, kind, &[], &[]);
             let rows: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
-            let want = ["Open", "", "Copy", "", "Extract", "Extract All..."];
+            let want = ["Open", "", "Copy", "", extract, "Extract All..."];
             assert_eq!(rows, want, "{kind:?}");
             assert_eq!(m.command(&[0]), Command::Open);
             assert_eq!(m.command(&[2]), Command::Copy);
             assert_eq!(m.command(&[4]), Command::ExtractEntries);
             assert_eq!(
                 enabled(m.items(), 4),
-                extracts,
+                extracts.is_some(),
                 "Extract is live with a folder to go to"
             );
             assert_eq!(m.command(&[5]), Command::ExtractAll);
@@ -900,7 +900,7 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
     let s = MenuState {
         selection: 1,
         archive: true,
-        extract_entries: true,
+        extract_entries: Some("Downloads".into()),
         read_only: true,
         into_zip: true,
         ..MenuState::default()
@@ -912,7 +912,7 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
         "",
         "Copy",
         "",
-        "Extract",
+        "Extract to Downloads",
         "Extract All...",
         "",
         "Delete",
@@ -1741,7 +1741,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
         MenuState {
             selection: 1,
             archive: true,
-            extract_entries: true,
+            extract_entries: Some("Downloads".into()),
             into_zip: true,
             read_only: true,
             ..MenuState::default()
