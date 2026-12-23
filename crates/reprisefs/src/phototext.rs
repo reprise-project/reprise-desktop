@@ -119,13 +119,37 @@ const TECHNICAL: [&str; 12] = [
     "http://www.w3.org/XML/1998/namespace",
 ];
 
-/// Words among [`TECHNICAL`]'s, each with the one of `dc` that often says the same, and whether it
-/// means the same: a copy then carries it as that one where the file has none.
-const TWINS: [(&str, &str, &str, bool); 4] = [
-    (TIFF, "ImageDescription", "description", true),
-    (TIFF, "Artist", "creator", true),
-    (TIFF, "Copyright", "rights", true),
-    (EXIF, "UserComment", "description", false),
+/// How a property of [`TWINS`] goes with the one of [`XMP`] beside it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Twin {
+    /// It means the same: a copy carries it as that one where the file has none.
+    Same,
+    /// It is lost unless that one has all its texts.
+    Often,
+    /// It is lost unless that one is there: it says the same on another scale.
+    Scale,
+}
+
+/// Properties no copy carries though they are words, by the end of their namespace and their name,
+/// each with the one of [`XMP`] that says the same.
+const TWINS: [(&str, &str, (&str, &str), Twin); 7] = [
+    (TIFF, "ImageDescription", ("dc", "description"), Twin::Same),
+    (TIFF, "Artist", ("dc", "creator"), Twin::Same),
+    (TIFF, "Copyright", ("dc", "rights"), Twin::Same),
+    (EXIF, "UserComment", ("dc", "description"), Twin::Often),
+    (
+        "/photo/1.0/",
+        "LastKeywordXMP",
+        ("dc", "subject"),
+        Twin::Often,
+    ),
+    (
+        "/photo/1.0/",
+        "LastKeywordIPTC",
+        ("dc", "subject"),
+        Twin::Often,
+    ),
+    ("/photo/1.0/", "Rating", ("xmp", "Rating"), Twin::Scale),
 ];
 
 /// [`TECHNICAL`]'s like among the namespaces with text to carry.
@@ -411,10 +435,15 @@ impl PhotoText {
             }
         }
         // Those a copy carries first, so the others compare with them too.
-        twins.sort_by_key(|(_, same)| !same);
-        for (twin, same) in twins {
-            if same && self.xmp.iter().all(|p| p.known != twin.known) {
+        twins.sort_by_key(|(_, how)| *how);
+        for (twin, how) in twins {
+            let there = self.xmp.iter().any(|p| p.known == twin.known);
+            if how == Twin::Same && !there {
                 self.xmp.push(twin);
+                continue;
+            }
+            if how == Twin::Scale {
+                self.partly_lost |= !there;
                 continue;
             }
             let own = Said::of(&self.xmp);
@@ -432,7 +461,7 @@ impl PhotoText {
         namespace: Option<&str>,
         name: &str,
         items: Option<Vec<(Option<String>, String)>>,
-        twins: &mut Vec<(Property, bool)>,
+        twins: &mut Vec<(Property, Twin)>,
     ) {
         let Some(namespace) = namespace else {
             return;
@@ -441,11 +470,15 @@ impl PhotoText {
         if items.as_ref().is_some_and(blank) {
             return;
         }
-        let twin = TWINS.iter().find(|t| (t.0, t.1) == (namespace, name));
-        if let Some((known, same)) = twin.and_then(|t| Some((known("dc", t.2)?, t.3))) {
+        // Some programs write a namespace without its last slash.
+        fn bare(namespace: &str) -> &str {
+            namespace.trim_end_matches('/')
+        }
+        let twin = (TWINS.iter()).find(|t| bare(namespace).ends_with(bare(t.0)) && t.1 == name);
+        if let Some((known, how)) = twin.and_then(|t| Some((known(t.2.0, t.2.1)?, t.3))) {
             match items {
                 // No file has more than a few; each is compared with all that is kept.
-                Some(items) if twins.len() < 16 => twins.push((Property { known, items }, same)),
+                Some(items) if twins.len() < 16 => twins.push((Property { known, items }, how)),
                 _ => self.partly_lost = true,
             }
             return;

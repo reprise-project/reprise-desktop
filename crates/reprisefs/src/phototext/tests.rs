@@ -291,3 +291,27 @@ fn a_png_tells_of_the_iptc_that_its_xmp_does_not_say() {
     assert_eq!(loss(&about("dc:subject='street'"), &gate), Loss::Part);
     assert_eq!(loss(&about(""), &[dataset(2, 118, b"Eva")]), Loss::Part);
 }
+
+#[test]
+fn a_second_rating_and_keyword_list_is_lost_only_when_the_first_does_not_say_it() {
+    let loss_in = |namespace: &str, inner: &str| {
+        let about = format!("<rdf:Description xmlns:p='{namespace}' {inner}</rdf:Description>");
+        PhotoText::of(&jpeg(&[xmp_segment(&rdf(&about))])).lost_in(&JPG)
+    };
+    let loss = |inner: &str| loss_in("http://example.org/photo/1.0/", inner);
+    let words = |own: &str| {
+        format!(
+            "p:Rating='99' xmp:Rating='5'><p:LastKeywordXMP><rdf:Bag><rdf:li>gate</rdf:li>\
+             <rdf:li>street</rdf:li></rdf:Bag></p:LastKeywordXMP><dc:subject><rdf:Bag>{own}\
+             </rdf:Bag></dc:subject>"
+        )
+    };
+    let gate = "<rdf:li>gate</rdf:li>";
+    let both = format!("<rdf:li>street</rdf:li>{gate}");
+    assert_eq!(loss(&words(&both)), Loss::None);
+    assert_eq!(loss(&words(gate)), Loss::Part, "a keyword of its own");
+    assert_eq!(loss("p:Rating='99'>"), Loss::All);
+    let unslashed = "http://example.org/photo/1.0";
+    assert_eq!(loss_in(unslashed, &words(&both)), Loss::None);
+    assert_eq!(loss("p:Rating='99' xmp:Rating='5' p:Lens='a'>"), Loss::Part);
+}
