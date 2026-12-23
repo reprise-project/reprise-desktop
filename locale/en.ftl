@@ -362,6 +362,9 @@ bar-snap-layouts-name = Snap layouts
 bar-overview-windows = Windows
 bar-overview-snap-assist = Snap assist
 bar-switcher-desktop = Desktop
+# The Alt+Tab panel's title while its list holds more than it shows at once: $n is the chosen
+# entry's place among all $count.
+bar-switcher-paged-title = { $n } of { $count }: { $title }
 bar-media-playing = Playing
 bar-media-paused = Paused
 

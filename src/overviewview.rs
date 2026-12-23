@@ -1786,6 +1786,18 @@ impl State {
         let grid = &v.grids[g];
         let logical = &v.layouts[g];
         let layout = logical.scaled(scale);
+        let text = self.text.for_target(target);
+        let mut titles: Vec<(String, bool)> = (windows.iter().zip(&icons))
+            .map(|(&w, [icon, _])| {
+                let title = self.win(w).map(|x| x.shown_title()).unwrap_or_default();
+                (title, icon.is_some())
+            })
+            .collect();
+        if v.assist.is_none() {
+            let shown = interfaces::overview_titles(&theme, text, &layout, &titles);
+            (titles.iter_mut().zip(shown)).for_each(|(t, shown)| t.0 = shown);
+        }
+        let mut titles = titles.into_iter().map(|t| t.0);
         let cells: Vec<CellDrawn> = (icons.into_iter().enumerate())
             .map(|(i, [icon, stand_in])| {
                 let win = self.win(windows[i]);
@@ -1796,7 +1808,7 @@ impl State {
                     _ => None,
                 };
                 CellDrawn {
-                    title: win.map(|x| x.shown_title()).unwrap_or_default(),
+                    title: titles.next().unwrap_or_default(),
                     icon,
                     picture,
                     stand_in,
@@ -1813,7 +1825,6 @@ impl State {
         if grid.drawn.as_ref() == Some(&now) {
             return n;
         }
-        let text = self.text.for_target(target);
         let canvas_for = |l: &OverviewLayout| {
             Canvas::new(l.area.width.max(1) as u32, l.area.height.max(1) as u32)
         };

@@ -1022,6 +1022,14 @@ pub struct Cell<'a> {
     pub stand_in: Option<&'a Canvas>,
 }
 
+/// How far from the icon's x a title starts, at scale `s`.
+pub(crate) fn title_lead(has_icon: bool, s: i32) -> i32 {
+    match has_icon {
+        true => (ICON_PX + ICON_GAP) * s,
+        false => 0,
+    }
+}
+
 /// Where a title row's icon and text go: the icon's x, the text's pen x
 /// and the text as it fits. The icon, `ICON_GAP` and the text are
 /// centred as one in `row` (device pixels at scale `s`); `width` measures
@@ -1034,11 +1042,7 @@ pub fn title_run<'t>(
     width: impl Fn(&crate::text::Cut) -> i32,
     fit: impl Fn(&'t str, i32) -> crate::text::Cut<'t>,
 ) -> (i32, i32, crate::text::Cut<'t>) {
-    let lead = if has_icon {
-        (ICON_PX + ICON_GAP) * s
-    } else {
-        0
-    };
+    let lead = title_lead(has_icon, s);
     let text = fit(title, row.width - lead);
     let w = lead + width(&text);
     let x = row.x + (row.width - w) / 2;

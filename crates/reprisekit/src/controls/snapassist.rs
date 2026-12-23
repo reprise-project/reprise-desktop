@@ -16,7 +16,7 @@ pub fn draw(
     let p = theme.paint();
     let cs = &theme.colors;
     let s = layout.scale.max(1);
-    let size = theme.fonts.size_px * s as u32;
+    let size = theme.text_px_at(s);
     let panel = assist_panel((layout.area.width, layout.area.height), s);
     widgets::draw_well(canvas, &p, panel, EdgeStyle::ButtonSunken);
     let mut fallback: Option<Canvas> = None;
