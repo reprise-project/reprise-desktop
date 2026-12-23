@@ -571,6 +571,7 @@ pub fn read_kids(
                     volumes: inp.volumes,
                     shares: inp.shares,
                     portable: inp.portable,
+                    opened: &[],
                 },
             ));
             kids.extend(rows);
@@ -984,6 +985,7 @@ pub(crate) fn subfolders(place: &Place, inp: &Inputs) -> Vec<(String, Place)> {
                 volumes: inp.volumes,
                 shares: inp.shares,
                 portable: &[],
+                opened: &[],
             },
         )),
     }
@@ -1413,6 +1415,7 @@ mod tests {
                     volumes: &volumes,
                     shares: &[],
                     portable: &[],
+                    opened: &[],
                 },
             );
             let from_view = place::tree_subfolders(&view, &mounts, |it| {

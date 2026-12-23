@@ -4,9 +4,11 @@
 
 use crate::mediaprobe::{MediaProbes, SongKey, picture_key, song_key};
 use crate::space::Spaces;
+use repriseapp::listicons::ReadIcons;
 use reprisefs::listing::Item;
 use reprisefs::netshare::browse::{self, ROOT};
 use reprisefs::netshare::{Address, Problem, Share};
+use reprisefs::opened::Opened;
 use reprisefs::places::{Drive, DriveKind, home_label};
 use reprisefs::portable::{self, Device};
 use reprisefs::udisks::{Disk, Snapshot, Volume};
@@ -1021,6 +1023,8 @@ pub struct Devices<'a> {
     pub volumes: &'a Snapshot,
     pub shares: &'a [Share],
     pub portable: &'a [Device],
+    /// The folders of other people, for Computer's view alone: the Folders tree has none.
+    pub opened: &'a [Opened],
 }
 
 /// `place`'s contents: a real directory read (for `RecycleBin` each of
@@ -1360,12 +1364,14 @@ pub(crate) fn volume_item(volumes: &Snapshot, v: &Volume) -> Item {
 }
 
 fn list_computer(d: Devices) -> Listed {
+    let home = home().map(|h| (h, home_label()));
     build_computer(
         d.drives.to_vec(),
         d.volumes,
         d.shares,
         d.portable,
-        home().map(|h| (h, home_label())),
+        d.opened,
+        home,
     )
 }
 
@@ -1406,7 +1412,62 @@ pub(crate) fn network_item(e: &browse::Entry) -> Item {
     remote_item(&e.name, PathBuf::from(&e.uri), kind)
 }
 
+/// Computer's row of the folder `path`, shown as `name`.
+fn folder_row(name: String, path: PathBuf) -> Item {
+    Item {
+        name,
+        path,
+        is_dir: true,
+        is_link: false,
+        broken_link: false,
+        exec: false,
+        program: None,
+        hidden: false,
+        size: 0,
+        modified: None,
+        mime: None,
+        kind: tr!("place-build-computer-file-folder"),
+        describing: None,
+        drive: None,
+        mount_root: false,
+        takes_writes: false,
+        has_password: false,
+        allow_launching: false,
+        changed: None,
+        folder_sized: false,
+        trashed: None,
+        shortcut: None,
+    }
+}
+
+/// The row of a folder another person opened, of which nothing inside is read: the drive may never
+/// answer, and what a `.directory` there names is a stranger's.
+fn opened_row(o: &Opened) -> Item {
+    Item {
+        mount_root: true,
+        ..folder_row(o.name.clone(), o.path.clone())
+    }
+}
+
+/// The icons of `items`, read on a listing's thread; those of the folders `opened` by other people
+/// are all the same one, and no file of theirs.
+pub(crate) fn read_icons(
+    items: &[Item],
+    opened: &[Opened],
+    sizes: [i32; 4],
+    scale: i32,
+) -> ReadIcons {
+    let mut icons = ReadIcons::read(items, sizes, scale);
+    for (it, own) in items.iter().zip(&mut icons.own) {
+        if opened.iter().any(|o| o.path == it.path) {
+            *own = Some("folder-publicshare".into());
+        }
+    }
+    icons
+}
+
 /// Computer: "Files Stored on This Computer" (the home folder `home`),
+/// "Shared with Me" (the folders other people `opened`),
 /// "Hard Disk Drives" (non-removable, non-optical), "Devices with Removable
 /// Storage" (removable or optical drives, then unmounted removable `volumes`),
 /// "Portable Devices" (the phones and cameras plugged in or mounted), then
@@ -1417,6 +1478,7 @@ fn build_computer(
     volumes: &Snapshot,
     shares: &[Share],
     portable: &[Device],
+    opened: &[Opened],
     home: Option<(PathBuf, String)>,
 ) -> Listed {
     let mut items = Vec::new();
@@ -1427,30 +1489,11 @@ fn build_computer(
             tr!("place-build-computer-files-stored-on-this-computer"),
             items.len(),
         ));
-        items.push(Item {
-            name: label,
-            path: home,
-            is_dir: true,
-            is_link: false,
-            broken_link: false,
-            exec: false,
-            program: None,
-            hidden: false,
-            size: 0,
-            modified: None,
-            mime: None,
-            kind: tr!("place-build-computer-file-folder"),
-            describing: None,
-            drive: None,
-            mount_root: false,
-            takes_writes: false,
-            has_password: false,
-            allow_launching: false,
-            changed: None,
-            folder_sized: false,
-            trashed: None,
-            shortcut: None,
-        });
+        items.push(folder_row(label, home));
+    }
+    if !opened.is_empty() {
+        groups.push((tr!("place-build-computer-shared-with-me"), items.len()));
+        items.extend(opened.iter().map(opened_row));
     }
 
     let (hard, removable): (Vec<&Drive>, Vec<&Drive>) =
@@ -1823,6 +1866,7 @@ mod tests {
             &Snapshot::default(),
             &[share()],
             &[],
+            &[],
             Some((PathBuf::from("/home/u"), "u's Home".to_string())),
         );
         let kids = computer_tree_children(&listed);
@@ -1863,7 +1907,7 @@ mod tests {
             }
         });
         let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
-        let listed = build_computer(drives, &udisks_snapshot(), &[], &[], home);
+        let listed = build_computer(drives, &udisks_snapshot(), &[], &[], &[], home);
         let rows: Vec<&str> = listed.items.iter().map(|it| it.name.as_str()).collect();
         let kids = computer_tree_children(&listed);
         let names: Vec<&str> = kids.iter().map(|(n, ..)| n.as_str()).collect();
@@ -2177,7 +2221,7 @@ mod tests {
         let drives = reprisefs::places::drives_from(mounts, &|_| true, &|_| None, &|_| {
             reprisefs::places::Space::default()
         });
-        let listed = build_computer(drives, &Snapshot::default(), &[share()], &[], None);
+        let listed = build_computer(drives, &Snapshot::default(), &[share()], &[], &[], None);
         assert_eq!(
             listed.groups,
             vec![
@@ -2218,6 +2262,7 @@ mod tests {
             &Snapshot::default(),
             &[share()],
             &[],
+            &[],
             Some((PathBuf::from("/home/u"), "u's Home".to_string())),
         );
 
@@ -2247,6 +2292,66 @@ mod tests {
         assert_eq!(listed.items[0].drive, None);
         assert_eq!(listed.items[2].drive, Some(DriveKind::Optical));
         assert_eq!(listed.drives.len(), 2);
+    }
+
+    #[test]
+    fn computer_groups_the_folders_other_people_opened() {
+        let opened = [
+            ("Sam's Home", "/home/sam"),
+            ("Flat (Sam)", "/home/sam/Flat"),
+        ]
+        .map(|(name, path)| Opened {
+            name: name.into(),
+            path: path.into(),
+        });
+        let home = Some((PathBuf::from("/home/u"), "u's Home".to_string()));
+        let shares = [share()];
+        let listed = build_computer(
+            Vec::new(),
+            &Snapshot::default(),
+            &shares,
+            &[],
+            &opened,
+            home,
+        );
+        let groups = [
+            ("Files Stored on This Computer", 0),
+            ("Shared with Me", 1),
+            ("Network Locations", 3),
+        ]
+        .map(|(name, first)| (name.to_string(), first));
+        assert_eq!(listed.groups, groups);
+        for (it, opened) in listed.items[1..3].iter().zip(&opened) {
+            assert_eq!((&it.name, &it.path), (&opened.name, &opened.path));
+            assert!(it.is_dir && it.drive.is_none(), "it opens as a folder");
+        }
+    }
+
+    #[test]
+    fn a_folder_another_person_opened_wears_no_icon_or_picture_of_theirs() {
+        let t = tempfile::tempdir().expect("a temp dir");
+        let theirs = t.path().join("Flat");
+        std::fs::create_dir(&theirs).expect("a folder");
+        std::fs::write(t.path().join("me.png"), "").expect("a picture");
+        let picture = t.path().join("me.png");
+        let look = reprisefs::meta::FolderLook {
+            icon: Some(Some("folder-music")),
+            picture: Some(Some(&picture)),
+        };
+        reprisefs::meta::set_folder_look(&theirs, look).expect("a .directory");
+        let opened = [Opened {
+            name: "Flat (Sam)".into(),
+            path: theirs.clone(),
+        }];
+        let rows = [opened_row(&opened[0])];
+        let read = read_icons(&rows, &opened, [16, 32, 48, 96], 1);
+        assert_eq!(read.own, [Some("folder-publicshare".to_string())]);
+        assert_eq!(read.pictures, [None]);
+        // Its .directory is there to be read, as any other row's is.
+        let plain = [folder_row("Flat".into(), theirs)];
+        let read = read_icons(&plain, &[], [16, 32, 48, 96], 1);
+        assert_eq!(read.own, [Some("folder-music".to_string())]);
+        assert_eq!(read.pictures, [Some(picture)]);
     }
 
     fn share() -> Share {
@@ -2306,7 +2411,7 @@ mod tests {
                 used: 500,
             }
         });
-        let listed = build_computer(drives, &udisks_snapshot(), &[], &[], None);
+        let listed = build_computer(drives, &udisks_snapshot(), &[], &[], &[], None);
 
         assert_eq!(
             listed.groups,
@@ -2405,7 +2510,7 @@ mod tests {
             }),
             ..Volume::default()
         });
-        let listed = build_computer(snap.image_drives(), &snap, &[], &[], None);
+        let listed = build_computer(snap.image_drives(), &snap, &[], &[], &[], None);
         assert_eq!(
             listed.groups,
             [("Devices with Removable Storage".to_string(), 0)]
@@ -2442,6 +2547,7 @@ mod tests {
             &Snapshot::default(),
             &[share()],
             &[phone()],
+            &[],
             None,
         );
         assert_eq!(
@@ -2474,7 +2580,14 @@ mod tests {
     #[test]
     fn a_mounted_phone_opens_as_its_fuse_folder_and_leaves_network_locations() {
         let shares = [share(), phone_mount()];
-        let listed = build_computer(Vec::new(), &Snapshot::default(), &shares, &[phone()], None);
+        let listed = build_computer(
+            Vec::new(),
+            &Snapshot::default(),
+            &shares,
+            &[phone()],
+            &[],
+            None,
+        );
         let row = &listed.items[0];
         assert_eq!(row.path, phone_mount().path);
         assert_eq!(listed.items.len(), 2, "the phone's mount shows once");
@@ -2496,7 +2609,7 @@ mod tests {
 
     #[test]
     fn build_computer_omits_empty_groups() {
-        let listed = build_computer(Vec::new(), &Snapshot::default(), &[], &[], None);
+        let listed = build_computer(Vec::new(), &Snapshot::default(), &[], &[], &[], None);
         assert!(listed.groups.is_empty());
         assert!(listed.items.is_empty());
     }

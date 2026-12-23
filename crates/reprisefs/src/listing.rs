@@ -50,8 +50,8 @@ pub struct Item {
     /// host reads the description ([`Item::describe`]).
     pub describing: Option<String>,
     pub drive: Option<crate::places::DriveKind>,
-    /// A file system is mounted here. It may never answer, so the listing gives its cached
-    /// attributes and reads nothing inside it.
+    /// A file system is mounted here, or it is a row of Computer for a folder of another person. It
+    /// may never answer, so the listing gives its cached attributes and reads nothing inside it.
     pub mount_root: bool,
     /// A regular file of this user's with its write bit, through a link
     /// ([`crate::zipwrite::takes_writes`]): a zip that files go into.
