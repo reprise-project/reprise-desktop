@@ -587,7 +587,10 @@ impl Explorer {
     pub(crate) fn parent_of(&self, win: WinId) -> WinId {
         match win {
             crate::browse::ERROR | PROGRAM_BROWSE => self.dialog_win(),
-            crate::props_picture::PICTURE_BROWSE => crate::props_dialog::PROPS,
+            crate::props_picture::PICTURE_BROWSE => match self.dialog() {
+                Some(Dialog::ChangeIcon { .. }) => self.dialog_win(),
+                _ => crate::props_dialog::PROPS,
+            },
             w if is_dialog(w) => match self.dialog().and_then(Dialog::sheet) {
                 Some(sheet) if self.sheet_open(sheet) => sheet,
                 _ => repriseapp::MAIN,
@@ -1651,6 +1654,11 @@ impl Explorer {
         {
             reprisekit::controls::filesheet::change_icon_restore(form);
             return Reply::redraw();
+        }
+        if matches!(self.dialogs.up(), Some(Dialog::ChangeIcon { .. }))
+            && out == form::Event::Pressed(reprisekit::controls::filesheet::CHANGE_ICON_BROWSE)
+        {
+            return self.choose_icon_picture(ctx);
         }
         if out == form::Event::Cancel {
             return self.dismiss_up(ctx);

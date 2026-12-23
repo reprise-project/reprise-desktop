@@ -414,6 +414,10 @@ pub fn access(
     let id = tree.push(parent, (key, "list"), n);
     let mut focus = id;
     for (k, name) in list.names.iter().enumerate() {
+        let file = name
+            .starts_with('/')
+            .then(|| tr!("iconlist-picture-from-a-file"));
+        let name = file.as_ref().unwrap_or(name);
         let mut o = access::titled(Role::ListBoxOption, list.cell_at(lay, k), name);
         o.set_selected(list.selected == Some(k));
         if list.flow != Flow::Columns {

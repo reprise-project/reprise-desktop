@@ -929,6 +929,8 @@ filesheet-customize-for-all-views-except-thumbnails-you = For all views except T
 filesheet-customize-change-icon = Change &Icon...
 filesheet-customize-look-for-icons-in-this-file = &Look for icons in this file:
 filesheet-customize-browse = &Browse...
+# The screen-reader name of an icon in that list that is a picture file, which has no name of its own.
+iconlist-picture-from-a-file = Picture from a file
 filesheet-customize-select-an-icon-from-the-list = &Select an icon from the list below:
 
 ## filesheet-general

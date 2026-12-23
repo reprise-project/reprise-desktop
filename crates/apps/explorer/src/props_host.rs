@@ -1257,6 +1257,8 @@ impl Explorer {
         let folder_icon = p.folder_icon_move();
         let picture = p.picture_move();
         let launcher = p.launcher_edits();
+        let own_icon =
+            (p.icon_chosen.as_ref()).and_then(|icon| p.picks.picture.own_icon(icon.as_deref()));
         if new_name.is_none()
             && attrs.is_empty()
             && hidden.is_none()
@@ -1289,7 +1291,8 @@ impl Explorer {
                 ));
             }
             if !launcher.is_empty()
-                && let Err(e) = reprisefs::launcher::write_keys(&at, &launcher)
+                && let Err(e) =
+                    reprisefs::shortcuticon::write_keys(&at, &launcher, own_icon.as_ref())
             {
                 return Err(tr!(
                     "props-apply-props-cannot-change-name-e",
