@@ -131,11 +131,14 @@ impl Explorer {
                     entries: checked.entries,
                     inner,
                 };
+                let gone = reprisefs::replace::every_file(&checked.clashes);
                 let pending = PendingPut::into_zip(&paths, &zip, checked.folders, into);
                 ex.ask_replace(
                     crate::fileops::Pending::Put(pending),
                     // A put into a zip replaces whatever it lands on.
-                    Asker::new(checked.clashes).keeping(KeepBoth::Never),
+                    Asker::new(checked.clashes)
+                        .losing(gone)
+                        .keeping(KeepBoth::Never),
                     ctx,
                 )
             },

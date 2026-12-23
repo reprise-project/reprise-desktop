@@ -155,6 +155,7 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
                     !r.fields.keep_both,
                     "a put into a zip replaces: no Keep both"
                 );
+                assert!(r.fields.for_good, "a zip has no Recycle Bin");
             }
             replacebox::Subject::Folder => panic!("a file clash shows both files"),
         },
