@@ -512,6 +512,54 @@ delete-kept-some =
     }
 # Two sentences of a lead, one after the other.
 delete-lead-join = { $first } { $then }
+# Leads a Delete's box when it takes files of other people of this computer. $people is delete-others-people; $least is yes when there may be more than were counted.
+delete-others-file = This file belongs to { $people }.
+delete-others-folder = This folder belongs to { $people }.
+delete-others-folders = Some of these folders belong to { $people }.
+delete-others-in-folder = { $least ->
+    [yes] { $count ->
+        [one] At least 1 file in this folder belongs to { $people }.
+       *[other] At least { NUMBER($count, useGrouping: "false") } files in this folder belong to { $people }.
+    }
+   *[no] { $count ->
+        [one] 1 file in this folder belongs to { $people }.
+       *[other] { NUMBER($count, useGrouping: "false") } files in this folder belong to { $people }.
+    }
+}
+delete-others-among = { $least ->
+    [yes] { $count ->
+        [one] At least 1 file among these items belongs to { $people }.
+       *[other] At least { NUMBER($count, useGrouping: "false") } files among these items belong to { $people }.
+    }
+   *[no] { $count ->
+        [one] 1 file among these items belongs to { $people }.
+       *[other] { NUMBER($count, useGrouping: "false") } files among these items belong to { $people }.
+    }
+}
+# Folders of theirs deeper in what goes, with no file of theirs found. $many is yes for several items.
+delete-others-inside = { $many ->
+    [yes] { $count ->
+        [one] 1 folder among these items belongs to { $people }.
+       *[other] { NUMBER($count, useGrouping: "false") } folders among these items belong to { $people }.
+    }
+   *[no] { $count ->
+        [one] 1 folder in this folder belongs to { $people }.
+       *[other] { NUMBER($count, useGrouping: "false") } folders in this folder belong to { $people }.
+    }
+}
+# A closed folder of another's, or too much to look at. It may follow one of the sentences above.
+delete-others-unseen = { $many ->
+    [yes] Not everything in these items could be looked at, so they may hold files of other people.
+   *[no] Not everything in this folder could be looked at, so it may hold files of other people.
+}
+# One of the people, whose account this computer does not have.
+delete-others-nameless = user ID { NUMBER($uid, useGrouping: "false") }
+# The people $first, $second and so on; $others is how many there are beside $first.
+delete-others-people = { $others ->
+    [0] { $first }
+    [1] { $first } and { $second }
+   *[other] { $first } and { NUMBER($others, useGrouping: "false") } others
+}
 # The lead sentence and the question, one after the other.
 delete-prompt-lead = { $lead } { $question }
 # Why a Delete inside a compressed folder cannot be undone.
