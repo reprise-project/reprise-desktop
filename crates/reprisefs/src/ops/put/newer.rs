@@ -68,7 +68,7 @@ pub fn copy_newer(
         let st = stat_fd(into.fd)?;
         walk.into = Some((st.st_dev, st.st_ino));
         walk.folder((&src, from), into, &c_name(name)?, 0)
-            .map_err(|e| foreign::met(unfit::met(e, name, shown), shown))?;
+            .map_err(|e| foreign::shut(unfit::met(e, name, shown), shown))?;
         // SAFETY: the descriptor is open.
         match unsafe { libc::syncfs(into.fd.as_raw_fd()) } {
             0 => Ok(()),
@@ -116,7 +116,7 @@ impl Walk<'_> {
             made => made.map(|()| true)?,
         };
         let shown_there = to.shown.join(OsStr::from_bytes(name.to_bytes()));
-        let dst = open_there(to.fd, name)?;
+        let dst = open_there(to.fd, name).map_err(|e| foreign::shut(e, &shown_there))?;
         if made {
             own_made(&stat_fd(to.fd)?, &stat_fd(dst.as_fd())?)?;
         }
@@ -182,7 +182,8 @@ impl Walk<'_> {
                 }
                 (Ok(was), Ok(now)) if !again && !was.matches(&now) => again = true,
                 _ => {
-                    let e = foreign::met(unfit::met(e, os, to.shown), to.shown);
+                    let e = foreign::shut(unfit::met(e, os, to.shown), to.shown);
+                    let e = foreign::unread(e, &path);
                     break Some(CopyNote::Failed(ioerr::why(&e)));
                 }
             }
@@ -568,6 +569,33 @@ mod tests {
         assert_eq!(c.run(), (2, vec![]));
         assert_eq!(fs::read(c.to.join("own.txt")).unwrap(), b"two");
         assert_eq!([there("own.txt"), there("run.sh")], [0o700, 0o740]);
+    }
+
+    #[test]
+    fn a_folder_that_takes_nothing_is_the_one_named() {
+        let c = Case::new();
+        put(&c.from.join("a.txt"), "one", 1);
+        let disk = c.to.parent().unwrap();
+        let why = |dir: &Path| format!("You cannot put anything in {}.", dir.display());
+        let run = || {
+            let into = File::open(disk).unwrap();
+            let name = OsStr::new("Letters");
+            copy_newer(&c.from, (&into, disk), name, &mut |_, _| ())
+        };
+        chmod(disk, 0o555);
+        if crate::ops::can_write(disk) {
+            return;
+        }
+        let (copied, done) = run();
+        chmod(disk, 0o755);
+        assert_eq!((copied, ioerr::why(&done.unwrap_err())), (0, why(disk)));
+        fs::create_dir(&c.to).unwrap();
+        chmod(&c.to, 0o555);
+        assert_eq!(c.run(), (0, vec![failed("a.txt", &why(&c.to))]));
+        chmod(&c.to, 0);
+        let (_, done) = run();
+        chmod(&c.to, 0o755);
+        assert_eq!(ioerr::why(&done.unwrap_err()), why(&c.to));
     }
 
     #[test]

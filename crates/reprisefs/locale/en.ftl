@@ -244,6 +244,20 @@ copy-folder-theirs = { $kind ->
     [unknown] The destination folder on this drive belongs to an account this computer does not have (user ID { NUMBER($uid, useGrouping: "false") }), so you cannot put anything in it. An administrator can make the folder yours.
    *[person] The destination folder on this drive belongs to { $name }, so you cannot put anything in it.
 }
+# The same for a copy that brings a folder up to date, with the path of the folder there. $kind can
+# also be other, when no more is known.
+copy-folder-shut = { $kind ->
+    [root] { $folder } belongs to root, the system's own account, so you cannot put anything in it. An administrator can make the folder yours.
+    [unknown] { $folder } belongs to an account this computer does not have (user ID { NUMBER($uid, useGrouping: "false") }), so you cannot put anything in it. An administrator can make the folder yours.
+    [person] { $folder } belongs to { $name }, so you cannot put anything in it.
+   *[other] You cannot put anything in { $folder }.
+}
+# A file or folder that this person may not read. The same $kind, $name and $uid; no full stop.
+copy-theirs = { $kind ->
+    [root] Access is denied, as it belongs to root, the system's own account
+    [unknown] Access is denied, as it belongs to an account this computer does not have (user ID { NUMBER($uid, useGrouping: "false") })
+   *[person] Access is denied, as it belongs to { $name }
+}
 # An item reported as not responding whose drive answered later, after it had landed. $name is
 # the name it landed under; $op is move, copy or link.
 landed-late-title =

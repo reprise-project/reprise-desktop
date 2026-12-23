@@ -1068,13 +1068,15 @@ fn entry_ask<W: Fn() + Send + Sync + 'static>(
 
 /// `e`, met at `from`, which is `src` or in it, or that the server `dir` or `src` is on does not
 /// answer ([`crate::netshare::met`]), the drive cannot hold its name ([`ops::unfit::met`]), `dir`
-/// is somebody else's ([`ops::foreign::met`]) or the drive's Recycle Bin holds room ([`full`]).
+/// or an unreadable `from` is somebody else's ([`ops::foreign::met`],
+/// [`ops::foreign::unread`]) or the drive's Recycle Bin holds room ([`full`]).
 fn met(e: ops::PutError, dir: &Path, src: &Path, from: &Path) -> ops::PutError {
     match e {
         ops::PutError::Io(e) => {
             let e = crate::netshare::met(src, crate::netshare::met(dir, e));
             let name = from.file_name().unwrap_or_default();
             let e = ops::foreign::met(ops::unfit::met(e, name, dir), dir);
+            let e = ops::foreign::unread(e, from);
             ops::PutError::Io(full(e, dir, Bins::system))
         }
         e => e,
