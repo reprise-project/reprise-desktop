@@ -76,7 +76,9 @@ pub enum Aspect {
     Free,
     Square,
     ThreeTwo,
+    FourThree,
     FourFive,
+    SixteenNine,
 }
 
 impl Aspect {
@@ -86,7 +88,9 @@ impl Aspect {
             Aspect::Free => return None,
             Aspect::Square => 1.0,
             Aspect::ThreeTwo => 3.0 / 2.0,
+            Aspect::FourThree => 4.0 / 3.0,
             Aspect::FourFive => 5.0 / 4.0,
+            Aspect::SixteenNine => 16.0 / 9.0,
         };
         Some(if upright { 1.0 / lying } else { lying })
     }
@@ -637,7 +641,13 @@ mod tests {
     #[test]
     fn a_picture_of_one_px_takes_every_shape() {
         let mut m = CropFrame::new((1, 1));
-        for a in [Aspect::Square, Aspect::ThreeTwo, Aspect::FourFive] {
+        for a in [
+            Aspect::Square,
+            Aspect::ThreeTwo,
+            Aspect::FourThree,
+            Aspect::FourFive,
+            Aspect::SixteenNine,
+        ] {
             m.keep(a);
             assert_eq!(m.rect(), Rect::new(0, 0, 1, 1));
         }

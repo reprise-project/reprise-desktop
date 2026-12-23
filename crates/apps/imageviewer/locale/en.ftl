@@ -113,12 +113,14 @@ resize-too-large =
 ## Image > Crop, before its Save As
 # The bar over the picture while the frame is on it: opens Save As for what the frame holds.
 crop-button = Cro&p...
-# In front of the four shapes the frame can keep: any, 1:1, 3:2 (or 2:3) and 4:5 (or 5:4).
+# In front of the shapes the frame can keep, each lying or standing: any, 1:1, 3:2, 4:3, 4:5 and 16:9.
 crop-shape = Shape:
 crop-free = F&ree
 crop-square = S&quare
 crop-three-two = &3:2
-crop-four-five = &4:5
+crop-four-three = &4:3
+crop-four-five = 4:&5
+crop-sixteen-nine = &16:9
 # In the status bar while the frame is on the picture. $enter and $escape are key names.
 crop-hint = Drag on the picture to frame what to keep. { $enter } crops, { $escape } leaves.
 # Over the replace question when the cropped picture goes over the file it came from.
@@ -147,6 +149,8 @@ zoom = { $percent }%
 titled = { $name } - { $title }
 # In the status bar while a picture is written.
 saving = Saving the picture...
+# In the status bar after a crop or a resized copy was saved under another name.
+saved-as = Saved as { $name }.
 # In the status bar after a rotate that turned the view and left the file as it is.
 turned-on-screen =
     { $why ->

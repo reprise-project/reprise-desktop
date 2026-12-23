@@ -12,6 +12,10 @@ use std::hash::{Hash, Hasher};
 
 /// The status bar's panels after the name: position in the folder, dimensions, file size, zoom.
 const PANELS: [i32; 4] = [80, 110, 80, 60];
+/// The client size a window opens at.
+pub(crate) const OPENING: (i32, i32) = (720, 540);
+/// The smallest client while the crop's bar is up: it shows whole with some of the picture under it.
+pub(crate) const CROP_MIN: (i32, i32) = (240, 280);
 
 impl Viewer {
     pub(crate) fn client(&self, ctx: &Ctx) -> Rect {
@@ -88,7 +92,11 @@ impl Viewer {
             (h as f64 / d).ceil() as i32 + ctx.size.1 - b.height,
         );
         let size = (want.0.max(ctx.size.0), want.1.max(ctx.size.1));
-        (size != ctx.size).then_some(size)
+        if size == ctx.size {
+            return None;
+        }
+        self.pick = size;
+        Some(size)
     }
 
     /// Device px per logical px the picture lays out at: the output's own where the host shows

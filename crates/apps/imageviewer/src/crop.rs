@@ -1,7 +1,8 @@
 //! Image > Crop: a frame on the picture shown and a bar over it with Crop, Cancel and the shapes
 //! the frame can keep. Crop, or Enter, opens Save As for what the frame holds, as a new file or
 //! over the shown one; the frame stays until that is saved, Esc or Cancel takes it off, or another
-//! picture shows.
+//! picture shows. The picture it was cut from stays shown, and the next frame starts in the shape
+//! last picked.
 
 use super::*;
 use crate::save::Shown;
@@ -21,36 +22,76 @@ const CROP: &str = "crop";
 const CANCEL: &str = "cancel";
 const SIZE: &str = "size";
 const SHAPE: &str = "shape";
-const SHAPES: [(&str, Aspect); 4] = [
+const SHAPES: [(&str, Aspect); 6] = [
     ("free", Aspect::Free),
     ("square", Aspect::Square),
     ("3:2", Aspect::ThreeTwo),
+    ("4:3", Aspect::FourThree),
     ("4:5", Aspect::FourFive),
+    ("16:9", Aspect::SixteenNine),
 ];
 
 const MARGIN: i32 = 8;
 const BAR_H: i32 = BUTTON_H + 2 * MARGIN;
-/// What a second row adds to the bar, in a window too narrow for the shapes beside the buttons.
+/// What each row under the first adds to the bar.
 const ROW_H: i32 = 24;
 const LABEL_H: i32 = 13;
-/// Between two shapes.
+/// After the size and each shape.
 const SHAPE_GAP: i32 = 12;
-/// The room the bar gives the frame's size, "99999 x 99999" with some to spare.
-const SIZE_W: i32 = 160;
+/// The longest side the bar has room for in the frame's size.
+const WIDEST: &str = "99999";
 /// Device px a tick scrolls the picture at most while a drag rests past the box.
 const SCROLL_STEP: i32 = 24;
 
 pub(crate) struct Crop {
     pub(crate) frame: CropFrame,
-    bar: Form,
-    /// Where the buttons end and how far the shapes reach from their label on, 100% px.
-    ends: (i32, i32),
+    pub(crate) bar: Form,
+    needs: Needs,
     /// The pointer during a drag of the frame, logical px.
     at: (i32, i32),
 }
 
-/// The bar and its [`Crop::ends`], the shapes placed from 0 on.
-fn bar(ctx: &Ctx) -> (Form, (i32, i32)) {
+/// How much of a row the bar's parts take, the gap after each with it, 100% px.
+struct Needs {
+    /// The buttons, from the window's left edge on.
+    buttons: i32,
+    size: i32,
+    /// The shapes' label, then the shapes.
+    shapes: Vec<(&'static str, i32)>,
+}
+
+impl Needs {
+    /// The row and x of the size and the shapes on a bar `w` 100% px wide: beside the buttons
+    /// where all fit, else the shapes from the next row on, wrapped under the first of them.
+    fn spots(&self, w: i32) -> Vec<(&'static str, (i32, i32))> {
+        let all: i32 = self.shapes.iter().map(|s| s.1).sum();
+        let one = self.buttons + all + self.size <= w;
+        let mut spots = Vec::with_capacity(self.shapes.len() + 1);
+        let (mut row, mut x) = (0, self.buttons);
+        if !one {
+            if x + self.size > w {
+                (row, x) = (1, MARGIN);
+            }
+            spots.push((SIZE, (row, x)));
+            (row, x) = (row + 1, MARGIN);
+        }
+        let first = x + self.shapes[0].1;
+        for &(id, need) in &self.shapes {
+            if x + need > w && x > first {
+                (row, x) = (row + 1, first);
+            }
+            spots.push((id, (row, x)));
+            x += need;
+        }
+        if one {
+            spots.push((SIZE, (row, x)));
+        }
+        spots
+    }
+}
+
+/// The bar with `shape` picked and what its parts need.
+fn bar(shape: Aspect, ctx: &Ctx) -> (Form, Needs) {
     let u = ctx.theme.text;
     let px = ctx.theme.fonts.size_px;
     let mut x = MARGIN;
@@ -62,52 +103,53 @@ fn bar(ctx: &Ctx) -> (Form, (i32, i32)) {
         x += w + 6;
     }
     let buttons = x + 6;
-    items.push(Item::label(SIZE, Rect::new(0, 0, SIZE_W, LABEL_H), ""));
     let need = |label: &str| {
         let (shown, _) = reprisekit::text::split_mnemonic(label);
         u.design(ctx.text.measure(&shown, false, px))
     };
+    let widest = tr!("dimensions", width = WIDEST, height = WIDEST);
+    let size = need(&widest);
+    items.push(Item::label(SIZE, Rect::new(0, 0, size, LABEL_H), ""));
     let label = tr!("crop-shape");
     let w = need(&label);
     items.push(Item::label(SHAPE, Rect::new(0, 0, w, LABEL_H), &label));
-    x = w + SHAPE_GAP;
+    let mut shapes = vec![(SHAPE, w + SHAPE_GAP)];
     let labels = [
         tr!("crop-free"),
         tr!("crop-square"),
         tr!("crop-three-two"),
+        tr!("crop-four-three"),
         tr!("crop-four-five"),
+        tr!("crop-sixteen-nine"),
     ];
     let mark = u.design(ctx.theme.controls().radio_label);
     for ((id, aspect), label) in SHAPES.into_iter().zip(labels) {
-        items.push(Item::radio(id, x, 0, &label, SHAPE).checked(aspect == Aspect::Free));
-        x += mark + need(&label) + SHAPE_GAP;
+        items.push(Item::radio(id, 0, 0, &label, SHAPE).checked(aspect == shape));
+        shapes.push((id, mark + need(&label) + SHAPE_GAP));
     }
-    (Form::new(items), (buttons, x))
+    let needs = Needs {
+        buttons,
+        size: size + SHAPE_GAP,
+        shapes,
+    };
+    (Form::new(items), needs)
 }
 
 impl Crop {
-    /// Whether a bar `w` 100% px wide has the shapes in a second row.
-    fn two_rows(&self, w: i32) -> bool {
-        self.ends.0 + self.ends.1 > w
-    }
-
-    /// Places the shapes and the frame's size for a bar `w` 100% px wide.
+    /// Places the size and the shapes for a bar `w` 100% px wide.
     fn place(&mut self, w: i32) {
-        let (buttons, shapes) = self.ends;
-        let (x, y, size) = match self.two_rows(w) {
-            true => (MARGIN, MARGIN + ROW_H, buttons),
-            false => (buttons, MARGIN, buttons + shapes),
-        };
-        let from = self.bar.item(SHAPE).map_or(0, |i| i.rect.x);
-        for id in SHAPES.map(|(id, _)| id).into_iter().chain([SHAPE]) {
+        for (id, (row, x)) in self.needs.spots(w) {
             if let Some(it) = self.bar.item_mut(id) {
-                it.rect.x += x - from;
-                it.rect.y = y + (BUTTON_H - it.rect.height) / 2;
+                let y = MARGIN + row * ROW_H + (BUTTON_H - it.rect.height) / 2;
+                (it.rect.x, it.rect.y) = (x, y);
             }
         }
-        if let Some(it) = self.bar.item_mut(SIZE) {
-            (it.rect.x, it.rect.y) = (size, MARGIN + (BUTTON_H - LABEL_H) / 2);
-        }
+    }
+
+    /// The height of a bar `w` 100% px wide, 100% px.
+    fn bar_h(&self, w: i32) -> i32 {
+        let rows = self.needs.spots(w).iter().map(|s| s.1.0).max();
+        BAR_H + rows.unwrap_or(0) * ROW_H
     }
 }
 
@@ -123,11 +165,13 @@ impl Viewer {
         }
         self.focus_pane(strip::Pane::Picture, false, ctx);
         self.view.release();
-        let (bar, ends) = bar(ctx);
+        let (bar, needs) = bar(self.crop_shape, ctx);
+        let mut frame = CropFrame::new(self.view.shown_size());
+        frame.keep(self.crop_shape);
         self.crop = Some(Crop {
-            frame: CropFrame::new(self.view.shown_size()),
+            frame,
             bar,
-            ends,
+            needs,
             at: (0, 0),
         });
         self.note = Some(tr!(
@@ -137,7 +181,7 @@ impl Viewer {
         ));
     }
 
-    fn end_crop(&mut self) -> Reply {
+    pub(crate) fn end_crop(&mut self) -> Reply {
         self.crop = None;
         self.note = None;
         Reply::redraw()
@@ -180,8 +224,7 @@ impl Viewer {
     pub(crate) fn crop_bar_h(&self, ctx: &Ctx) -> i32 {
         let u = ctx.theme.text;
         match &self.crop {
-            Some(k) if k.two_rows(u.design(self.client(ctx).width)) => u.len(BAR_H + ROW_H),
-            Some(_) => u.len(BAR_H),
+            Some(k) => u.len(k.bar_h(u.design(self.client(ctx).width))),
             None => 0,
         }
     }
@@ -222,6 +265,7 @@ impl Viewer {
             Some(form::Event::Changed(id)) => {
                 if let Some((_, aspect)) = SHAPES.into_iter().find(|s| s.0 == id) {
                     k.frame.keep(aspect);
+                    self.crop_shape = aspect;
                 }
                 Reply::redraw()
             }

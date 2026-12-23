@@ -216,6 +216,8 @@ impl Fit {
     /// keeps does for a window opening at another text size, and comes back with that text size.
     /// A scaled size is still the given one, even where it lands on the pick, so until it comes
     /// back no side is [`Fit::held`].
+    /// A maximized, snapped or full-screen window keeps the compositor's size, at least `min`,
+    /// until the text size changes.
     /// A new size is the program's own, sized away from the old one (`left`). A fixed window's
     /// pick is `natural` as asked, so bounds that grow give back what they cut.
     pub(crate) fn refitted(
@@ -226,7 +228,8 @@ impl Fit {
         text: u32,
     ) -> Fit {
         let pick = natural;
-        let natural = natural.filter(|_| self.at_pick());
+        let zoned = self.stated && text == self.text;
+        let natural = natural.filter(|_| self.at_pick() && !zoned);
         let (base, base_text) = self.given.unwrap_or((self.size, self.text));
         let (size, given) = match (max, natural, pick) {
             (None, None, Some(pick)) if base_text != text => {

@@ -1467,6 +1467,7 @@ fn the_window_grows_once_to_show_the_picture_it_opened_on_at_full_size() {
     let chrome = (ctx.size.0 - b.width, ctx.size.1 - b.height);
     let r = v.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(r.size, Some((600 + chrome.0, 500 + chrome.1)));
+    assert_eq!(Some(v.initial_size()), r.size, "its pick from now on");
     assert_eq!(v.event(MAIN, Event::Wake, &mut ctx).size, None, "once");
 
     let mut small = opened(dir.path().join("tiny.bmp"));
@@ -3730,7 +3731,7 @@ mod resizing {
             b"4x12 144",
             "4 x 12 RGB pixels"
         );
-        assert_eq!(name(&v), "small.bmp", "the resized copy shows");
+        assert_eq!(name(&v), "a.bmp", "the picture it was made from stays");
     }
 
     #[test]
@@ -4317,8 +4318,44 @@ mod cropping {
         for (x, y, px) in cut.enumerate_pixels() {
             assert_eq!(px.0[..2], [y as u8 + 10, 19 - (x as u8 + 5)], "{x}, {y}");
         }
-        assert_eq!(name(&v), "cut.bmp", "the cropped copy shows");
+        assert_eq!(name(&v), "a.bmp", "the picture it was cut from stays");
         assert_eq!(frame(&v), None);
+        assert_eq!(v.status_texts(&ctx)[0], "Saved as cut.bmp.");
+    }
+
+    #[test]
+    fn after_a_crop_next_goes_on_from_the_picture_and_the_frame_keeps_the_last_shape() {
+        let dir = folder(&[("1.bmp", 60, 40), ("2.bmp", 40, 60), ("3.bmp", 60, 40)]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let xbel = dir.path().join("recently-used.xbel");
+        let mut ctx = test_ctx();
+        let mut v = opened(dir.path().join("1.bmp"));
+        v.recent = Recent::at(DESKTOP, Some(xbel.clone()));
+        v.command(title::IMAGE, row::CROP, &ctx);
+        v.event(MAIN, alt('4'), &mut ctx);
+        assert_eq!(frame(&v), Some(Rect::new(3, 0, 53, 40)));
+        press(&mut v, keysym::RETURN, &mut ctx);
+        let to = dir.path().join("1b.bmp");
+        v.saveas_picked(to.clone());
+        land(&mut v, &mut ctx);
+        assert!(to.exists());
+        assert_eq!(
+            (name(&v), v.folder.position()),
+            ("1.bmp".into(), "1 of 4".into())
+        );
+        v.recent.settle();
+        let mut marks = reprisefs::recent::RecentFiles::at(Some(xbel));
+        assert!(marks.bookmarks().iter().any(|m| m.path == to));
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        assert_eq!(name(&v), "2.bmp");
+        v.command(title::IMAGE, row::CROP, &ctx);
+        assert_eq!(frame(&v), Some(Rect::new(0, 3, 40, 53)), "4:3, standing");
+        press(&mut v, keysym::RETURN, &mut ctx);
+        v.saveas_picked(elsewhere.path().join("2.bmp"));
+        land(&mut v, &mut ctx);
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        assert_eq!(name(&v), "3.bmp", "also after a copy in another folder");
     }
 
     #[test]
@@ -4581,11 +4618,11 @@ mod cropping {
         v.event(MAIN, alt('q'), &mut ctx);
         assert_eq!(frame(&v), Some(Rect::new(10, 0, 40, 40)));
         assert_eq!(picked(&mut v, &ctx), ["Square"]);
-        v.event(MAIN, alt('4'), &mut ctx);
+        v.event(MAIN, alt('5'), &mut ctx);
         assert_eq!(frame(&v), Some(Rect::new(5, 0, 50, 40)), "lying");
         let all = shapes(&mut v, &ctx);
         let names: Vec<_> = all.iter().map(|s| s.0.as_str()).collect();
-        assert_eq!(names, ["Free", "Square", "3:2", "4:5"]);
+        assert_eq!(names, ["Free", "Square", "3:2", "4:3", "4:5", "16:9"]);
         for (name, _, (x, y)) in &all {
             v.event(MAIN, left(*x, *y), &mut ctx);
             v.event(MAIN, up(*x, *y), &mut ctx);
@@ -4596,6 +4633,50 @@ mod cropping {
         assert_eq!((r.width, r.height), (25, 31), "drawn standing");
         press(&mut v, keysym::RETURN, &mut ctx);
         assert!(v.saveas.is_some(), "Enter crops from any shape");
+    }
+
+    #[test]
+    fn the_smallest_window_shows_the_whole_bar_and_some_of_the_picture() {
+        use reprisekit::access::accesskit::Role;
+        let dir = folder(&[("a.bmp", 60, 40)]);
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let mut ctx = test_ctx();
+            ctx.theme = reprisekit::interfaces::theme_for(look);
+            let mut v = opened(dir.path().join("a.bmp"));
+            assert_eq!(v.min_size(MAIN), None, "a window kept small stays small");
+            v.command(title::IMAGE, row::CROP, &ctx);
+            let least = v.min_size(MAIN).unwrap();
+            for w in (least.0..700).step_by(5) {
+                ctx.size = (w, least.1);
+                let mut c = Canvas::new(w as u32, least.1 as u32);
+                v.draw(MAIN, &mut c, &ctx);
+                let window = Rect::new(0, 0, w, v.box_rect(&ctx).y);
+                let node = reprisekit::access::node(Role::Window, window);
+                let mut tree = Tree::new(node);
+                v.crop.as_ref().unwrap().bar.access(
+                    &mut tree,
+                    reprisekit::access::ROOT,
+                    &ctx.text,
+                    ctx.theme.fonts.size_px,
+                );
+                let parts: Vec<_> = (tree.nodes())
+                    .filter_map(|(_, n)| {
+                        let r = n.bounds().filter(|_| n.role() != Role::Window)?;
+                        let (x, y) = (r.x0 as i32, r.y0 as i32);
+                        Some(Rect::new(x, y, r.x1 as i32 - x, r.y1 as i32 - y))
+                    })
+                    .collect();
+                assert!(parts.len() >= 9, "{parts:?}");
+                for (i, a) in parts.iter().enumerate() {
+                    assert_eq!(a.intersect(&window), *a, "{look:?} at {w}");
+                    assert!(!parts[..i].iter().any(|b| a.intersects(*b)), "{w}: {a:?}");
+                }
+                let left = v.box_rect(&ctx).height;
+                assert!(left >= 40, "{look:?} at {w}: {left} px of the picture");
+            }
+            press(&mut v, keysym::ESCAPE, &mut ctx);
+            assert_eq!(v.min_size(MAIN), None);
+        }
     }
 
     #[test]
@@ -4651,3 +4732,4 @@ mod cropping {
         reprisekit::pins::check_file(&file, &got);
     }
 }
+        v.event(MAIN, alt('5'), &mut ctx);
