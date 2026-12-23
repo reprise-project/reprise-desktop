@@ -1350,9 +1350,13 @@ fn a_folder_that_does_not_play_whole_says_why() {
             None => None,
             _ => panic!("a message"),
         };
-        if text.is_some() {
-            ex.event(ex.dialog_win(), enter(), &mut ctx);
-        }
+        let reply = match text.is_some() {
+            true => {
+                assert!(reply.spawn.is_empty(), "no player's window over the box");
+                ex.event(ex.dialog_win(), enter(), &mut ctx)
+            }
+            false => reply,
+        };
         (reply.spawn.first().map_or(0, |argv| args(argv).len()), text)
     };
     let shut = |mode| {
@@ -1369,6 +1373,23 @@ fn a_folder_that_does_not_play_whole_says_why() {
                 (0, Some("Cannot read 'Shut': Access is denied".into())),
                 "{folder}"
             );
+        }
+        let song = dir.path().join("Holds/0.mp3");
+        std::fs::File::create(&song).expect("write");
+        for (run, count, says) in [
+            (
+                Command::PlaySelection,
+                1,
+                "The songs in 'Shut' do not play, as the folder cannot be read: Access is denied",
+            ),
+            (
+                Command::AddToPlaylist,
+                2,
+                "The songs in 'Shut' are not added to the playlist, as the folder cannot be \
+                 read: Access is denied",
+            ),
+        ] {
+            assert_eq!(said(&mut ex, "Holds", run), (count, Some(says.into())));
         }
     }
     shut(0o755);
@@ -1406,7 +1427,7 @@ fn a_folder_that_does_not_play_whole_says_why() {
         (
             Command::AddToPlaylist,
             most + 1,
-            "'Holds' is too large to add whole. Only the first 1,000 songs were added to the \
+            "'Holds' is too large to add whole. Only the first 1,000 songs are added to the \
              playlist.",
         ),
     ] {
