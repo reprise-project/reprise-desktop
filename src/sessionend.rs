@@ -2563,6 +2563,11 @@ pub(crate) fn prompting(state: &State) -> bool {
     (state.ending.as_ref()).is_some_and(|e| e.stage.prompted())
 }
 
+/// Whether the prompt has the keyboard.
+pub(crate) fn box_has_keys(state: &State) -> bool {
+    state.dialogs.active && (state.dialogs.views.last()).is_some_and(|v| is_prompt(&v.dialog))
+}
+
 /// Whether the end is asking without the portal's answer, so the prompt lists every program.
 fn unchecked_asking(e: &Ending) -> bool {
     matches!(
@@ -6077,6 +6082,41 @@ mod tests {
         tick(&mut h.state);
         assert_eq!(h.state.focused, Some(letter.id));
         assert!(over_writer(&h), "and once the question was cancelled");
+    }
+
+    #[test]
+    fn a_question_after_a_second_log_off_takes_the_keyboard_from_the_box() {
+        for shown in [true, false] {
+            let (mut h, mut c, [_, letter]) = two_programs();
+            for _ in 0..2 {
+                hear(&mut h.state, Vec::new());
+            }
+            let app = "org.gnome.TextEditor";
+            let save = h.map_modal(&mut c[1], app, letter, (300, 100));
+            if shown {
+                feed(&mut h.state, Event::Deadline);
+            }
+            c[1].destroy(save);
+            h.roundtrip(&mut c[1]);
+            start(
+                &mut h.state,
+                Goal::LogOff,
+                None,
+                Aim::Clear,
+                Updates::Leave,
+                false,
+                Origin::Desktop,
+                Password::No,
+            );
+            assert!(h.state.dialog_has_keyboard(), "the box waits for it");
+            let next = h.map_modal(&mut c[1], app, letter, (300, 100));
+            assert_eq!(h.state.focused, Some(next.id), "the box shown: {shown}");
+            assert!(!h.state.dialog_has_keyboard());
+            tick(&mut h.state);
+            assert_eq!(h.state.focused, Some(next.id));
+            let i = prompt_index(&h.state).unwrap();
+            assert!(!h.state.dialog_covers(i, next.id));
+        }
     }
 
     #[test]
