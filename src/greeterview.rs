@@ -93,6 +93,7 @@ fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
 
 /// The screen's tiles for a greeting's `users`, each picture read and decoded.
 fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
+    let stock = crate::lock::stock_pictures();
     users
         .iter()
         .map(|u| LogonUser {
@@ -100,7 +101,7 @@ fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
             real_name: u.real_name.clone(),
             picture: (u.picture.as_deref()).and_then(user_picture),
             note: u.note.map(user_note),
-            stock: reprisekit::art::userpic::stock_of(&u.name),
+            stock: stock.of(&u.name),
         })
         .collect()
 }

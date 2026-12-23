@@ -7,6 +7,7 @@ pub mod handover;
 pub mod machine;
 pub mod refusals;
 pub mod session;
+pub mod stock;
 pub mod throttle;
 pub mod users;
 

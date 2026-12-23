@@ -1742,11 +1742,12 @@ mod tests {
     #[test]
     fn a_resize_after_an_interface_change_makes_the_pictures_layout_and_size_anew() {
         use reprisekit::art::userpic;
-        let mut app = stub_accounts(
-            vec![user(1001, "user", false, false)],
-            acct::PasswordMode::Regular,
-        );
-        let stock = userpic::draw(userpic::ALL[userpic::stock_of("user")], ROW_PX);
+        let shown = User {
+            stock: 3,
+            ..user(1001, "user", false, false)
+        };
+        let mut app = stub_accounts(vec![shown], acct::PasswordMode::Regular);
+        let stock = userpic::draw(userpic::ALL[3], ROW_PX);
         let silhouette = userpic::silhouette(ROW_PX);
         let mut ctx = test_ctx();
         for (i, want, client) in [

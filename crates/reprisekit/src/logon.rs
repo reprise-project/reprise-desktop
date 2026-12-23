@@ -165,8 +165,7 @@ pub struct LogonUser {
     pub real_name: String,
     pub picture: Option<Canvas>,
     pub note: Option<UserNote>,
-    /// The stock picture Blue shows without `picture`, an index into `art::userpic::ALL`; hosts
-    /// pick it with `userpic::stock_of`.
+    /// The stock picture Blue shows without `picture`, an index into `art::userpic::ALL`.
     pub stock: usize,
 }
 

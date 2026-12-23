@@ -684,7 +684,7 @@ fn raise(state: &mut State, side: Side) {
         real_name: lock::real_name(),
         picture: state.start_pictures.largest(),
         note: None,
-        stock: reprisekit::art::userpic::stock_of(&user),
+        stock: lock::stock_pictures().of(&user),
     };
     let model = Logon::locked(
         state.config.interface,

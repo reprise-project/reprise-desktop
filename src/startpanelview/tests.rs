@@ -1493,7 +1493,7 @@ fn a_reader_hears_the_all_programs_cascade_and_the_classic_start_menu_by_name() 
 
 #[test]
 fn blue_start_shows_the_stock_picture_its_lock_gives_a_user_without_one() {
-    use reprisekit::art::userpic::{ALL, draw, stock_of};
+    use reprisekit::art::userpic::{ALL, draw};
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
     h.output("TEST-1", 1024, 768);
@@ -1503,7 +1503,8 @@ fn blue_start_shows_the_stock_picture_its_lock_gives_a_user_without_one() {
     let shown = |h: &crate::harness::Harness| {
         (h.state.start_panel.as_ref()).and_then(|p| p.model.user_picture.clone())
     };
-    let stock = draw(ALL[stock_of(&crate::lock::current_user())], px);
+    let stock = crate::lock::stock_pictures().of(&crate::lock::current_user());
+    let stock = draw(ALL[stock], px);
     assert!(shown(&h) == Some(stock.clone()), "the user's stock picture");
     h.state.refill_start_icons(1, false);
     assert!(shown(&h) == Some(stock), "a refill of the icons keeps it");
