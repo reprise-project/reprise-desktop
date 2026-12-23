@@ -3,7 +3,6 @@
 
 use std::ffi::{CStr, OsStr, OsString};
 use std::io;
-use std::process::{Command, Stdio};
 
 use crate::{IDS, c_name, plain_login, why};
 
@@ -126,22 +125,7 @@ impl LogOn {
 }
 
 fn gpasswd(args: &[&str]) -> Result<(), String> {
-    let out = Command::new(GPASSWD)
-        .args(args)
-        .env_clear()
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .output()
-        .map_err(|e| format!("{GPASSWD}: {}", why(&e)))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let told = String::from_utf8_lossy(&out.stderr);
-    match told.trim() {
-        "" => Err(format!("{GPASSWD}: {}", out.status)),
-        told => Err(told.to_string()),
-    }
+    crate::run(GPASSWD, args, None)
 }
 
 /// Runs a `get*_r` look-up on `entry`, growing its buffer while it reports `ERANGE`; `copy` takes

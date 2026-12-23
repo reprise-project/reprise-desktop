@@ -199,5 +199,9 @@ account-left-files-open =
 account-hand-refused = The program that makes root their owner refused to run.
 account-remote-failed = Whether the account { $login } can log on from another computer could not be changed.{ $why }
 account-expire-failed = The account { $login } could not be set to ask for a new password.{ $why }
+account-not-made = The account { $login } was not made.{ $why }
+# $why names the folder.
+account-home-there = The account { $login } was not made. The folder its files would go in is there already, and may hold the files of an account that was deleted. Pick another user name, or rename that folder first.{ $why }
 account-made-password-unset = The account { $login } was made, but its password was not set. Set one on the Password tab of its Properties.{ $why }
 account-made-not-expired = The account { $login } was made with its password, but it will not ask for a new one at the first log on. On its Password tab, tick Ask for a new password at the next log on.{ $why }
+account-made-standard = The account { $login } was made as a Standard user, because it could not be made an administrator. Change its type on the General tab of its Properties.{ $why }

@@ -42,6 +42,8 @@ fn a_task_runs_only_under_its_own_switch() {
         &["1001", "-", "-", "-"],
         &["mia", "on"],
         &["--hand-over", "mia", "on"],
+        &["--add", "mia", "on"],
+        &["--remote-log-on", "mia", "standard", "keep", "Mia"],
         &["--remote-log-on", "1001", "-", "-", "-"],
         &["--hand-over=1001", "-", "-", "-"],
         &["--Hand-Over", "1001", "-", "-", "-"],
@@ -390,6 +392,7 @@ fn each_task_has_a_polkit_action_of_its_own_that_only_its_switch_picks() {
         [
             own("org.reprise.accounts.hand-over", HAND_OVER),
             own("org.reprise.accounts.remote-log-on", remote::SWITCH),
+            own("org.reprise.accounts.add", add::SWITCH),
         ]
     );
     let message = |a: &str| between(a, "<message>", "</message>").expect("a message");

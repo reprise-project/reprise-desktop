@@ -75,5 +75,18 @@ polkit-remote-log-on =
         [yes] Let { $account } log on to this computer from another one?
        *[no] Stop letting { $account } log on to this computer from another one?
     }
+# A new account. $account is its user name; $name the full name of whose it is, when $named is
+# yes; $kind is admin or standard.
+polkit-add =
+    { $named ->
+        [yes] Add the { $kind ->
+            [admin] Administrator
+           *[standard] Standard user
+        } account { $account } for { $name }?
+       *[no] Add the { $kind ->
+            [admin] Administrator
+           *[standard] Standard user
+        } account { $account }?
+    }
 # After an account was deleted. $account is the user name it had, $uid its user ID.
 polkit-hand-over = Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, and remove its scheduled jobs?
