@@ -544,7 +544,8 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .init_syncobj(&state.dh, drm.device_fd().clone());
     state.shm_state.update_formats(renderer.shm_formats());
     let feedback =
-        DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats()).build()?;
+        DmabufFeedbackBuilder::new(render_node.dev_id(), feedback::render_formats(&renderer))
+            .build()?;
     let mut dmabuf_state = DmabufState::new();
     let dmabuf_global =
         dmabuf_state.create_global_with_default_feedback::<State>(&state.dh, &feedback);
