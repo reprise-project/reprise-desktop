@@ -198,7 +198,8 @@ pub trait Extended {
         None
     }
     /// Draw the layer: `c` is its rect's [`Rect::scaled_by`] at the fractional scale, one canvas
-    /// px per device px.
+    /// px per device px. For a caret's blink `c` keeps the last draw but in the part it is
+    /// clipped to ([`Canvas::area`]).
     fn draw_layer(&mut self, _win: WinId, _c: &mut Canvas, _ctx: &Ctx) {}
     /// A key of everything [`draw_layer`](Extended::draw_layer) would draw from now, the look
     /// aside: while it, the layer's rect and the scale hold, the host keeps the layer it shows

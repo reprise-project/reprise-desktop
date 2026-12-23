@@ -5,6 +5,7 @@
 //! still draw over it.
 
 use crate::draw::{copy_pixels, ready_buffer};
+use crate::motion::redraw_in;
 use crate::runloop::NoEvents;
 use reprisekit::raster::{Canvas, Rect};
 use smithay_client_toolkit::compositor::{CompositorState, Region};
@@ -49,6 +50,43 @@ fn keeps(shown: bool, drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
     shown && now.is_some() && drawn == now
 }
 
+/// Whether a draw of `now` goes on from the one of `drawn`: the same rect at the same scale.
+fn continues(drawn: Option<Drawn>, now: Option<Drawn>) -> bool {
+    let place = |d: Drawn| (d.at, d.fraction_bits);
+    drawn.is_some() && drawn.map(place) == now.map(place)
+}
+
+/// The device px of a layer at `at` that show in rect `r` of its window.
+fn part_of(r: Rect, at: Rect, fraction: f64) -> Rect {
+    let px = |v: i32| f64::from(v) * fraction;
+    let origin = at.scaled_by(fraction);
+    let (x, y) = (px(r.x).floor() as i32, px(r.y).floor() as i32);
+    let (right, bottom) = (px(r.right()).ceil() as i32, px(r.bottom()).ceil() as i32);
+    Rect::new(x - origin.x, y - origin.y, right - x, bottom - y)
+}
+
+/// Has `draw` paint `c` at `size`: `part` alone over what it holds, or all of it when it holds
+/// no draw of that size. Returns what was painted.
+fn paint(
+    c: &mut Canvas,
+    size: (i32, i32),
+    part: Option<Rect>,
+    draw: impl FnOnce(&mut Canvas),
+) -> Rect {
+    let holds = (c.width as i32, c.height as i32) == size;
+    if let Some(part) = part.filter(|_| holds) {
+        redraw_in(c, part, draw);
+        return part.intersect(&c.bounds());
+    }
+    if holds {
+        c.pixels.fill(0);
+    } else {
+        *c = Canvas::new(size.0 as u32, size.1 as u32);
+    }
+    draw(c);
+    c.bounds()
+}
+
 impl Layer {
     /// A layer under `parent`, taking no input: the pointer goes through it to the window.
     pub(crate) fn new(
@@ -82,13 +120,15 @@ impl Layer {
     /// Show at logical rect `at` of the window, from the parent's next commit on, what `draw`
     /// puts on a clear canvas of `at`'s [`Rect::scaled_by`] at `fraction`, so the compositor maps
     /// it pixel for pixel. A `key` the shown buffer was drawn for at the same rect and scale keeps
-    /// it: nothing is drawn or committed.
+    /// it: nothing is drawn or committed. A caret's blink in rect `blinked` of the window draws
+    /// that part alone over the last draw's pixels.
     pub(crate) fn show(
         &mut self,
         shm: &Shm,
         at: Rect,
         fraction: f64,
         key: Option<u64>,
+        blinked: Option<Rect>,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<(), String> {
         let drawn = key.map(|key| Drawn {
@@ -108,22 +148,20 @@ impl Layer {
             self.size = size;
         }
         let (k, _) = ready_buffer(&mut self.pool, &mut self.buffers, self.attached, shm, size)?;
-        let c = &mut self.canvas;
-        if (c.width as i32, c.height as i32) == size {
-            c.pixels.fill(0);
-        } else {
-            *c = Canvas::new(size.0 as u32, size.1 as u32);
-        }
-        draw(c);
+        let part = blinked
+            .filter(|_| self.shown && continues(self.drawn, drawn))
+            .map(|r| part_of(r, at, fraction));
+        let damage = paint(&mut self.canvas, size, part, draw);
         let pool = self.pool.as_mut().expect("ready_buffer made the pool");
         let buffer = self.buffers[k].as_ref().expect("ready_buffer made it");
-        copy_pixels(pool.canvas(buffer).expect("a released buffer"), &c.pixels);
+        let px = pool.canvas(buffer).expect("a released buffer");
+        copy_pixels(px, &self.canvas.pixels);
         self.subsurface.set_position(at.x, at.y);
         self.viewport.set_destination(at.width, at.height);
         buffer
             .attach_to(&self.surface)
             .map_err(|e| format!("layer attach: {e}"))?;
-        self.surface.damage_buffer(0, 0, size.0, size.1);
+        (self.surface).damage_buffer(damage.x, damage.y, damage.width, damage.height);
         self.surface.commit();
         self.attached = k;
         self.shown = true;
@@ -162,6 +200,43 @@ impl Drop for Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::theme::Color;
+
+    #[test]
+    fn a_blink_paints_its_part_over_the_last_draw_and_a_canvas_let_go_paints_whole() {
+        let at = Rect::new(0, 40, 80, 60);
+        let size = (100, 75);
+        let part = part_of(Rect::new(11, 51, 3, 9), at, 1.25);
+        assert_eq!(part, Rect::new(13, 13, 5, 12), "every device px it touches");
+        let mut c = Canvas::new(0, 0);
+        let fill = |argb: u32| {
+            move |c: &mut Canvas| {
+                c.fill_rect(
+                    c.bounds(),
+                    Color::rgb((argb >> 16) as u8, (argb >> 8) as u8, argb as u8),
+                )
+            }
+        };
+        let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
+        let all = Rect::new(0, 0, size.0, size.1);
+        assert_eq!(paint(&mut c, size, Some(part), fill(red)), all);
+        assert_eq!(paint(&mut c, size, Some(part), fill(blue)), part);
+        for (x, y, want) in [(13, 13, blue), (17, 24, blue), (12, 13, red), (18, 24, red)] {
+            assert_eq!(c.get(x, y), want, "({x}, {y})");
+        }
+        assert_eq!(paint(&mut c, size, None, fill(blue)), all);
+        assert!(c.pixels.iter().all(|&p| p == blue));
+
+        let was = Drawn {
+            at,
+            fraction_bits: 1.25f64.to_bits(),
+            key: 7,
+        };
+        assert!(continues(Some(was), Some(Drawn { key: 8, ..was })));
+        assert!(!continues(None, None), "a layer without a key draws whole");
+        let moved = Rect::new(0, 41, 80, 60);
+        assert!(!continues(Some(was), Some(Drawn { at: moved, ..was })));
+    }
 
     #[test]
     fn a_layer_keeps_its_buffer_only_while_shown_with_the_same_rect_scale_and_key() {

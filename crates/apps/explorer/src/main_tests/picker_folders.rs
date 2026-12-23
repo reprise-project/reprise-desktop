@@ -39,6 +39,19 @@ fn picker_error(ex: &Explorer) -> Option<(String, String)> {
 }
 
 #[test]
+fn the_pickers_rename_box_blinks_its_caret_alone() {
+    let mut ctx = test_ctx();
+    let (_dir, mut ex) = browse_fixture(&mut ctx);
+    ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
+    click_at(&mut ex, 60, 328, &mut ctx);
+    assert!(picker_pick(&ex).1.is_some(), "the box is open");
+    ctx.size = ex.children()[0].size;
+    let mut app = window(ex);
+    let (whole, blink) = repriseapp::check_blink_for_tests(&mut app, dialogs::DIALOG, &mut ctx);
+    assert!(blink * 50 < whole, "{blink} of {whole} px");
+}
+
+#[test]
 fn the_pickers_new_folder_is_named_in_place() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = browse_fixture(&mut ctx);

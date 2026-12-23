@@ -534,6 +534,22 @@ mod tests {
     }
 
     #[test]
+    fn a_blink_leaves_the_expanders_fade_to_the_ticks() {
+        use repriseapp::{Event, MAIN};
+        let mut ctx = glass_ctx();
+        let mut ex = test_explorer(Place::Computer, &mut ctx);
+        ex.build_tree(&mut ctx);
+        ex.focus = crate::Focus::Tree;
+        ex.event(MAIN, Event::Tick, &mut ctx);
+        let level = ex.tree.expanders.level();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        ex.event(MAIN, Event::Blink, &mut ctx);
+        assert_eq!(ex.tree.expanders.level(), level);
+        assert!(ex.event(MAIN, Event::Tick, &mut ctx).redraw);
+        assert!(ex.tree.expanders.level() > level);
+    }
+
+    #[test]
     fn a_switch_away_from_glass_brings_the_folders_tree_back() {
         let mut ctx = glass_ctx();
         let mut ex = test_explorer(Place::Computer, &mut ctx);

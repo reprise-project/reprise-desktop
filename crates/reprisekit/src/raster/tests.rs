@@ -188,15 +188,18 @@ fn the_differing_rect_holds_every_changed_pixel_in_logical_px() {
     assert_eq!(m.pixels, b.pixels, "a mix inside it reaches the other");
 }
 
-/// A scratch canvas takes the preedit down; its blit brings the spot
+/// A scratch canvas takes the preedit and the caret's blink down; its blit brings the spot
 /// back up, moved by where it lands.
 #[test]
-fn a_scratch_canvas_carries_the_preedit_down_and_the_spot_up() {
+fn a_scratch_canvas_carries_the_preedit_and_the_blink_down_and_the_spot_up() {
     use crate::textedit::{Preedit, TextEdit};
     let mut c = Canvas::with_scale(40, 40, 2);
     c.set_preedit(Preedit::new("ka".into(), 1, 1));
     let mut sc = c.scratch(10, 10);
     assert_eq!((sc.scale(), sc.preedit()), (2, c.preedit()));
+    assert!(sc.caret_on());
+    c.set_caret_on(false);
+    assert!(!c.scratch(10, 10).caret_on());
     let r = Rect::new(1, 2, 3, 4);
     sc.report_spot(TextEdit::new("x", false).spot(r, r));
     c.blit_canvas(5, 6, &sc);

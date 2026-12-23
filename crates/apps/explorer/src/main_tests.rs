@@ -168,6 +168,23 @@ pub(crate) fn test_explorer(start: Place, ctx: &mut Ctx) -> Explorer {
     Explorer::with_settings(start, Settings::default(), Vec::new().into(), None, ctx)
 }
 
+/// `ex` as the program its host runs.
+pub(crate) fn window(ex: Explorer) -> Lazy {
+    Lazy {
+        start: Start {
+            place: ex.place.clone(),
+            dir: None,
+            select: Vec::new(),
+            alone: None,
+            connect: None,
+            search: None,
+            tabs: None,
+        },
+        inner: Some(ex),
+        units: TextUnits::ONE,
+    }
+}
+
 /// The Desktop's listing over `dir`, shown as the place `dir`: the Desktop folder is read once
 /// per process from the environment, so a test that acts on files lists the rows over its own.
 pub(crate) fn rows_over(dir: &Path, ctx: &mut Ctx) -> Explorer {

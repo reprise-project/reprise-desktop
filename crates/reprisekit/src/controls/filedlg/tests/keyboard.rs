@@ -457,3 +457,44 @@ fn a_listing_that_lands_while_the_list_holds_the_keyboard_rings_its_first_entry(
         "nothing left for the next input to change"
     );
 }
+
+#[test]
+fn a_blink_redraws_only_while_a_field_of_the_dialog_with_the_keyboard_has_a_caret() {
+    let mut d = with_extra();
+    let form = form::Form::new(vec![
+        form::Item::check("check", FIELD_X, EXTRA_Y, "Open read-only"),
+        form::Item::edit("edit", Rect::new(FIELD_X, EXTRA_Y + 20, 60, 14), "90", true),
+    ]);
+    d.set_extra(form, EXTRA_H);
+    let blinks = |d: &mut FileDlg| matches!(d.blink(), Event::Redraw);
+    assert_eq!(d.focus, Focus::FileName);
+    assert!(blinks(&mut d));
+    d.set_keyboard(false);
+    assert!(!blinks(&mut d), "the window lacks the keyboard");
+    d.set_keyboard(true);
+    d.focus = Focus::Shell;
+    assert!(!blinks(&mut d), "the file list");
+    d.focus = Focus::Extra;
+    for (id, caret) in [("check", false), ("edit", true)] {
+        d.extra_mut().expect("the rows").focus_id(id);
+        assert_eq!(blinks(&mut d), caret, "{id}");
+    }
+
+    let shown = |d: &FileDlg, on| {
+        let mut c = Canvas::new(d.client().0 as u32, d.client().1 as u32);
+        c.set_caret_on(on);
+        let r = c.bounds();
+        d.draw(
+            &mut c,
+            &text(),
+            &classic_paint(&ColorScheme::default(), 1),
+            r,
+            11,
+        );
+        c
+    };
+    assert!(
+        shown(&d, true) != shown(&d, false),
+        "the extra field's caret"
+    );
+}

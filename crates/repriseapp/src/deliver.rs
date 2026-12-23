@@ -667,8 +667,8 @@ pub(crate) fn blink_target(
 }
 
 /// Whether window `id` takes caret blinks: it holds the keyboard and its last frame drew a
-/// focused field (`spot`), or a label tip waits on it. The host's blink timer runs only while
+/// focused field's `caret`, or a label tip waits on it. The host's blink timer runs only while
 /// one window does.
-pub(crate) fn takes_blinks(id: WinId, spot: bool, tip_waits: bool, focus: Option<WinId>) -> bool {
-    (spot && focus == Some(id)) || tip_waits
+pub(crate) fn takes_blinks(id: WinId, caret: bool, tip_waits: bool, focus: Option<WinId>) -> bool {
+    (caret && focus == Some(id)) || tip_waits
 }

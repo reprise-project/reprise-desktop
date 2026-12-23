@@ -83,7 +83,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
         );
         dlg.release();
     }
-    h.event(&mut dlg, &Event::Blink, &text, &theme, CLIENT, &metrics);
+    h.event(&mut dlg, &Event::Tick, &text, &theme, CLIENT, &metrics);
     let details = Remembered {
         mode: Mode::Details,
         sort: shellview::Field::Modified,
@@ -2071,10 +2071,18 @@ impl crate::App for Program {
     fn initial_size(&self) -> (i32, i32) {
         CLIENT
     }
-    fn event(&mut self, _: crate::WinId, _: Event, _: &mut crate::Ctx) -> crate::Reply {
-        crate::Reply::default()
+    fn event(&mut self, _: crate::WinId, ev: Event, ctx: &mut crate::Ctx) -> crate::Reply {
+        let (text, theme) = (ctx.text.clone(), ctx.forms());
+        match (self.host).drive(&mut self.dlg, &ev, &text, &theme, ctx) {
+            Driven::Reply(r) => *r,
+            _ => crate::Reply::default(),
+        }
     }
-    fn draw(&mut self, _: crate::WinId, _: &mut Canvas, _: &crate::Ctx) {}
+    fn draw(&mut self, _: crate::WinId, c: &mut Canvas, ctx: &crate::Ctx) {
+        let theme = ctx.forms();
+        let px = theme.fonts.size_px;
+        self.dlg.draw(c, &ctx.text, &theme.paint(), c.bounds(), px);
+    }
 }
 
 impl crate::Extended for Program {
@@ -2084,6 +2092,27 @@ impl crate::Extended for Program {
             host: &mut self.host,
         })
     }
+}
+
+#[test]
+fn the_dialogs_caret_blinks_alone_in_file_name_and_in_a_rename_box() {
+    let t = tmp("blink");
+    let mut ctx = ctx();
+    let mut host = host_in(&t);
+    let mut dlg = open_dlg(&mut host);
+    host.ensure_listed(&mut dlg, &mut ctx.icons, &|_| true);
+    let mut app = Program {
+        host,
+        dlg,
+        closed: false,
+    };
+    let (whole, blink) = crate::check_blink_for_tests(&mut app, DLG, &mut ctx);
+    assert!(blink * 50 < whole, "File name: {blink} of {whole} px");
+
+    assert!(app.dlg.resume_rename("a.txt", "b.txt"));
+    let (whole, blink) = crate::check_blink_for_tests(&mut app, DLG, &mut ctx);
+    assert!(blink * 50 < whole, "a rename box: {blink} of {whole} px");
+    std::fs::remove_dir_all(&t).ok();
 }
 
 #[test]
@@ -3609,9 +3638,9 @@ fn a_look_switch_through_one_without_the_search_runs_the_search_again() {
     );
     until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
-    h.event(&mut dlg, &Event::Blink, &text, &blue, CLIENT, &metrics);
+    h.event(&mut dlg, &Event::Tick, &text, &blue, CLIENT, &metrics);
     assert!(!has(&dlg, "plan.txt"), "Blue shows the folder");
-    h.event(&mut dlg, &Event::Blink, &text, &forms, CLIENT, &metrics);
+    h.event(&mut dlg, &Event::Tick, &text, &forms, CLIENT, &metrics);
     until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
     assert_eq!(runs.load(Ordering::Relaxed), 2, "the search ran again");
     let _ = std::fs::remove_dir_all(&t);

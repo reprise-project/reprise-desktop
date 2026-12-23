@@ -1159,6 +1159,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_box_blinks_its_caret_alone_in_every_view() {
+        use repriseapp::{App, Event, MAIN};
+        use reprisekit::controls::shellview::Mode;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(dir.path().join("a.txt"), "x").expect("write");
+        for mode in [
+            Mode::List,
+            Mode::Details,
+            Mode::LargeThumbnails,
+            Mode::Thumbnails,
+            Mode::Tiles,
+            Mode::Icons,
+        ] {
+            let mut ctx = test_ctx();
+            let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+            ex.sv.mode = mode;
+            ex.sv.selection.set_only(Some(0));
+            ex.run(Command::Rename, &mut ctx);
+            let mut app = crate::tests::window(ex);
+            app.event(MAIN, Event::Focus(true), &mut ctx);
+            let (whole, blink) = repriseapp::check_blink_for_tests(&mut app, MAIN, &mut ctx);
+            assert!(blink * 50 < whole, "{mode:?}: {blink} of {whole} px");
+        }
+    }
+
+    #[test]
     fn ctrl_y_renames_again_what_undo_named_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join("a.txt"), "x").expect("write");

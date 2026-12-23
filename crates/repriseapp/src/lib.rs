@@ -326,7 +326,8 @@ impl Slot {
     /// ([`deliver::takes_blinks`]).
     fn blinks(&self, focus: Option<WinId>) -> bool {
         let offer = self.offered.as_ref().is_some_and(|o| o.waiting());
-        deliver::takes_blinks(self.id, self.spot.is_some(), self.tip_waits || offer, focus)
+        let caret = self.spot.is_some() || self.blink.shows();
+        deliver::takes_blinks(self.id, caret, self.tip_waits || offer, focus)
     }
 
     fn fit(&self) -> sizing::Fit {

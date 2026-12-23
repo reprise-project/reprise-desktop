@@ -187,6 +187,11 @@ impl SlotBlink {
         self.stale = true;
     }
 
+    /// Whether the last frame drew a caret that blinks.
+    pub(crate) fn shows(&self) -> bool {
+        self.caret.is_some()
+    }
+
     /// Where a blink draws the window again; `None` for all of it.
     pub(crate) fn area(&self) -> Option<Rect> {
         self.caret.filter(|r| !self.stale && !r.is_empty())
@@ -233,6 +238,8 @@ pub(crate) fn paint(
 #[doc(hidden)]
 pub fn check_blink_for_tests(app: &mut dyn crate::App, win: WinId, ctx: &mut Ctx) -> (u64, u64) {
     fn draw(app: &mut dyn crate::App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> Drawn {
+        app.follow_scale(win, c.scale(), ctx);
+        c.set_caret_on(ctx.caret_on);
         ctx.at_scale(c.scale(), |ctx| app.draw(win, c, ctx));
         c.take_tip();
         c.take_damage();
@@ -716,13 +723,13 @@ mod tests {
         assert_eq!(m.start(true, true, blink), FrameStart::Keep);
 
         let mut b = SlotBlink::default();
-        assert_eq!(b.area(), None, "nothing drawn yet");
+        assert_eq!((b.area(), b.shows()), (None, false), "nothing drawn yet");
         b.drawn(Some(caret), true);
-        assert_eq!(b.area(), Some(caret));
+        assert_eq!((b.area(), b.shows()), (Some(caret), true));
         b.heard();
         b.drawn(Some(caret), false);
         assert_eq!(b.area(), None, "a frame for moving parts drew nothing else");
         b.drawn(None, true);
-        assert_eq!(b.area(), None, "no caret reported");
+        assert_eq!((b.area(), b.shows()), (None, false), "no caret reported");
     }
 }

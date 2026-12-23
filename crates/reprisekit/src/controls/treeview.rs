@@ -1315,15 +1315,8 @@ pub fn draw_focused(
     }
     if let (Some(b), Some((_, ed))) = (tv.edit_rect(lay, text, px), &tv.edit) {
         let b = Rect::new(b.x - lay.body.x, b.y - lay.body.y, b.width, b.height).scaled(s);
-        listview::draw_rename_box(
-            &mut bc,
-            text,
-            p,
-            ed,
-            b,
-            px,
-            crate::textedit::Caret::new(p.active, true),
-        );
+        let caret = crate::textedit::Caret::new(p.active, c.caret_on());
+        listview::draw_rename_box(&mut bc, text, p, ed, b, px, caret);
     }
     c.blit_canvas(body.x, body.y, &bc);
     if let Some(sb) = lay.scrollbar {

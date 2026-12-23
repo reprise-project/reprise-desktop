@@ -2793,6 +2793,92 @@ fn the_text_caret_inverts_the_picture_so_a_stem_under_it_shows_white() {
     );
 }
 
+/// "Hi" typed into a text box on a 400 x 300 picture, seen at `zoom`.
+fn typing(ctx: &mut Ctx, zoom: Zoom) -> Paint {
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(400, 300, WHITE);
+    pick(&mut p, ctx, Tool::Text);
+    drag(&mut p, ctx, (10, 10), (60, 40), BTN_LEFT);
+    typed(&mut p, ctx, "Hi");
+    p.zoom_to(zoom, Some((0, 0)), ctx);
+    p
+}
+
+/// Where the window reports a caret that blinks.
+fn caret_of(p: &mut Paint, ctx: &Ctx) -> Option<Rect> {
+    let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
+    p.draw(MAIN, &mut c, ctx);
+    c.take_caret()
+}
+
+#[test]
+fn the_text_boxs_caret_blinks_alone_at_every_zoom() {
+    reprisekit::pins::fonts();
+    for mut ctx in [test_ctx(), glass_ctx((1000, 600))] {
+        for zoom in [Zoom::over(2), view::ACTUAL, Zoom::times(4)] {
+            let mut p = typing(&mut ctx, zoom);
+            let (whole, blink) = repriseapp::check_blink_for_tests(&mut p, MAIN, &mut ctx);
+            assert!(blink * 50 < whole, "{zoom:?}: {blink} of {whole} px");
+        }
+    }
+}
+
+#[test]
+fn only_a_text_caret_in_view_asks_for_blinks() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    let mut p = typing(&mut ctx, Zoom::times(8));
+    assert!(caret_of(&mut p, &ctx).is_some());
+    p.vscroll.top = 1500;
+    p.hold_scroll(&ctx);
+    assert_eq!(caret_of(&mut p, &ctx), None, "scrolled away");
+    p.vscroll.top = 0;
+    p.commit_text();
+    assert_eq!(caret_of(&mut p, &ctx), None, "no text box");
+}
+
+#[test]
+fn a_blink_redraws_the_layer_only_around_the_caret() {
+    reprisekit::pins::fonts();
+    let mut ctx = test_ctx();
+    for d in [1.25, 1.5] {
+        for zoom in [Zoom::over(2), view::ACTUAL, Zoom::times(4)] {
+            let mut p = typing(&mut ctx, zoom);
+            at_output(&mut p, d, &mut ctx);
+            let caret = caret_of(&mut p, &ctx).expect("the caret shows");
+            let at = p.layer(MAIN).expect("the picture's layer").scaled_by(d);
+            let mut layer = |on: bool, kept: Option<Canvas>| {
+                ctx.caret_on = on;
+                match kept {
+                    None => {
+                        let mut c = Canvas::new(at.width as u32, at.height as u32);
+                        p.draw_layer(MAIN, &mut c, &ctx);
+                        c
+                    }
+                    Some(mut c) => {
+                        let from = |v: i32| (f64::from(v) * d).floor() as i32;
+                        let to = |v: i32| (f64::from(v) * d).ceil() as i32;
+                        let (x, y) = (from(caret.x), from(caret.y));
+                        let (w, h) = (to(caret.right()) - x, to(caret.bottom()) - y);
+                        let part = Rect::new(x - at.x, y - at.y, w, h);
+                        c.with_clip(part, |c| {
+                            c.clear_rect(part);
+                            p.draw_layer(MAIN, c, &ctx);
+                        });
+                        c
+                    }
+                }
+            };
+            let (shown, hidden) = (layer(true, None), layer(false, None));
+            assert!(
+                shown != hidden,
+                "{d} {zoom:?}: the caret shows in the layer"
+            );
+            assert!(layer(false, Some(shown)) == hidden, "{d} {zoom:?}");
+        }
+    }
+}
+
 #[test]
 fn a_text_box_right_of_the_view_draws() {
     reprisekit::pins::fonts();
