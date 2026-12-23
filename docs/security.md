@@ -223,7 +223,7 @@ Background apps cannot steal focus via `xdg_activation_v1`, except right after y
 
 ## The portal
 
-`reprise-portal` accepts calls only from the unsandboxed owner of `org.freedesktop.portal.Desktop` (checked via pidfd). `org.reprise.SessionEnd` accepts calls only from the compositor. An app may have at most 2 requests open at once (8 for all apps together), and a sandboxed app whose requests were closed 3 times in the last 10 s waits 10 s, and each further wait that starts within a minute of the last one ending lasts twice as long, up to 5 minutes; xdg-desktop-portal answers any request past these as failed.
+`reprise-portal` accepts calls only from the unsandboxed owner of `org.freedesktop.portal.Desktop` (checked via pidfd). `org.reprise.SessionEnd` accepts calls only from the compositor. An app may have at most 2 requests open at once (8 for all apps together), and a sandboxed app whose requests were closed 3 times in the last 10 s waits 10 s, and each further wait that starts within a minute of the last one ending lasts twice as long, up to 5 minutes; xdg-desktop-portal answers any request past these as failed. A program's box closes when the program leaves the bus, so nothing is given to a program that is gone. The Open With chooser and the box for a file no program opens stay, since their answer goes to the program picked or to Explorer: each app keeps one of them, the one it asked for last, until you answer it, and programs without an app id share one. The box kept is not counted among the 2.
 
 Remembered permissions by portal:
 

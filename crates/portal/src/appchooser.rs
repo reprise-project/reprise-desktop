@@ -88,6 +88,7 @@ impl AppChooser {
                 &asker,
                 &app_id,
                 owner,
+                crate::OnLeave::Stay,
                 move |parent, cancel| {
                     let mut input = crate::access::Input { parent, ..input };
                     if appimage {
@@ -118,6 +119,7 @@ impl AppChooser {
             &asker,
             &app_id,
             owner,
+            crate::OnLeave::Stay,
             move |parent, cancel| {
                 input.parent = parent;
                 ask(&input, rx, cancel)

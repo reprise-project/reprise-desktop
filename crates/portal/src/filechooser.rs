@@ -267,6 +267,7 @@ impl FileChooser {
             asker,
             &app_id,
             owner,
+            crate::OnLeave::Close,
             move |parent, cancel| {
                 input.parent = parent;
                 input.start = start_in(asked);

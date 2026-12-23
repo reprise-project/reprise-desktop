@@ -71,6 +71,7 @@ impl Access {
             &asker,
             &app_id,
             owner,
+            crate::OnLeave::Close,
             move |parent, cancel| {
                 input.parent = parent;
                 ask(&input, Some(&id), cancel)
