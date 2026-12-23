@@ -50,7 +50,11 @@ slides-back = &Back
 # Check rows: the pictures come in a random order; the show starts over after the last one.
 slides-shuffle = S&huffle
 slides-loop = &Loop
-# How long each picture shows: 6, 3 or 1.5 seconds.
+# A check row: each picture's Title, as typed in its Properties, shows over it.
+slides-titles = &Titles
+# How long each picture shows: 30, 10, 6, 3 or 1.5 seconds.
+slides-slowest = Sl&owest
+slides-slower = Slo&wer
 slides-slow = &Slow
 slides-medium = &Medium
 slides-fast = &Fast

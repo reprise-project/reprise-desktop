@@ -171,10 +171,12 @@ impl Viewer {
         let ground = self.ground(ctx);
         imageview::draw_pixels(c, &self.view, src, &lay, ground, (origin.x, origin.y));
         self.draw_crop(c, &lay, (origin.x, origin.y));
+        self.draw_caption(c, &lay, (origin.x, origin.y), ctx);
     }
 
     /// What [`Viewer::draw_box_pixels`] draws from, hashed: the picture and frame, whether the
-    /// worker's copy of it is in, where it sits and on what ground, and the crop's frame on it.
+    /// worker's copy of it is in, where it sits and on what ground, and the crop's frame or the
+    /// caption on it.
     pub(crate) fn box_pixels_key(&self, ctx: &Ctx) -> u64 {
         let lay = self.view_layout(ctx);
         let src = self.source(&lay);
@@ -199,6 +201,7 @@ impl Viewer {
         self.ground(ctx).hash(&mut h);
         let frame = self.crop.as_ref().map(|k| k.frame.rect());
         frame.map(|r| (r.x, r.y, r.width, r.height)).hash(&mut h);
+        self.caption().hash(&mut h);
         h.finish()
     }
 
@@ -219,7 +222,10 @@ impl Viewer {
             Some(_) if self.layer_at.is_some() => imageview::draw_bars(c, &paint, &self.view, &lay),
             Some(src) => {
                 imageview::draw(c, &paint, &self.view, src, &lay, ground);
-                c.in_device_px(|c| self.draw_crop(c, &lay, (0, 0)));
+                c.in_device_px(|c| {
+                    self.draw_crop(c, &lay, (0, 0));
+                    self.draw_caption(c, &lay, (0, 0), ctx);
+                });
             }
             None => {
                 let ink = if self.full {

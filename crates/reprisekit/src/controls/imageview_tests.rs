@@ -254,6 +254,34 @@ fn a_see_through_picture_shows_a_checker_of_8_px_squares_through_it() {
 }
 
 #[test]
+fn a_caption_is_white_on_a_dark_band_over_any_picture_and_is_pinned() {
+    crate::pins::fonts();
+    let text = TextRenderer::load(&crate::theme::FontConfig::default());
+    let mut got = Vec::new();
+    for (name, ground) in [("white", 0xFF), ("black", 0)] {
+        for (caption, px) in [("Lake", 14), ("A title far too long for this box", 14)] {
+            let mut c = Canvas::new(160, 90);
+            let r = c.bounds();
+            c.fill_rect(r, Color::rgb(ground, ground, ground));
+            draw_caption(&mut c, &text, r, caption, px);
+            let row = |y: i32| (0..160).map(move |x| (x, y));
+            let light = |(x, y): (i32, i32), c: &Canvas| c.get(x, y) & 0xFF;
+            let band = (row(50).chain(row(74))).filter(|&(x, _)| (72..88).contains(&x));
+            assert!(band.clone().all(|at| light(at, &c) <= 0x50), "{name}");
+            assert!(
+                (row(60).chain(row(62))).any(|at| light(at, &c) > 0xE0),
+                "{name}: white text"
+            );
+            assert!(row(20).all(|at| light(at, &c) == u32::from(ground)));
+            got.push((format!("{name} {}", caption.len()), fnv(&c)));
+        }
+    }
+    crate::pins::check("controls/image_caption", &got);
+    assert_eq!(caption_px((1920, 1080), 12), 30);
+    assert_eq!(caption_px((320, 240), 12), 12);
+}
+
+#[test]
 fn the_view_is_pinned_per_interface_and_scale() {
     let mut got = Vec::new();
     for (name, i) in [

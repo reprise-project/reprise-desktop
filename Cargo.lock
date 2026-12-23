@@ -5436,6 +5436,7 @@ dependencies = [
  "repriseconf",
  "reprisefs",
  "reprisekit",
+ "serde",
  "tempfile",
 ]
 

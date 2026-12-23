@@ -1,13 +1,17 @@
-//! The slideshow: its pace, Shuffle and Loop, kept for the program's run, how it steps along the
-//! folder, and the menu a right-click opens while it runs.
+//! The slideshow: its pace, Shuffle and Loop, kept for the program's run, its Titles, kept between
+//! runs, how it steps along the folder, and the menu a right-click opens while it runs.
 
 use super::*;
 use crate::menu::title;
 use crate::walk::Walk;
+use reprisekit::controls::imageview;
+use serde::{Deserialize, Serialize};
 
 /// How long each picture shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pace {
+    Slowest,
+    Slower,
     Slow,
     Medium,
     Fast,
@@ -16,6 +20,8 @@ pub(crate) enum Pace {
 impl Pace {
     pub(crate) fn every(self) -> Duration {
         match self {
+            Pace::Slowest => SLIDE * 10,
+            Pace::Slower => Duration::from_secs(10),
             Pace::Slow => SLIDE * 2,
             Pace::Medium => SLIDE,
             Pace::Fast => SLIDE / 2,
@@ -30,10 +36,27 @@ pub(crate) mod row {
     pub const BACK: usize = 2;
     pub const SHUFFLE: usize = 3;
     pub const LOOP: usize = 4;
-    pub const SLOW: usize = 5;
-    pub const MEDIUM: usize = 6;
-    pub const FAST: usize = 7;
-    pub const EXIT: usize = 8;
+    pub const TITLES: usize = 5;
+    pub const SLOWEST: usize = 6;
+    pub const SLOWER: usize = 7;
+    pub const SLOW: usize = 8;
+    pub const MEDIUM: usize = 9;
+    pub const FAST: usize = 10;
+    pub const EXIT: usize = 11;
+}
+
+/// What Image Viewer keeps between runs, in `$XDG_STATE_HOME/reprise/imageviewer.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Kept {
+    /// The slideshow shows each picture's Title over it.
+    pub(crate) slide_titles: bool,
+}
+
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept { slide_titles: true }
+    }
 }
 
 /// The slideshow's settings and where a running one stands.
@@ -44,6 +67,9 @@ pub(crate) struct Slides {
     pub(crate) shuffle: bool,
     /// Past the last picture the show starts over; without it the show pauses there.
     pub(crate) looping: bool,
+    pub(crate) kept: Kept,
+    /// The file [`Slides::kept`] is in; None under test.
+    pub(crate) state: Option<PathBuf>,
     /// The pictures this shuffled round has shown, in order, so Back retraces them.
     shown: Vec<PathBuf>,
 }
@@ -55,12 +81,20 @@ impl Default for Slides {
             pace: Pace::Medium,
             shuffle: false,
             looping: true,
+            kept: Kept::default(),
+            state: None,
             shown: Vec::new(),
         }
     }
 }
 
 impl Slides {
+    /// Takes what is kept in `state`.
+    pub(crate) fn restore(&mut self, state: PathBuf) {
+        self.kept = repriseconf::statefile::load(&state);
+        self.state = Some(state);
+    }
+
     /// A new round: Shuffle picks from every picture again.
     pub(crate) fn restart(&mut self) {
         self.shown.clear();
@@ -167,7 +201,19 @@ impl Viewer {
                 MenuItem::item(&tr!("slides-loop")).checked(s.looping),
                 row::LOOP,
             )),
+            Some((
+                mi(&tr!("slides-titles"), "T").checked(s.kept.slide_titles),
+                row::TITLES,
+            )),
             None,
+            Some((
+                radio(&tr!("slides-slowest"), pace(Pace::Slowest)),
+                row::SLOWEST,
+            )),
+            Some((
+                radio(&tr!("slides-slower"), pace(Pace::Slower)),
+                row::SLOWER,
+            )),
             Some((radio(&tr!("slides-slow"), pace(Pace::Slow)), row::SLOW)),
             Some((
                 radio(&tr!("slides-medium"), pace(Pace::Medium)),
@@ -199,8 +245,11 @@ impl Viewer {
                 self.slides.restart();
             }
             row::LOOP => self.slides.looping = !self.slides.looping,
-            row::SLOW | row::MEDIUM | row::FAST => {
+            row::TITLES => return self.toggle_titles(),
+            row::SLOWEST | row::SLOWER | row::SLOW | row::MEDIUM | row::FAST => {
                 self.slides.pace = match r {
+                    row::SLOWEST => Pace::Slowest,
+                    row::SLOWER => Pace::Slower,
                     row::SLOW => Pace::Slow,
                     row::MEDIUM => Pace::Medium,
                     _ => Pace::Fast,
@@ -230,7 +279,40 @@ impl Viewer {
         Reply::redraw()
     }
 
-    /// The slideshow's own keys: Space plays and pauses, the arrows step.
+    /// Shows or hides the pictures' Titles, now and in later runs.
+    fn toggle_titles(&mut self) -> Reply {
+        let was = self.slides.kept;
+        self.slides.kept.slide_titles = !was.slide_titles;
+        if let Some(state) = &self.slides.state {
+            repriseconf::statefile::save_changes(state, &was, &self.slides.kept);
+        }
+        Reply::redraw()
+    }
+
+    /// The Title over the picture a slideshow shows; None without one or with Titles off.
+    pub(crate) fn caption(&self) -> Option<&str> {
+        let shown = self.slides.on && self.full && self.slides.kept.slide_titles;
+        self.picture.as_ref()?.title.as_deref().filter(|_| shown)
+    }
+
+    /// The caption over the picture on `c`'s device px, whose (0, 0) is device px `origin`.
+    pub(crate) fn draw_caption(
+        &self,
+        c: &mut Canvas,
+        lay: &imageview::Layout,
+        origin: (i32, i32),
+        ctx: &Ctx,
+    ) {
+        if let Some(title) = self.caption() {
+            let v = lay.device_view();
+            let least = (f64::from(ctx.theme.fonts.size_px) * lay.d).round() as u32;
+            let px = imageview::caption_px((v.width, v.height), least);
+            let r = Rect::new(v.x - origin.0, v.y - origin.1, v.width, v.height);
+            imageview::draw_caption(c, &ctx.text, r, title, px);
+        }
+    }
+
+    /// The slideshow's own keys: Space plays and pauses, the arrows step, T shows the Titles.
     pub(crate) fn slide_key(&mut self, sym: u32) -> Option<Reply> {
         use reprisekit::textedit::keysym;
         if !self.slides.on {
@@ -240,6 +322,9 @@ impl Viewer {
             keysym::SPACE => self.play(self.slide_due.is_none()),
             keysym::RIGHT | keysym::KP_RIGHT => self.slide_step(false),
             keysym::LEFT | keysym::KP_LEFT => self.slide_step(true),
+            _ if char::from_u32(sym).is_some_and(|c| c.eq_ignore_ascii_case(&'t')) => {
+                self.toggle_titles()
+            }
             _ => return None,
         })
     }
