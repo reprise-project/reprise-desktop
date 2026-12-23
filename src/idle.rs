@@ -1220,6 +1220,35 @@ mod tests {
     }
 
     #[test]
+    fn a_full_screen_windows_inhibitor_rests_while_its_tab_is_hidden_or_it_is_minimized() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        let [t, u] = ["a", "b"].map(|id| h.map_toplevel(&mut c, id, 300, 200));
+        h.state.join_tabs(u.id, t.id, 1, false);
+        h.state.select_tab(t.id);
+        h.state.set_fullscreen(t.id, true);
+        h.roundtrip(&mut c);
+        let surface = h.state.win(t.id).unwrap().wl_surface().clone();
+        h.state.inhibit(surface);
+        inhibition_changed(&mut h.state);
+        let stands = |h: &crate::harness::Harness| {
+            let full = h.state.win(t.id).is_some_and(|w| w.fullscreen);
+            (full, h.state.idle.was_inhibited)
+        };
+        assert_eq!(stands(&h), (true, true));
+        h.state.select_tab(u.id);
+        h.roundtrip(&mut c);
+        assert_eq!(stands(&h), (false, false), "hidden");
+        h.state.select_tab(t.id);
+        h.roundtrip(&mut c);
+        assert_eq!(stands(&h), (true, true), "shown again");
+        h.state.set_minimized(t.id, true);
+        h.roundtrip(&mut c);
+        assert_eq!(stands(&h), (true, false), "minimized");
+    }
+
+    #[test]
     fn ten_thousand_inhibitors_scan_once_per_turn() {
         use wayland_protocols::wp::idle_inhibit::zv1::client::zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1;
         let mut h = crate::harness::Harness::new();
