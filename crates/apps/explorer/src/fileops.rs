@@ -448,6 +448,12 @@ pub fn plan_paste(cut: bool, shortcut: bool, src: &Path, dir: &Path) -> Option<D
     (src.parent() != Some(dir)).then_some(DropOp::Move)
 }
 
+/// A file and the program picked to open it in ([`Explorer::open_file_in`]).
+pub(crate) struct FileIn {
+    pub app: reprisefs::apps::AppEntry,
+    pub file: PathBuf,
+}
+
 pub(crate) fn file_label(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -3403,39 +3409,56 @@ impl Explorer {
         {
             let id = app.id.clone();
             let (shown, name) = (id.to_string(), app.name.clone());
+            let next = (c.sheet.is_none()).then(|| FileIn {
+                app: app.clone(),
+                file: c.path.clone(),
+            });
             let written =
                 DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
             // A close waits for this job, so for the write, CLOSE_WAIT at most.
-            self.spawn_job(ctx, move || {
+            let told = self.spawn_job(ctx, move || {
                 let why = match written.wait(repriseapp::CLOSE_WAIT) {
-                    Some(Ok(())) => return Box::new(|_: &mut Explorer, _: &mut Ctx| Reply::none()),
+                    Some(Ok(())) => {
+                        return Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
+                            next.map_or(Reply::none(), |n| ex.open_file_in(n, ctx))
+                        });
+                    }
                     Some(Err(e)) => e.to_string(),
                     None => std::io::Error::from(std::io::ErrorKind::TimedOut).to_string(),
                 };
                 log::warn!("explorer: cannot make {shown} the default: {why}");
                 Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                     let text = tr!("fileops-default-not-kept", program = name, why = why);
-                    ex.warning_over(
-                        None,
+                    ex.warning_before(
+                        next,
                         &tr!("fileops-choose-program-for-open-with"),
                         text,
                         ctx,
                     )
                 })
             });
+            // The program's window would cover the box about a choice that was not kept.
+            if told && c.sheet.is_none() {
+                return Reply::redraw_all();
+            }
         }
         if let Some(sheet) = c.sheet {
             self.props_set_opens_with(sheet, app.name.clone(), app.icon.clone(), ctx);
             return Reply::redraw_all();
         }
+        self.open_file_in(FileIn { app, file: c.path }, ctx)
+    }
+
+    /// Opens a file in the program picked for it.
+    pub(crate) fn open_file_in(&mut self, FileIn { app, file }: FileIn, ctx: &mut Ctx) -> Reply {
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
-            let opened = self.open_in_image(image, vec![c.path], run_question(), ctx);
+            let opened = self.open_in_image(image, vec![file], run_question(), ctx);
             return Reply {
                 redraw_all: true,
                 ..opened
             };
         }
-        match reprisefs::apps::open_argv(&app, &repriseconf::current().terminal, &c.path) {
+        match reprisefs::apps::open_argv(&app, &repriseconf::current().terminal, &file) {
             Ok(argv) => Reply {
                 redraw_all: true,
                 ..self.start_app(vec![argv], Some(app.id.app_id()), app.path, &app.name)
