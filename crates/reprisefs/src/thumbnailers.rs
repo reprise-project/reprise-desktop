@@ -390,6 +390,7 @@ impl Jail {
         };
         let mut out = vec![os(systemd_run)];
         out.extend(["--user", "--scope", "--quiet", "--collect"].map(os));
+        out.push(os("--expand-environment=no"));
         // The user manager logs each scope's start with its description, which defaults to this
         // whole command line.
         out.extend([

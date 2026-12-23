@@ -872,6 +872,18 @@ fn the_jails_scope_is_described_by_its_program_alone() {
     );
 }
 
+#[test]
+fn a_thumbnailer_in_its_scope_gets_its_arguments_as_written() {
+    let jail = Jail::Bwrap {
+        bwrap: "bwrap".into(),
+        systemd_run: "systemd-run".into(),
+    };
+    let name = "a ${HOME} $HOME $$ %h b.pdf";
+    if let Some(got) = crate::testfs::printed_in_scope(&jail.scope("printf"), name) {
+        assert_eq!(got, name);
+    }
+}
+
 /// A scratch folder of a process that is not running (past the kernel's highest pid), with a file
 /// in it.
 fn dead_scratch(parent: &Path, n: u32) -> PathBuf {
