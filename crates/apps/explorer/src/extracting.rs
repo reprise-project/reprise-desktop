@@ -39,6 +39,8 @@ pub(crate) struct Extracting {
     /// come out into.
     then: Option<Then>,
     pub scratch: Option<Scratch>,
+    /// The box about the links that copy leaves out, for its end.
+    links_left: Option<(String, String)>,
     /// Extract's archives, in the job's order: what an [`ArchiveEvent::Locked`] names.
     sources: Vec<PathBuf>,
     /// The archive the window's own password was handed for, unasked.
@@ -77,6 +79,8 @@ pub(crate) struct Picks {
     pub key: Option<archive::Key>,
     pub entries: Arc<Vec<reprisefs::archive::Entry>>,
     pub picked: Vec<PathBuf>,
+    /// How many links below them stay out.
+    pub links: usize,
 }
 
 /// Where the entries a compressed folder's Copy or Copy To Folder... copied out go.
@@ -280,6 +284,7 @@ impl Explorer {
             entries: self.archives.kept(archive).unwrap_or_default(),
             key: self.archives.key(archive),
             archive: archive.clone(),
+            links: self.archives.links_below(archive, &picked),
             picked,
         })
     }
@@ -394,6 +399,10 @@ impl Explorer {
             Batch::CopyOut { then, scratch, .. } => (Some(then.clone()), Some(scratch.clone())),
             _ => (None, None),
         };
+        let links_left = match &batch {
+            Batch::CopyOut { picks, .. } => archive::links_left(&picks.archive, picks.links),
+            _ => None,
+        };
         let title = match &batch {
             Batch::Password { password, .. } => Some(crate::zipkey::rekey_title(password.rekey())),
             Batch::DeleteInZip { .. } => Some(crate::fileops::delete_title()),
@@ -448,6 +457,7 @@ impl Explorer {
                     key,
                     entries,
                     picked,
+                    links: _,
                 } = picks;
                 let into = (scratch, dest);
                 let job = archive::copy_job((archive, key), entries, picked, into, None, wake);
@@ -517,6 +527,7 @@ impl Explorer {
             show,
             then,
             scratch,
+            links_left,
             sources,
             silent: None,
             title,
@@ -671,6 +682,10 @@ impl Explorer {
                 self.start_archive_job(next, ctx);
             }
             let out = failed.is_none() && !ex.job.meter().cancelled() && !ex.landed.is_empty();
+            let boxed = boxed.or_else(|| {
+                let (title, text) = ex.links_left.filter(|_| out)?;
+                Some(self.warning_over(None, &title, text, ctx))
+            });
             let landed = ex.landed;
             let reply = match then {
                 _ if !out => Reply::none(),

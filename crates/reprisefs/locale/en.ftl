@@ -107,6 +107,12 @@ archive-wrong-key = the password given does not open it.
 archive-not-held = it no longer holds { $name }.
 archive-path-too-long = it holds a path too long to copy out.
 archive-line-too-long = bsdtar listed a name too long to read.
+# After items copied out of the compressed folder $name.
+archive-links-left =
+    { $links ->
+        [one] 1 link among the items was not copied. Extract All brings out everything that { $name } holds.
+       *[other] { NUMBER($links, useGrouping: "false") } links among the items were not copied. Extract All brings out everything that { $name } holds.
+    }
 archive-names-too-long = its names add up to more than { $most }.
 archive-update-failed = Cannot update { $name }: { $why }
 archive-update-read-only = it is read-only.
