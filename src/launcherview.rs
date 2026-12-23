@@ -9,7 +9,6 @@ use reprisekit::tr;
 use std::path::{Path, PathBuf};
 
 use reprisekit::controls::launcher::{self, Event, Hit, Key, Launcher, Pick, Row, Section};
-use reprisekit::fuzzy;
 use reprisekit::look::panel;
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
@@ -26,7 +25,7 @@ use crate::raster::Rect;
 use crate::search::providers::Open;
 use crate::search::{
     FileSearch, Picked, SearchOwner, Setting, WindowName, calc_icon, calc_row, file_icon_name,
-    found_settings, rank_apps, rank_windows, settings_first, windows_first,
+    found_settings, name_tier, rank_apps, rank_windows, settings_first, windows_first,
 };
 use crate::window::WindowId;
 
@@ -442,7 +441,7 @@ impl State {
         let matches = rank_apps(&query, app_index, app_files, launcher::MAX_ROWS);
         let best_app = (matches.first()).and_then(|&i| {
             (app_index[i].search_names())
-                .filter_map(|n| fuzzy::tier(&query, n))
+                .filter_map(|n| name_tier(&query, n))
                 .max()
         });
         let first = windows_first(found.first().map(|h| h.1), best_app);

@@ -6,7 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use reprisebus::searchprovider::{self as bus, Address, Meta};
-use reprisefs::apps::AppEntry;
+use reprisefs::apps::{AppEntry, DesktopId};
+use reprisekit::controls::openwith::{Origin, tagged};
+use reprisekit::names::fold;
+use reprisekit::tr;
 use smithay::reexports::calloop::channel::Sender;
 
 use super::Found;
@@ -17,6 +20,87 @@ use crate::fsjobs::OnLoop;
 const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 /// The icon a result shows when neither it nor its program names one that draws.
 const PROGRAM_ICON: &str = "application-x-executable";
+
+/// GNOME Software's entry: its results are programs to install, and a result's id is AppStream's
+/// `scope/bundle/origin/component/branch`.
+const SOFTWARE: &str = "org.gnome.Software.desktop";
+/// How many results per shown row GNOME Software is asked for, as installed ones are left out.
+const SOFTWARE_SPARE: usize = 3;
+
+/// How the program of GNOME Software's result `id` would be installed, and its component.
+fn offered(id: &str) -> Option<(&str, String)> {
+    let mut parts = id.splitn(5, '/');
+    let bundle = parts.nth(1)?;
+    let component = parts.nth(1)?;
+    let entry = DesktopId::from_file_name(component);
+    Some((
+        bundle,
+        entry.map_or(component.into(), |id| id.stem().into()),
+    ))
+}
+
+fn origin_of(bundle: &str) -> Option<Origin> {
+    match bundle {
+        "snap" => Some(Origin::Snap),
+        "flatpak" => Some(Origin::Flatpak),
+        "appimage" => Some(Origin::AppImage),
+        _ => None,
+    }
+}
+
+/// What tells which offered programs are installed: how each was, its id's stem and, where a store
+/// has other ids than the desktop files (Snap, packages), its folded name.
+#[derive(Default)]
+pub struct Installed(Vec<(Option<Origin>, String, Option<String>)>);
+
+impl Installed {
+    pub fn of(apps: &[AppEntry]) -> Installed {
+        let key = |a: &AppEntry| {
+            let named = matches!(a.origin, None | Some(Origin::Snap));
+            (
+                a.origin,
+                a.id.stem().to_string(),
+                named.then(|| fold(&a.name)),
+            )
+        };
+        // Reprise's own programs share plain names (Calculator) with others' that are not installed.
+        let others = apps.iter().filter(|a| !reprisefs::apps::is_own(a));
+        Installed(others.map(key).collect())
+    }
+
+    fn has(&self, m: &Meta) -> bool {
+        let Some((bundle, component)) = offered(&m.id) else {
+            return false;
+        };
+        let (origin, name) = (origin_of(bundle), fold(&m.name));
+        (self.0.iter())
+            .any(|(o, stem, n)| *o == origin && (*stem == component || n.as_ref() == Some(&name)))
+    }
+
+    /// The first `rows` of GNOME Software's `found` that are not installed, each name tagged with
+    /// how it would be. Results of one name stand together in one order, whichever came first.
+    fn offer(&self, found: Vec<Meta>, rows: usize) -> Vec<Meta> {
+        let left: Vec<Meta> = found.into_iter().filter(|m| !self.has(m)).collect();
+        let names: Vec<String> = left.iter().map(|m| fold(&m.name)).collect();
+        let mut left: Vec<(usize, Meta)> = (left.into_iter().zip(&names))
+            .map(|(m, name)| (names.iter().position(|n| n == name).unwrap_or(0), m))
+            .collect();
+        left.sort_by(|(i, a), (j, b)| (i, offered(&a.id)).cmp(&(j, offered(&b.id))));
+        (left.into_iter().take(rows))
+            .map(|(_, m)| {
+                let tell = offered(&m.id).and_then(|(bundle, _)| match bundle {
+                    "package" => Some(tr!("start-search-package")),
+                    bundle => origin_of(bundle).map(Origin::tell),
+                });
+                let name = match tell {
+                    Some(tell) => tagged(&m.name, &tell),
+                    None => m.name,
+                };
+                Meta { name, ..m }
+            })
+            .collect()
+    }
+}
 
 /// A provider as its section shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +114,10 @@ pub struct Provider {
 }
 
 impl Provider {
+    pub(super) fn offers_software(&self) -> bool {
+        self.app.as_str() == SOFTWARE
+    }
+
     /// Result `m`'s icon at `px`: its own, else its program's.
     pub(crate) fn result_icon(
         &self,
@@ -99,12 +187,14 @@ pub fn gicon_names(gicon: &str) -> Vec<String> {
 }
 
 /// Asks every `(section, provider, rows)` of `asked` for `query` at once, on a thread of its own.
+/// GNOME Software's rows leave out what is `installed`.
 /// Each answer goes to the loop through `sender` as `land(section, found)` the moment it comes; a
 /// provider that fails or takes past [`ANSWER_WITHIN`] lands no rows. Dropping the returned
 /// sender stops the asking; None when no thread started.
 pub fn ask<L>(
     asked: Vec<(usize, Arc<Provider>, usize)>,
     query: &str,
+    installed: Installed,
     sender: Sender<OnLoop>,
     land: L,
 ) -> Option<async_channel::Sender<()>>
@@ -122,9 +212,10 @@ where
                 Err(e) => return log::debug!("search providers: no session bus: {e}"),
             };
             let each = asked.into_iter().map(|(section, p, rows)| {
-                let (conn, terms, sender, land) = (&conn, &terms, sender.clone(), land.clone());
+                let (conn, terms, installed) = (&conn, &terms, &installed);
+                let (sender, land) = (sender.clone(), land.clone());
                 async move {
-                    let found = answer(conn, &p, terms, rows).await;
+                    let found = answer(conn, &p, terms, installed, rows).await;
                     let _ = sender.send(land(section, found));
                 }
             });
@@ -150,10 +241,13 @@ async fn answer(
     conn: &zbus::Connection,
     p: &Provider,
     terms: &[String],
+    installed: &Installed,
     rows: usize,
 ) -> Vec<Found> {
+    let software = p.offers_software();
+    let ask = rows * if software { SOFTWARE_SPARE } else { 1 };
     let asked = async {
-        bus::search(conn, &p.addr, terms, rows)
+        bus::search(conn, &p.addr, terms, ask)
             .await
             .map_err(|e| e.to_string())
     };
@@ -162,6 +256,9 @@ async fn answer(
         Err("no answer in time".to_string())
     };
     match futures_lite::future::or(asked, late).await {
+        Ok(metas) if software => (installed.offer(metas, rows).into_iter())
+            .map(Found::Result)
+            .collect(),
         Ok(metas) => metas.into_iter().map(Found::Result).collect(),
         Err(e) => {
             log::debug!("search provider {}: {e}", p.addr.bus_name);
@@ -343,6 +440,57 @@ mod tests {
             "ticked and listed, still left out"
         );
         assert_eq!(names(true), ["Files", "Calculator"]);
+    }
+
+    #[test]
+    fn offers_say_how_they_install_and_leave_out_what_is_installed() {
+        let offer = |id: &str, name: &str| Meta {
+            id: id.into(),
+            name: name.into(),
+            ..meta(None)
+        };
+        let snap = offer(
+            "system/snap/*/io.snapcraft.openscad-aB1/latest/stable",
+            "openscad",
+        );
+        let flatpak = offer(
+            "system/flatpak/flathub/org.openscad.OpenSCAD/stable",
+            "OpenSCAD",
+        );
+        let deb = offer("system/package/*/openscad-plars/*", "openscad-plars");
+        let names = |apps: &[AppEntry], found: &[&Meta], rows| -> Vec<String> {
+            let found = found.iter().map(|m| Meta::clone(m)).collect();
+            let offered = Installed::of(apps).offer(found, rows);
+            offered.into_iter().map(|m| m.name).collect()
+        };
+        let all = [
+            "OpenSCAD (Flatpak)",
+            "openscad (Snap)",
+            "openscad-plars (package)",
+        ];
+        assert_eq!(names(&[], &[&snap, &flatpak, &deb], 3), all);
+        assert_eq!(names(&[], &[&flatpak, &snap, &deb], 3), all, "in one order");
+        let mut installed = app("org.openscad.OpenSCAD.desktop", "OpenSCAD", true);
+        installed.origin = Some(Origin::Flatpak);
+        assert_eq!(
+            names(&[installed.clone()], &[&snap, &flatpak, &deb], 2),
+            all[1..]
+        );
+        installed.id = "openscad_openscad.desktop".parse().unwrap();
+        installed.origin = Some(Origin::Snap);
+        assert_eq!(
+            names(&[installed], &[&snap, &flatpak], 3),
+            all[..1],
+            "by its name"
+        );
+        let weather = offer("system/flatpak/flathub/org.gnome.Weather/stable", "Weather");
+        let mut other = app("com.example.Weather.desktop", "Weather", true);
+        other.origin = Some(Origin::Flatpak);
+        assert_eq!(
+            names(&[other], &[&weather], 3),
+            ["Weather (Flatpak)"],
+            "another maker's is installed"
+        );
     }
 
     fn meta(clipboard_text: Option<&str>) -> Meta {

@@ -3459,9 +3459,17 @@ fn a_snap_or_flatpak_twin_is_tagged_by_how_it_was_installed() {
         [
             "VLC media player (vlc)",
             "VLC media player (Snap)",
-            "VLC media player (Videolan)",
+            "VLC media player (Flatpak)",
         ],
-        "a maker the id names tells before the origin"
+        "how it was installed, as one of them names no maker"
+    );
+    let mut fork = apps[2].clone();
+    fork.id = "io.example.VLC.desktop".parse().unwrap();
+    let both = vec![apps[2].clone(), fork];
+    assert_eq!(
+        shown_names(&both, &[0, 1]),
+        ["VLC media player (Videolan)", "VLC media player (Example)"],
+        "the maker where each id names one"
     );
     let mut other = snap.clone();
     other.id = "vlc_vlc-beta.desktop".parse().unwrap();
