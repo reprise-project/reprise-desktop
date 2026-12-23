@@ -571,6 +571,31 @@ fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_it
 }
 
 #[test]
+fn a_song_opens_in_a_player_before_the_browser_that_also_declares_it() {
+    let app = |id: &str| app(id, &["audio/ogg", "audio/flac", "audio/webm"]);
+    let ours = include_str!("../../../../data/reprise-mimeapps.list");
+    let lists = vec![(ours.to_string(), "/usr/reprise-mimeapps.list".into())];
+    let lists = Defaults::of(lists, None);
+    for mime in ["audio/ogg", "audio/flac", "audio/webm"] {
+        let opens = |apps: &[AppEntry]| {
+            let i = lists.default_app(mime, apps);
+            i.map(|i| apps[i].id.stem().to_string())
+        };
+        let both = [app("firefox.desktop"), app("mpv.desktop")];
+        assert_eq!(opens(&both).as_deref(), Some("mpv"), "{mime}");
+        assert_eq!(opens(&both[..1]).as_deref(), Some("firefox"), "{mime}");
+        for player in [
+            "org.gnome.Rhythmbox3",
+            "org.kde.elisa",
+            "org.gnome.Decibels",
+        ] {
+            let both = [app("firefox.desktop"), app(&format!("{player}.desktop"))];
+            assert_eq!(opens(&both).as_deref(), Some(player), "{mime}");
+        }
+    }
+}
+
+#[test]
 fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_its_type_or_text() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
