@@ -69,9 +69,12 @@ impl Form {
         let cm = self.rendered.controls.get();
         let shown = |it: &Item| self.clip_of(it).is_none_or(|c| c.contains(x, y));
         let label = self.items.iter().position(|it| {
-            matches!(it.control, Control::Label { .. } | Control::Combo(_))
-                && self.at(it).contains(x, y)
-                && shown(it)
+            let says = match &it.control {
+                Control::Label { text, .. } => !text.is_empty(),
+                Control::Combo(_) => true,
+                _ => false,
+            };
+            says && self.at(it).contains(x, y) && shown(it)
         });
         let choices = self.rendered.choice_labels.borrow();
         label
