@@ -350,7 +350,7 @@ fn views_click_cycles_and_its_arrow_opens_the_list_and_help_does_nothing() {
     assert!(ex.popup.is_none());
     ex.command_bar_press(Hit::ViewsDrop, BAR, false, &mut ctx);
     let popup = ex.popup.take().expect("the modes' list");
-    assert_eq!(rows(&popup).len(), 5);
+    assert_eq!(rows(&popup).len(), 6);
     assert_eq!(popup.from_bar, Some(Hit::ViewsDrop));
     assert_eq!(
         ex.command_bar_press(Hit::Help, BAR, false, &mut ctx),

@@ -63,6 +63,8 @@ struct Request {
     generation: u64,
     /// The draw scale the thumbnail is for.
     scale: i32,
+    /// [`Thumbs::set_side`]'s.
+    side: u32,
 }
 
 pub struct Done {
@@ -73,21 +75,23 @@ pub struct Done {
     /// `dims` is the file's picture size, which the Tiles line shows.
     pub sized: bool,
     pub generation: u64,
-    /// The draw scale it was asked for: `thumb` fills [`shellview::thumb_px`] of it.
+    /// The draw scale it was asked for.
     pub scale: i32,
 }
 
-/// The paths and scales asked for whose thumbnails have not arrived, shared with the worker,
+/// The paths, scales and sides asked for whose thumbnails have not arrived, shared with the worker,
 /// which skips a queued request no longer in it.
-type Pending = Arc<std::sync::Mutex<HashSet<(PathBuf, i32)>>>;
+type Pending = Arc<std::sync::Mutex<HashSet<Asked>>>;
+type Asked = (PathBuf, i32, u32);
 
 pub struct Thumbs {
     tx: Option<Sender<Request>>,
-    rx: Receiver<Done>,
+    rx: Receiver<(u32, Done)>,
     pending: Pending,
+    side: u32,
     generation: u64,
     worker: Option<JoinHandle<()>>,
-    done_tx: Sender<Done>,
+    done_tx: Sender<(u32, Done)>,
     wake: Waker,
     /// The read of home's thumbnailers [`Thumbs::follow_thumbnailers`] waits for.
     thumbnailers: Option<reprisefs::thumbnailers::HomeReadWait>,
@@ -111,7 +115,7 @@ impl Thumbs {
         wake: Waker,
     ) -> Thumbs {
         let (tx, req_rx) = channel::<Request>();
-        let (done_tx, rx) = channel::<Done>();
+        let (done_tx, rx) = channel();
         let test_tx = done_tx.clone();
         let waker = wake.clone();
         let pending = Pending::default();
@@ -130,6 +134,7 @@ impl Thumbs {
             tx: worker.is_some().then_some(tx),
             rx,
             pending,
+            side: shellview::THUMB_INNER,
             generation: 0,
             worker,
             done_tx: test_tx,
@@ -162,13 +167,24 @@ impl Thumbs {
         true
     }
 
-    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<(PathBuf, i32)>> {
+    fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<Asked>> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Hands `done` in as the worker would: tests deliver thumbnails without decoding.
     pub fn deliver(&self, done: Done) {
-        self.done_tx.send(done).expect("the receiver is ours");
+        self.done_tx
+            .send((self.side, done))
+            .expect("the receiver is ours");
+    }
+
+    /// Thumbnails are asked for to fill a square of `side` logical px from here on
+    /// ([`shellview::Mode::thumb_px`]): requests for another side are forgotten and their answers
+    /// dropped.
+    pub fn set_side(&mut self, side: u32) {
+        if std::mem::replace(&mut self.side, side) != side {
+            self.pending().retain(|asked| asked.2 == side);
+        }
     }
 
     /// Asks for `path`'s thumbnail for a window drawn at `scale`; a path already asked for at
@@ -184,7 +200,8 @@ impl Thumbs {
 
     fn ask(&mut self, path: PathBuf, held: Option<Held>, generation: u64, scale: i32) {
         self.generation = generation;
-        if !self.pending().insert((path.clone(), scale)) {
+        let side = self.side;
+        if !self.pending().insert((path.clone(), scale, side)) {
             return;
         }
         let Some(tx) = &self.tx else {
@@ -195,6 +212,7 @@ impl Thumbs {
             held,
             generation,
             scale,
+            side,
         };
         if tx.send(req).is_err() {
             log::warn!("the thumbnail worker went away");
@@ -204,13 +222,14 @@ impl Thumbs {
 
     /// Whether `path`'s thumbnail for `scale` is asked for and has not arrived.
     pub fn asked(&self, path: &std::path::Path, scale: i32) -> bool {
-        self.pending().contains(&(path.to_path_buf(), scale))
+        self.pending()
+            .contains(&(path.to_path_buf(), scale, self.side))
     }
 
     /// Forgets the requests `keep` turns down: the worker skips those still queued, and one
     /// asked for again is queued afresh.
     pub fn retain(&mut self, keep: impl Fn(&std::path::Path, i32) -> bool) {
-        self.pending().retain(|(path, scale)| keep(path, *scale));
+        self.pending().retain(|(path, scale, _)| keep(path, *scale));
     }
 
     /// Forgets every request: only answers asked for at `generation` or later pass [`Thumbs::drain`].
@@ -223,9 +242,10 @@ impl Thumbs {
         let mut out = Vec::new();
         loop {
             match self.rx.try_recv() {
-                Ok(done) => {
-                    self.pending().remove(&(done.path.clone(), done.scale));
-                    if done.generation == self.generation {
+                Ok((side, done)) => {
+                    self.pending()
+                        .remove(&(done.path.clone(), done.scale, side));
+                    if done.generation == self.generation && side == self.side {
                         out.push(done);
                     }
                 }
@@ -249,7 +269,7 @@ fn work(
     external: bool,
     mut cache: Option<Thumbnails>,
     rx: Receiver<Request>,
-    tx: Sender<Done>,
+    tx: Sender<(u32, Done)>,
     wake: Waker,
     pending: Pending,
 ) {
@@ -270,7 +290,7 @@ fn work(
             }
             let wanted = || {
                 let pending = pending.lock().unwrap_or_else(|e| e.into_inner());
-                pending.contains(&(req.path.clone(), req.scale))
+                pending.contains(&(req.path.clone(), req.scale, req.side))
             };
             if req.generation < newest || !wanted() {
                 continue;
@@ -280,7 +300,7 @@ fn work(
             // its path stays in the window's `pending` set and is not asked
             // for again until the listing or the view lets it go: a retry
             // costs a read per pass and would not succeed.
-            let edge = edge_for(shellview::thumb_px(req.scale));
+            let edge = edge_for(req.side * req.scale.max(1) as u32);
             let made = match req.held {
                 Some(held) => held_thumbnail(&make, edge, held, &fs),
                 None => thumbnail(&mut make, edge, cache.as_mut(), &req.path, &fs),
@@ -296,7 +316,7 @@ fn work(
                 generation: req.generation,
                 scale: req.scale,
             };
-            if tx.send(done).is_err() {
+            if tx.send((req.side, done)).is_err() {
                 return;
             }
             wake.wake();
@@ -899,8 +919,8 @@ mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
 
-    fn stub() -> (Sender<Done>, Thumbs) {
-        let (done_tx, rx) = channel::<Done>();
+    fn stub() -> (Sender<(u32, Done)>, Thumbs) {
+        let (done_tx, rx) = channel();
         let keep = done_tx.clone();
         (
             done_tx,
@@ -908,6 +928,7 @@ mod tests {
                 tx: None,
                 rx,
                 pending: Pending::default(),
+                side: shellview::THUMB_INNER,
                 generation: 0,
                 worker: None,
                 done_tx: keep,
@@ -961,11 +982,30 @@ mod tests {
         thumbs.request(PathBuf::from("/pics/b.png"), 1, 1);
         thumbs.cancel_all(2);
         thumbs.request(PathBuf::from("/other/c.png"), 2, 1);
-        tx.send(done("/pics/b.png", 1)).expect("send");
-        tx.send(done("/other/c.png", 2)).expect("send");
+        tx.send((shellview::THUMB_INNER, done("/pics/b.png", 1)))
+            .expect("send");
+        tx.send((shellview::THUMB_INNER, done("/other/c.png", 2)))
+            .expect("send");
         let out = thumbs.drain();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].path, PathBuf::from("/other/c.png"));
+    }
+
+    #[test]
+    fn another_side_asks_again_and_drops_the_answers_for_the_old_one() {
+        let (tx, mut thumbs) = stub();
+        let path = std::path::Path::new("/pics/a.png");
+        let (small, large) = (shellview::THUMB_INNER, 190);
+        thumbs.request(path.into(), 1, 1);
+        thumbs.set_side(large);
+        assert!(!thumbs.asked(path, 1));
+        thumbs.request(path.into(), 1, 1);
+        tx.send((small, done("/pics/a.png", 1))).expect("send");
+        assert!(thumbs.drain().is_empty(), "made for the old side");
+        assert!(thumbs.asked(path, 1), "the new one is still to come");
+        tx.send((large, done("/pics/a.png", 1))).expect("send");
+        assert_eq!(thumbs.drain().len(), 1);
+        assert!(!thumbs.asked(path, 1));
     }
 
     #[test]
@@ -975,7 +1015,8 @@ mod tests {
         assert!(thumbs.asked(std::path::Path::new("/pics/a.png"), 1));
         thumbs.request(PathBuf::from("/pics/a.png"), 1, 1);
         assert_eq!(thumbs.pending().len(), 1);
-        tx.send(done("/pics/a.png", 1)).expect("send");
+        tx.send((shellview::THUMB_INNER, done("/pics/a.png", 1)))
+            .expect("send");
         assert_eq!(thumbs.drain().len(), 1);
         assert!(thumbs.pending().is_empty());
     }
@@ -1117,14 +1158,14 @@ mod tests {
 
     #[test]
     fn a_frame_past_128_device_px_reads_and_writes_the_large_entries() {
-        let edge = |scale| edge_for(shellview::thumb_px(scale));
+        let edge = |scale| edge_for(shellview::THUMB_INNER * scale);
         assert_eq!([edge(1), edge(2), edge(3)], [128, 256, 512]);
         let (dir, src, decoders, count, mut cache) = counted(b"FAKE picture");
         let held = |size: &str| {
             std::fs::read_dir(dir.path().join("cache").join(size)).map_or(0, |d| d.count())
         };
         let mut asked = Vec::new();
-        thumbpipe::write_request(&mut asked, &src, shellview::thumb_px(2)).unwrap();
+        thumbpipe::write_request(&mut asked, &src, 2 * shellview::THUMB_INNER).unwrap();
         let mut answers = Vec::new();
         serve(
             &mut Make::new(&decoders, false),
@@ -1199,7 +1240,7 @@ mod tests {
         let sv = ShellView {
             mode: Mode::Thumbnails,
             entries: vec![Entry {
-                thumb: Some(shellview::frame_thumb(thumb, dims, 2).into()),
+                thumb: Some(shellview::fit_thumb(thumb, dims, shellview::THUMB_INNER, 2).into()),
                 ..Default::default()
             }],
             ..Default::default()
@@ -1252,7 +1293,7 @@ mod tests {
                 });
             (shades, hash)
         };
-        let (large, hash) = shades(edge_for(shellview::thumb_px(2)));
+        let (large, hash) = shades(edge_for(2 * shellview::THUMB_INNER));
         assert_eq!(large, 188, "one shade per device column");
         let file = reprisekit::crate_dir!().join("tests/pins/thumbnail_cell.txt");
         reprisekit::pins::check_file(&file, &[("scale 2".into(), hash)]);
@@ -1286,6 +1327,7 @@ mod tests {
                 held: None,
                 generation: 0,
                 scale,
+                side: shellview::THUMB_INNER,
             })
             .unwrap();
         }
@@ -1295,7 +1337,7 @@ mod tests {
         pending
             .lock()
             .unwrap()
-            .extend((1..=3).map(|s| (src.clone(), s)));
+            .extend((1..=3).map(|s| (src.clone(), s, shellview::THUMB_INNER)));
         work(
             Arc::new(decoders),
             false,
@@ -1315,7 +1357,10 @@ mod tests {
         let kept = dir.path().join("b.fake");
         std::fs::write(&kept, b"FAKE picture").unwrap();
         let pending = Pending::default();
-        pending.lock().unwrap().insert((kept.clone(), 1));
+        pending
+            .lock()
+            .unwrap()
+            .insert((kept.clone(), 1, shellview::THUMB_INNER));
         let (tx, rx) = channel();
         let (done_tx, done) = channel();
         let wanted = pending.clone();
@@ -1336,10 +1381,11 @@ mod tests {
                 held: None,
                 generation: 0,
                 scale: 1,
+                side: shellview::THUMB_INNER,
             };
             tx.send(req).unwrap();
         }
-        let made = done
+        let (_, made) = done
             .recv_timeout(Duration::from_secs(10))
             .expect("b answers");
         drop(tx);

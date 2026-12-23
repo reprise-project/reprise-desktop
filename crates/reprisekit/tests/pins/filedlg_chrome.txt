@@ -8,8 +8,8 @@ Light 100% chevron @1 a1008ab3c4381b73
 Light 100% chevron @2 7cd1e8b121372bbc
 Light 100% organize @1 92c26a82bccde7ac
 Light 100% organize @2 d334efc2f67c4f32
-Light 100% views @1 5c9866f595648763
-Light 100% views @2 f1d3910c98022585
+Light 100% views @1 8b6beca9430609dd
+Light 100% views @2 061bf7223aa44f19
 Light 100% pane @1 003eda20e18ef3dd
 Light 100% pane @2 cf50200238343492
 Light 100% search @1 89ff43019c6db2d6
@@ -32,8 +32,8 @@ Dark 100% chevron @1 7ca372a4f1da79dd
 Dark 100% chevron @2 44d3731a34d91f5d
 Dark 100% organize @1 27ce05b2cfaea08f
 Dark 100% organize @2 c43d400d696305d8
-Dark 100% views @1 66990f377a282c9b
-Dark 100% views @2 dd5e25e7e0a4cb77
+Dark 100% views @1 1215c61072203873
+Dark 100% views @2 8df0ad8b92419ab3
 Dark 100% pane @1 568d00acbe254af4
 Dark 100% pane @2 9101eb02a3a86978
 Dark 100% search @1 6546cf3ac797c119

@@ -396,9 +396,10 @@ fn redo_row(state: &MenuState) -> MenuItem {
     }
 }
 
-/// The five view modes in order, with their access keys.
-fn modes() -> [(String, Mode); 5] {
+/// The view modes in order, with their access keys.
+fn modes() -> [(String, Mode); 6] {
     [
+        (tr!("menu-modes-large-thumbnails"), Mode::LargeThumbnails),
         (tr!("menu-modes-thumbnails"), Mode::Thumbnails),
         (tr!("menu-modes-tiles"), Mode::Tiles),
         (tr!("menu-modes-icons"), Mode::Icons),
@@ -648,7 +649,7 @@ fn go_to_menu(state: &MenuState) -> Menu {
     m
 }
 
-/// The five modes as one radio group: the View menu's own rows are flat,
+/// The modes as one radio group: the View menu's own rows are flat,
 /// the background menu's View submenu and the Views drop are this.
 fn modes_menu(mode: Mode) -> Menu {
     let mut m = Menu::default();
@@ -1011,6 +1012,7 @@ pub fn views_menu(mode: Mode, glyph: Glyphs) -> Menu {
 
 fn mode_glyph(mode: Mode) -> CmdGlyph {
     match mode {
+        Mode::LargeThumbnails => CmdGlyph::LargeThumbnails,
         Mode::Thumbnails => CmdGlyph::Thumbnails,
         Mode::Tiles => CmdGlyph::Tiles,
         Mode::Icons => CmdGlyph::Icons,

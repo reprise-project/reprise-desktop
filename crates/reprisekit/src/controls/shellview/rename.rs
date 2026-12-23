@@ -35,7 +35,7 @@ pub fn edit_index_at(
             return Some(el.index_at(text, px, x - cell.x, y - cell.y));
         }
         Mode::Details => label_rect(sv, lay, *i, text, px).x + listview::EDIT_PAD_L,
-        Mode::Thumbnails | Mode::Tiles => {
+        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
             let el = grid_box(sv, lay, *i, ed, text, px)?;
             return Some(el.index_at(text, px, x, y));
         }
@@ -190,7 +190,9 @@ pub fn rename_rect(
             .rect;
             Some(Rect::new(cell.x + r.x, cell.y + r.y, r.width, r.height))
         }
-        Mode::Thumbnails | Mode::Tiles => Some(grid_box(sv, lay, i, ed, text, px)?.rect),
+        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles => {
+            Some(grid_box(sv, lay, i, ed, text, px)?.rect)
+        }
         _ => {
             let label = label_rect(sv, lay, i, text, px);
             let b = line_box(label, ed, text, px, lay.controls.text, 1);

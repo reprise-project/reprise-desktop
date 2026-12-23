@@ -14,18 +14,24 @@ use crate::theme::{ColorScheme, FontConfig, Theme};
 #[test]
 fn a_thumbnail_fits_the_frame_at_the_windows_scale() {
     let big = Canvas::from_pixels(256, 192, vec![0xff00_00ff; 256 * 192]);
-    let one = frame_thumb(big.clone(), (800, 600), 1);
+    let one = fit_thumb(big.clone(), (800, 600), THUMB_INNER, 1);
     assert_eq!((one.width, one.height, one.scale()), (94, 71, 1));
     assert_eq!(one.get(10, 10), 0xff00_00ff);
-    let two = frame_thumb(big, (800, 600), 2);
+    let two = fit_thumb(big, (800, 600), THUMB_INNER, 2);
     assert_eq!((two.width, two.height, two.scale()), (94, 71, 2));
     assert_eq!(two.device_size(), (188, 142));
     let small = Canvas::from_pixels(94, 71, vec![0xff00_00ff; 94 * 71]);
-    assert_eq!(frame_thumb(small, (800, 600), 2).device_size(), (188, 142));
+    assert_eq!(
+        fit_thumb(small, (800, 600), THUMB_INNER, 2).device_size(),
+        (188, 142)
+    );
     let tiny = Canvas::from_pixels(16, 8, vec![1; 128]);
-    let t = frame_thumb(tiny.clone(), (16, 8), 1);
+    let t = fit_thumb(tiny.clone(), (16, 8), THUMB_INNER, 1);
     assert_eq!(t, tiny);
-    assert_eq!(frame_thumb(tiny, (16, 8), 3).device_size(), (48, 24));
+    assert_eq!(
+        fit_thumb(tiny, (16, 8), THUMB_INNER, 3).device_size(),
+        (48, 24)
+    );
 }
 
 #[test]
@@ -315,6 +321,48 @@ fn a_face_or_size_change_measures_again() {
         *cache.get(&sv, r, &cm),
         layout_with(&sv, r, &cm, &name_widths(&sv, &text, px + 4))
     );
+}
+
+#[test]
+fn a_view_with_another_thumbnail_size_drops_the_thumbnails_it_had() {
+    let mut sv = view(2);
+    sv.set_mode(Mode::Thumbnails);
+    let thumb = || Some(Rc::new(square(94, Color::rgb(255, 0, 0))));
+    for (mode, kept) in [
+        (Mode::Tiles, true),
+        (Mode::Thumbnails, true),
+        (Mode::LargeThumbnails, false),
+        (Mode::Details, false),
+    ] {
+        sv.entries[0].thumb = thumb();
+        sv.set_mode(mode);
+        assert_eq!(sv.entries[0].thumb.is_some(), kept, "{mode:?}");
+        let largest = listing_px(mode, crate::theme::TextUnits::ONE)[3];
+        assert_eq!(largest, mode.thumb_px() as i32, "{mode:?}");
+    }
+}
+
+#[test]
+fn large_thumbnails_are_pinned_per_interface_and_scale() {
+    use crate::interface::Interface;
+    crate::pins::fonts();
+    let photo = square(400, Color::rgb(90, 140, 200));
+    let mut got = Vec::new();
+    for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        let base = crate::interfaces::theme_for(look);
+        let text = TextRenderer::load(&base.fonts);
+        let mut sv = sample(Mode::LargeThumbnails, false);
+        let lay = layout(&sv, Rect::new(0, 0, 700, 500), &base.controls());
+        for s in [1, 2] {
+            sv.entries[2].thumb = Some(fit_thumb(photo.clone(), (400, 300), 190, s).into());
+            let mut c = Canvas::new(700 * s as u32, 500 * s as u32);
+            let theme = base.scaled(s);
+            let px = theme.fonts.size_px;
+            draw(&mut c, &text, &theme.paint(), &sv, &lay, None, px);
+            got.push((format!("{look:?} x{s}"), crate::pins::fnv(&c)));
+        }
+    }
+    crate::pins::check("shellview/large_thumbnails", &got);
 }
 
 #[test]
@@ -638,7 +686,7 @@ fn list_and_details_icons_grow_to_32_px_at_200_percent() {
 /// `sv`'s entries wearing a listing's icons at text `u` and scale `s` ([`listing_px`]): `icon`
 /// red at List and Details' size, `icon32` blue at Icons' grown one.
 fn listing_icons(sv: &mut ShellView, u: crate::theme::TextUnits, s: i32) {
-    let [list, grid, ..] = listing_px(u);
+    let [list, grid, ..] = listing_px(sv.mode, u);
     for e in &mut sv.entries {
         e.icon = Some(Rc::new(square((list * s) as u32, Color::rgb(255, 0, 0))));
         e.icon32 = Some(Rc::new(square((grid * s) as u32, Color::rgb(0, 0, 255))));
@@ -3250,7 +3298,7 @@ fn an_inactive_view_greys_its_selection_but_not_its_drop_target() {
             }
             Mode::Thumbnails => {
                 let ring = |i: usize| {
-                    let f = shellgrid::thumb_frame(lay.cells[i]);
+                    let f = shellgrid::thumb_frame(lay.cells[i], sv.mode.frame());
                     c.get(f.x - 1, f.y + f.height / 2)
                 };
                 assert_eq!(ring(0), cs.button_face.argb(), "the ring greys");
@@ -3310,7 +3358,7 @@ fn an_inactive_view_keeps_the_highlight_where_the_face_is_the_window() {
             };
             assert_eq!(c.get(label.x, label.y), fill.argb(), "{name} {mode:?}");
             if mode == Mode::Thumbnails {
-                let f = shellgrid::thumb_frame(lay.cells[0]);
+                let f = shellgrid::thumb_frame(lay.cells[0], sv.mode.frame());
                 let ring = c.get(f.x - 1, f.y + f.height / 2);
                 assert_eq!(ring, fill.argb(), "{name}: the ring");
             }

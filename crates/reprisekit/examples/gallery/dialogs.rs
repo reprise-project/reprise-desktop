@@ -1092,7 +1092,7 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
     let (w, h) = d.client();
     let r = Rect::new(0, 0, w, h);
     d.click(r, Some(filedlg::Hit::ToolBar(3)), Default::default());
-    d.click(r, Some(filedlg::Hit::ViewsItem(4)), Default::default());
+    d.click(r, Some(filedlg::Hit::ViewsItem(5)), Default::default());
     let size = Some(filedlg::Hit::Shell(shellview::Hit::Header(1)));
     for _ in 0..2 {
         d.click(r, size, Default::default());

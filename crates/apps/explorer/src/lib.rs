@@ -2752,7 +2752,7 @@ impl Explorer {
             None => (None, None),
         };
         let scale = ctx.icons.scale();
-        let sizes = shellview::listing_px(ctx.theme.text);
+        let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let archives = self.archives.clone();
         let world = foldertree::World {
             scale,
@@ -3094,7 +3094,7 @@ impl Explorer {
                 extract_to: self.extract_to.clone(),
             },
             icons: self.looks.keeping(&vec![true; self.items.len()]),
-            sizes: shellview::listing_px(ctx.theme.text),
+            sizes: shellview::listing_px(self.sv.mode, ctx.theme.text),
             tree: Vec::new(),
             late: None,
             templates: None,

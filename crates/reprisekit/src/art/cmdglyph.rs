@@ -18,6 +18,7 @@ pub enum CmdGlyph {
     NavPane,
     DetailsPane,
     PreviewPane,
+    LargeThumbnails,
     Thumbnails,
     Tiles,
     Icons,
@@ -36,7 +37,7 @@ pub enum CmdGlyph {
     RotateRight,
 }
 
-pub const ALL: [CmdGlyph; 22] = [
+pub const ALL: [CmdGlyph; 23] = [
     CmdGlyph::Cut,
     CmdGlyph::Copy,
     CmdGlyph::Paste,
@@ -45,6 +46,7 @@ pub const ALL: [CmdGlyph; 22] = [
     CmdGlyph::NavPane,
     CmdGlyph::DetailsPane,
     CmdGlyph::PreviewPane,
+    CmdGlyph::LargeThumbnails,
     CmdGlyph::Thumbnails,
     CmdGlyph::Tiles,
     CmdGlyph::Icons,
@@ -228,6 +230,9 @@ fn paint(g: CmdGlyph, p: &Pen) -> Px {
                 l.push((PANE, p.rect((10.0, 2.5, 4.5, 11.0), 0.0)));
                 l.push((p.edge(FRAME), p.rect((9.5, 2.5, 1.0, 11.0), 0.0)));
             }
+        }
+        CmdGlyph::LargeThumbnails => {
+            l.extend(boxed(p, (1.5, 1.5, 13.0, 13.0), 0.0, TILE_EDGE, TILE));
         }
         CmdGlyph::Thumbnails => {
             for (x, y) in [(1.0, 1.0), (8.5, 1.0), (1.0, 8.5), (8.5, 8.5)] {

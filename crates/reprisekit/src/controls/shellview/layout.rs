@@ -156,8 +156,8 @@ pub fn name_cut(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px:
             let lines: Vec<String> = label.lines.into_iter().map(|l| l.text).collect();
             return iconview::label_cut(&e.name, &lines);
         }
-        Mode::Thumbnails => {
-            let lines = shellgrid::thumb_lines(text, &e.name, px, u, 1);
+        mode if mode.frames() => {
+            let lines = shellgrid::thumb_lines(text, &e.name, mode.frame(), px, u, 1);
             return iconview::label_cut(&e.name, &lines);
         }
         Mode::List => (cell.width - u.len(ICON_PX) - listview::NAME_GAP).max(0),
@@ -291,7 +291,7 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
                 controls: *cm,
             }
         }
-        Mode::Thumbnails | Mode::Tiles | Mode::Icons => {
+        Mode::LargeThumbnails | Mode::Thumbnails | Mode::Tiles | Mode::Icons => {
             let sunken = frame.inset(FIELD_PAD);
             let grid = shellgrid::Grid::of(sv.mode, cm.text);
             let cell = grid.cell;

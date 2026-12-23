@@ -22,9 +22,10 @@ impl Default for Remembered {
     }
 }
 
-const MODE_KEYS: [(Mode, &str); 5] = [
+const MODE_KEYS: [(Mode, &str); 6] = [
     (Mode::List, "list"),
     (Mode::Details, "details"),
+    (Mode::LargeThumbnails, "large-thumbnails"),
     (Mode::Thumbnails, "thumbnails"),
     (Mode::Tiles, "tiles"),
     (Mode::Icons, "icons"),

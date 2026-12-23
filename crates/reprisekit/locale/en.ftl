@@ -218,6 +218,7 @@ filedlg-new-folder = New Folder
 placesbar-name = Places
 filedlg-navigation = Folders
 filedlg-items = Items
+filedlg-view-large-thumbnails = Large Thumbnails
 filedlg-view-thumbnails = Thumbnails
 filedlg-view-tiles = Tiles
 filedlg-view-icons = Icons

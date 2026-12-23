@@ -222,6 +222,7 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
     assert_eq!(
         labels(&d, 1),
         [
+            "Large Thumbnails",
             "Thumbnails",
             "Tiles",
             "Icons",
@@ -236,7 +237,7 @@ fn the_background_menu_switches_the_view_refreshes_and_makes_a_folder() {
         levels[1].rect.x >= root.rect.right() - 6,
         "the submenu opens beside its row"
     );
-    let (x, y) = row(&levels[1], 4);
+    let (x, y) = row(&levels[1], 5);
     let details = d.hit(&text, 11, R, x, y);
     assert!(matches!(
         d.click(R, details, Mods::default()),
@@ -284,6 +285,12 @@ fn a_letter_two_rows_share_lights_the_next_and_enter_picks_it() {
     assert_eq!(
         d.context.as_ref().unwrap().hot[1],
         Some(0),
+        "Large Thumbnails lit"
+    );
+    menu_key(&mut d, form::Key::Char('t'));
+    assert_eq!(
+        d.context.as_ref().unwrap().hot[1],
+        Some(1),
         "Thumbnails lit"
     );
     assert!(matches!(
@@ -291,7 +298,7 @@ fn a_letter_two_rows_share_lights_the_next_and_enter_picks_it() {
         Event::Redraw
     ));
     assert_eq!(d.shell.mode, was, "T alone picks nothing");
-    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(1), "Tiles lit");
+    assert_eq!(d.context.as_ref().unwrap().hot[1], Some(2), "Tiles lit");
     menu_key(&mut d, form::Key::Enter);
     assert_eq!(d.shell.mode, Mode::Tiles);
     assert!(d.context.is_none());

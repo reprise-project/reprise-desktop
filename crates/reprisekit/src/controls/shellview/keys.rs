@@ -45,10 +45,8 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
         IconMove::Left | IconMove::Right if sv.mode == Mode::List => {
             list_across(focus, &lay.cells, dir == IconMove::Right)
         }
-        IconMove::Left if sv.mode == Mode::Thumbnails && focus.is_some() => {
-            focus.map(|i| i.saturating_sub(1))
-        }
-        IconMove::Right if sv.mode == Mode::Thumbnails && focus.is_some() => {
+        IconMove::Left if sv.mode.frames() && focus.is_some() => focus.map(|i| i.saturating_sub(1)),
+        IconMove::Right if sv.mode.frames() && focus.is_some() => {
             focus.map(|i| (i + 1).min(lay.cells.len().saturating_sub(1)))
         }
         _ => iconview::move_selection(focus, &lay.cells, dir),
