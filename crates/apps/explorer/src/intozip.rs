@@ -209,12 +209,14 @@ impl Explorer {
             let names = by_dir.entry((dir.into(), keeps)).or_default();
             names.push(name.into());
         }
-        let under = (pending.zip.as_ref()).map_or_else(PathBuf::new, |z| z.inner.clone());
+        let Some(IntoZip { entries, inner }) = pending.zip else {
+            return;
+        };
         let adds = (by_dir.into_iter())
             .map(|((dir, keeps), names)| Adding {
                 dir,
                 names,
-                under: under.clone(),
+                under: inner.clone(),
                 over: match keeps {
                     true => Over::Keeps,
                     false => Over::Replaces,
@@ -225,6 +227,7 @@ impl Explorer {
             Batch::AddToZip {
                 zip: pending.dir,
                 adds,
+                shown: entries,
             },
             ctx,
         );

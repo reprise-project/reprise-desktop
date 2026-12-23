@@ -142,8 +142,12 @@ impl Unwritten {
 #[derive(Clone, Copy)]
 enum Writes<'a> {
     /// The files picked, each with its own mode, or with `keep_modes` the mode of the zip's file
-    /// it replaces.
-    Adds { keep_modes: bool },
+    /// it replaces. With `shown`, the listing the person was asked about, only while each file it
+    /// replaces is as listed there.
+    Adds {
+        keep_modes: bool,
+        shown: Option<&'a [Entry]>,
+    },
     /// Nothing added: every file written again with the password's keys.
     Key(&'a Password),
     /// Nothing added: what a write added left out again ([`take_out`]).
@@ -249,14 +253,23 @@ pub struct Bound {
 impl ArchiveJob {
     /// Adds `adds` to the zip `zip` on a thread ([`rewrite`]): one [`ArchiveEvent::Landed`] with
     /// the zip and its undo ([`for_undo`]), or one [`ArchiveEvent::Failed`], a passed deadline
-    /// among them. A cancelled job sends neither and leaves the zip as it was.
-    pub fn add_to_zip(zip: PathBuf, adds: Vec<Adding>, wake: impl Fn() + Send + 'static) -> Self {
+    /// among them. A cancelled job sends neither and leaves the zip as it was. A file that came
+    /// into the zip or changed there since `shown`, the listing the replace prompt read, is not
+    /// replaced: the job fails.
+    pub fn add_to_zip(
+        zip: PathBuf,
+        adds: Vec<Adding>,
+        shown: Arc<Vec<Entry>>,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
         ArchiveJob::rewriting("reprisefs-add-to-zip", zip, wake, move |zip, m| {
-            Ok(for_undo(
-                zip,
-                rewrite_wrote(zip, &adds, m, Bound::default())?,
-                false,
-            ))
+            let writes = Writes::Adds {
+                keep_modes: false,
+                shown: Some(&shown),
+            };
+            let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(adds.to_vec());
+            let wrote = rewrite_keeping(zip, &mut pick, m, Bound::default(), writes)?;
+            Ok(for_undo(zip, wrote, false))
         })
     }
 
@@ -546,7 +559,10 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
         most: Some(UPDATE_MOST),
         deadline: None,
     };
-    let writes = Writes::Adds { keep_modes: true };
+    let writes = Writes::Adds {
+        keep_modes: true,
+        shown: None,
+    };
     rewrite_keeping(zip, &mut |_, _| Ok(vec![adding.clone()]), m, bound, writes).map(|(_, r)| r)
 }
 
@@ -857,7 +873,10 @@ pub fn key_failure(rekey: Rekey, zip: &Path, why: &str) -> String {
 }
 
 /// A rewrite adding files with their own modes.
-const PLAIN: Writes<'static> = Writes::Adds { keep_modes: false };
+const PLAIN: Writes<'static> = Writes::Adds {
+    keep_modes: false,
+    shown: None,
+};
 
 fn too_large(bytes: u64, most: u64) -> String {
     let (size, most) = (
@@ -988,7 +1007,13 @@ fn rewrite_keeping(
         ..bound
     };
     // A save goes into the zip its file came out of, so it never follows the name to another.
-    let stay = matches!(writes, Writes::Adds { keep_modes: true });
+    let stay = matches!(
+        writes,
+        Writes::Adds {
+            keep_modes: true,
+            ..
+        }
+    );
     let held = match open_held(zip, m, stay) {
         Ok(held) => held,
         Err(_) if m.cancelled() => return Err(Unwritten::Cancelled),
@@ -1004,6 +1029,11 @@ fn rewrite_keeping(
         Err(_) if m.cancelled() => Err(Unwritten::Cancelled),
         Err(why) => Err(Unwritten::Failed(why)),
     }
+}
+
+/// Each of `entries` by its path, the last one of a name listed twice.
+fn by_path(entries: &[Entry]) -> HashMap<&Path, &Entry> {
+    entries.iter().map(|e| (e.path.as_path(), e)).collect()
 }
 
 /// Every entry of `old` by its path, and each folder above one that the zip holds only by the
@@ -1034,7 +1064,7 @@ fn rewrite_watched(
     stale: Duration,
 ) -> Result<(Wrote, Rewrote), String> {
     let (keep_modes, password) = match writes {
-        Writes::Adds { keep_modes } => (keep_modes, None),
+        Writes::Adds { keep_modes, .. } => (keep_modes, None),
         Writes::Key(password) => (false, Some(password)),
         _ => (false, None),
     };
@@ -1139,6 +1169,22 @@ fn rewrite_watched(
         .any(|p| held.contains_key(p.as_path()) || left_out.contains(&p));
     if clash || hidden || through_file || taken || kinds.len() != walked.len() {
         return Err(crate::ops::PutError::Occupied.to_string());
+    }
+    if let Writes::Adds {
+        shown: Some(shown), ..
+    } = writes
+    {
+        let mut over: Vec<Entry> = (old.iter())
+            .filter(|e| e.kind == Kind::File && kinds.contains_key(e.path.as_path()))
+            .cloned()
+            .collect();
+        archive::time_as_listed(zip, &mut over);
+        let (over, shown) = (by_path(&over), by_path(shown));
+        let unasked = (over.iter()).filter(|(path, e)| shown.get(*path) != Some(*e));
+        if let Some((path, _)) = unasked.min_by_key(|(path, _)| **path) {
+            let name = path.display().to_string();
+            return Err(tr!("archive-update-unasked", name = name));
+        }
     }
     for a in adds {
         for name in &a.names {
@@ -3439,7 +3485,8 @@ mod tests {
             under: PathBuf::new(),
             over: Over::Replaces,
         }];
-        let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, || {}));
+        let shown = Arc::new(archive::list(&zip, &meter()).expect("it lists"));
+        let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {}));
         let [
             ArchiveEvent::Landed {
                 undo: ForUndo::Entry(paste),
@@ -3477,7 +3524,8 @@ mod tests {
             under: PathBuf::new(),
             over: Over::Replaces,
         }];
-        let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, || {}));
+        let shown = Arc::new(archive::list(&zip, &meter()).expect("it lists"));
+        let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {}));
         let [
             ArchiveEvent::Landed {
                 undo: ForUndo::Rewrote(at, rewrote),

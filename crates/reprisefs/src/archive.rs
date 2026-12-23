@@ -310,12 +310,24 @@ fn list_with_links(
         links.extend(path.filter(|_| link).map(Path::to_path_buf));
     })?;
     if let Some(dir) = dir {
-        let times = (zip_records(&dir).flatten())
-            .filter_map(|r| Some((clean(r.name)?, zip_time(&r)?)))
-            .collect();
-        set_times(&mut entries, times);
+        set_times(&mut entries, zip_times(&dir));
     }
     Ok((entries, links))
+}
+
+/// The time to the second of each entry in a zip's central directory `dir`.
+fn zip_times(dir: &[u8]) -> Vec<(PathBuf, i64)> {
+    (zip_records(dir).flatten())
+        .filter_map(|r| Some((clean(r.name)?, zip_time(&r)?)))
+        .collect()
+}
+
+/// Gives `entries`, listed from the zip `zip` by [`list_counting`], the times [`list_keyed`] gives
+/// them.
+pub(crate) fn time_as_listed(zip: &Path, entries: &mut [Entry]) {
+    if let Some(dir) = zip_directory(zip) {
+        set_times(entries, zip_times(&dir));
+    }
 }
 
 /// Gives each of `entries` named in `times` that time; a name listed twice takes it on its last

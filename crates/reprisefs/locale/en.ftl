@@ -117,6 +117,8 @@ archive-update-too-large = it holds { $size }, more than the { $most } a save wr
 archive-update-too-long = it took too long to rewrite.
 archive-update-mismatch = the rewritten copy did not hold what it should, so it was left as it was.
 archive-update-changed = it changed while it was being rewritten, so it was left as it was.
+# $name is a path in the zip.
+archive-update-unasked = '{ $name }' came into it or changed there after you started this, so nothing was added. Try again to be asked about it.
 archive-update-kept = it changed while it was being rewritten. It now holds the change, and the file put in its place meanwhile was kept as { $kept }.
 archive-key-failed = { $doing ->
     [remove] Cannot remove the password from { $name }: { $why }

@@ -173,6 +173,43 @@ fn a_name_the_zip_holds_asks_first_and_yes_replaces_its_entry() {
 }
 
 #[test]
+fn a_file_the_zip_got_while_the_prompt_was_up_stays_and_the_box_names_it() {
+    let mut ctx = test_ctx();
+    let mine = [("a.txt", "newer"), ("b.txt", "mine")];
+    let (t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &mine, &mut ctx);
+    let paths = mine.map(|(name, _)| zip.with_file_name(name));
+    ex.drop_into(&paths, &zip, DropOp::Copy, &mut ctx);
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
+    let other = t.path().join("other");
+    std::fs::create_dir(&other).expect("mkdir");
+    std::fs::write(other.join("b.txt"), "theirs").expect("write");
+    let since = reprisefs::zipwrite::Adding {
+        dir: other,
+        names: vec!["b.txt".into()],
+        under: PathBuf::new(),
+        over: reprisefs::zipwrite::Over::Fresh,
+    };
+    let meter = std::sync::Arc::new(reprisefs::progress::Meter::default());
+    reprisefs::zipwrite::rewrite(&zip, &[since], &meter, Default::default()).expect("written");
+    let held = zip_holds(&zip);
+
+    ex.event(crate::DIALOG, key_event_alt('y'), &mut ctx);
+    ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
+    let Some(Dialog::Message { text, .. }) = ex.dialog() else {
+        panic!("a message box");
+    };
+    let name = zip.file_name().expect("a name").to_string_lossy();
+    assert_eq!(
+        text,
+        &format!(
+            "Cannot update {name}: 'b.txt' came into it or changed there after you started this, \
+             so nothing was added. Try again to be asked about it."
+        )
+    );
+    assert_eq!(zip_holds(&zip), held);
+}
+
+#[test]
 fn no_on_the_prompt_adds_nothing_and_leaves_the_zip_as_it_was() {
     let mut ctx = test_ctx();
     let (_t, zip, mut ex) = zip_beside(&[("a.txt", "old")], &[("a.txt", "newer")], &mut ctx);

@@ -2,7 +2,7 @@
 //! own; it re-runs itself to be killed mid-rewrite, and the killed run's session lies in this
 //! one's temp folder.
 
-use reprisefs::archive::{self, Kind};
+use reprisefs::archive::{self, Entry, Kind};
 use reprisefs::extract::{ArchiveEvent, ArchiveJob};
 use reprisefs::progress::Meter;
 use reprisefs::zipwrite::{self, Adding, Bound, Over, Password, Rekey};
@@ -99,6 +99,11 @@ fn add(dir: &Path, names: &[&str]) -> Vec<Adding> {
 
 fn rewrite(zip: &Path, adds: &[Adding]) -> Result<(), String> {
     zipwrite::rewrite(zip, adds, &Arc::new(Meter::default()), Bound::default()).map_err(|e| e.why())
+}
+
+/// The zip's listing, as the replace prompt reads it.
+fn shown(zip: &Path) -> Arc<Vec<Entry>> {
+    Arc::new(archive::list(zip, &Meter::default()).expect("it lists"))
 }
 
 /// The events of `job` until it finishes, for up to a minute.
@@ -612,11 +617,49 @@ fn wait_for_temp(zip: &Path) -> bool {
     false
 }
 
+/// A file alone and one in a folder, each new in the zip or another one than was asked about.
+#[test]
+fn a_file_the_zip_got_after_the_question_is_not_replaced() {
+    for later in ["a.txt", "docs/a.txt"] {
+        for before in [&["other.txt"][..], &["other.txt", later][..]] {
+            let dir = fresh(&[("other.txt", b"other"), (later, b"old")]);
+            let zip = zip_of(&dir, before);
+            let asked = shown(&zip);
+            let theirs = fresh(&[(later, b"theirs")]);
+            rewrite(&zip, &add(&theirs.join("src"), &[later])).expect("the first paste");
+            let held = std::fs::read(&zip).expect("read");
+
+            let ours = fresh(&[(later, b"ours!!!")]);
+            let top = later.split('/').next().expect("a name");
+            let adds = add(&ours.join("src"), &[top]);
+            let mut job = ArchiveJob::add_to_zip(zip.clone(), adds.clone(), asked, || {});
+            let why = format!(
+                "'{later}' came into it or changed there after you started this, so nothing was \
+                 added. Try again to be asked about it."
+            );
+            assert!(
+                matches!(
+                    &wait(&mut job)[..],
+                    [ArchiveEvent::Failed { text, .. }, ArchiveEvent::Finished]
+                        if text.ends_with(&why)
+                ),
+                "{later} {before:?}"
+            );
+            assert_eq!(std::fs::read(&zip).expect("read"), held, "{later}");
+
+            let mut again = ArchiveJob::add_to_zip(zip.clone(), adds, shown(&zip), || {});
+            wait(&mut again);
+            assert_eq!(read_entry(&zip, later), b"ours!!!", "asked about again");
+        }
+    }
+}
+
 #[test]
 fn a_cancelled_add_leaves_the_zip_as_it_was_and_no_temp_file() {
     let (dir, zip) = big_zip(96);
     let before = std::fs::read(&zip).expect("read");
-    let mut job = ArchiveJob::add_to_zip(zip.clone(), add(&dir.join("src"), &["small.txt"]), || {});
+    let adds = add(&dir.join("src"), &["small.txt"]);
+    let mut job = ArchiveJob::add_to_zip(zip.clone(), adds, shown(&zip), || {});
     assert!(wait_for_temp(&zip), "the rewrite started");
     job.meter().cancel();
     let events = wait(&mut job);
@@ -688,7 +731,8 @@ fn a_crash_mid_rewrite_leaves_the_zip_whole_and_its_temp_file_beside_it() {
 #[test]
 fn a_job_stopped_for_a_quit_removes_its_temp_file_before_it_returns() {
     let (dir, zip) = big_zip(96);
-    let mut job = ArchiveJob::add_to_zip(zip.clone(), add(&dir.join("src"), &["small.txt"]), || {});
+    let adds = add(&dir.join("src"), &["small.txt"]);
+    let mut job = ArchiveJob::add_to_zip(zip.clone(), adds, shown(&zip), || {});
     assert!(wait_for_temp(&zip), "the rewrite started");
     job.stop_and_wait(Duration::from_secs(30));
     assert!(temps(&zip).is_empty(), "the wait outlasts the temp file");

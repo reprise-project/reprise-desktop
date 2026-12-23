@@ -96,10 +96,11 @@ pub(crate) enum Batch {
         scratch: Scratch,
         then: Then,
     },
-    /// Files dropped or pasted into a zip.
+    /// Files dropped or pasted into a zip, `shown` its listing as the replace prompt read it.
     AddToZip {
         zip: PathBuf,
         adds: Vec<reprisefs::zipwrite::Adding>,
+        shown: std::sync::Arc<Vec<archive::Entry>>,
     },
     /// New in the folder `under` of a zip.
     MakeInZip {
@@ -452,11 +453,11 @@ impl Explorer {
                 let job = archive::copy_job((archive, key), entries, picked, into, None, wake);
                 (job, Kind::Extract, from, to)
             }
-            Batch::AddToZip { zip, adds } => {
+            Batch::AddToZip { zip, adds, shown } => {
                 let from = name(adds.first().map(|a| a.dir.as_path()));
                 let to = name(Some(&zip));
                 (
-                    ArchiveJob::add_to_zip(zip, adds, wake),
+                    ArchiveJob::add_to_zip(zip, adds, shown, wake),
                     Kind::Compress,
                     from,
                     to,
