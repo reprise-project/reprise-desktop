@@ -68,9 +68,10 @@ impl State {
         if self.desktop_locked() || crate::layer::holds_keyboard(self) || self.dialog_is_modal() {
             return;
         }
-        let Some(output) = self.bar(tree).map(|b| b.output.clone()) else {
+        let Some(bar) = self.bar(tree).filter(|b| !self.covered_for_keys(b)) else {
             return;
         };
+        let output = bar.output.clone();
         let back = match self.bar_shared.keys {
             Some(k) => k.back,
             None if self.dialog_has_keyboard() => {
@@ -95,8 +96,17 @@ impl State {
         crate::taskpreview::focus(self, tree, at);
     }
 
-    /// The window a window bind (maximize, snap) acts on and a fullscreen window covering the
-    /// taskbar is: the focused one, or while the taskbar has the keyboard the one it took it from.
+    /// Whether a fullscreen window that has not the keyboard covers `bar`: work elsewhere would
+    /// lose the keyboard to a bar nobody sees.
+    fn covered_for_keys(&self, bar: &crate::taskbarview::Bar) -> bool {
+        let r = self.bar_placement(&bar.output).shown;
+        let typed_in = (self.bind_window().and_then(|w| self.win(w)))
+            .is_some_and(|w| w.fullscreen && !w.frame_rect().intersect(&r).is_empty());
+        self.under_fullscreen(bar) && !typed_in
+    }
+
+    /// The window a window bind (maximize, snap) acts on: the focused one, or while the taskbar has
+    /// the keyboard the one it took it from. Fullscreen, it always keeps its screen.
     pub fn bind_window(&self) -> Option<WindowId> {
         bind_window(self.focused, self.bar_shared.keys.map(|k| k.back))
             .filter(|&w| self.win(w).is_some_and(|x| x.mapped && !x.minimized))
@@ -199,14 +209,11 @@ impl State {
         if !self.win(w).is_some_and(crate::window::Window::is_note) {
             self.ask_attention(w);
         }
-        let back = self.bar_shared.keys.map(|k| k.back);
-        let order = &mut self.focus_order;
-        order.retain(|p| *p != w);
-        let at = match back {
-            Some(Back::Window(b)) => order.iter().position(|p| *p == b),
+        let next = self.bar_shared.keys.and_then(|k| match k.back {
+            Back::Window(b) => Some(b),
             _ => None,
-        };
-        order.insert(at.unwrap_or(order.len()), w);
+        });
+        self.queue_focus(w, next);
         self.redraw_taskbars();
     }
 

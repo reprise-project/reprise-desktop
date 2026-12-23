@@ -1,6 +1,6 @@
 //! Auto-hide for one taskbar (`[taskbar] auto_hide`), with no clock or scene of its own: the host hands it `Signals`, `Rules` and the time.
 //! A bar goes `Shown -> Hiding -> Hidden -> Revealing -> Shown`. A hold keeps a shown bar shown but never brings a hidden one back;
-//! over a focused fullscreen window only the Start key does. A slide turns back from wherever it is.
+//! over a fullscreen window that keeps its screen only the Start key does. A slide turns back from wherever it is.
 
 use std::time::{Duration, Instant};
 

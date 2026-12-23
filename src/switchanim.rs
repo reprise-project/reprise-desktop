@@ -591,10 +591,12 @@ impl State {
         })
     }
 
+    /// Whether a fullscreen window that keeps its screen ([`State::restack`]) covers any of `b`.
     pub(crate) fn fullscreen_on(&self, b: Rect) -> bool {
         let lifted = self.layers.fullscreen;
         self.windows.iter().any(|w| {
             w.mapped
+                && w.fullscreen
                 && self.scene.enabled(w.tree)
                 && self.scene.parent(w.tree) == Some(lifted)
                 && !w.frame_rect().intersect(&b).is_empty()

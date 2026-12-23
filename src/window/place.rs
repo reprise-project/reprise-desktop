@@ -187,8 +187,8 @@ pub fn centre_on(parent: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
 
 impl State {
     /// A maximized or fullscreen `w`'s output at its origin (its size lags), else the one its frame
-    /// is on ([`State::output_for_frame`]); in lock mode only Remote outputs count, the remote
-    /// primary when neither is one.
+    /// is on ([`State::output_for_frame`]), never a copy of either; in lock mode only Remote
+    /// outputs count, the remote primary when neither is one.
     pub(crate) fn fit_output(&self, w: WindowId) -> Option<smithay::output::Output> {
         let win = self.win(w)?;
         let r = win.frame_rect();
@@ -197,7 +197,7 @@ impl State {
             (b.x, b.y) == (r.x, r.y) || (a.x, a.y) == (r.x, r.y)
         };
         let fitted = (win.maximized || win.fullscreen)
-            .then(|| self.scene.outputs().iter().find(at_origin).cloned())
+            .then(|| self.own_outputs().iter().find(at_origin).cloned())
             .flatten();
         if !crate::console::remote_side(self) {
             return fitted.or_else(|| self.output_for_frame(r));

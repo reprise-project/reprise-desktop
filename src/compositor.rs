@@ -139,8 +139,8 @@ pub struct Layers {
     pub prompts: TreeId,
     pub top: TreeId,
     pub taskbar: TreeId,
-    /// Holds the focused window's tree while it is fullscreen, so it
-    /// covers the taskbar; `State::restack` moves trees in and out of it.
+    /// The fullscreen windows that keep their screen, over its taskbar, with what they own;
+    /// `State::restack` moves trees in and out of it.
     pub fullscreen: TreeId,
     pub switching: TreeId,
     /// Notification balloons: over the taskbar and a full-screen window, under the menus the user
@@ -1127,6 +1127,7 @@ impl State {
             self.refresh_x11_desktops();
             self.refresh_x11_frames();
             self.refresh_opaque_bars();
+            self.refresh_kept_screens();
         }
         #[cfg(test)]
         if !dirty {
@@ -1134,6 +1135,10 @@ impl State {
                 ("X11 desktops", self.refresh_x11_desktops()),
                 ("X11 frames", self.refresh_x11_frames()),
                 ("opaque bars", self.refresh_opaque_bars()),
+                ("kept screens", {
+                    let moving = self.windows.iter().any(|w| w.move_pending);
+                    !moving && self.refresh_kept_screens()
+                }),
             ];
             for (what, stale) in stale {
                 assert!(

@@ -261,8 +261,7 @@ impl State {
     }
 
     /// The focused window goes inactive and leaves the seat's keyboard. An
-    /// exclusive layer surface keeps the seat. A fullscreen window goes back
-    /// under its taskbar unless the taskbar holds the keyboard for it.
+    /// exclusive layer surface keeps the seat.
     pub fn drop_window_focus(&mut self) {
         if !crate::layer::holds_keyboard(self) {
             self.enter_keyboard(None);
@@ -290,8 +289,142 @@ impl State {
         }
     }
 
-    /// Put each window's tree in its layer: `layers.fullscreen` (the fullscreen
-    /// `bind_window`), `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts`
+    /// The fullscreen windows that keep their screen to themselves, over its taskbar: each one
+    /// shown, until another window on that screen has the keyboard after it. Windows elsewhere
+    /// take nothing from it, nor do what it owns and the windows over a Reprise dialog.
+    fn screen_keepers(&self) -> Vec<WindowId> {
+        let bound = self.bind_window();
+        (self.windows.iter())
+            .filter(|x| x.fullscreen && self.shown_here(x.id))
+            .map(|x| x.id)
+            .filter(|&k| bound == Some(k) || self.screen_takers(k).is_empty())
+            .collect()
+    }
+
+    /// The windows that took their screen from fullscreen `k`, in `focus_order`'s order.
+    fn screen_takers(&self, k: WindowId) -> Vec<WindowId> {
+        let after = (self.focus_order.iter().position(|&w| w == k)).map_or(0, |i| i + 1);
+        (self.focus_order[after..].iter().copied())
+            .filter(|&w| self.takes_screen(w, k))
+            .collect()
+    }
+
+    /// Whether `w`, given the keyboard after fullscreen `k`, takes their screen from it.
+    fn takes_screen(&self, w: WindowId, k: WindowId) -> bool {
+        let Some(win) = self.win(w) else {
+            return false;
+        };
+        win.over_dialog.is_none()
+            && (win.consent || !self.is_owner_of(k, w))
+            && self.shown_here(w)
+            && self.fit_output(w) == self.fit_output(k)
+    }
+
+    /// Whether `w` belongs in `layers.fullscreen`: one of the `keepers`, or on a keeper's screen a
+    /// window it owns or a menu of its client. A consent prompt stays in `layers.prompts`, where
+    /// no window of the asking program covers it.
+    fn is_lifted(&self, w: WindowId, keepers: &[WindowId]) -> bool {
+        let Some(win) = self.win(w) else {
+            return false;
+        };
+        let goes_with = |k| {
+            !win.consent
+                && win.over_dialog.is_none()
+                && (self.is_owner_of(k, w) || win.override_redirect && self.serves(w, k))
+                && self.fit_output(w) == self.fit_output(k)
+        };
+        keepers.iter().any(|&k| k == w || goes_with(k))
+    }
+
+    /// Restacks when a fullscreen window got its screen back or lost it while the keyboard stayed
+    /// where it is: a window moved between screens or desktops, went or came back. Whether
+    /// anything moved.
+    pub(crate) fn refresh_kept_screens(&mut self) -> bool {
+        let keepers = self.screen_keepers();
+        let stale = self.windows.iter().any(|x| {
+            let up = self.scene.parent(x.tree) == Some(self.layers.fullscreen);
+            self.is_lifted(x.id, &keepers) != up
+        });
+        if !stale && self.sunk_takers().is_empty() {
+            return false;
+        }
+        self.redraw_changed(|s| {
+            if stale {
+                s.restack();
+            }
+            for w in s.sunk_takers() {
+                if let Some(tree) = s.win(w).map(|x| x.tree) {
+                    s.scene.raise_to_top(tree);
+                }
+                s.raise_children(w);
+            }
+        });
+        true
+    }
+
+    /// The windows that took a screen and one of which lies under the fullscreen window it took it
+    /// from, in the order to raise them. One that had the keyboard before an owner of that window
+    /// stays under it, as the owner brings it up.
+    fn sunk_takers(&self) -> Vec<WindowId> {
+        let place = |w: WindowId| {
+            let tree = self.win(w)?.tree;
+            let layer = self.scene.parent(tree)?;
+            let at = (self.scene.children(layer).iter()).position(|&n| n == tree.node())?;
+            Some((layer, at))
+        };
+        let mut sunk = Vec::new();
+        for x in (self.windows.iter()).filter(|x| x.fullscreen && self.shown_here(x.id)) {
+            let mut over = self.screen_takers(x.id);
+            if let Some(i) = over.iter().rposition(|&w| self.is_owner_of(w, x.id)) {
+                over.drain(..=i);
+            }
+            let under = |w: &WindowId| {
+                (place(*w).zip(place(x.id))).is_some_and(|((l, a), (k, b))| l == k && a < b)
+            };
+            if over.iter().any(under) {
+                sunk.extend(over);
+            }
+        }
+        sunk
+    }
+
+    /// Puts `chain`, a window taking or giving up the keyboard and its owners outwards, last in
+    /// `focus_order`. An owner on another screen than the window goes before the fullscreen window
+    /// that keeps that screen: the keyboard did not come there.
+    pub(crate) fn queue_chain(&mut self, chain: &[WindowId]) {
+        let keepers = self.screen_keepers();
+        self.focus_order.retain(|p| !chain.contains(p));
+        for &o in chain.iter().rev() {
+            let kept = |k: &WindowId| {
+                !chain.contains(k) && self.takes_screen(o, *k) && !self.takes_screen(chain[0], *k)
+            };
+            let before: Vec<WindowId> = keepers.iter().copied().filter(kept).collect();
+            self.insert_before(o, &before);
+        }
+    }
+
+    /// Puts `w`, not in `focus_order`, before the first of `before` there, else last.
+    fn insert_before(&mut self, w: WindowId, before: &[WindowId]) {
+        let order = &mut self.focus_order;
+        let at = (order.iter().position(|p| before.contains(p))).unwrap_or(order.len());
+        order.insert(at, w);
+    }
+
+    /// Puts `w` in `focus_order` before `next` (None: last), and before a fullscreen window that
+    /// keeps `w`'s screen, which `w` would take from it. A consent prompt takes it.
+    pub(crate) fn queue_focus(&mut self, w: WindowId, next: Option<WindowId>) {
+        // Out of the order first: where it stood, it may count as having the screen.
+        self.focus_order.retain(|p| *p != w);
+        let mut before: Vec<WindowId> = next.into_iter().collect();
+        if self.win(w).is_some_and(|x| !x.consent) {
+            let keepers = self.screen_keepers();
+            before.extend(keepers.iter().filter(|&&k| self.takes_screen(w, k)));
+        }
+        self.insert_before(w, &before);
+    }
+
+    /// Put each window's tree in its layer: `layers.fullscreen` ([`State::is_lifted`]),
+    /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts`
     /// (consent prompts), `layers.popups` (X11 menus and tooltips of the focused client),
     /// `layers.on_top` (also the
     /// focused modal dialog or close answer with what it owns) or `layers.windows`. Walks all
@@ -299,15 +432,15 @@ impl State {
     /// down. Reparenting lands a tree on top of its new parent, so this runs before the focused
     /// window is raised.
     pub fn restack(&mut self) {
-        let top = self.bind_window();
+        let keepers = self.screen_keepers();
+        let mut came_up = Vec::new();
         let lifts = [self.focused_modal(), self.focused_answer()];
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
             let Some(win) = self.win(w) else {
                 continue;
             };
-            let lifted = win.fullscreen && top == Some(w);
-            let want = if lifted {
+            let want = if self.is_lifted(w, &keepers) {
                 self.layers.fullscreen
             } else if win.over_dialog.is_some() {
                 self.layers.menu
@@ -325,7 +458,11 @@ impl State {
             let tree = win.tree;
             if self.scene.parent(tree) != Some(want) {
                 self.scene.reparent(tree, want);
+                came_up.extend(keepers.contains(&w).then_some(w));
             }
+        }
+        for k in came_up {
+            self.stack_family(k, k);
         }
         crate::autohideview::poke(self);
         crate::notifyview::suppress_changed(self);
@@ -335,9 +472,11 @@ impl State {
     /// Whether `w` is in the focused window's family or from its client: its override-redirect
     /// windows stack over the focused one even when that one is kept on top or a lifted modal.
     fn serves_focus(&self, w: WindowId) -> bool {
-        let Some(f) = self.focused else {
-            return false;
-        };
+        self.focused.is_some_and(|f| self.serves(w, f))
+    }
+
+    /// Whether `w` is in `f`'s family or from its client.
+    fn serves(&self, w: WindowId, f: WindowId) -> bool {
         if self.home(w) == self.home(f) {
             return true;
         }
@@ -421,8 +560,7 @@ impl State {
             {
                 chain.push(o);
             }
-            self.focus_order.retain(|p| !chain.contains(p));
-            self.focus_order.extend(chain.into_iter().rev());
+            self.queue_chain(&chain);
         }
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
@@ -848,8 +986,9 @@ impl State {
         self.holds_keyboard(lineage, session) || !self.desktop_locked() && heard
     }
 
-    /// Stack `w` under the focused window's family and next after it in `focus_order`. With none
-    /// focused, `w` goes last in `focus_order`; while the desktop holds, first and lowest.
+    /// Stack `w` under the focused window's family and next after it in `focus_order`
+    /// ([`State::queue_focus`]). With none focused, `w` goes last in `focus_order`; while the
+    /// desktop holds, first and lowest.
     pub fn place_behind_focus(&mut self, w: WindowId) {
         let Some(f) = self.focused else {
             if self.desktop_holds() {
@@ -867,7 +1006,7 @@ impl State {
                     None => {}
                 }
             } else if !self.focus_order.contains(&w) {
-                self.focus_order.push(w);
+                self.queue_focus(w, None);
             }
             return;
         };
@@ -888,10 +1027,7 @@ impl State {
         if root != w && self.scene.parent(node) == self.scene.parent(below) {
             self.scene.place_below(node, below);
         }
-        let order = &mut self.focus_order;
-        order.retain(|p| *p != w);
-        let at = order.iter().position(|p| *p == f).unwrap_or(order.len());
-        order.insert(at, w);
+        self.queue_focus(w, Some(f));
     }
 
     /// Move the seat's keyboard to `w`. An exclusive layer surface keeps it
@@ -1114,54 +1250,323 @@ mod tests {
         }
     }
 
-    /// A focused fullscreen window on TEST-1 of two outputs, and its tree's layer.
-    fn fullscreen_on_two_outputs() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        smithay::output::Output,
-        impl Fn(&crate::harness::Harness) -> Option<reprisescene::TreeId>,
-    ) {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let b = h.output("TEST-2", 1024, 768);
-        let mut c = h.connect();
-        let t = h.map_toplevel(&mut c, "test.a", 300, 200);
-        h.state.set_fullscreen(t.id, true);
-        h.roundtrip(&mut c);
-        let parent = move |h: &crate::harness::Harness| {
-            h.state.scene.parent(h.state.win(t.id).unwrap().tree)
-        };
-        assert_eq!(
-            parent(&h),
-            Some(h.state.layers.fullscreen),
-            "focused, it covers its bar"
-        );
-        (h, c, b, parent)
+    /// Fullscreen "show" on the first of two outputs and "work" on the second, with the keyboard.
+    struct TwoScreens {
+        h: crate::harness::Harness,
+        c: crate::harness::TestClient,
+        show: crate::harness::Toplevel,
+        work: crate::harness::Toplevel,
+        outputs: [smithay::output::Output; 2],
+    }
+
+    impl TwoScreens {
+        fn new() -> TwoScreens {
+            TwoScreens::with("")
+        }
+
+        fn with(config: &str) -> TwoScreens {
+            let config = crate::config::Config::parse(config).unwrap();
+            let mut h = crate::harness::Harness::with_config(config);
+            let outputs = ["TEST-1", "TEST-2"].map(|name| h.output(name, 1024, 768));
+            let mut c = h.connect();
+            let show = h.map_toplevel(&mut c, "show", 300, 200);
+            h.state.move_to_output(show.id, &outputs[0]);
+            h.state.set_fullscreen(show.id, true);
+            h.roundtrip(&mut c);
+            let mut two = TwoScreens {
+                h,
+                c,
+                show,
+                work: show,
+                outputs,
+            };
+            two.work = two.open_on(1);
+            assert_eq!(two.h.state.focused, Some(two.work.id));
+            two
+        }
+
+        /// A window that takes the keyboard on output `i`.
+        fn open_on(&mut self, i: usize) -> crate::harness::Toplevel {
+            let t = self.h.map_toplevel(&mut self.c, "test.app", 300, 200);
+            self.h.state.move_to_output(t.id, &self.outputs[i]);
+            self.h.state.focus_window(t.id);
+            self.h.roundtrip(&mut self.c);
+            assert_eq!(
+                self.h.state.fit_output(t.id).as_ref(),
+                Some(&self.outputs[i])
+            );
+            t
+        }
+
+        fn layer(&self, w: WindowId) -> Option<reprisescene::TreeId> {
+            let s = &self.h.state;
+            s.scene.parent(s.win(w).expect("the window").tree)
+        }
+
+        fn set_owner(&mut self, child: crate::harness::Toplevel, owner: crate::harness::Toplevel) {
+            let owner = self.c.side.shells[owner.shell].toplevel.clone();
+            let child = &self.c.side.shells[child.shell].toplevel;
+            child.set_parent(Some(&owner));
+            self.h.roundtrip(&mut self.c);
+        }
+
+        /// The window a press in the middle of `w` reaches.
+        fn hit_at(&self, w: WindowId) -> Option<WindowId> {
+            let s = &self.h.state;
+            let r = s.win(w).expect("the window").frame_rect();
+            let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+            match s.scene_hit((f64::from(x), f64::from(y)).into()) {
+                crate::input::Hit::Surface { window, .. } => window,
+                _ => None,
+            }
+        }
+
+        /// Whether a press on each output's taskbar reaches it.
+        fn bars_reached(&self) -> [bool; 2] {
+            let s = &self.h.state;
+            self.outputs.each_ref().map(|o| {
+                let r = s.bar_drawn(o).shown;
+                let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
+                let hit = s.scene_hit((f64::from(x), f64::from(y)).into());
+                matches!(hit, crate::input::Hit::Taskbar { .. })
+            })
+        }
     }
 
     #[test]
-    fn a_desktop_click_on_another_output_puts_a_fullscreen_window_under_its_taskbar() {
-        let (mut h, _c, b, parent) = fullscreen_on_two_outputs();
-        let b_at = reprisescene::output_rect(&b).expect("TEST-2's place").loc;
-        h.click(f64::from(b_at.x + 600), f64::from(b_at.y + 400));
-        assert_eq!(h.state.focused, None, "the desktop took the keyboard");
+    fn a_fullscreen_window_keeps_its_screen_while_another_screen_has_the_keyboard() {
+        let mut two = TwoScreens::new();
+        assert_eq!(two.bars_reached(), [false, true], "a window there has it");
+        let at = reprisescene::output_rect(&two.outputs[1])
+            .expect("its place")
+            .loc;
+        two.h.click(f64::from(at.x + 900), f64::from(at.y + 600));
+        assert_eq!(two.h.state.focused, None, "the desktop took it");
         assert_eq!(
-            parent(&h),
-            Some(h.state.layers.windows),
-            "unfocused, it sits under its bar"
+            two.bars_reached(),
+            [false, true],
+            "the desktop there has it"
         );
+        two.h.state.focus_window(two.show.id);
+        assert_eq!(two.bars_reached(), [false, true], "it has it itself");
+        two.h.state.run_action(&crate::config::Action::Run, 0);
+        assert!(two.h.state.dialog_has_keyboard());
+        assert_eq!(two.bars_reached(), [false, true], "the Run box has it");
+        two.h.state.dismiss_dialog();
+        two.h.state.set_fullscreen(two.show.id, false);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [true, true], "it left fullscreen");
+    }
+
+    #[test]
+    fn two_fullscreen_windows_each_keep_their_screen() {
+        let mut two = TwoScreens::new();
+        two.h.state.set_fullscreen(two.work.id, true);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [false, false]);
+        two.h.state.focus_window(two.show.id);
+        assert_eq!(two.bars_reached(), [false, false]);
+    }
+
+    #[test]
+    fn a_window_with_the_keyboard_on_its_screen_takes_it_from_a_fullscreen_one_until_it_goes() {
+        let mut two = TwoScreens::new();
+        let over = two.open_on(0);
+        assert_eq!(two.bars_reached(), [true, true]);
+        two.h.state.focus_window(two.work.id);
+        assert_eq!(
+            two.bars_reached(),
+            [true, true],
+            "it still covers the other"
+        );
+        two.h.state.set_minimized(over.id, true);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.h.state.focused, Some(two.work.id));
+        assert_eq!(two.bars_reached(), [false, true], "minimized");
+        two.h.state.restore_unfocused(over.id);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [false, true], "restored behind");
+        two.h.state.focus_window(over.id);
+        assert_eq!(two.bars_reached(), [true, true]);
+        two.h.state.focus_window(two.work.id);
+        two.c.destroy(over);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [false, true], "closed");
+    }
+
+    #[test]
+    fn a_window_moved_onto_a_fullscreen_windows_screen_comes_up_over_it() {
+        let mut two = TwoScreens::new();
+        two.h.state.move_to_output(two.work.id, &two.outputs[0]);
+        assert_eq!(two.bars_reached(), [true, true]);
+        assert_eq!(two.hit_at(two.work.id), Some(two.work.id));
+        two.h.state.move_to_output(two.work.id, &two.outputs[1]);
+        assert_eq!(two.bars_reached(), [false, true], "and back");
+    }
+
+    #[test]
+    fn a_window_opening_without_the_keyboard_leaves_a_fullscreen_one_its_screen() {
+        let mut two = TwoScreens::new();
+        let new = two.open_on(1);
+        two.h.state.focus_window(two.work.id);
+        two.h.state.move_to_output(new.id, &two.outputs[0]);
+        two.h.state.place_behind_focus(new.id);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [false, true]);
+        assert_eq!(two.layer(new.id), Some(two.h.state.layers.windows));
+    }
+
+    #[test]
+    fn a_fullscreen_windows_own_box_opens_over_it_and_leaves_the_taskbar_covered() {
+        let mut two = TwoScreens::new();
+        let own = two.h.map_modal(&mut two.c, "show", two.show, (200, 100));
+        assert_eq!(two.h.state.focused, Some(own.id));
+        assert_eq!(two.bars_reached(), [false, true]);
+        for focused in [own, two.work] {
+            two.h.state.focus_window(focused.id);
+            assert_eq!(two.hit_at(own.id), Some(own.id));
+        }
+        assert_eq!(two.bars_reached(), [false, true]);
+    }
+
+    #[test]
+    fn a_fullscreen_windows_owner_with_the_keyboard_brings_the_taskbar_up() {
+        let mut two = TwoScreens::new();
+        let main = two.open_on(0);
+        two.set_owner(two.show, main);
+        two.h.state.focus_window(two.show.id);
+        assert_eq!(two.bars_reached(), [false, true]);
+        two.h.state.focus_window(main.id);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.bars_reached(), [true, true]);
+        assert_eq!(two.hit_at(main.id), Some(two.show.id), "still over it");
+    }
+
+    #[test]
+    fn a_box_on_another_screen_leaves_its_owners_screen_to_a_fullscreen_window() {
+        let mut two = TwoScreens::new();
+        let main = two.open_on(0);
+        two.set_owner(two.work, main);
+        for owns_show in [false, true] {
+            if owns_show {
+                two.set_owner(two.show, main);
+            }
+            two.h.state.focus_window(two.show.id);
+            two.h.state.focus_window(two.work.id);
+            two.h.roundtrip(&mut two.c);
+            assert_eq!(two.h.state.focused, Some(two.work.id));
+            assert_eq!(two.bars_reached(), [false, true], "{owns_show}");
+        }
+    }
+
+    #[test]
+    fn closing_a_box_on_another_screen_leaves_its_owners_screen_to_a_fullscreen_window() {
+        for owns_show in [false, true] {
+            let mut two = TwoScreens::new();
+            let main = two.open_on(0);
+            two.set_owner(two.work, main);
+            if owns_show {
+                two.set_owner(two.show, main);
+            }
+            two.h.state.focus_window(two.show.id);
+            two.h.state.focus_window(two.work.id);
+            two.c.destroy(two.work);
+            two.h.roundtrip(&mut two.c);
+            assert_eq!(two.h.state.focused, Some(two.show.id), "{owns_show}");
+            assert_eq!(two.bars_reached(), [false, true], "{owns_show}");
+        }
+    }
+
+    #[test]
+    fn closing_a_box_on_another_screen_goes_back_to_its_owner_over_a_fullscreen_window() {
+        let mut two = TwoScreens::new();
+        let main = two.open_on(0);
+        two.set_owner(two.work, main);
+        two.h.state.focus_window(two.work.id);
+        assert_eq!(two.bars_reached(), [true, true], "the owner has its screen");
+        two.c.destroy(two.work);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.h.state.focused, Some(main.id));
+        assert_eq!(two.bars_reached(), [true, true]);
+    }
+
+    #[test]
+    fn a_window_sent_to_a_fullscreen_windows_desktop_after_it_lies_over_it() {
+        let mut two = TwoScreens::with("[workspaces]\ncount = 2\n");
+        two.h.state.win_mut(two.work.id).unwrap().sticky = true;
+        two.h.state.switch_desktop(1);
+        let sent = two.open_on(0);
+        two.h.state.focus_window(two.work.id);
+        // Back and forth, so the fullscreen window's tree is moved after the other was raised.
+        for (desktop, bars) in [(0, [false, true]), (1, [true, true])] {
+            two.h.state.switch_desktop(desktop);
+            two.h.roundtrip(&mut two.c);
+            assert_eq!(two.bars_reached(), bars, "desktop {desktop}");
+        }
+        two.h.state.move_to_desktop(&[sent.id], 0);
+        two.h.state.switch_desktop(0);
+        two.h.roundtrip(&mut two.c);
+        assert_eq!(two.h.state.focused, Some(two.work.id));
+        assert_eq!(two.bars_reached(), [true, true]);
+        assert_eq!(two.hit_at(sent.id), Some(sent.id));
+    }
+
+    #[test]
+    fn a_consent_prompt_on_its_screen_comes_up_over_a_fullscreen_window_that_owns_it() {
+        let mut two = TwoScreens::new();
+        let own = two.h.map_modal(&mut two.c, "show", two.show, (200, 100));
+        two.h.state.win_mut(own.id).unwrap().consent = true;
+        two.h.state.restack();
+        assert_eq!(two.layer(own.id), Some(two.h.state.layers.prompts));
+        assert_eq!(two.layer(two.show.id), Some(two.h.state.layers.windows));
+    }
+
+    #[test]
+    fn an_x11_menu_opens_over_the_fullscreen_window_of_its_program() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let show = h.map_x11(&x, "show", 400, 300);
+        h.state.set_fullscreen(show, true);
+        let menu = h.map_x11_override(&x, 120, 80, Some("_NET_WM_WINDOW_TYPE_POPUP_MENU"));
+        let v = h.state.win(menu).unwrap().frame_rect();
+        let hit = h
+            .state
+            .scene_hit((f64::from(v.x + 60), f64::from(v.y + 40)).into());
+        assert!(
+            matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == menu),
+            "{hit:?}"
+        );
+    }
+
+    #[test]
+    fn the_taskbar_keys_leave_the_keyboard_when_a_fullscreen_window_elsewhere_covers_the_bar() {
+        let text =
+            "[taskbar]\nall_displays = false\n[[outputs]]\nname = \"TEST-1\"\nprimary = true\n";
+        let mut two = TwoScreens::with(text);
+        assert_eq!(two.h.state.bars.len(), 1);
+        for tray in [false, true] {
+            two.h.state.focus_taskbar(tray);
+            assert!(two.h.state.bar_shared.keys.is_none());
+            assert_eq!(two.h.state.focused, Some(two.work.id));
+        }
+        two.h.state.focus_window(two.show.id);
+        two.h.state.focus_taskbar(false);
+        assert!(two.h.state.bar_shared.keys.is_some(), "its own bar");
     }
 
     #[test]
     fn the_taskbar_taking_the_keyboard_keeps_a_fullscreen_window_over_it() {
-        let (mut h, _c, _b, parent) = fullscreen_on_two_outputs();
-        h.pointer_to(500.0, 400.0);
-        h.state.focus_taskbar(false);
+        let mut two = TwoScreens::new();
+        two.h.state.focus_window(two.show.id);
+        two.h.state.focus_taskbar(false);
         assert!(
-            h.state.bar_shared.keys.is_some(),
+            two.h.state.bar_shared.keys.is_some(),
             "the bar holds the keyboard"
         );
-        assert_eq!(parent(&h), Some(h.state.layers.fullscreen));
+        assert_eq!(two.bars_reached(), [false, true]);
     }
 
     /// Pids no process has, so neither program descends from the other.

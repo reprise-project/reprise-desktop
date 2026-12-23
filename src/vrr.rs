@@ -1,7 +1,6 @@
 //! Adaptive sync per output. The policy is `adaptive_sync` (top-level or `[[outputs]]`), or what
 //! output management last set until the config names the output again. Under `"fullscreen"` an
-//! output runs VRR while the focused window is fullscreen on it: the window `restack` lifts above
-//! the taskbar. Content type hints are not read.
+//! output runs VRR while the focused window is fullscreen on it. Content type hints are not read.
 
 use smithay::output::Output;
 
@@ -26,7 +25,9 @@ impl State {
     }
 
     fn vrr_wanted(&self, output: &Output) -> bool {
-        let fullscreen = self.fullscreen_on(self.layout_box(Some(output)));
+        let b = self.layout_box(Some(output));
+        let fullscreen = (self.bind_window().and_then(|w| self.win(w)))
+            .is_some_and(|w| w.fullscreen && !w.frame_rect().intersect(&b).is_empty());
         wanted(self.vrr_policy(&output.name()), fullscreen)
     }
 
@@ -83,8 +84,11 @@ mod tests {
         assert_eq!(set(&h), [], "a window that is not fullscreen");
         h.state.set_fullscreen(game.id, true);
         assert_eq!(set(&h), [("DP-1", true)], "only the output it fills");
-        h.state.set_fullscreen(game.id, false);
+        h.state.drop_window_focus();
         assert_eq!(set(&h), [("DP-1", true), ("DP-1", false)]);
+        h.state.focus_window(game.id);
+        h.state.set_fullscreen(game.id, false);
+        assert_eq!(set(&h)[2..], [("DP-1", true), ("DP-1", false)]);
     }
 
     #[test]
