@@ -112,7 +112,7 @@ fn the_script_question_fits_its_button_labels() {
     let mut ex = test_explorer(Place::Folder(std::env::temp_dir()), &mut ctx);
     let path = std::path::Path::new("/tmp/a.sh");
     let asked = reprisefs::program::Question::new(path, reprisefs::program::Asked::Script);
-    ex.ask_run(path, ScriptOpen::Run, asked, &mut ctx);
+    ex.ask_run(path, Vec::new(), ScriptOpen::Run, asked, &mut ctx);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the script question is up");
     };
@@ -885,6 +885,77 @@ fn opening_a_file_no_program_takes_asks_open_with() {
         }
         _ => panic!("Open With is up"),
     }
+}
+
+#[test]
+fn always_use_goes_by_the_ending_and_is_greyed_for_a_name_that_tells_nothing() {
+    use reprisekit::controls::openwith::Target;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let bytes = [0u8, 0xff, 7, 0x80];
+    for (name, mime) in [
+        ("data.QQZ", Some("application/x-extension-qqz")),
+        ("data", None),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        ex.app_index = opener_index();
+        ex.choose_program_for(&path, None, &mut ctx);
+        let Some(crate::dialogs::Dialog::ChooseProgram(c)) = ex.dialog() else {
+            panic!("Open With is up for {name}");
+        };
+        assert_eq!(c.mime.as_deref(), mime, "{name}");
+        assert_eq!(c.ow.always.enabled, mime.is_some(), "{name}");
+        assert_eq!(c.ow.target == Target::Untyped, mime.is_none(), "{name}");
+    }
+}
+
+/// An AppImage of the Start menu picked in Open With asks its own question, naming the AppImage,
+/// and Run hands it the file.
+#[test]
+fn open_with_an_appimage_asks_and_then_opens_the_file_in_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let (image, doc) = (
+        dir.path().join("cad.AppImage"),
+        dir.path().join("clip.scad"),
+    );
+    std::fs::write(&image, b"\x7fELF").expect("write");
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::write(&doc, "cube(1);").expect("write");
+    let entry = reprisefs::appimage::entry_path(&image).expect("a data home");
+    let id = entry.file_name().unwrap().to_string_lossy();
+    let id: reprisefs::apps::DesktopId = id.parse().expect("an id");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=CAD\nExec=xdg-open {}\n",
+        image.display()
+    );
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.app_index = vec![reprisefs::apps::parse_desktop(&text, &id).expect("an entry")].into();
+    ex.choose_program_for(&doc, None, &mut ctx);
+    let Some(crate::dialogs::Dialog::ChooseProgram(c)) = ex.take_up() else {
+        panic!("Open With is up");
+    };
+    let reply = ex.choose_program_ok(*c, id.to_string(), false, &mut ctx);
+    assert!(reply.spawn.is_empty(), "nothing starts unasked: {reply:?}");
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the AppImage's question is up");
+    };
+    assert!(c.text.contains("cad.AppImage"), "{}", c.text);
+    let question = c.script.clone().expect("a run question").1;
+    ex.dismiss_up(&mut ctx);
+    ex.open_in_image(
+        image.clone(),
+        vec![doc.clone()],
+        question.answered(),
+        &mut ctx,
+    );
+    let Some(Launch::Run(_, argv, ..)) = ex.launches.back() else {
+        panic!("the AppImage starts");
+    };
+    assert_eq!(*argv, [image.into_os_string(), doc.into_os_string()]);
 }
 
 /// Opening a program file reads it and runs it on a listing thread: on a dead mount the window

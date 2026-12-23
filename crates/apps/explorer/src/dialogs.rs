@@ -1012,10 +1012,11 @@ impl Explorer {
 
     /// Ask whether to run the file at `path`, a script as `open` says, first allowing one that
     /// lacks the execute bit (a consent box, as the permission lasts), or (a script) open it in
-    /// Notepad; or say that it can't run where it is.
+    /// Notepad; or say that it can't run where it is. An AppImage asked about opens `docs`.
     pub(crate) fn ask_run(
         &mut self,
         path: &std::path::Path,
+        docs: Vec<PathBuf>,
         open: reprisefs::program::ScriptOpen,
         question: reprisefs::program::Question,
         ctx: &mut Ctx,
@@ -1032,7 +1033,7 @@ impl Explorer {
             min_text_h: None,
             template: Template::MessageBox,
             icon: IconSlot::chrome(&mut ctx.icons, WARNING_ICON, 32),
-            paths: vec![path.to_path_buf()],
+            paths: std::iter::once(path.to_path_buf()).chain(docs).collect(),
             erase: false,
             erase_each: Vec::new(),
             empty_bin: false,
@@ -1075,10 +1076,17 @@ impl Explorer {
         else {
             return Reply::none();
         };
-        let Some(path) = paths.pop() else {
+        if paths.is_empty() {
             return Reply::redraw_all();
-        };
+        }
+        let path = paths.remove(0);
         let reply = match question.asked.buttons(open).get(pick) {
+            Some(RunButton::Allow) if !paths.is_empty() => {
+                self.allow_and_open_in(path, paths, question.shown(), ctx)
+            }
+            Some(RunButton::Run(_)) if !paths.is_empty() => {
+                self.open_in_image(path, paths, question.answered(), ctx)
+            }
             Some(RunButton::Allow) => self.allow_and_run(path, open, question.shown(), ctx),
             Some(RunButton::Run(open)) => {
                 self.open_file(&path, true, *open, question.answered(), ctx)

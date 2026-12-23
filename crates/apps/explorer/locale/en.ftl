@@ -384,6 +384,8 @@ fileops-item-made-error-creating-file-or-folder = Error Creating File or Folder
 fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 fileops-choose-program-for-open-with = Open With
+# The file opened, but "Always use the selected program" could not be saved. $why is the system's reason.
+fileops-default-not-kept = { $program } could not be kept as the program for this kind of file: { $why }
 fileops-undo-last-error = Error
 # The caption of a box over Add to Playlist on the desktop's songs or videos.
 play-enqueue-title = Add to Playlist

@@ -3510,3 +3510,26 @@ fn a_tell_tags_every_name_of_the_entry_and_keeps_its_translations() {
          [Desktop Action new]\r\nName=New Window\r\nExec=vlc -n\r\n"
     );
 }
+
+#[test]
+fn an_ending_no_type_claims_is_a_type_of_its_own_to_keep_a_program_under() {
+    let of = |name: &str| ending_type(Path::new(name));
+    assert_eq!(
+        of("/d/Clip.SCAD").as_deref(),
+        Some("application/x-extension-scad")
+    );
+    for odd in ["clip", ".scad", "a.b;c", "a.x=y", "a.b c"] {
+        assert_eq!(of(odd), None, "{odd}");
+    }
+    let app = "[Desktop Entry]\nType=Application\nName=CAD\nExec=cad %f\n";
+    let apps = [parse_desktop(app, &"cad.desktop".parse().unwrap()).unwrap()];
+    let list = "[Default Applications]\napplication/x-extension-scad=cad.desktop\n";
+    let defaults = crate::props::Defaults::from_lists(vec![crate::props::MimeList::parse(list)]);
+    let opens = |name: &str| {
+        defaults
+            .opener(Path::new(name), None, &apps)
+            .map(|a| &a.name[..])
+    };
+    assert_eq!(opens("/d/clip.scad"), Some("CAD"));
+    assert_eq!(opens("/d/clip.stl"), None);
+}

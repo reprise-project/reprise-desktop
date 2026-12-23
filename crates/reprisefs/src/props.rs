@@ -1385,7 +1385,8 @@ impl Defaults {
     /// The program that opens the file at `path` of type `mime`: for a script that opens as text
     /// ([`crate::program::is_script_to_read`]) the one for its type ([`script_app`]), else the text
     /// editor the user's own lists name, else Notepad; for any other file
-    /// [`Defaults::default_app`]. Reads the file's first bytes.
+    /// [`Defaults::default_app`], one of no type by its ending ([`apps::ending_type`]). Reads the
+    /// file's first bytes.
     pub fn opener<'a>(
         &self,
         path: &Path,
@@ -1404,7 +1405,10 @@ impl Defaults {
         crate::program::is_script_to_read(path, mime)
             .then(script)
             .flatten()
-            .or_else(|| self.default_app(mime?, apps))
+            .or_else(|| match mime {
+                Some(mime) => self.default_app(mime, apps),
+                None => self.default_app(&apps::ending_type(path)?, apps),
+            })
             .map(|i| &apps[i])
     }
 

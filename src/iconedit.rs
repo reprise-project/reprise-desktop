@@ -267,6 +267,10 @@ impl State {
         if paths.is_empty() {
             return;
         }
+        if let Some(image) = reprisefs::appimage::of_entry(&app) {
+            let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
+            return self.open_in_image(image, paths, how);
+        }
         let terminal = self.config.terminal.clone();
         self.spawn_job(move || {
             let plan = reprisefs::apps::launch_plan(&app, &terminal);
