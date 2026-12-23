@@ -259,8 +259,12 @@ impl State {
         let mut app_items = |s: &mut State, apps: &AppRows| -> Vec<MenuItem> {
             (apps.iter().enumerate())
                 .map(|(row, (a, name))| {
-                    MenuItem::entry(name.to_owned())
-                        .icon((a.icon.as_deref()).and_then(|n| s.menu_icon(row, n, px, &mut waits)))
+                    MenuItem::entry(name.to_owned()).icon(s.menu_icon(
+                        row,
+                        a.listed_icon(),
+                        px,
+                        &mut waits,
+                    ))
                 })
                 .collect()
         };
@@ -434,7 +438,7 @@ impl State {
                         .app_index
                         .iter()
                         .find(|a| &a.id == id)
-                        .and_then(|a| a.icon.clone());
+                        .map(|a| a.listed_icon().to_string());
                     if let (MenuItem::Entry { icon, .. }, Some(name)) = (item, name) {
                         *icon = self.menu_icon(row, &name, px, &mut waits);
                     }

@@ -66,7 +66,7 @@ pub(super) fn app_icon(
     a: &AppEntry,
     px: i32,
 ) -> Option<Canvas> {
-    (a.icon.as_deref()).and_then(|n| unread(icons, n, px))
+    unread(icons, a.listed_icon(), px)
 }
 
 pub(super) fn unread(

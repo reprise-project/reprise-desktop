@@ -477,7 +477,7 @@ impl State {
                 launcher::FoundRow {
                     name,
                     detail: String::new(),
-                    icon: a.icon.as_deref().and_then(|n| unread(icons, n, px)),
+                    icon: unread(icons, a.listed_icon(), px),
                 }
             })
             .collect();
@@ -509,7 +509,7 @@ impl State {
             .collect();
         let apps = (v.matches.iter())
             .map(|&i| {
-                let name = app_index.get(i).and_then(|a| a.icon.as_deref());
+                let name = app_index.get(i).map(reprisefs::apps::AppEntry::listed_icon);
                 name.and_then(|n| unread(icons, n, px))
             })
             .collect();
@@ -725,7 +725,7 @@ fn picked_icon(
         Some(Pick::Setting(i)) => v.settings.get(i).and_then(|s| s.icon(app_index)),
         Some(Pick::App(i)) => (v.matches.get(i))
             .and_then(|&ai| app_index.get(ai))
-            .and_then(|a| a.icon.clone()),
+            .map(|a| a.listed_icon().to_string()),
         Some(Pick::Found(s, i)) => {
             if let Some((p, m)) = v.search.result(s, i) {
                 return p.result_icon(m, icons, px);

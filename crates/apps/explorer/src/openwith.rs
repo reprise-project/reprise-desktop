@@ -18,7 +18,10 @@ pub fn chooser_row_icons(
     waits: &mut IconWaits,
 ) -> Vec<Option<Canvas>> {
     (ow.list.rows.iter())
-        .map(|r| openwith::icon_name(r).and_then(|n| waits.first(icons, &[n], px)))
+        .map(|r| {
+            let names = [openwith::icon_name(r), Some(openwith::PROGRAM_ICON)];
+            waits.first(icons, &names.into_iter().flatten().collect::<Vec<_>>(), px)
+        })
         .collect()
 }
 

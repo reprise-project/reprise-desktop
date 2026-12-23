@@ -160,7 +160,10 @@ impl Choose {
     fn resolve_icons(&mut self, px: i32) {
         self.row_px = px;
         self.row_icons = (self.ow.list.rows.iter())
-            .map(|r| openwith::icon_name(r).and_then(|n| self.icons.get(n, px)))
+            .map(|r| {
+                (openwith::icon_name(r).and_then(|n| self.icons.get(n, px)))
+                    .or_else(|| self.icons.get(openwith::PROGRAM_ICON, px))
+            })
             .collect();
     }
 
