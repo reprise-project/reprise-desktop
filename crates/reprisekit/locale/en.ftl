@@ -1244,6 +1244,8 @@ installsheet-title-uninstall = Uninstall Software
 installsheet-reading = Looking up { $name }...
 installsheet-ask-install = Do you want to install { $name }?
 installsheet-ask-uninstall = Do you want to uninstall { $name }?
+# One line under the question. The end of a long $program is cut, so it comes last.
+installsheet-still-open = Still open, and stays open: { $program }
 installsheet-ask-reinstall = { $name } { $version } is already installed. Do you want to reinstall it?
 installsheet-ask-update = Do you want to update { $name } from { $from } to { $to }?
 installsheet-ask-downgrade = Do you want to replace { $name } { $from } with the older version { $to }?
@@ -1258,6 +1260,8 @@ installsheet-cannot-uninstall = Reprise cannot uninstall { $name }.
 installsheet-install = &Install
 installsheet-uninstall = &Uninstall
 installsheet-run = &Run
+# Opens the box that removes the shared parts an uninstall left on the disk.
+installsheet-clean-up = &Clean Up...
 installsheet-only-me = Only for &me
 installsheet-reinstall = &Reinstall
 batchrename-undated =

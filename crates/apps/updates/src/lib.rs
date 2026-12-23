@@ -21,6 +21,7 @@ mod pkgfile;
 mod restart;
 mod snap;
 mod startplace;
+mod stillopen;
 mod tray;
 mod window;
 mod worker;

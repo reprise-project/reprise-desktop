@@ -355,7 +355,7 @@ fn user_flatpak_scope_app(line: &str) -> Option<String> {
 }
 
 /// The app id in the scope Flatpak runs an app in, `app-flatpak-<app id>-<pid>.scope`.
-fn flatpak_scope_app(unit: &str) -> Option<String> {
+pub(crate) fn flatpak_scope_app(unit: &str) -> Option<String> {
     let named = unit.strip_prefix("app-flatpak-")?.strip_suffix(".scope")?;
     let (app, pid) = named.rsplit_once('-')?;
     let pid = !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit());
