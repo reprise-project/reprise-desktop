@@ -376,6 +376,9 @@ impl Host {
                 if let Some(export) = self.main_export.take() {
                     export.destroy();
                 }
+                if let Some(awake) = self.awake.take() {
+                    awake.destroy();
+                }
                 self.ctx.main_handle = None;
                 self.drop_menus(|w| w != MAIN);
                 self.slots.retain(|s| s.id != MAIN);
@@ -778,6 +781,22 @@ impl Host {
         };
         let i = manager.inhibit_shortcuts(s.window.wl_surface(), seat, &self.qh, InhibitorOf(win));
         self.inhibitor = Some((win, i));
+    }
+
+    pub(crate) fn sync_awake(&mut self) {
+        let want = self.app.keeps_awake();
+        if want == self.awake.is_some() {
+            return;
+        }
+        if let Some(i) = self.awake.take() {
+            i.destroy();
+            return;
+        }
+        let main = self.slots.iter().find(|s| s.id == MAIN);
+        if let (Some(manager), Some(main)) = (&self.idle_manager, main) {
+            let surface = main.window.wl_surface();
+            self.awake = Some(manager.create_inhibitor(surface, &self.qh, NoEvents));
+        }
     }
 
     pub(crate) fn sync_flyout(&mut self) {

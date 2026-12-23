@@ -618,11 +618,13 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
     v.event(MAIN, letter('p'), &mut ctx);
     assert!(v.popup(MAIN, &ctx).is_none());
     assert_eq!(v.slide_due, None, "Pause pauses");
+    assert!(v.keeps_awake(), "a paused show is still shown");
     assert_eq!(labels(&v)[0].0, "Play");
     press(&mut v, keysym::MENU, &mut ctx);
     v.event(MAIN, letter('x'), &mut ctx);
     assert!(!v.full, "Exit Slide Show leaves full screen");
     assert!(!v.slides.on);
+    assert!(!v.keeps_awake());
     press(&mut v, keysym::MENU, &mut ctx);
     let edit = v.event(MAIN, letter('e'), &mut ctx);
     assert_eq!(

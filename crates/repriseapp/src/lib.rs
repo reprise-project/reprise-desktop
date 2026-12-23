@@ -92,6 +92,7 @@ use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::cl
 };
 use smithay_client_toolkit::reexports::protocols::wp::{
     fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1},
+    idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1},
     keyboard_shortcuts_inhibit::zv1::client::{
         zwp_keyboard_shortcuts_inhibit_manager_v1, zwp_keyboard_shortcuts_inhibitor_v1,
     },
@@ -529,6 +530,10 @@ struct Host {
         WinId,
         zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
     )>,
+    idle_manager: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
+    /// The main window's idle inhibitor, held while `Extended::keeps_awake` says so and dropped
+    /// with the window (`sync_main`).
+    awake: Option<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
     wm_dialog: Option<xdg_wm_dialog_v1::XdgWmDialogV1>,
     /// The main window's foreign parent, alive as long as the window:
     /// set by `make_main`, dropped when `sync_main` hides it.

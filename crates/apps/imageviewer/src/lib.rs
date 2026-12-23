@@ -871,6 +871,11 @@ impl Extended for Viewer {
         path.to_str().map(String::from)
     }
 
+    /// A slideshow counts paused too: the talk goes on over a held picture.
+    fn keeps_awake(&self) -> bool {
+        self.slides.on
+    }
+
     fn follow_fraction(&mut self, win: WinId, scale: Option<f64>) {
         if win == MAIN {
             self.fraction = scale;

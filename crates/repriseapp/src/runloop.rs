@@ -18,6 +18,7 @@ use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::cl
 };
 use smithay_client_toolkit::reexports::protocols::wp::{
     fractional_scale::v1::client::wp_fractional_scale_manager_v1,
+    idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1},
     keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1,
     text_input::zv3::client::zwp_text_input_manager_v3,
     viewporter::client::{wp_viewport, wp_viewporter},
@@ -194,6 +195,9 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             NoEvents,
         )
         .ok();
+    let idle_manager = globals
+        .bind::<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, _, _>(&qh, 1..=1, NoEvents)
+        .ok();
     let tag_manager = globals
         .bind::<xdg_toplevel_tag_manager_v1::XdgToplevelTagManagerV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
@@ -325,6 +329,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         inhibit_manager,
         seat: None,
         inhibitor: None,
+        idle_manager,
+        awake: None,
         foreign: None,
         output_scale: 1,
         slots: Vec::new(),
@@ -614,6 +620,8 @@ no_events!(
     xdg_toplevel_icon_v1::XdgToplevelIconV1,
     xdg_system_bell_v1::XdgSystemBellV1,
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+    zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
     reprise_tabs_v1::RepriseTabsV1,
     reprise_reopen_v1::RepriseReopenV1,
     reprise_caption_v1::RepriseCaptionV1,
