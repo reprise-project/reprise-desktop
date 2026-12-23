@@ -674,6 +674,8 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     ex.sv.selection.set_only(Some(1));
     ex.refresh_chrome(&mut ctx);
     assert_ne!(ex.status.panels[0].text, SAID);
+    ex.refresh(&mut ctx);
+    assert_eq!(ex.status.panels[0].text, SAID, "the list read again");
     ex.sv.selection.set_only(Some(0));
     ex.refresh_chrome(&mut ctx);
     assert_ne!(ex.status.panels[0].text, SAID, "said once");

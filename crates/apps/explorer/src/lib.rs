@@ -2524,8 +2524,11 @@ impl Explorer {
             .edit
             .as_ref()
             .and_then(|(i, ed)| self.items.get(*i).map(|it| (it.path.clone(), ed.clone())));
+        // The listing drops the selection for a moment, and the note with it.
+        let said = self.start_menu_said.take();
         let reply = list(self, ctx);
         self.reselect(&chosen, focused);
+        self.start_menu_said = said;
         if let Some((path, ed)) = editing
             && let Some(j) = self.index_of(&path)
         {
