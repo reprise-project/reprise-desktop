@@ -55,6 +55,9 @@ enum Phase {
     Cancelling,
 }
 
+/// The most of PAM's lines shown at once: why a password has to change, and whose.
+const NOTES_SHOWN: usize = 2;
+
 #[derive(Default)]
 pub struct Conversation {
     phase: Phase,
@@ -70,6 +73,8 @@ pub struct Conversation {
     power: bool,
     /// This login's info and error notes, cleaned like the lock screen's.
     notes: Vec<String>,
+    /// The last [`NOTES_SHOWN`] notes since the last answer, the ones on the screen.
+    recent: Vec<String>,
     /// The conversation in progress is a `PowerAs`'s, so its success turns the computer off.
     admin: bool,
 }
@@ -92,6 +97,7 @@ impl Conversation {
         self.password = Some(password);
         self.asked = true;
         self.notes.clear();
+        self.recent.clear();
         match purpose {
             Purpose::Login => {
                 self.admin = false;
@@ -129,6 +135,7 @@ impl Conversation {
             return None;
         }
         self.asked = true;
+        self.recent.clear();
         Some(GreeterRequest::PostAuthResponse {
             response: Some(text),
         })
@@ -199,6 +206,7 @@ impl Conversation {
                     match password {
                         Some(p) => {
                             self.asked = true;
+                            self.recent.clear();
                             vec![Step::Send(GreeterRequest::PostAuthResponse {
                                 response: Some(p),
                             })]
@@ -212,8 +220,11 @@ impl Conversation {
                 AuthKind::Info | AuthKind::Error => {
                     self.asked = true;
                     repriselogin::add_prompt_lines(&mut self.notes, &text);
+                    self.recent.extend(repriselogin::clean_prompt(&text));
+                    let old = self.recent.len().saturating_sub(NOTES_SHOWN);
+                    self.recent.drain(..old);
                     vec![
-                        Step::Note(text),
+                        Step::Note(self.recent.join("\n")),
                         Step::Send(GreeterRequest::PostAuthResponse { response: None }),
                     ]
                 }
@@ -265,9 +276,13 @@ impl Conversation {
         }
     }
 
-    /// A failed login's words: PAM's notes when it sent any, as the lock screen shows them.
+    /// A failed login's words: PAM's notes when it sent any, as the lock screen shows them. Those
+    /// since the last answer say why it failed; earlier ones only led up to it.
     fn failure(&self, kind: ErrorKind, text: &str) -> Failure {
-        let notes = (!self.notes.is_empty()).then(|| self.notes.join("\n"));
+        let said = [&self.recent, &self.notes]
+            .into_iter()
+            .find(|n| !n.is_empty());
+        let notes = said.map(|n| n.join("\n"));
         match kind {
             ErrorKind::Refused if self.admin => Failure::PowerRefused,
             ErrorKind::Failed if self.admin => Failure::PowerFailed,
@@ -402,6 +417,44 @@ mod tests {
             c.on_reply(prompt(AuthKind::Secret, "Password:")),
             vec![answer("hunter2")],
             "a note does not use up the password"
+        );
+    }
+
+    #[test]
+    fn a_forced_change_says_why_beside_its_questions_and_a_typo_what_failed() {
+        const WHY: &str = "You are required to change your password immediately.";
+        const WHOSE: &str = "Changing password for mia.";
+        let note = |text: &str| {
+            vec![
+                Step::Note(text.into()),
+                Step::Send(GreeterRequest::PostAuthResponse { response: None }),
+            ]
+        };
+        let mut c = submitted();
+        c.on_reply(prompt(AuthKind::Secret, "Password:"));
+        assert_eq!(c.on_reply(prompt(AuthKind::Error, WHY)), note(WHY));
+        assert_eq!(
+            c.on_reply(prompt(AuthKind::Info, WHOSE)),
+            note(&format!("{WHY}\n{WHOSE}")),
+            "the reason stays"
+        );
+        for asked in [
+            "Current password: ",
+            "New password: ",
+            "Retype new password: ",
+        ] {
+            let step = c.on_reply(prompt(AuthKind::Secret, asked));
+            assert!(matches!(step[..], [Step::Ask(_)]), "{asked}");
+            c.answer(Zeroizing::new("typo".into())).unwrap();
+        }
+        let sorry = "Sorry, passwords do not match.";
+        assert_eq!(c.on_reply(prompt(AuthKind::Error, sorry)), note(sorry));
+        assert_eq!(
+            c.on_reply(error(
+                ErrorKind::Account,
+                "Authentication token manipulation error"
+            )),
+            vec![Step::Fail(Failure::Pam(sorry.into()))]
         );
     }
 
@@ -596,6 +649,24 @@ mod tests {
             c.on_reply(error(ErrorKind::Auth, "Authentication failure")),
             vec![Step::Fail(Failure::Incorrect)],
             "the next login starts without them"
+        );
+    }
+
+    #[test]
+    fn the_last_two_notes_show_beside_a_question() {
+        let mut c = submitted();
+        let mut note = |text| match c.on_reply(prompt(AuthKind::Info, text)).remove(0) {
+            Step::Note(shown) => shown,
+            step => panic!("{step:?}"),
+        };
+        assert_eq!(note("Last login: Monday"), "Last login: Monday");
+        assert_eq!(
+            note("You are required to change your password."),
+            "Last login: Monday\nYou are required to change your password."
+        );
+        assert_eq!(
+            note("Changing password for anna."),
+            "You are required to change your password.\nChanging password for anna."
         );
     }
 

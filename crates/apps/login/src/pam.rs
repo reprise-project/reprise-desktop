@@ -14,14 +14,18 @@ pub trait PamOps {
     fn chauthtok(&mut self, flags: c_int) -> Result<(), PamError>;
 }
 
-/// `pam_acct_mgmt`, then on `PAM_NEW_AUTHTOK_REQD` with `change` `pam_chauthtok` for the expired
-/// password; without, that error is the answer.
-pub fn account_steps(ops: &mut impl PamOps, change: bool) -> Result<(), PamError> {
-    match ops.acct_mgmt() {
-        Err(e) if change && e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
+/// `pam_acct_mgmt`, then on `PAM_NEW_AUTHTOK_REQD` with `change`, called first, `pam_chauthtok`
+/// for the expired password; without, that error is the answer.
+pub fn account_steps(
+    ops: &mut impl PamOps,
+    change: Option<&mut dyn FnMut()>,
+) -> Result<(), PamError> {
+    match (ops.acct_mgmt(), change) {
+        (Err(e), Some(change)) if e.code == ffi::PAM_NEW_AUTHTOK_REQD => {
+            change();
             ops.chauthtok(ffi::PAM_CHANGE_EXPIRED_AUTHTOK)
         }
-        r => r,
+        (r, _) => r,
     }
 }
 
@@ -75,12 +79,18 @@ mod tests {
             chauthtok_flags: vec![],
             chauthtok_rc: ffi::PAM_SUCCESS,
         };
-        assert_eq!(account_steps(&mut ops, true), Ok(()));
+        let mut told = 0;
+        let mut tell = || told += 1;
+        assert_eq!(account_steps(&mut ops, Some(&mut tell)), Ok(()));
+        assert_eq!(told, 1, "told once");
         assert_eq!(ops.chauthtok_flags, [ffi::PAM_CHANGE_EXPIRED_AUTHTOK]);
 
         ops.acct = vec![ffi::PAM_NEW_AUTHTOK_REQD];
         ops.chauthtok_rc = PAM_AUTH_ERR;
-        assert_eq!(account_steps(&mut ops, true), status(PAM_AUTH_ERR));
+        assert_eq!(
+            account_steps(&mut ops, Some(&mut || {})),
+            status(PAM_AUTH_ERR)
+        );
     }
 
     #[test]
@@ -91,7 +101,7 @@ mod tests {
             chauthtok_rc: ffi::PAM_SUCCESS,
         };
         assert_eq!(
-            account_steps(&mut ops, false),
+            account_steps(&mut ops, None),
             status(ffi::PAM_NEW_AUTHTOK_REQD)
         );
         assert!(ops.chauthtok_flags.is_empty());
@@ -104,7 +114,11 @@ mod tests {
             chauthtok_flags: vec![],
             chauthtok_rc: ffi::PAM_SUCCESS,
         };
-        assert_eq!(account_steps(&mut ops, true), status(PAM_AUTH_ERR));
+        let mut tell = || panic!("nothing is changed");
+        assert_eq!(
+            account_steps(&mut ops, Some(&mut tell)),
+            status(PAM_AUTH_ERR)
+        );
         assert!(ops.chauthtok_flags.is_empty());
     }
 }

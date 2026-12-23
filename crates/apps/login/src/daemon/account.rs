@@ -253,6 +253,8 @@ impl Daemon {
                 out.push(Effect::Kill(worker));
                 self.account_failed(link, ASKED_MORE, out);
             }
+            // Its first question ends the check.
+            FromWorker::Changing => {}
             FromWorker::Authenticated { .. } if c.login_password.is_some() => {
                 out.push(Effect::Kill(worker));
                 self.account_failed(link, NEVER_ASKED, out);

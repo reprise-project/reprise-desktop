@@ -1134,6 +1134,38 @@ fn an_account_backs_off_after_three_failed_answers_until_its_password_passes() {
 }
 
 #[test]
+fn choosing_a_new_password_counts_no_tries_once_the_old_one_was_right() {
+    let mut run = Run::booted();
+    fail_login(&mut run, 2, "anna");
+    for w in 3..=8 {
+        assert_eq!(run.greeter(create("anna")), spawn(w, Mode::Login, "anna"));
+        run.worker(w, secret("Password:"));
+        run.greeter(answer("right"));
+        assert_eq!(run.worker(w, FromWorker::Changing), []);
+        for asked in ["Current password:", "New password:", "Retype new password:"] {
+            run.worker(w, secret(asked));
+            run.greeter(answer("a typo"));
+        }
+        run.worker(
+            w,
+            FromWorker::Failed {
+                kind: ErrorKind::Account,
+                text: "Authentication token manipulation error".into(),
+            },
+        );
+        run.exited(w);
+    }
+    // The next account's wrong passwords still count.
+    for w in 9..=11 {
+        fail_login(&mut run, w, "bert");
+    }
+    assert_eq!(
+        run.greeter(create("bert")),
+        wait_reply(ErrorKind::Backoff, BACKING_OFF)
+    );
+}
+
+#[test]
 fn another_accounts_passed_password_leaves_an_accounts_failures() {
     let mut run = Run::booted();
     for w in 2..=3 {
