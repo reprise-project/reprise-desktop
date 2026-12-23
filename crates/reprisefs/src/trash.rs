@@ -3762,7 +3762,6 @@ mod tests {
         );
     }
 
-    /// The next Delete makes the room.
     /// A file alone and one in a folder that merges.
     #[test]
     fn a_restore_whose_bin_refuses_the_file_in_the_way_says_that_it_is_still_there() {
@@ -3794,6 +3793,7 @@ mod tests {
         }
     }
 
+    /// The next Delete makes the room.
     #[test]
     fn a_restore_merge_into_a_full_bin_erases_nothing() {
         let (t, bins, _drive, cap) = capped();
