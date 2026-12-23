@@ -487,10 +487,8 @@ impl Inhibit {
         } else {
             &app_id
         };
-        log::info!(
-            "Inhibit {} for {who:?}: flags {flags} {reason:?}",
-            handle.as_str()
-        );
+        // The reason may quote an unsaved text.
+        log::info!("Inhibit {} for {who:?}: flags {flags}", handle.as_str());
         if flags & FLAG_SWITCH != 0 {
             log::info!("Inhibit: User Switch is not held");
         }
@@ -1403,6 +1401,7 @@ mod tests {
         let Some(bus) = bus() else {
             return;
         };
+        reprisebus::testbus::logged();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let (open, gate) = async_channel::unbounded();
@@ -1427,7 +1426,7 @@ mod tests {
             zruntime::spawn(run_idle(portal.clone(), rx)).detach();
             let dest = portal.unique_name().unwrap().to_string();
             let handle = "/org/freedesktop/portal/desktop/request/1_1/a";
-            let options = HashMap::from([("reason", Variant::from("Copying files"))]);
+            let options = HashMap::from([("reason", Variant::from("Dear diary"))]);
             let asked = zruntime::spawn({
                 let (client, dest) = (client.clone(), dest.clone());
                 async move {
@@ -1456,6 +1455,12 @@ mod tests {
                 async_io::Timer::after(std::time::Duration::from_millis(10)).await;
             }
             assert_eq!(*calls.lock().unwrap(), ["inhibit reprise-explorer"]);
+            let logged = reprisebus::testbus::logged();
+            let said = |s: &str| logged.iter().any(|l| l.contains(s));
+            assert!(said(
+                "Inhibit /org/freedesktop/portal/desktop/request/1_1/a"
+            ));
+            assert!(!said("Dear diary"), "the reason may quote an unsaved text");
             let closed = client
                 .call_method(
                     Some(dest.as_str()),

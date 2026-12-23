@@ -260,22 +260,19 @@ impl Notepad {
         if !self.dirty() {
             return None;
         }
-        let what = match self.path.as_ref().and_then(|p| p.parent()) {
-            Some(folder) => {
-                let name = folder.file_name().unwrap_or(folder.as_os_str());
-                tr!("logout-changes-in", folder = name.to_string_lossy())
-            }
-            None => {
-                let lines = self.edit.lines().iter().take(LINES);
-                let Some(words) = file::first_words(lines, WORDS_CHARS) else {
-                    return Some(tr!("logout-unsaved"));
-                };
-                tr!("logout-words", words = words)
-            }
+        let kept = match self.kept() {
+            true => "yes",
+            false => "no",
         };
-        Some(match self.kept() {
-            true => tr!("logout-kept", what = what),
-            false => tr!("logout-not-saved", what = what),
+        if let Some(folder) = self.path.as_ref().and_then(|p| p.parent()) {
+            let name = folder.file_name().unwrap_or(folder.as_os_str());
+            let folder = name.to_string_lossy();
+            return Some(tr!("logout-in-folder", kept = kept, folder = folder));
+        }
+        let lines = self.edit.lines().iter().take(LINES);
+        Some(match file::first_words(lines, WORDS_CHARS) {
+            Some(words) => tr!("logout-words", kept = kept, words = words),
+            None => tr!("logout-unsaved"),
         })
     }
 

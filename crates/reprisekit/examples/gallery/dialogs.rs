@@ -92,6 +92,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
         icon: None,
         critical: false,
         unchecked: false,
+        closed: endsession::Closed::None,
         room: None,
     };
     let mut themes = vec![cued(interfaces::classic())];

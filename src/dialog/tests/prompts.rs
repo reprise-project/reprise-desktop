@@ -788,6 +788,7 @@ fn enter_on_the_session_end_list_shows_the_row_and_elsewhere_cancels() {
         icon: None,
         critical: false,
         unchecked: false,
+        closed: endsession::Closed::None,
         room: None,
     };
     let mut d = Dialog::end_session(&fields, &text, t.fonts.size_px, t.text);

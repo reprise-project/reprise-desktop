@@ -4,7 +4,8 @@
 //!
 //! An armed form's keys and presses count only [`ARM`] after it gets the keyboard
 //! ([`Form::consent_focused`]), except the click that gave it the keyboard once the form has been
-//! up for [`ARM`] ([`Arm::clicked_in`]); a consent form holds that click back too. Keys keep their meaning: hosts ask
+//! up for [`ARM`] ([`Arm::clicked_in`]); a consent form holds that click back too, unless it is armed after
+//! [`Form::set_consent`], as the session end's box is. Keys keep their meaning: hosts ask
 //! [`Form::consent_key`] and [`Form::consent_press`] before handing either on, and
 //! [`Form::consent_settle`] on a tick while [`Form::arm_waits`]. Unless it is a consent form,
 //! its edit fields and default button draw greyed during the wait, and the first Enter or

@@ -7,7 +7,9 @@
 //!   no box up, the deadline goes to Parting too, so an end whose reports never come still asks the
 //!   windows. End Now there overrules only the listed holders and goes to Parting.
 //! - Parting asks the windows of the programs that answer only by closing, which are all but
-//!   Reprise's own, and closes nothing of Reprise's. A hold taken meanwhile shows the box at once.
+//!   Reprise's own, and closes nothing of Reprise's; an end that did not ask the portal, so does
+//!   not know what holds Reprise's own, asks those here and the others in Closing. A hold taken
+//!   meanwhile shows the box at once.
 //!   It goes to Closing once none of those programs has a window and nothing holds the end, or on
 //!   End Now, which ends the programs its box lists.
 //! - End Now ends only processes behind rows the box drew, and never overrides a logind block
@@ -99,13 +101,15 @@ pub(super) enum Effect {
     /// closing begins.
     Overrule,
     /// Keep the session for the next login, take the box down and ask the windows of every program
-    /// but Reprise's own to close.
+    /// but Reprise's own, or of those alone when the portal was not asked, to close.
     Part,
     /// Keep the session for the next login, close the compositor's own boxes, end the overruled
     /// programs and ask every other window open now to close.
     Close,
     /// Ask the windows still unasked whose program no longer holds the end.
     AskWindows,
+    /// Ask the windows asked before that are still open once more, and those still unasked.
+    AskAgain,
     /// End the programs the box lists.
     EndListed,
     /// End every program with a window.
@@ -267,7 +271,10 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
         }
         (Stage::Asking { .. } | Stage::Parting { .. }, Event::Cancel) => (Stage::Idle, vec![Stop]),
 
-        (Stage::Parting { .. }, Event::Start { critical: false } | Event::Deadline) => {
+        (Stage::Parting { .. }, Event::Start { critical: false }) => {
+            (Stage::Parting { prompted: true }, vec![AskAgain, Prompt])
+        }
+        (Stage::Parting { .. }, Event::Deadline) => {
             (Stage::Parting { prompted: true }, vec![Prompt])
         }
         (Stage::Parting { .. }, Event::Report { held: true, .. }) => {
@@ -313,7 +320,7 @@ pub(super) fn step(stage: Stage, event: Event, now: Instant) -> (Stage, Vec<Effe
                 since,
                 mode: Mode::Prompted,
             };
-            (s, vec![Prompt])
+            (s, vec![AskAgain, Prompt])
         }
         (Stage::Closing { .. }, Event::Report { .. } | Event::NoReports) => stay(vec![AskWindows]),
         (Stage::Closing { since, mode }, Event::Deadline) => match mode {
@@ -436,6 +443,7 @@ mod tests {
             Effect::Part => "part".into(),
             Effect::Close => "close".into(),
             Effect::AskWindows => "ask".into(),
+            Effect::AskAgain => "again".into(),
             Effect::EndListed => "endlisted".into(),
             Effect::EndAll => "endall".into(),
             Effect::Finish {
@@ -580,7 +588,7 @@ mod tests {
             (
                 Stage::Parting { prompted: false },
                 [
-                    "Pp prompt",
+                    "Pp again prompt",
                     "Cc close arm5",
                     "Pp ask prompt",
                     "Pw ask",
@@ -596,7 +604,7 @@ mod tests {
             (
                 Stage::Parting { prompted: true },
                 [
-                    "Pp prompt",
+                    "Pp again prompt",
                     "Ccp close arm5 prompt",
                     "Pp ask prompt",
                     "Pp ask",
@@ -612,7 +620,7 @@ mod tests {
             (
                 closing(Mode::Waiting),
                 [
-                    "Cp prompt",
+                    "Cp again prompt",
                     "Cc arm3",
                     "Cw ask",
                     "Cw ask",
@@ -628,7 +636,7 @@ mod tests {
             (
                 closing(Mode::Prompted),
                 [
-                    "Cp prompt",
+                    "Cp again prompt",
                     "Ccp arm3 prompt",
                     "Cp ask",
                     "Cp ask",

@@ -1048,8 +1048,9 @@ pub struct Session {
     /// `end` already kept this session, so the loop's own `end` at shutdown
     /// must not take the emptied screen over it.
     pub kept: bool,
-    /// The apps a cancelled end closed and is still to start again ([`bring_back`]).
-    pub returning: Vec<String>,
+    /// The windows a cancelled end asked to close, with their apps: those gone by the time it
+    /// looks again start once more ([`bring_back`]).
+    pub returning: Vec<(crate::window::WindowId, String)>,
     /// The state file's `screen_locked` at start.
     pub was_locked: bool,
     /// The state file's `session_restoring` at start: the last restore never finished.
@@ -1420,18 +1421,34 @@ fn restore_now(state: &mut State, autostarted: &[Entry]) {
     start_missing(state, autostarted, |_| true);
 }
 
+/// Whether a cancelled session end starts what closed again: lock mode saves no list
+/// ([`save`]), and the one from before it may name other files.
+pub(crate) fn brings_back(state: &State) -> bool {
+    state.config.session.restore && !crate::console::remote_side(state)
+}
+
+/// Whether a window asked to close has done so.
+pub(crate) fn closed(state: &State, w: crate::window::WindowId) -> bool {
+    state.win(w).is_none_or(|w| !w.mapped)
+}
+
 /// Start again the apps a cancelled session end closed, each window of the kept list that is no
-/// longer open in its place, and go on saving. An end that began meanwhile keeps that list.
+/// longer open in its place, and go on saving. An end that began meanwhile keeps that list, and
+/// so does a signal that ends the session, whose windows are closing.
 pub(crate) fn bring_back(state: &mut State) {
-    if state.ending.is_some() || state.powering.went_on {
+    if state.ending.is_some() || state.powering.went_on || crate::crash::is_ending() {
         return;
     }
-    let apps = std::mem::take(&mut state.session.returning);
-    if apps.is_empty() {
+    let asked = std::mem::take(&mut state.session.returning);
+    if asked.is_empty() {
         return;
     }
-    log::info!("session: bringing back {apps:?}");
-    if state.config.session.restore {
+    let apps: Vec<String> = (asked.into_iter())
+        .filter(|(w, _)| closed(state, *w))
+        .map(|(_, app)| app)
+        .collect();
+    if !apps.is_empty() && brings_back(state) {
+        log::info!("session: bringing back {apps:?}");
         let closed = |app: &str| {
             let of = |w: &&crate::window::Window| w.mapped && w.placeable() && w.app() == app;
             apps.iter().any(|a| a == app) && !state.windows.iter().any(|w| of(&w))
@@ -1455,7 +1472,8 @@ pub(crate) fn bring_back(state: &mut State) {
 }
 
 /// Start the saved apps `which` names that `autostarted` did not start, less their windows
-/// already open, and wait for their windows.
+/// already open, and wait for their windows. At the session's start a crash meanwhile keeps the
+/// next one from starting them; later they have run before, and it brings them back.
 fn start_missing(state: &mut State, autostarted: &[Entry], which: impl Fn(&str) -> bool) {
     let open: Vec<(String, Option<String>)> = (state.windows.iter())
         .filter(|w| w.mapped && w.placeable())
@@ -1471,7 +1489,7 @@ fn start_missing(state: &mut State, autostarted: &[Entry], which: impl Fn(&str) 
     .filter(|(s, _)| which(&s.app_id))
     .filter_map(|(s, e)| Some((without_open(s, &open)?, e)))
     .collect();
-    if !start.is_empty() {
+    if !start.is_empty() && !state.session.started {
         state.session.restore_marked = true;
         crate::state::save_session_restoring(true);
         crate::state::flush();

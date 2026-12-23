@@ -660,6 +660,7 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
         icon: None,
         critical: false,
         unchecked: false,
+        closed: endsession::Closed::None,
         room: None,
     };
     let maps = locationprompt::Fields {
