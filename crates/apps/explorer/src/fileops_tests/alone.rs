@@ -87,6 +87,7 @@ fn put_copies_moves_and_links_into_its_target_and_ends_with_it() {
 
 #[test]
 fn a_put_onto_a_taken_name_asks_and_the_process_waits_for_the_answer() {
+    let _guard = lock(&TRASH_ENV);
     let t = tempfile::tempdir().expect("a temp dir");
     let (src, dest) = (t.path().join("src"), t.path().join("dest"));
     std::fs::create_dir(&src).expect("mkdir");
