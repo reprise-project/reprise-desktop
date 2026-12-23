@@ -118,8 +118,8 @@ impl SearchTerms {
 
     /// A key while the box takes the keyboard: true when the list took it. Down opens a closed
     /// list that has rows to show and lights its first; Up and Down walk an open one; Enter takes
-    /// the lit row; Escape closes the list, or goes on in an empty box with no row Up or Down
-    /// lit. Enter with nothing lit and Tab close it and go on.
+    /// the row Up or Down lit; Escape closes the list, or goes on in an empty box with no such
+    /// row. Enter without one and Tab close it and go on.
     pub fn key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
         self.follow(true, edit.text());
         let open = self.list.is_open();
@@ -130,7 +130,7 @@ impl SearchTerms {
                 self.list.step(true)
             }
             form::Key::Down | form::Key::Up if open => self.list.step(*key == form::Key::Down),
-            form::Key::Enter if self.list.hot().is_some() => {
+            form::Key::Enter if self.list.key_lit() => {
                 let i = self.list.hot().unwrap_or(0);
                 self.take(edit, i);
                 true

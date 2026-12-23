@@ -837,3 +837,29 @@ fn hover_reports_only_a_move_to_another_row_and_leaves_a_keyed_highlight_lit() {
     assert!(!pc.hover(None), "a highlight Down moved stays");
     assert_eq!(pc.hot(), Some(2));
 }
+
+#[test]
+fn enter_leaves_a_row_only_the_pointer_lit_and_goes_on_with_what_is_typed() {
+    let mut pc = PathComplete::new(Scope::Rooted);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "~/D");
+    serve(&mut pc, &mut edit, &[HOME]);
+    let shown = edit.text().to_string();
+    assert!(pc.hover(Some(1)), "the list opened under a resting pointer");
+    assert!(!pc.nav_key(&mut edit, &form::Key::Enter));
+    assert_eq!(edit.text(), shown);
+    assert!(!pc.is_open());
+}
+
+#[test]
+fn enter_takes_a_row_down_lit_under_a_pointer_that_then_moves_on_it() {
+    let mut pc = PathComplete::new(Scope::Rooted);
+    let mut edit = TextEdit::new("", false);
+    typed(&mut pc, &mut edit, "~/D");
+    serve(&mut pc, &mut edit, &[HOME]);
+    assert!(pc.nav_key(&mut edit, &form::Key::Down));
+    let row = pc.rows()[0].clone();
+    assert!(!pc.hover(Some(0)), "the row is lit already");
+    assert!(pc.nav_key(&mut edit, &form::Key::Enter));
+    assert_eq!(edit.text(), format!("~/{row}"));
+}
