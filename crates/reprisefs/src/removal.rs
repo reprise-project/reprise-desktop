@@ -273,7 +273,11 @@ impl Removal {
                 into,
             } => {
                 trash::check_listed(files, record.as_ref())?;
-                let mut t = trash::trashed(files)?;
+                let mut t = match trash::trashed(files) {
+                    // A paste says where it goes.
+                    Err(_) if into.is_some() => trash::unrecorded(files)?,
+                    t => t?,
+                };
                 if let Some(into) = into {
                     t.original = into.join(t.original.file_name().unwrap_or_default());
                 }
@@ -1256,6 +1260,50 @@ mod tests {
         }
         std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o755)).unwrap();
         assert_eq!(covered, [false, false, true]);
+    }
+
+    #[test]
+    fn a_paste_takes_an_item_out_of_the_bin_whose_record_is_empty_or_gone() {
+        for empty in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let bins = Bins::new(t.path().join("Trash"), Vec::new());
+            let folder = t.path().join("Letters");
+            std::fs::create_dir(&folder).unwrap();
+            let x = t.path().join("x.txt");
+            std::fs::write(&x, "x").unwrap();
+            let put = bins.trash_only(&x, None).unwrap();
+            match empty {
+                true => std::fs::write(&put.info, "").unwrap(),
+                false => std::fs::remove_file(&put.info).unwrap(),
+            }
+            let restore = |into| {
+                let (tx, woke) = channel();
+                let item = Removal::Restore {
+                    files: put.files.clone(),
+                    record: None,
+                    over: None,
+                    into,
+                };
+                let job = RemoveJob::start(vec![item], Some(bins.clone()), move || {
+                    let _ = tx.send(());
+                });
+                run(job, woke)
+            };
+            let refused = restore(None);
+            let RemoveEvent::Failed { error, .. } = &refused[0] else {
+                panic!("{refused:?}");
+            };
+            assert!(
+                error
+                    .to_string()
+                    .ends_with("Cut it and paste it into a folder")
+            );
+            assert!(put.files.exists());
+            let pasted = restore(Some(folder.clone()));
+            assert!(matches!(pasted[0], RemoveEvent::Done { .. }), "{pasted:?}");
+            assert_eq!(std::fs::read(folder.join("x.txt")).unwrap(), b"x");
+            assert!(!put.files.exists() && !put.info.exists());
+        }
     }
 
     /// A bin item restored into another folder lands there without its record, and its undo sends

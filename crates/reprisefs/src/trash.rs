@@ -4,7 +4,7 @@
 use reprisebus::mutex::lock;
 use reprisekit::tr;
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -78,7 +78,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
     let (files, info) = loop {
         let stem = stems.next().expect("candidates never ends");
         let info = info_dir.join(format!("{stem}.trashinfo"));
-        let mut claim = match std::fs::OpenOptions::new()
+        let claim = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&info)
@@ -88,9 +88,8 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
             Err(e) => return Err(e),
         };
         let files = files_dir.join(&stem);
-        let moved = claim
-            .write_all(body.as_bytes())
-            .and_then(|()| rename_free(&original, &files));
+        let moved =
+            bindir::write_record(claim, &body).and_then(|()| rename_free(&original, &files));
         match moved {
             Ok(()) => break (files, info),
             Err(e) => {
@@ -980,6 +979,18 @@ pub fn restore(t: &Trashed) -> io::Result<LeftOut> {
     let left = move_to_free_until(&t.files, &t.original, &AtomicBool::new(false))?;
     forget_restored(t);
     Ok(left)
+}
+
+/// The trashed item at `files` with no word on where it came from, under its name in the bin: for a
+/// record that is missing or unreadable.
+pub(crate) fn unrecorded(files: &Path) -> io::Result<Trashed> {
+    Ok(Trashed {
+        original: item_name(files)?.into(),
+        name: item_name(files)?.to_string_lossy().into_owned(),
+        files: files.to_path_buf(),
+        info: info_path(files)?,
+        deleted: None,
+    })
 }
 
 /// Drop `t`'s info file once its `files/` entry is gone.

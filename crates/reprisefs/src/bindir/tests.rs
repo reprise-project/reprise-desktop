@@ -156,6 +156,26 @@ fn making_room_never_walks_a_linked_files() {
     victim_whole(&d);
 }
 
+/// What a drive that goes away keeps of it cannot be shown here.
+#[test]
+fn every_record_is_handed_to_the_drive_as_it_is_written() {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+    let t = tempfile::tempdir().unwrap();
+    let bins = Bins::new(t.path().join("Trash"), Vec::new());
+    let x = t.path().join("x.txt");
+    fs::write(&x, "x").unwrap();
+    super::RECORDS_HANDED.set(0);
+    bins.trash_only(&x, None).unwrap();
+    assert_eq!(super::RECORDS_HANDED.get(), 1, "a Delete");
+    fs::write(&x, "x").unwrap();
+    let dir = fs::File::open(t.path()).unwrap();
+    let id = fs::metadata(&x).map(|m| (m.dev(), m.ino())).unwrap();
+    bins.trash_beneath(&bins.home, (dir.as_fd(), c"x.txt"), &x, id)
+        .unwrap();
+    assert_eq!(super::RECORDS_HANDED.get(), 2, "a replaced file");
+}
+
 #[test]
 fn an_expunged_that_is_a_link_or_a_file_takes_nothing_and_goes_with_an_empty() {
     for linked in [true, false] {
