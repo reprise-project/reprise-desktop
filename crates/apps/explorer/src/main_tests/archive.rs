@@ -682,6 +682,41 @@ fn a_script_in_a_compressed_folder_opens_only_to_be_read_in_notepad() {
 }
 
 #[test]
+fn a_compressed_folder_says_how_many_links_it_leaves_out() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let d = dir.path();
+    std::fs::write(d.join("a.txt"), "a").expect("write");
+    for link in ["one", ".two"] {
+        std::os::unix::fs::symlink("a.txt", d.join(link)).expect("symlink");
+    }
+    let made = std::process::Command::new("bsdtar")
+        .current_dir(d)
+        .args(["-a", "-cf", "links.zip", "a.txt", "one", ".two"])
+        .status()
+        .expect("bsdtar runs");
+    assert!(made.success());
+    let zip = d.join("links.zip");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    assert_eq!(names(&ex), ["a.txt"]);
+    ex.refresh_chrome(&mut ctx);
+    let said = |ex: &Explorer| ex.status.panels[0].text.clone();
+    assert_eq!(
+        said(&ex),
+        "1 object (1 link not shown; Extract All brings it out)"
+    );
+    ex.folders.show_hidden = true;
+    ex.refresh_chrome(&mut ctx);
+    assert_eq!(
+        said(&ex),
+        "1 object (2 links not shown; Extract All brings them out)"
+    );
+    ex.select_paths(&[zip.join("a.txt")]);
+    ex.refresh_chrome(&mut ctx);
+    assert_eq!(said(&ex), "1 object selected");
+}
+
+#[test]
 fn a_typed_address_inside_an_archive_opens_that_folder() {
     let (dir, zip) = pack();
     let mut ctx = test_ctx();
