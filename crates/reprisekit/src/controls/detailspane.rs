@@ -1,8 +1,9 @@
 //! The details pane along a shell window's foot: a 48 px icon of the selection or folder, its
 //! name over a second line (its type, or how many items), then the host's named facts in
 //! columns, each a name right-aligned to its column's widest and the value after it. A column
-//! holds as many facts as the pane has lines; a column that would run past the pane's right
-//! edge is left out with the ones after it.
+//! holds as many facts as the pane has lines. Where they do not all fit, long values are cut
+//! first ([`VALUE_MIN_W`]); a column that would still run past the pane's right edge is left out
+//! with the ones after it.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
@@ -24,6 +25,9 @@ const PAD_Y: i32 = 5;
 const COLUMN_GAP: i32 = 28;
 const NAME_GAP: i32 = 6;
 const TITLE_MAX_W: i32 = 260;
+/// A longer value, such as a song's title, is cut no narrower than this to make room for the
+/// columns after it; a date and time fits.
+const VALUE_MIN_W: i32 = 130;
 
 /// What the pane shows: the host words every line.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -121,13 +125,32 @@ pub fn layout(
     let subtitle = (!f.subtitle.is_empty()).then(|| Rect::new(x, top + line, first_w, line));
     let mut rows = Vec::new();
     let mut col_x = x + first_w + u.len(COLUMN_GAP);
+    let widest = |chunk: &[(String, String)]| {
+        let name = chunk.iter().map(|(n, _)| measure(n)).max().unwrap_or(0);
+        let value = chunk.iter().map(|(_, v)| measure(v)).max().unwrap_or(0);
+        (name, value, value.min(u.len(VALUE_MIN_W)))
+    };
+    let mut spare = right - col_x;
+    let mut columns = Vec::new();
     for chunk in f.rows.chunks(per_col) {
-        let name_w = chunk.iter().map(|(n, _)| measure(n)).max().unwrap_or(0);
-        let value_w = chunk.iter().map(|(_, v)| measure(v)).max().unwrap_or(0);
-        let value_x = col_x + name_w + u.len(NAME_GAP);
-        if value_x + value_w > right {
+        let (name_w, value_w, least_w) = widest(chunk);
+        let gap = if columns.is_empty() {
+            0
+        } else {
+            u.len(COLUMN_GAP)
+        };
+        let w = gap + name_w + u.len(NAME_GAP) + least_w;
+        if w > spare {
             break;
         }
+        spare -= w;
+        columns.push((chunk, name_w, value_w, least_w));
+    }
+    for (chunk, name_w, value_w, least_w) in columns {
+        let grown = (value_w - least_w).min(spare);
+        spare -= grown;
+        let value_w = least_w + grown;
+        let value_x = col_x + name_w + u.len(NAME_GAP);
         for (k, (n, _)) in chunk.iter().enumerate() {
             let y = top + k as i32 * line;
             let w = measure(n);

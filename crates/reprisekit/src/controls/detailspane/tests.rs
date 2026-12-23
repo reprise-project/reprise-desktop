@@ -59,6 +59,22 @@ fn a_column_that_would_pass_the_right_edge_is_left_out() {
 }
 
 #[test]
+fn a_long_value_is_cut_so_the_columns_after_it_show() {
+    let pane_r = Rect::new(0, 0, 712, HEIGHT);
+    let mut long = file();
+    let title = "The water cycle: evaporation, condensation and the long way back to the sea";
+    long.rows.insert(0, ("Title:".into(), title.into()));
+    let dates = layout(&pane(file()), &text(), 12, pane_r, &glass_cm()).rows[0].value;
+    let lay = layout(&pane(long.clone()), &text(), 12, pane_r, &glass_cm());
+    assert_eq!(lay.rows.len(), 5);
+    assert!(lay.rows.iter().all(|r| r.value.right() <= pane_r.right()));
+    assert!(lay.rows[1].value.width >= dates.width, "a date stays whole");
+    let wide = Rect::new(0, 0, 1600, HEIGHT);
+    let lay = layout(&pane(long), &text(), 12, wide, &glass_cm());
+    assert_eq!(lay.rows[0].value.width, text().measure(title, false, 12));
+}
+
+#[test]
 fn nothing_but_a_title_lays_no_subtitle_or_facts() {
     let f = Facts {
         title: "11 items".into(),
