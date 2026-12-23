@@ -1616,3 +1616,39 @@ fn pixels_compose_over_in_device_px_inside_the_clip() {
     assert_eq!(at(2, 1), 0xFF00_00FF, "past the clip");
     assert_eq!(at(0, 1), 0xFF00_00FF, "left of the pixels");
 }
+
+#[test]
+fn rows_compose_as_device_pixels_do_asking_one_colour_a_row() {
+    let shade = |y: i32| {
+        [
+            0xFF10_2030,
+            0x8040_4040,
+            0x0000_0000,
+            0xFF00_0000 | y as u32,
+        ][y as usize % 4]
+    };
+    for scale in [1, 2] {
+        for to in [
+            Rect::new(2, 1, 30, 9),
+            Rect::new(-3, -2, 90, 90),
+            Rect::new(50, 0, 4, 4),
+        ] {
+            let mut rows = Canvas::with_scale(40, 12, scale);
+            rows.fill_rect(rows.bounds(), Color::rgb(0x90, 0xA0, 0xB0));
+            let mut pixels = rows.clone();
+            let asked = std::cell::Cell::new(0);
+            let clip = Rect::new(1, 1, 30, 10);
+            rows.with_clip(clip, |c| {
+                c.compose_rows(to, |y| {
+                    asked.set(asked.get() + 1);
+                    shade(y)
+                })
+            });
+            pixels.with_clip(clip, |c| c.compose_device(to, |_, y| shade(y)));
+            assert_eq!(rows, pixels, "scale {scale}, {to:?}");
+            let inside = to.intersect(&clip.scaled(scale));
+            let height = if inside.is_empty() { 0 } else { inside.height };
+            assert_eq!(asked.get(), height, "scale {scale}, {to:?}");
+        }
+    }
+}
