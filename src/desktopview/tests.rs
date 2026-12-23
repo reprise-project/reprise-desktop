@@ -4825,6 +4825,46 @@ fn a_pasted_file_that_keep_both_numbers_lands_beside_the_old_one_and_is_selected
 }
 
 #[test]
+fn a_pasted_folder_or_a_name_two_files_want_lands_beside_the_old_icon_and_is_selected() {
+    use crate::dragview::{DragSource, DropOp, DropTarget};
+    crate::spawn::record();
+    let (mut h, desk) = desktop_in("desktop-paste-numbers", &["a.txt"]);
+    let from = desk.with_file_name("desktop-paste-numbers-from");
+    for dir in [&desk, &from] {
+        std::fs::create_dir_all(dir.join("photos.2024")).unwrap();
+    }
+    h.state.rescan_desktop();
+    let paths = ["photos.2024", "a.txt", "a (2).txt"].map(|n| from.join(n));
+    let found = crate::dragview::in_folder(paths.to_vec(), &desk);
+    let target = DropTarget::Desktop((3, 1).into());
+    let sources = paths.map(DragSource::file);
+    h.state.put_all(&sources, &target, DropOp::Copy, &found);
+    let landed = ["photos.2024 (2)", "a (3).txt", "a (2).txt"];
+    for name in landed {
+        std::fs::write(desk.join(name), "").unwrap();
+    }
+    h.state.rescan_desktop();
+
+    let grid = h.state.desktop_grid();
+    let area = h.state.desks()[0].area;
+    let at = |name: &str| {
+        let r = cell_of(&h, name);
+        crate::desktop::cell_at(grid, area, r.x, r.y)
+    };
+    let (col, row) = at("a.txt");
+    assert_eq!(at("photos.2024"), (col, row + 1));
+    let next = "the next free cell down the column of the old one";
+    assert_eq!(at("photos.2024 (2)"), (col, row + 2), "{next}");
+    assert_eq!(at("a (3).txt"), (col, row + 3), "{next}");
+    assert_eq!(at("a (2).txt"), (3, 1), "where it was pasted");
+    let view = h.state.desktop.as_ref().unwrap();
+    assert_eq!(
+        view.selection.set,
+        BTreeSet::from(landed.map(|n| icon(&h, n)))
+    );
+}
+
+#[test]
 fn keep_both_on_a_full_desktop_leaves_the_old_icon_on_its_cell() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
     crate::spawn::record();

@@ -244,6 +244,8 @@ pub(crate) struct Found {
     /// The Recycle Bin items, each with the name its record restores it under (None when the
     /// record is missing or unreadable).
     pub binned: HashMap<PathBuf, Option<String>>,
+    /// The folders, a link to one not among them.
+    pub folders: HashSet<PathBuf>,
 }
 
 /// `files` read against folder `dir` ([`Found`]). Resolves each file's folder and reads the bin
@@ -257,11 +259,19 @@ pub(crate) fn in_folder(files: Vec<PathBuf>, dir: &Path) -> Found {
             (p.clone(), name)
         })
         .collect();
+    let folders = (files.iter())
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+        .cloned()
+        .collect();
     let here = files
         .into_iter()
         .filter(|p| reprisefs::ops::same_folder(p, dir))
         .collect();
-    Found { here, binned }
+    Found {
+        here,
+        binned,
+        folders,
+    }
 }
 
 fn desktop_entry_named(entries: &[desktop::DesktopEntry], name: &str) -> Option<usize> {
@@ -1155,8 +1165,7 @@ impl State {
             let on_desktop = self.desktop.as_ref().is_some_and(|v| v.dir == dir);
             let landings = if on_desktop {
                 let paths: Vec<&Path> = files.iter().map(|(s, ..)| s.path()).collect();
-                let names =
-                    crate::filejobs::landing_names(&paths, op, same_dir, &existing, &found.binned);
+                let names = crate::filejobs::landing_names(&paths, op, same_dir, &existing, found);
                 (names.into_iter().zip(&files))
                     .filter_map(|(name, (_, cell, _))| Some((name?, cell.clone())))
                     .collect()
