@@ -224,7 +224,7 @@ impl Replace<'_> {
                 bin => bin.ok(),
             },
         };
-        let steps = over.steps.len();
+        let (steps, kept) = (over.steps.len(), over.kept.len());
         let done = swap_in(new, self, bin.as_ref(), moved, stop, over);
         if let Ok((Swap::Displaced(name), _)) = &done {
             over.kept.push((self.shown.to_path_buf(), name.clone()));
@@ -239,6 +239,12 @@ impl Replace<'_> {
                 });
             }
         }
+        if by_bin && over.kept.len() > kept {
+            return done.map_err(|e| match e {
+                PutError::Io(e) => refused_as(e, "beside").into(),
+                e => e,
+            });
+        }
         done
     }
 }
@@ -246,11 +252,17 @@ impl Replace<'_> {
 /// `e`, by which the bin refused a file that still has its name, saying so. What is wrong with the
 /// whole drive keeps its own words.
 fn refused(e: io::Error) -> io::Error {
+    refused_as(e, "there")
+}
+
+/// [`refused`], the file being `there` still or `beside` the one that has its name.
+fn refused_as(e: io::Error, now: &str) -> io::Error {
     if Cause::of(&e) != Cause::Item {
         return e;
     }
     let why = reprisekit::ioerr::why(&e);
-    of_entry(e.kind(), reprisekit::tr!("replace-bin-refused", why = why))
+    let text = reprisekit::tr!("replace-bin-refused", now = now, why = why);
+    of_entry(e.kind(), text)
 }
 
 /// [`refused`] while the entry `name` of `dir` is still the file `id` the bin was to take.
@@ -777,7 +789,10 @@ fn swap_in(
                 match &aside {
                     Some(aside) if id_at(dest) == Some(expect) => unlink(aside),
                     // It may have gone through after all: the original keeps a visible name.
-                    Some(aside) => drop(keep_beside(aside, dest)),
+                    Some(aside) => {
+                        let kept = keep_beside(aside, dest);
+                        over.kept.push((there.shown.to_path_buf(), kept));
+                    }
                     None => {}
                 }
                 return Err(e.into());
