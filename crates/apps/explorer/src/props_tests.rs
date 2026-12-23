@@ -1682,6 +1682,45 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     );
 }
 
+/// The Start menu's entries carry neither the execute bit nor Allow Launching's marker.
+#[test]
+fn a_start_menu_entry_of_ones_own_has_change_icon() {
+    use reprisekit::controls::{filesheet::CHANGE_ICON, form, propsheet};
+    use std::os::unix::fs::PermissionsExt;
+    let _guard = crate::tests::TRASH_ENV
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // Sets the tests' data home.
+    let mut ctx = crate::tests::test_ctx();
+    let apps = (reprisexdg::data_home().expect("a data home")).join("applications");
+    std::fs::create_dir_all(&apps).expect("mkdir");
+    let path = apps.join("reprise-test-change-icon.desktop");
+    let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=/bin/sh\n";
+    std::fs::write(&path, text).expect("write");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let mut ex = crate::tests::test_explorer(crate::place::Place::Folder(apps), &mut ctx);
+    ex.open_properties(&path, "Tool", "Tool", &mut ctx);
+    let tabs = &ex.props.as_ref().expect("the sheet").sheet.tabs;
+    let shortcut = tabs.labels.iter().position(|l| l == "Shortcut");
+    assert_eq!(shortcut, Some(tabs.open), "{:?}", tabs.labels);
+
+    let pressed = propsheet::Event::Page(tabs.open, form::Event::Pressed(CHANGE_ICON));
+    ex.props_outcome(pressed, &mut ctx);
+    assert!(matches!(
+        ex.dialog(),
+        Some(crate::dialogs::Dialog::ChangeIcon { .. })
+    ));
+    ex.take_up();
+    ex.icon_chosen(Some("utilities-terminal".to_string()), &mut ctx);
+    ex.props_outcome(propsheet::Event::Ok, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let written = std::fs::read_to_string(&path).expect("read");
+    assert_eq!(written, format!("{text}Icon=utilities-terminal\n"));
+    let mode = path.metadata().expect("stat").permissions().mode();
+    assert_eq!(mode & 0o777, 0o644);
+    std::fs::remove_file(&path).expect("remove");
+}
+
 #[test]
 fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     use crate::dialogs::Dialog;
