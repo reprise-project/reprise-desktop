@@ -23,6 +23,7 @@ mod filepick;
 mod filters;
 mod framedproto;
 mod globalshortcuts;
+mod grants;
 mod inhibit;
 mod inputcapture;
 mod inputlink;
@@ -78,13 +79,15 @@ const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
 const CURSOR_METADATA: u32 = 4;
 
-/// The vendor tag in `restore_data`: ("reprise", 3, "<app id>:<grant>"),
-/// the grant being "output:<name>", "toplevel:<identifier>" or
-/// "remote-desktop:<devices and clipboard bits>[;<output or toplevel>]" for one the user ticked
-/// Remember on, or "allowed:<id>" for a share allowed without it ([`shares::Shares`]). A token
-/// restores only for the app it was issued to; tokens of earlier versions restore nothing.
+/// The vendor tag in `restore_data`: ("reprise", 4, "<app id>:<grant>"),
+/// the grant being "kept:<id>:<what>" for one the user ticked Remember on, its id in
+/// [`grants::Grants`] and what it allows "output:<name>", "toplevel:<identifier>" or
+/// "remote-desktop:<devices and clipboard bits>[;<output or toplevel>]", or "allowed:<id>" for a
+/// share allowed without it ([`shares::Shares`]). A token restores only for the app it was issued
+/// to; tokens of earlier versions restore nothing.
 const RESTORE_VENDOR: &str = "reprise";
-const RESTORE_VERSION: u32 = 3;
+const RESTORE_VERSION: u32 = 4;
+const KEPT: &str = "kept:";
 const ALLOWED: &str = "allowed:";
 
 /// Applications whose windows the picker never lists: the portals' own
@@ -661,6 +664,8 @@ struct SessionData {
 /// until ScreenCast.SelectSources runs on it.
 #[derive(Default)]
 struct CastState {
+    /// The app a Start went live for.
+    app_id: String,
     types: u32,
     cursor_mode: u32,
     persist_mode: u32,
@@ -673,8 +678,8 @@ struct CastState {
 /// What a restore token names.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Restore {
-    /// A picture Remember was ticked for.
-    Remembered(Target),
+    /// A picture Remember was ticked for, and its grant's id in [`grants::Grants`].
+    Remembered(Target, String),
     /// The id of a share allowed without Remember, in [`shares::Shares`].
     Allowed(String),
 }
@@ -683,7 +688,7 @@ pub(crate) enum Restore {
 impl std::fmt::Debug for Restore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Restore::Remembered(t) => write!(f, "remembered {t:?}"),
+            Restore::Remembered(t, _) => write!(f, "remembered {t:?}"),
             Restore::Allowed(_) => f.write_str("allowed"),
         }
     }
@@ -691,7 +696,7 @@ impl std::fmt::Debug for Restore {
 
 enum SessionKind {
     ScreenCast(CastState),
-    RemoteDesktop(remotedesktop::RemoteSession),
+    RemoteDesktop(Box<remotedesktop::RemoteSession>),
     InputCapture(inputcapture::CaptureSession),
     GlobalShortcuts(globalshortcuts::ShortcutsSession),
 }
@@ -756,6 +761,7 @@ struct ScreenCast {
     link: Option<inputlink::Link>,
     screens: Arc<dyn Screens>,
     lock: inhibit::Shared,
+    grants: grants::Grants,
 }
 
 /// How long a Start from the installed recorder waits for the compositor's grant, which the
@@ -814,6 +820,7 @@ impl ScreenCast {
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
         check_session(&session_handle)?;
+        self.grants.ready().await;
         log::info!("CreateSession {} for {app_id:?}", session_handle.as_str());
         let key = session_handle.to_string();
         replace_session(
@@ -854,6 +861,19 @@ impl ScreenCast {
         options: SelectSourcesOptions,
     ) -> zbus::fdo::Result<(u32, Results)> {
         self.frontend.check(&hdr).await?;
+        // A remote desktop session's picture came with SelectDevices, and the frontend sends it
+        // no token here.
+        let restore = match options.restore_data.as_ref() {
+            None => None,
+            Some(d) => Some(match restored_share(d, &app_id) {
+                Some(Restore::Remembered(_, id))
+                    if !(self.grants).claim(stops::Kind::Screen, &app_id, &id).await =>
+                {
+                    None
+                }
+                r => r,
+            }),
+        };
         let mut sessions = self.sessions.lock().unwrap();
         let Some(s) = sessions
             .get_mut(session_handle.as_str())
@@ -864,10 +884,8 @@ impl ScreenCast {
         s.types = options.types.unwrap_or(SOURCE_MONITOR) & self.source_types;
         s.cursor_mode = options.cursor_mode.unwrap_or(CURSOR_HIDDEN);
         s.persist_mode = options.persist_mode.unwrap_or(0);
-        // A remote desktop session's picture came with SelectDevices, and the frontend sends it
-        // no token here.
-        if let Some(d) = options.restore_data.as_ref() {
-            s.restore = restored_share(d, &app_id);
+        if let Some(r) = restore {
+            s.restore = r;
         }
         log::info!(
             "SelectSources types={} cursor={} persist={} restore={:?}",
@@ -931,6 +949,7 @@ impl ScreenCast {
             &self.screens,
             going_on,
             stops::Kind::Screen,
+            &self.grants,
         );
         let started = started.await;
         request.end().await;
@@ -1087,6 +1106,7 @@ pub(crate) async fn pick_and_cast(
     screens: &Arc<dyn Screens>,
     going_on: Option<&inhibit::Inhibits>,
     kind: stops::Kind,
+    grants: &grants::Grants,
 ) -> Result<Started, u32> {
     let (types, cursor_mode, persist_mode, restore) = {
         let sessions = sessions.lock().unwrap();
@@ -1100,8 +1120,13 @@ pub(crate) async fn pick_and_cast(
     let stops_link = link.filter(|_| pick == Pick::Ask);
     let mut stops = stops_link.map(|l| l.stops().count(app_id));
     let mut kept = None;
+    // Remote control's Start answers for its own permission.
+    let mut grant_id = match &restore {
+        Some(Restore::Remembered(_, id)) if kind == stops::Kind::Screen => Some(id.clone()),
+        _ => None,
+    };
     let (restore, held) = match restore {
-        Some(Restore::Remembered(t)) => match stops_link {
+        Some(Restore::Remembered(t, _)) => match stops_link {
             Some(l) if l.asks_again(kind, app_id).await => {
                 // Remote control's Start holds its whole grant itself.
                 if kind == stops::Kind::Screen {
@@ -1170,6 +1195,17 @@ pub(crate) async fn pick_and_cast(
     if chosen.asked {
         stops = stops_link.map(|l| l.stops().count(app_id));
     }
+    // A program that goes on with a share was not remembered now.
+    let mut remembered = (chosen.remembered.clone()).filter(|_| held.is_none());
+    if kind == stops::Kind::Screen && chosen.asked && persist_mode > 0 {
+        let prior = grant_id.take();
+        if remembered.is_some() {
+            grant_id = grants.give(kind, app_id, prior).await;
+            remembered = remembered.filter(|_| grant_id.is_some());
+        } else if let Some(id) = prior {
+            grants.drop_one(kind, app_id, &id).await;
+        }
+    }
     // The frontend dropped the token as this start used it, so a Stop on the way leaves the
     // permission here. Remote control's Start does so for its whole grant.
     let unasked = (chosen.remembered.as_ref())
@@ -1235,13 +1271,21 @@ pub(crate) async fn pick_and_cast(
         output: c.output,
         cursor_mode,
     });
-    // A program that goes on with a share was not remembered now.
-    let remembered = chosen.remembered.filter(|_| held.is_none());
     let ended: Vec<_> = (casts.iter_mut())
         .filter_map(|c| Some((c.node_id, c.take_ended()?)))
         .collect();
     if let Some(l) = stops_link {
         l.stops_heard().await;
+    }
+    // A Forget on the way leaves nothing to start from, or to keep.
+    let mut forgotten = false;
+    if let Some(id) = grant_id.take().filter(|_| held.is_none()) {
+        let persist = granted_persist(persist_mode, remembered.is_some());
+        grant_id = grants.keep(kind, app_id, &id, persist).await;
+        forgotten = grant_id.is_none();
+    }
+    if forgotten && chosen.asked {
+        remembered = None;
     }
     // Remote control's Start answers for its own permission.
     let allowed_again = kind == stops::Kind::Screen && chosen.asked && remembered.is_some();
@@ -1255,7 +1299,7 @@ pub(crate) async fn pick_and_cast(
         let mut sessions = sessions.lock().unwrap();
         let session = (sessions.get_mut(key))
             .and_then(SessionData::screencast_mut)
-            .filter(|_| !request.closed())
+            .filter(|_| !request.closed() && (chosen.asked || !forgotten))
             .filter(|_| match stops_link.zip(stops) {
                 Some((l, n)) => l.stops().begin(kind, app_id, n, allowed_again),
                 None => true,
@@ -1275,6 +1319,7 @@ pub(crate) async fn pick_and_cast(
             Some((s, allowed)) => {
                 token = (allowed.as_ref()).map(|h| format!("{ALLOWED}{}", h.id()));
                 s.allowed = allowed.map(Box::new);
+                s.app_id = app_id.to_string();
                 (std::mem::replace(&mut s.casts, casts), None)
             }
             None => (Vec::new(), Some(casts)),
@@ -1295,11 +1340,14 @@ pub(crate) async fn pick_and_cast(
     };
     let remembered = remembered.filter(|_| persist_mode > 0);
     let restore_data = (token.filter(|_| persist_mode > 0))
-        .or_else(|| remembered.as_ref().map(lastpick::encode))
-        .map(|grant| restore_data(app_id, &grant));
+        .map(|grant| restore_data(app_id, &grant))
+        .or_else(|| {
+            let what = lastpick::encode(remembered.as_ref()?);
+            Some(kept_data(app_id, &grant_id?, &what))
+        });
     stop_casts(replaced).await;
     if let Some(casts) = unkept {
-        if let Some(l) = stops_link {
+        if let Some(l) = stops_link.filter(|_| !forgotten) {
             hold_stopped(l);
         }
         stop_casts(casts).await;
@@ -1473,11 +1521,11 @@ fn empty_start() -> StartResults {
 
 /// What a restore token names, for `app_id` only.
 fn restored_share(data: &(String, u32, OwnedVariant), app_id: &str) -> Option<Restore> {
-    let grant = restored_grant(data, app_id)?;
-    if let Some(id) = grant.strip_prefix(ALLOWED) {
+    if let Some(id) = restored_grant(data, app_id)?.strip_prefix(ALLOWED) {
         return Some(Restore::Allowed(id.to_string()));
     }
-    grant_target(grant).map(Restore::Remembered)
+    let (id, grant) = kept_grant(data, app_id)?;
+    Some(Restore::Remembered(grant_target(grant)?, id.to_string()))
 }
 
 fn grant_target(grant: &str) -> Option<Target> {
@@ -1497,6 +1545,11 @@ pub(crate) fn restore_data(app_id: &str, grant: &str) -> (String, u32, OwnedVari
     )
 }
 
+/// The token of a grant the person remembered, listed in [`grants::Grants`] under `id`.
+pub(crate) fn kept_data(app_id: &str, id: &str, what: &str) -> (String, u32, OwnedVariant) {
+    restore_data(app_id, &format!("{KEPT}{id}:{what}"))
+}
+
 /// The grant in one of our current tokens issued to `app_id`. An app id
 /// holds no `:`, so the first one ends it.
 pub(crate) fn restored_grant<'a>(
@@ -1508,6 +1561,46 @@ pub(crate) fn restored_grant<'a>(
     }
     let (app, grant) = as_str(&data.2)?.split_once(':')?;
     (app == app_id).then_some(grant)
+}
+
+/// The id and what it allows of a token the person remembered, issued to `app_id`.
+pub(crate) fn kept_grant<'a>(
+    data: &'a (String, u32, OwnedVariant),
+    app_id: &str,
+) -> Option<(&'a str, &'a str)> {
+    restored_grant(data, app_id)?
+        .strip_prefix(KEPT)?
+        .split_once(':')
+}
+
+/// The vendor, version and text of a token as the permission store holds it.
+fn stored_token<'a>(v: &'a Variant<'a>) -> Option<(&'a str, u32, &'a str)> {
+    match v {
+        Variant::Variant(inner) => stored_token(inner),
+        Variant::Structure(s) => match s.fields() {
+            [vendor, Variant::U32(version), text] => {
+                Some((as_str(vendor)?, *version, as_str(text)?))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether a token in the store is this portal's, of any version.
+pub(crate) fn is_ours(v: &Variant<'_>) -> bool {
+    stored_token(v).is_some_and(|(vendor, ..)| vendor == RESTORE_VENDOR)
+}
+
+/// The app id, the grant's id and what it allows of a remembered token in the store.
+pub(crate) fn stored_grant<'a>(v: &'a Variant<'a>) -> Option<(&'a str, &'a str, &'a str)> {
+    let (vendor, version, text) = stored_token(v)?;
+    if vendor != RESTORE_VENDOR || version != RESTORE_VERSION {
+        return None;
+    }
+    let (app, grant) = text.split_once(':')?;
+    let (id, what) = grant.strip_prefix(KEPT)?.split_once(':')?;
+    Some((app, id, what))
 }
 
 fn as_str<'a>(v: &'a Variant<'a>) -> Option<&'a str> {
@@ -1884,15 +1977,16 @@ fn probe_dmabuf(mut wl: Wayland) -> Result<(), String> {
 /// Serve every interface on a new session-bus connection; `BUS_NAME` is
 /// requested once `frontend` is known.
 async fn serve(
-    sessions: Sessions,
     source_types: u32,
     link: Option<inputlink::Link>,
     notes: notification::Shared,
     notices: remotenotice::Notices,
     inhibits: inhibit::Shared,
+    forget: grants::Forget,
     frontend: &Frontend,
 ) -> zbus::Result<zbus::Connection> {
     let frontend = || frontend.clone();
+    let sessions = forget.sessions.clone();
     zbus::connection::Builder::session()
         .serve_at(
             PATH,
@@ -1903,6 +1997,7 @@ async fn serve(
                 link: link.clone(),
                 screens: Arc::new(LiveScreens),
                 lock: inhibits.clone(),
+                grants: forget.grants.clone(),
             },
         )
         .serve_at(
@@ -1920,11 +2015,13 @@ async fn serve(
                 sessions: sessions.clone(),
                 link: link.clone(),
                 frontend: frontend(),
+                grants: forget.grants.clone(),
                 notices,
                 ask: permit::ask_remote,
                 screens: Arc::new(LiveScreens),
             },
         )
+        .serve_at(PATH, forget)
         .serve_at(
             PATH,
             clipboard::Clipboard {
@@ -2172,7 +2269,14 @@ fn main() {
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
     zbus::block_on(async move {
         let notes = notification::Shared::default();
-        let notices = remotenotice::Notices::kept();
+        let notices = remotenotice::Notices::default();
+        let (grants, keeper) = grants::Grants::kept();
+        let forget = grants::Forget {
+            grants,
+            sessions: sessions.clone(),
+            stops: link.as_ref().map(|l| l.stops().clone()),
+            host_only: Default::default(),
+        };
         let (inhibits, idle) = inhibit::shared();
         let frontend = Frontend::default();
         let fail = |e: zbus::Error| -> ! {
@@ -2180,12 +2284,12 @@ fn main() {
             std::process::exit(1);
         };
         let conn = serve(
-            sessions.clone(),
             source_types,
             link,
             notes.clone(),
             notices.clone(),
             inhibits.clone(),
+            forget.clone(),
             &frontend,
         )
         .await
@@ -2198,6 +2302,7 @@ fn main() {
             .at(PATH, session_end)
             .await
             .unwrap_or_else(|e| fail(e));
+        zruntime::spawn(keeper.run(conn.clone(), sessions.clone())).detach();
         let changes = owner_changes(&conn).await.unwrap_or_else(|e| fail(e));
         let _ = frontend.conn.set(conn.clone());
         let owner = reprisebus::name_owner(&conn, FRONTEND).await;
@@ -2208,8 +2313,7 @@ fn main() {
             .unwrap_or_else(|e| fail(e));
         inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
-        zruntime::spawn(remotenotice::watch(conn.clone(), sessions.clone(), notices)).detach();
-        zruntime::spawn(remotenotice::watch_grants(conn.clone(), sessions.clone())).detach();
+        zruntime::spawn(remotenotice::watch(conn.clone(), forget, notices)).detach();
         zruntime::spawn(inhibit::run_idle(conn.clone(), idle)).detach();
         let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
@@ -2600,8 +2704,8 @@ mod tests {
     #[test]
     fn a_restore_token_restores_only_for_its_app() {
         let target = Target::Output("DP-1".into());
-        let token = restore_data("org.example.A", &lastpick::encode(&target));
-        let screen = Restore::Remembered(target);
+        let token = kept_data("org.example.A", "5e1f", &lastpick::encode(&target));
+        let screen = Restore::Remembered(target, "5e1f".into());
         assert_eq!(
             restored_share(&token, "org.example.A"),
             Some(screen.clone())
@@ -2618,7 +2722,9 @@ mod tests {
             None,
             "an older token re-asks"
         );
-        let remote = restore_data("org.example.A", "remote-desktop:3;output:DP-1");
+        let unnamed = restore_data("org.example.A", "output:DP-1");
+        assert_eq!(restored_share(&unnamed, "org.example.A"), None);
+        let remote = kept_data("org.example.A", "5e1f", "remote-desktop:3;output:DP-1");
         assert_eq!(restored_share(&remote, "org.example.A"), Some(screen));
         let allowed = restore_data("org.example.A", "allowed:5e1f");
         let restore = restored_share(&allowed, "org.example.A");

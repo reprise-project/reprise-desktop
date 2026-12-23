@@ -307,7 +307,7 @@ fn forget_deletes_the_picked_answer_from_its_table_in_the_store() {
 }
 
 #[test]
-fn forget_drops_the_program_from_every_token_of_its_table_and_leaves_the_others() {
+fn forget_has_the_portal_forget_the_programs_tokens_and_says_when_it_shares_on() {
     let mut app = app("forget-tokens");
     app.open_page(Page::Privacy, None);
     app.permissions_due = false;
@@ -337,12 +337,11 @@ fn forget_drops_the_program_from_every_token_of_its_table_and_leaves_the_others(
     assert!(app.forget_done());
     assert_eq!(
         crate::permissions::FORGOTTEN.take(),
-        [
-            ["remote-desktop", "r1", "org.example.Drive"],
-            ["remote-desktop", "r3", "org.example.Drive"],
-        ]
-        .map(|e| e.map(String::from))
+        ["", "r1", "r3"].map(|id| ["remote-desktop", id, "org.example.Drive"].map(String::from)),
+        "the portal's list, then what is left in the store"
     );
+    let shown = |app: &SettingsApp| app.error.shown().map(|b| b.fields.text.clone());
+    assert_eq!(shown(&app), None, "it does not control the computer now");
     assert_eq!(
         cells(&app),
         [
@@ -351,6 +350,17 @@ fn forget_drops_the_program_from_every_token_of_its_table_and_leaves_the_others(
         ]
         .map(|r| r.map(String::from))
     );
+    crate::permissions::GOES_ON.set(true);
+    for (left, name, what) in [(1, "Cast", "sharing"), (0, "Meet", "controlling")] {
+        app.permissions.selection.set_only(Some(0));
+        app.forget_permission();
+        assert!(app.forget_done());
+        assert_eq!(app.permissions.rows.len(), left);
+        let text = shown(&app).expect("the box that says it goes on");
+        assert!(text.contains(name) && text.contains(what), "{text}");
+        app.error.close();
+    }
+    crate::permissions::GOES_ON.set(false);
 }
 
 #[test]

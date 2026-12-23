@@ -12,20 +12,36 @@ use std::sync::{Arc, Mutex};
 /// Serializes the writes, so the last one written holds the newest set.
 static WRITE: Mutex<()> = Mutex::new(());
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     Screen,
     Control,
 }
 
 impl Kind {
-    const ALL: [Kind; 2] = [Kind::Screen, Kind::Control];
+    pub(crate) const ALL: [Kind; 2] = [Kind::Screen, Kind::Control];
 
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Kind::Screen => "screen",
             Kind::Control => "control",
         }
+    }
+
+    pub(crate) fn from_word(word: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.word() == word)
+    }
+
+    /// The table of the permission store xdg-desktop-portal keeps its tokens in.
+    pub(crate) fn table(self) -> &'static str {
+        match self {
+            Kind::Screen => "screencast",
+            Kind::Control => "remote-desktop",
+        }
+    }
+
+    pub(crate) fn of_table(table: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.table() == table)
     }
 }
 
@@ -58,7 +74,7 @@ fn read_state(file: &Path) -> std::io::Result<Asking> {
     let entry = |l: &str| {
         let mut parts = l.splitn(3, '\t');
         let (word, app) = (parts.next()?, parts.next()?);
-        let kind = Kind::ALL.into_iter().find(|k| k.word() == word)?;
+        let kind = Kind::from_word(word)?;
         Some(((kind, app.to_string()), parts.next().map(String::from)))
     };
     let text = String::from_utf8_lossy(&text);
