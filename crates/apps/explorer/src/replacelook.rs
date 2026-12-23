@@ -3,18 +3,23 @@
 //! the Dimensions column reads them, and whether both hold the same bytes
 //! ([`reprisefs::replace::same_contents`]). The prompt closing stops the comparison at its next
 //! read and drops the pictures not started.
+//!
+//! An answer that also skips the later files with the same contents waits behind the prompt until
+//! those are compared ([`Explorer::compare_later`]).
 
 use crate::Explorer;
 use crate::dialogs::Dialog;
 use crate::fileops::ReadSide;
-use repriseapp::Ctx;
 use repriseapp::listjob::Job;
 use repriseapp::thumbs::{self, HELD_MAX, Held, Thumbs};
-use reprisefs::replace::PartRead;
+use repriseapp::{Ctx, Reply};
+use reprisefs::replace::{FileAt, PartRead, Same};
 use reprisekit::controls::{replacebox, shellview};
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +33,28 @@ pub(crate) struct Look {
     dims: Option<Job<[Dims; 2]>>,
     stop: Arc<AtomicBool>,
 }
+
+/// The later files of a put that hold the same contents as the files there.
+pub(crate) type Sames = BTreeMap<FileAt, Same>;
+
+/// The later files being compared, and the answer that waits for them.
+pub(crate) struct Comparing {
+    choice: replacebox::Choice,
+    job: Job<Sames>,
+    /// How many are done, and of how many.
+    done: Arc<AtomicUsize>,
+    of: usize,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Comparing {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// How often the comparison of the later files wakes the window to show how far it is.
+const SHOWN_EVERY: Duration = Duration::from_millis(200);
 
 impl Drop for Look {
     fn drop(&mut self) {
@@ -198,6 +225,110 @@ fn read_in_turn<T: Send + 'static>(
             }
             answer => return answer,
         }
+    }
+}
+
+impl Explorer {
+    /// Compares the files the later questions are about, then carries out the prompt's answer `c`,
+    /// which leaves out those with the same contents. The prompt stays up meanwhile unless they are
+    /// compared at once.
+    pub(crate) fn compare_later(&mut self, c: replacebox::Choice, ctx: &mut Ctx) -> Reply {
+        let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
+            return Reply::none();
+        };
+        if let Some(look) = &r.look {
+            look.stop.store(true, Ordering::Relaxed);
+        }
+        let files: Vec<_> = (r.asker.later_files().into_iter())
+            .map(|at| (r.pending.files(&at), at))
+            .collect();
+        let of = files.len();
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicUsize::new(0));
+        let (stopped, count, wake) = (stop.clone(), done.clone(), ctx.wake.clone());
+        let job = self.spawn_read(ctx, move || {
+            // On a drive that answers no more, one read waits for its turn, not every one.
+            let within = Cell::new(TURN_WITHIN);
+            let read = |path: &Path, read: PartRead| {
+                let answer = read_in_turn(path, &stopped, within.get(), read);
+                if matches!(&answer, Err(e) if thumbs::budget_full(e)) {
+                    within.set(Duration::ZERO);
+                }
+                answer
+            };
+            let mut same = Sames::new();
+            let mut shown = Instant::now();
+            for ([src, dest], at) in files {
+                if stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Some(s) = Same::of(&src, &dest, &stopped, read) {
+                    same.insert(at, s);
+                }
+                count.fetch_add(1, Ordering::Relaxed);
+                if shown.elapsed() >= SHOWN_EVERY {
+                    shown = Instant::now();
+                    wake.wake();
+                }
+            }
+            same
+        });
+        if let Some(same) = job.wait(self.list_wait()) {
+            return self.replace_decided(c, Some(same), ctx);
+        }
+        if let Some(Dialog::Replace(r)) = self.dialogs.up_mut() {
+            r.fields.comparing = Some((0, of));
+            r.focus = None;
+            r.comparing = Some(Comparing {
+                choice: c,
+                job,
+                done,
+                of,
+                stop,
+            });
+        }
+        Reply {
+            redraw_all: true,
+            ..Reply::none()
+        }
+    }
+
+    /// Shows how far [`Explorer::compare_later`] is, and carries out its answer at the end. A
+    /// comparison that broke off asks about every file.
+    pub(crate) fn take_compared(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        let reply = self.compared_landed(ctx);
+        self.answer_ends();
+        reply
+    }
+
+    fn compared_landed(&mut self, ctx: &mut Ctx) -> Option<Reply> {
+        use std::sync::mpsc::TryRecvError;
+        let Some(Dialog::Replace(r)) = self.dialogs.up_mut() else {
+            return None;
+        };
+        let c = r.comparing.as_ref()?;
+        let same = match c.job.try_take() {
+            Ok(same) => same,
+            Err(TryRecvError::Disconnected) => Sames::new(),
+            Err(TryRecvError::Empty) => {
+                let now = Some((c.done.load(Ordering::Relaxed), c.of));
+                let moved = std::mem::replace(&mut r.fields.comparing, now) != now;
+                return moved.then(|| Reply {
+                    redraw_all: true,
+                    ..Reply::none()
+                });
+            }
+        };
+        let choice = c.choice;
+        let reply = self.replace_decided(choice, Some(same), ctx);
+        // The next question comes up by itself: an Enter typed before it is seen must not be its Yes.
+        let focus = Some(replacebox::CANCEL);
+        match self.dialogs.up_mut() {
+            Some(Dialog::Replace(r)) => r.focus = focus,
+            Some(Dialog::Reading(r)) => r.0.focus = focus,
+            _ => {}
+        }
+        Some(reply)
     }
 }
 

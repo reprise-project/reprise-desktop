@@ -6,9 +6,12 @@
 //! Skip and Cancel, and Keep both before Skip where the host can put the
 //! item beside the one there ([`Fields::keep_both`]). While more questions
 //! of its kind may follow, a "Do this for all" check box above the buttons
-//! ([`Fields::for_all`]) gives them the answer pressed next. In a put of
-//! several items a line there says what Cancel leaves undone
-//! ([`Fields::cancels`]).
+//! ([`Fields::for_all`]) gives them the answer pressed next, and a second one
+//! ([`Fields::skip_same`]) leaves out those whose two files are the same,
+//! whatever the answer. In a put of several items a line there says what
+//! Cancel leaves undone ([`Fields::cancels`]). While the host compares the
+//! later files the prompt shows how far it is, and only Cancel answers
+//! ([`Fields::comparing`]).
 //!
 //! The model is [`Fields`]; [`form`] lays it out over [`client`]'s size
 //! as a [`Form`], which draws ([`draw`]), hit-tests (`Form::hit`) and adds
@@ -27,6 +30,8 @@ use crate::theme::TextUnits;
 pub const YES: &str = "yes";
 /// The "Do this for all" check box.
 pub const ALL: &str = "all";
+/// The "Skip later files with the same contents" check box.
+pub const SAME: &str = "same";
 pub const KEEP_BOTH: &str = "keep_both";
 pub const NO: &str = "no";
 pub const CANCEL: &str = "cancel";
@@ -116,6 +121,14 @@ pub enum Work {
     Restore,
 }
 
+/// The "Skip later files with the same contents" check box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkipSame {
+    pub ticked: bool,
+    /// The put moves, so its label says the files it skips are not moved.
+    pub moves: bool,
+}
+
 /// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
@@ -132,6 +145,12 @@ pub struct Fields {
     /// The "Do this for all" check box, ticked or not; `None` leaves it out, where no other
     /// question of this kind may follow.
     pub for_all: Option<bool>,
+    /// The check box under it, for the later files whose contents are the same in both places;
+    /// `None` leaves it out.
+    pub skip_same: Option<SkipSame>,
+    /// How many later files the host has compared after an answer with `skip_same` ticked, and of
+    /// how many.
+    pub comparing: Option<(usize, usize)>,
     /// Either file may have a picture ([`Side::picture`]), so the rows are tall enough for one: the
     /// prompt keeps its size when it arrives.
     pub pictures: bool,
@@ -274,6 +293,30 @@ enum Foot {
     Cancels(Work),
     /// The "Do this for all" check box, ticked or not.
     All(bool),
+    Same(SkipSame),
+    /// How many later files were compared, and of how many.
+    Comparing(usize, usize),
+}
+
+impl Foot {
+    /// Its text, with a check box's access key marked, and where that starts.
+    fn label(&self) -> (i32, String) {
+        match self {
+            Foot::Cancels(work) => (TEXT_X, cancels_text(*work)),
+            Foot::All(_) => (TEXT_X + CHECK_LABEL_X, tr!("replacebox-for-all")),
+            Foot::Same(s) => (
+                TEXT_X + CHECK_LABEL_X,
+                tr!(
+                    "replacebox-skip-same",
+                    moves = if s.moves { "yes" } else { "no" }
+                ),
+            ),
+            Foot::Comparing(done, of) => (
+                TEXT_X,
+                tr!("replacebox-comparing", done = *done, count = *of),
+            ),
+        }
+    }
 }
 
 /// How much taller than an icon a picture is.
@@ -305,10 +348,11 @@ fn cancels_text(work: Work) -> String {
 }
 
 fn foot(f: &Fields) -> Vec<Foot> {
-    let cancels = f.cancels.map(Foot::Cancels);
-    cancels
-        .into_iter()
+    let same = f.skip_same.map(Foot::Same);
+    let comparing = f.comparing.map(|(done, of)| Foot::Comparing(done, of));
+    (f.cancels.map(Foot::Cancels).into_iter())
         .chain(f.for_all.map(Foot::All))
+        .chain(comparing.or(same))
         .collect()
 }
 
@@ -341,9 +385,26 @@ fn squeeze(over: i32, rows: &mut [i32], gives: &[i32]) {
     }
 }
 
-/// The rows at 100%, closed up to fit a client `height` tall: one too short for the pictures has
-/// the icons, in file blocks that share the height left.
-fn plan(
+/// The rows at 100%, closed up to fit a client `height` tall. One too short for all three foot rows
+/// does without the line about Cancel.
+fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, client: (i32, i32)) -> Plan {
+    let all = plan_rows(f, text, px, u, client);
+    let over = all.button_y + BUTTON_H + MARGIN > client.1;
+    match over && f.cancels.is_some() && f.skip_same.is_some() {
+        true => {
+            let fewer = Fields {
+                cancels: None,
+                ..f.clone()
+            };
+            plan_rows(&fewer, text, px, u, client)
+        }
+        false => all,
+    }
+}
+
+/// The rows of a client `height` tall: one too short for the pictures has the icons, in file blocks
+/// that share the height left.
+fn plan_rows(
     f: &Fields,
     text: &TextRenderer,
     px: u32,
@@ -367,8 +428,8 @@ fn plan(
     }
 }
 
-/// [`plan`] with its first line at most `first_w` wide and each file block `more` px taller than
-/// an icon, a picture's height at [`TALL`].
+/// [`plan_rows`] with its first line at most `first_w` wide and each file block `more` px taller
+/// than an icon, a picture's height at [`TALL`].
 fn plan_of(
     f: &Fields,
     text: &TextRenderer,
@@ -529,13 +590,13 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
         [s.same_line(room.or(s.dims)), s.date_line()]
             .map(|t| side_text_x(p.more == TALL) + u.design(text.measure(&t, false, px)))
     });
-    let foot = p.foot.iter().map(|(row, _)| {
-        let (x, label) = match row {
-            Foot::Cancels(work) => (TEXT_X, cancels_text(*work)),
-            Foot::All(_) => (
-                TEXT_X + CHECK_LABEL_X,
-                crate::text::split_mnemonic(&tr!("replacebox-for-all")).0,
-            ),
+    // The check box's room stays while the comparison's line is in its place.
+    let same = f.skip_same.map(Foot::Same);
+    let foot = p.foot.iter().map(|(row, _)| row).chain(&same).map(|row| {
+        let (x, label) = row.label();
+        let label = match row {
+            Foot::All(_) | Foot::Same(_) => crate::text::split_mnemonic(&label).0,
+            Foot::Cancels(_) | Foot::Comparing(..) => label,
         };
         x + u.design(text.measure(&label, false, px))
     });
@@ -619,18 +680,20 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
         let date = side.date_line();
         items.push(Item::label_at(date_id, x, ty + LINE_H, tw, &date));
     }
+    let asks = f.comparing.is_none();
     for (row, y) in &p.foot {
+        let label = row.label().1;
+        let line = |id| Item::label_at(id, TEXT_X, *y, w - TEXT_X - MARGIN, &label);
+        let check = |id, on| {
+            Item::check(id, TEXT_X, *y, &label)
+                .checked(on)
+                .enabled(asks)
+        };
         items.push(match row {
-            Foot::Cancels(work) => Item::label_at(
-                "cancels",
-                TEXT_X,
-                *y,
-                w - TEXT_X - MARGIN,
-                &cancels_text(*work),
-            ),
-            Foot::All(ticked) => {
-                Item::check(ALL, TEXT_X, *y, &tr!("replacebox-for-all")).checked(*ticked)
-            }
+            Foot::Cancels(_) => line("cancels"),
+            Foot::Comparing(..) => line("comparing").live(),
+            Foot::All(ticked) => check(ALL, *ticked),
+            Foot::Same(s) => check(SAME, s.ticked),
         });
     }
     let row = buttons(f);
@@ -643,7 +706,7 @@ fn layout(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, room: (i32, i3
             id,
             Rect::new(x, button_y, button_w, BUTTON_H),
             &label,
-            true,
+            asks || id == CANCEL,
             i == 0,
         ));
         x += button_w + BUTTON_GAP;
@@ -691,6 +754,8 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             for_all: None,
             cancels: None,
+            skip_same: None,
+            comparing: None,
             pictures: false,
             same: false,
             keep_both: true,
@@ -706,6 +771,8 @@ mod tests {
             icon: Some(Canvas::new(32, 32)),
             for_all: Some(false),
             cancels: None,
+            skip_same: None,
+            comparing: None,
             pictures: false,
             same: false,
             keep_both: false,
@@ -1205,6 +1272,111 @@ mod tests {
         assert!(f.item(YES).unwrap().rect.bottom() <= 290);
     }
 
+    fn skipping(ticked: bool, moves: bool) -> Fields {
+        Fields {
+            for_all: Some(false),
+            skip_same: Some(SkipSame { ticked, moves }),
+            cancels: Some(if moves { Work::Move } else { Work::Copy }),
+            pictures: true,
+            ..file()
+        }
+    }
+
+    /// The check box for the files that are the same sits under the one for all, and in a move says
+    /// they are not moved. While the later files are compared their count is in its place, only
+    /// Cancel is live, no button has the focus, and the prompt keeps its size.
+    #[test]
+    fn the_prompt_offers_to_skip_the_same_files_and_shows_how_far_their_comparison_is() {
+        use crate::interface::Interface;
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let comparing = Fields {
+            comparing: Some((12, 340)),
+            ..skipping(true, true)
+        };
+        let label = |f: &Form, id: &str| match &f.item(id).expect("the row").control {
+            form::Control::Label { text, .. } => text.clone(),
+            form::Control::Check { label, .. } => label.clone(),
+            other => panic!("a row, not {other:?}"),
+        };
+        let own = |f: &Fields| client(f, &text, px, TextUnits::ONE);
+        let laid = |f: &Fields| form(f, &text, px, TextUnits::ONE);
+        let (copy, moving, busy) = (
+            laid(&skipping(false, false)),
+            laid(&skipping(true, true)),
+            laid(&comparing),
+        );
+        assert_eq!(
+            label(&copy, SAME),
+            "Skip &later files with the same contents"
+        );
+        assert_eq!(
+            label(&moving, SAME),
+            "Skip &later files with the same contents (they are not moved)"
+        );
+        assert!(copy.item(ALL).unwrap().rect.bottom() <= copy.item(SAME).unwrap().rect.y);
+        assert!(copy.item(SAME).unwrap().rect.bottom() <= copy.item(YES).unwrap().rect.y);
+        assert_eq!(label(&busy, "comparing"), "Comparing files: 12 of 340");
+        assert!(busy.item("comparing").unwrap().live, "read out as it moves");
+        assert!(busy.item(SAME).is_none());
+        assert_eq!(own(&comparing), own(&skipping(true, true)));
+        assert_eq!(busy.focus(), None, "an Enter typed ahead presses nothing");
+        for id in [YES, KEEP_BOTH, NO, CANCEL] {
+            let live = matches!(
+                busy.item(id).unwrap().control,
+                form::Control::Button { enabled: true, .. }
+            );
+            assert_eq!(live, id == CANCEL, "{id}");
+        }
+        let mut got = Vec::new();
+        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+            let theme = crate::interfaces::theme_for(look);
+            for (what, fields) in [("moves", skipping(true, true)), ("busy", comparing.clone())] {
+                let ((w, h), f) = (own(&fields), laid(&fields));
+                for s in [1, 2] {
+                    let mut c = Canvas::with_scale(w as u32, h as u32, s);
+                    draw(&mut c, &text, &theme.paint(), &f, px);
+                    got.push((
+                        format!("{look:?} {what} {w}x{h} @{s}"),
+                        crate::pins::fnv(&c),
+                    ));
+                }
+            }
+        }
+        crate::pins::check("controls/replacebox_same", &got);
+    }
+
+    /// At twice the text size the prompt with every row fits a 1024x768 screen's client, and a
+    /// client too short for them all leaves out the line about Cancel.
+    #[test]
+    fn the_prompt_with_every_row_fits_a_small_screen_at_large_text() {
+        crate::pins::fonts();
+        let text = TextRenderer::load(&FontConfig::default());
+        let theme = Theme::default().with_text_size(200);
+        let (px, u) = (theme.fonts.size_px, theme.text);
+        let fields = skipping(false, true);
+        let (own_w, own_h) = u.size(client(&fields, &text, px, u));
+        assert!(own_w <= 1000, "{own_w} px wide");
+        for (height, cancels) in [(640, true), (420, false)] {
+            let f = fitted(&fields, &text, px, u, (own_w, height.min(own_h)));
+            assert_eq!(f.item("cancels").is_some(), cancels, "at {height}");
+            let at = |id: &str| u.rect(f.item(id).expect("the item exists").rect);
+            for (above, below) in [
+                ("existing_modified", "line2"),
+                ("line2", "incoming_size"),
+                ("incoming_modified", ALL),
+                (ALL, SAME),
+                (SAME, YES),
+            ] {
+                assert!(
+                    at(above).bottom() <= at(below).y,
+                    "{above} over {below} at {height}"
+                );
+            }
+            assert!(at(CANCEL).bottom() <= height, "the buttons at {height}");
+        }
+    }
+
     /// The check box above the buttons, unticked and ticked, at scale 1 and 2.
     #[test]
     fn the_file_prompt_draws_its_check_box() {
@@ -1349,8 +1521,8 @@ mod tests {
         );
     }
 
-    /// Writes target/replacebox-file-preview.png, -batch-preview.png and
-    /// -folder-preview.png for a visual check.
+    /// Writes target/replacebox-file-preview.png, -batch-preview.png,
+    /// -folder-preview.png and -same-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_replacebox() {
@@ -1369,6 +1541,7 @@ mod tests {
                 "replacebox-batch-preview.png",
             ),
             (folder(), "replacebox-folder-preview.png"),
+            (skipping(false, true), "replacebox-same-preview.png"),
         ] {
             let (w, h) = client(&fields, &text, px, TextUnits::ONE);
             let mut c = Canvas::new(w as u32, h as u32);

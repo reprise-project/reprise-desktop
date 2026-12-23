@@ -1288,6 +1288,13 @@ replacebox-keep-both = &Keep both
 replacebox-skip = &Skip
 ## Gives this answer to every later question of the same kind in the put.
 replacebox-for-all = Do this for &all
+## Whatever the answer, leaves out every later file of the put that is byte for byte the file there.
+replacebox-skip-same = { $moves ->
+    [yes] Skip &later files with the same contents (they are not moved)
+   *[no] Skip &later files with the same contents
+}
+## In the place of that check box while the later files are compared.
+replacebox-comparing = Comparing files: { $done } of { $count }
 ## What the Cancel button leaves undone, whatever was answered before.
 replacebox-cancels = { $work ->
     [move] If you cancel, none of the items is moved.

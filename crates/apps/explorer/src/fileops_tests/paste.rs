@@ -1507,6 +1507,8 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         select_landed: false,
         cut: None,
         zip: None,
+        same: Vec::new(),
+        kind: Kind::Copy,
     };
     pending.apply(&[Verdict::Skip, Verdict::Put]);
     let ops = pending.ops();
@@ -1515,6 +1517,8 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
         (ops[0].0.as_path(), ops[0].3),
         (Path::new("/srv/b.txt"), false)
     );
+    pending.apply(&[Verdict::Skip]);
+    assert_eq!(pending.kind, Kind::Copy, "still a copy with nothing to put");
 }
 
 /// A failed item and the end of its job read in one wake: the put ends and says why, and no box
@@ -1545,6 +1549,8 @@ fn a_failure_read_with_the_end_of_its_put_ends_the_put_and_says_why() {
         select_landed: false,
         cut: None,
         zip: None,
+        same: Vec::new(),
+        kind: Kind::Copy,
     };
     let ops = pending.ops();
     ex.start_put(pending, ops, &ctx);
@@ -1780,6 +1786,8 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
         select_landed: false,
         cut: None,
         zip: None,
+        same: Vec::new(),
+        kind: Kind::Copy,
     };
     let ops = pending.ops();
     ex.start_put(pending, ops, &ctx);
