@@ -13,8 +13,9 @@ const ENCODING_PANEL_W: i32 = 130;
 pub(crate) const ENCODING_PANEL: usize = 3;
 const ZOOM_PANEL_W: i32 = 76;
 
-/// What picks the rows the text area shows: how many fit, and the width they wrap at.
-pub(crate) type Shape = (usize, Option<i32>);
+/// What picks the part of the text the text area shows: how many rows fit, how wide it is and the
+/// width they wrap at.
+pub(crate) type Shape = (usize, i32, Option<i32>);
 
 /// A field at 100% text that holds `widest`, at least `least` wide.
 fn fit_panel_w(ctx: &Ctx, widest: &str, least: i32) -> i32 {
@@ -153,21 +154,28 @@ impl Notepad {
             .follow(self.mono.get(), &self.metrics, &self.edit, &lay, 1);
     }
 
-    /// After the text area's rows or wrap width change (the status bar, a resize, the text
-    /// size), scrolls the caret's row back into view if it was in view before. Main window
-    /// only: `ctx` must hold its size.
+    /// After the text area's rows or width change (the status bar, a resize, the text size),
+    /// scrolls the caret's row back into view if it was in view before, and the text's end back to
+    /// the end of an area that has room for more. Main window only: `ctx` must hold its size.
     pub(crate) fn hold_caret(&mut self, ctx: &Ctx) {
         let lay = self.edit_layout(ctx);
-        let shape = (lay.rows, lay.wrap);
+        let shape = (lay.rows, lay.inner.width, lay.wrap);
         let caret = self.edit.caret();
         let row = (self.edit).row_of(self.mono.get(), &self.metrics, lay.wrap, caret);
-        if let Some((was, true)) = self.caret_seen
+        if let Some((was, shown)) = self.caret_seen
             && was != shape
         {
-            if row < self.view.top {
+            if shown && row < self.view.top {
                 self.view.top = row;
-            } else if row >= self.view.top + lay.rows {
+            } else if shown && row >= self.view.top + lay.rows {
                 self.view.top = row + 1 - lay.rows;
+            }
+            self.view.scroll_lines(0, &lay);
+            let (mono, m, edit) = (self.mono.get(), &self.metrics, &self.edit);
+            if lay.hscroll.is_none() {
+                self.view.left = 0;
+            } else if self.view.scroll_across(0, mono, m, edit, &lay) && shown {
+                self.view.follow(mono, m, edit, &lay, 1);
             }
         }
         let shown = (self.view.top..self.view.top + lay.rows).contains(&row);
