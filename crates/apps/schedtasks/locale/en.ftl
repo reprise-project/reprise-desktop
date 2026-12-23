@@ -130,6 +130,8 @@ output-reading = Reading the journal...
 output-none = The journal holds no lines for this task yet.
 # $why is what journalctl said.
 output-unread = The journal could not be read: { $why }
+# The $why of output-unread when the journal gave no answer.
+output-slow = no answer in { $seconds } s
 output-refresh = Re&fresh
 output-close = Close
 

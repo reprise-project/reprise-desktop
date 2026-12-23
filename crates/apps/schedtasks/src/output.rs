@@ -1,16 +1,20 @@
 //! View Output: the journal's last lines for a task's service, read only, newest at the bottom,
 //! each as its time in the list's form and its message.
 
+use reprisefs::subprocess;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::multiedit::{MultiEdit, Pos};
 use reprisekit::raster::Rect;
 use reprisekit::tr;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub const CLIENT: (i32, i32) = (600, 400);
 /// The lines asked of the journal.
 pub const LINES: u32 = 200;
+/// How long the journal has to answer.
+const LIMIT: Duration = Duration::from_secs(10);
 
 const MARGIN: i32 = 8;
 pub const TEXT: &str = "text";
@@ -162,24 +166,39 @@ pub fn journal(source: &Source) -> Result<String, String> {
 /// What `journalctl` prints with the arguments `ask` adds, or why it failed.
 pub fn journalctl(ask: impl FnOnce(&mut Command) -> &mut Command) -> Result<String, String> {
     let mut journalctl = Command::new("journalctl");
-    let out = ask(&mut journalctl)
-        .args(["--no-pager", "--quiet"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(match why.is_empty() {
-            true => out.status.to_string(),
-            false => why,
-        });
+    ask(&mut journalctl).args(["--no-pager", "--quiet"]);
+    printed(&mut journalctl, LIMIT)
+}
+
+/// What `cmd` prints within `limit`, or why it failed.
+fn printed(cmd: &mut Command, limit: Duration) -> Result<String, String> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = subprocess::run(cmd, limit).map_err(|e| match e {
+        subprocess::Error::Timeout => tr!("output-slow", seconds = limit.as_secs() as i64),
+        e => e.to_string(),
+    })?;
+    match out.stderr.trim() {
+        _ if out.status.success() => Ok(out.stdout),
+        "" => Err(out.status.to_string()),
+        why => Err(why.into()),
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_answers_says_why_not_or_is_cut_off() {
+        let sh = |script: &str, limit| printed(Command::new("sh").args(["-c", script]), limit);
+        assert_eq!(sh("echo lines", LIMIT), Ok("lines\n".into()));
+        assert_eq!(sh("echo why >&2; exit 1", LIMIT), Err("why".into()));
+        assert_eq!(sh("exit 1", LIMIT), Err("exit status: 1".into()));
+        let slow = sh("sleep 20", Duration::from_millis(50));
+        assert_eq!(slow, Err("no answer in 0 s".into()));
+    }
 
     #[test]
     fn a_runs_output_leaves_out_the_services_other_runs() {

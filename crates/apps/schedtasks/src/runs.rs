@@ -2,9 +2,11 @@
 //! messages about them stay.
 
 use crate::model::{Run, Task};
+use reprisebus::mutex::lock;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// The `MESSAGE_ID`s the manager gives a unit's start and end (systemd's `sd-messages.h`). It
 /// writes [`STARTED`] when a oneshot service finished well, when any other service started and
@@ -16,6 +18,9 @@ const FAILED: &str = "d9b373ed55a64feb8242e02dbe79a49c";
 
 /// More entries than one run writes with those ids, and room for the starts skipped after it.
 const LINES: u32 = 100;
+
+/// How many reads of the journal run at once, right after a log on as a rule.
+const READERS: usize = 4;
 
 const FIELDS: &str = "--output-fields=MESSAGE,MESSAGE_ID,USER_INVOCATION_ID,UNIT_RESULT,\
                       EXIT_CODE,EXIT_STATUS";
@@ -74,29 +79,37 @@ fn last(json: &str) -> Option<Run> {
     Some(run)
 }
 
-/// Gives `found` the timer and the last run of each of `tasks` whose run the manager forgot, as
-/// `read` ([`journal`]) finds it, once: `asked` holds the timers read. Each has a thread and a
-/// call of its own, as a task that runs often would push a rare one's run past any line limit.
-/// A run from before the task was made in `dir`, New Task's folder, can be a deleted task's of
-/// the same name and stays out.
+/// Gives `found` each of `tasks` whose run the manager forgot, by its timer, with its last run as
+/// `read` ([`journal`]) finds it, once for as long as the timer is listed: `asked` holds the timers
+/// read. Each has a call of its own, as a task that runs often would push a rare one's run past any
+/// line limit, and [`READERS`] threads share them. A run from before the task was made in `dir`,
+/// New Task's folder, can be a deleted task's of the same name and stays out.
 pub fn recall(
     tasks: &[Task],
     asked: &mut HashSet<String>,
     dir: Option<&Path>,
     read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
-    found: impl Fn(String, Run) + Clone + Send + 'static,
+    found: impl Fn(String, Option<Run>) + Clone + Send + 'static,
 ) {
-    for t in tasks.iter().filter(|t| t.run_forgotten()) {
-        if !asked.insert(t.timer.clone()) {
-            continue;
-        }
-        let since = dir
-            .filter(|_| t.ours)
-            .and_then(|d| crate::units::made_at(d, &t.timer));
-        let (timer, service) = (t.timer.clone(), t.service.clone());
-        let (read, found) = (read.clone(), found.clone());
+    asked.retain(|a| tasks.iter().any(|t| t.timer == *a));
+    let forgotten: Vec<(String, String, Option<u64>)> = tasks
+        .iter()
+        .filter(|t| t.run_forgotten() && asked.insert(t.timer.clone()))
+        .map(|t| {
+            let since = dir
+                .filter(|_| t.ours)
+                .and_then(|d| crate::units::made_at(d, &t.timer));
+            (t.timer.clone(), t.service.clone(), since)
+        })
+        .collect();
+    let readers = forgotten.len().min(READERS);
+    let left = Arc::new(Mutex::new(forgotten.into_iter()));
+    for _ in 0..readers {
+        let (left, read, found) = (Arc::clone(&left), read.clone(), found.clone());
         crate::systemd::spawn("reprise-schedtasks-runs", move || {
-            if let Some(run) = read(&service).filter(|r| since.is_none_or(|s| r.at >= s)) {
+            let next = || lock(&left).next();
+            while let Some((timer, service, since)) = next() {
+                let run = read(&service).filter(|r| since.is_none_or(|s| r.at >= s));
                 found(timer, run);
             }
         });
@@ -108,7 +121,6 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::sync::mpsc::channel;
-    use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     const S: u64 = 1_000_000;
@@ -206,13 +218,13 @@ mod tests {
         assert_eq!(read(&[entry(200, "", STARTED, "")]), None, "never ran");
     }
 
-    /// What [`recall`] finds for `tasks`, by timer.
+    /// What [`recall`] answers for `tasks`, by timer.
     fn recalled(
         tasks: &[Task],
         asked: &mut HashSet<String>,
         dir: Option<&Path>,
         read: impl Fn(&str) -> Option<Run> + Clone + Send + 'static,
-    ) -> BTreeMap<String, Run> {
+    ) -> BTreeMap<String, Option<Run>> {
         let (tx, rx) = channel();
         recall(tasks, asked, dir, read, move |timer, run| {
             tx.send((timer, run)).unwrap();
@@ -252,19 +264,28 @@ mod tests {
         let mut asked = HashSet::new();
         assert_eq!(
             recalled(&tasks, &mut asked, None, read),
-            ["backup.timer", "persistent.timer"]
-                .map(|t| (t.to_string(), at(100)))
-                .into()
+            [
+                ("backup.timer".to_string(), Some(at(100))),
+                ("new.timer".to_string(), None),
+                ("persistent.timer".to_string(), Some(at(100))),
+            ]
+            .into()
         );
         assert_eq!(
             recalled(&tasks, &mut asked, None, read),
             BTreeMap::new(),
             "asked for already"
         );
+        recalled(&tasks[1..], &mut asked, None, read);
+        assert_eq!(
+            recalled(&tasks, &mut asked, None, read),
+            [("backup.timer".to_string(), Some(at(100)))].into(),
+            "missing from one list and back"
+        );
     }
 
     #[test]
-    fn the_runs_are_read_side_by_side_and_none_is_waited_for() {
+    fn four_runs_are_read_at_a_time_and_none_is_waited_for() {
         let journal = Arc::new(Mutex::new(()));
         let slow = reprisebus::mutex::lock(&journal);
         let (started, starts) = channel();
@@ -277,22 +298,26 @@ mod tests {
             }
         };
         let (tx, found) = channel();
-        let tasks = ["a.timer", "b.timer"].map(|timer| Task {
-            timer: timer.into(),
-            ..Task::default()
-        });
+        let tasks: Vec<Task> = ('a'..='j')
+            .map(|c| Task {
+                timer: format!("{c}.timer"),
+                ..Task::default()
+            })
+            .collect();
         recall(&tasks, &mut HashSet::new(), None, read, move |timer, _| {
             tx.send(timer).unwrap();
         });
-        for _ in &tasks {
+        for _ in 0..READERS {
             let started = starts.recv_timeout(Duration::from_secs(20));
-            started.expect("both reads start before either ends");
+            started.expect("four reads start before any ends");
         }
+        assert!(starts.recv_timeout(Duration::from_millis(50)).is_err());
         assert!(found.try_recv().is_err());
         drop(slow);
         let mut found: Vec<String> = found.iter().collect();
         found.sort();
-        assert_eq!(found, ["a.timer", "b.timer"]);
+        let all: Vec<&str> = tasks.iter().map(|t| t.timer.as_str()).collect();
+        assert_eq!(found, all);
     }
 
     #[test]
@@ -333,8 +358,9 @@ mod tests {
             case.map(|c| at(c.3))
         };
         let found = recalled(&tasks, &mut HashSet::new(), Some(dir.path()), read);
+        let shown = found.into_iter().filter(|(_, run)| run.is_some());
         assert_eq!(
-            found.into_keys().collect::<Vec<_>>(),
+            shown.map(|(timer, _)| timer).collect::<Vec<_>>(),
             ["edited.timer", "enabled-again.timer"]
         );
     }
