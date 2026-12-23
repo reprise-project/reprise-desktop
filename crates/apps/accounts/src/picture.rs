@@ -110,7 +110,7 @@ fn file_of(u: &User) -> Option<Canvas> {
 
 fn fallback(u: &User, interface: Interface, px: u32) -> Canvas {
     match interface {
-        Interface::Blue => userpic::draw(userpic::ALL[userpic::stock_of(&u.login)], px),
+        Interface::Blue => userpic::draw(userpic::ALL[u.stock], px),
         Interface::Classic | Interface::Glass => userpic::silhouette(px),
     }
 }
@@ -122,10 +122,10 @@ mod tests {
     #[test]
     fn an_account_without_a_picture_shows_its_blue_stock_picture_in_blue_only() {
         let u = User {
-            login: "user".into(),
+            stock: 3,
             ..User::default()
         };
-        let stock = userpic::draw(userpic::ALL[userpic::stock_of("user")], 48);
+        let stock = userpic::draw(userpic::ALL[3], 48);
         assert!(of_user(&u, Interface::Blue, 48) == stock);
         for i in [Interface::Classic, Interface::Glass] {
             assert!(of_user(&u, i, 48) == userpic::silhouette(48), "{i:?}");
@@ -150,6 +150,32 @@ mod tests {
         let s = square(&c);
         assert_eq!((s.width, s.height), (4, 4));
         assert_eq!(s.get(1, 1), Color::rgb(255, 255, 255).argb());
+    }
+
+    #[test]
+    fn root_knows_a_saved_stock_picture_by_its_bytes() {
+        use repriselogin::stock::{self, Own};
+        assert_eq!(stock::COUNT, userpic::ALL.len());
+        let dir = std::env::temp_dir().join(format!("reprise-stock-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut files = Vec::new();
+        for (i, p) in userpic::ALL.into_iter().enumerate() {
+            let c = load(&Source::Stock(p), userpic::SAVED_PX).unwrap();
+            let png = reprisekit::raster::to_png(&c);
+            std::fs::write(dir.join(format!("u{i}")), &png).unwrap();
+            files.push(format!("{:016x}", stock::fnv(&png)));
+        }
+        let known: Vec<_> = (0..stock::COUNT)
+            .map(|i| stock::own(&dir, &format!("u{i}")))
+            .collect();
+        let want: Vec<_> = (0..stock::COUNT).map(Own::Stock).collect();
+        let line = files.join(" ");
+        assert_eq!(known, want, "add a line to stock-files.txt: {line}");
+        std::fs::write(dir.join("photo"), "a photo").unwrap();
+        assert_eq!(stock::own(&dir, "photo"), Own::Other);
+        assert_eq!(stock::own(&dir, "nobody"), Own::None);
+        assert_eq!(stock::own(&dir, "../u0"), Own::None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

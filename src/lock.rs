@@ -283,6 +283,15 @@ pub fn current_user() -> String {
     name
 }
 
+/// The stock pictures Blue shows for accounts without a picture of their own. In tests only what
+/// each user name gives.
+pub fn stock_pictures() -> repriselogin::stock::Stock {
+    #[cfg(test)]
+    return repriselogin::stock::Stock::default();
+    #[cfg(not(test))]
+    repriselogin::stock::Stock::stored()
+}
+
 /// The full name the lock and Start show ([`reprisefs::sysinfo::own_name`]), which is read again
 /// with the user's picture. Empty when there is none.
 pub fn real_name() -> String {

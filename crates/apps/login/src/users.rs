@@ -4,10 +4,10 @@ use std::path::Path;
 
 use reprise_accounts_helper::switch::{Shadow, shadow, today};
 use repriselogin::greeter::UserEntry;
+use repriselogin::stock::{self, PICTURES, STORE, Stock};
 pub use repriselogin::users::{PasswdEntry, Source, by_uid, lookup};
 
-/// Holds each account's picture as a file named after the account.
-pub const PICTURES: &str = "/var/lib/AccountsService/icons";
+use crate::atomic;
 
 /// The login screen's entries for `listed`, each with its picture when `pictures` holds one,
 /// in the order of the names they show (as User Accounts lists them), case ignored.
@@ -29,10 +29,29 @@ pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntr
     entries
 }
 
+/// Stores a stock picture in `store` for each account of `listed` it lacks, and drops those of
+/// accounts that are gone. `pictures` holds the accounts' own ones.
+fn store_stock(listed: &[PasswdEntry], store: &Path, pictures: &Path) -> io::Result<()> {
+    // With no account at all NSS did not answer.
+    if listed.is_empty() {
+        return Ok(());
+    }
+    let stored = Stock::read(store)?;
+    let now = stored.with(listed, |name| stock::own(pictures, name));
+    if now == stored {
+        return Ok(());
+    }
+    let text = now.render().map_err(io::Error::other)?;
+    atomic::replace(store, text.as_bytes(), 0o711, 0o644)
+}
+
 /// The accounts the login screen lists, read now from NSS, the shells and login.defs, and
-/// `PICTURES`, without those User Accounts switched off.
+/// `PICTURES`, without those User Accounts switched off. Each gets its stock picture stored.
 pub fn read_listed() -> Vec<UserEntry> {
     let mut listed = Source::read().listed();
+    if let Err(e) = store_stock(&listed, Path::new(STORE), Path::new(PICTURES)) {
+        log::warn!("{STORE}: {e}");
+    }
     let today = today();
     listed.retain(|e| !switched_off(shadow(&e.name), today));
     screen_entries(listed, Path::new(PICTURES))
@@ -122,6 +141,7 @@ pub(crate) fn group_list(user: &CStr, gid: u32) -> io::Result<Vec<u32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::PathBuf;
 
     fn entry(name: &str, uid: u32, gecos: &str, shell: &str) -> PasswdEntry {
@@ -173,6 +193,32 @@ mod tests {
         assert_eq!(pictures, [Some(dir.path().join("anna")), None, None]);
         assert_eq!(got[0].real_name, "Anna Berg");
         assert_eq!(got[1].real_name, "bert");
+    }
+
+    #[test]
+    fn a_new_account_gets_a_stock_picture_of_its_own_that_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("pictures.toml");
+        // The names give both the same picture.
+        let alike = |list: &[PasswdEntry]| {
+            store_stock(list, &store, dir.path()).unwrap();
+            let stock = Stock::read(&store).unwrap();
+            (stock.of("user"), stock.of("maximilian"))
+        };
+        let user = entry("user", 1000, "", "/bin/bash");
+        let max = entry("maximilian", 1001, "", "/bin/bash");
+        let (before, given) = alike(std::slice::from_ref(&user));
+        assert_eq!(before, given);
+        let (after, new) = alike(&[user.clone(), max.clone()]);
+        assert_eq!(after, before, "an account there before keeps its picture");
+        assert_ne!(new, after);
+        let written = std::fs::metadata(&store).unwrap();
+        assert_eq!(written.permissions().mode() & 0o777, 0o644);
+        assert_eq!(alike(&[max.clone(), user]), (after, new));
+        let again = std::fs::metadata(&store).unwrap();
+        assert_eq!(again.ino(), written.ino(), "nothing new writes nothing");
+        assert_eq!(alike(&[]), (after, new), "no answer from NSS drops none");
+        assert_eq!(alike(&[max]).1, new, "the other account was deleted");
     }
 
     #[test]

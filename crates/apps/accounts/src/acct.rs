@@ -14,6 +14,7 @@ use zbus::{OwnedObjectPath, OwnedVariant};
 use zeroize::Zeroizing;
 
 use reprisebus::logind;
+use repriselogin::stock::Stock;
 
 use crate::passwd;
 use reprise_accounts_helper::remote::{Account, Group, REMOTE_GROUP};
@@ -48,6 +49,8 @@ pub struct User {
     pub real_name: String,
     pub admin: bool,
     pub icon: String,
+    /// The stock picture Blue shows without a picture, an index into `userpic::ALL`.
+    pub stock: usize,
     pub home: String,
     pub you: bool,
     /// The account has a session a person logged on with open.
@@ -228,6 +231,7 @@ fn user_of(path: &str, m: &HashMap<String, OwnedVariant>, me: u32) -> Option<Use
         real_name: text(m, "RealName"),
         admin: kind == TYPE_ADMIN,
         icon: text(m, "IconFile"),
+        stock: 0,
         home: text(m, "HomeDirectory"),
         you: uid == me,
         logged_on: false,
@@ -294,8 +298,10 @@ pub fn own() -> zbus::Result<User> {
             )
             .await?;
         let m: HashMap<String, OwnedVariant> = props.body().deserialize()?;
-        user_of(path.as_str(), &m, me)
-            .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))
+        let mut you = user_of(path.as_str(), &m, me)
+            .ok_or_else(|| zbus::Error::Failure("a system account has no picture".into()))?;
+        you.stock = Stock::stored().of(&you.login);
+        Ok(you)
     })
 }
 
@@ -365,7 +371,9 @@ pub fn read() -> zbus::Result<Vec<User>> {
         }
         let remote = helper::remote::group(REMOTE_GROUP)
             .inspect_err(|e| log::warn!("group {REMOTE_GROUP}: {e}"));
+        let stock = Stock::now();
         for u in &mut users {
+            u.stock = stock.of(&u.login);
             u.remote = in_group(remote.as_ref(), &u.login, helper::remote::account);
             (u.logged_on, u.online) =
                 sessions_open(&logind::user_record(u.uid), logind::session_record);

@@ -838,6 +838,7 @@ mod tests {
             real_name: "Jo Doe".into(),
             admin,
             icon: String::new(),
+            stock: 0,
             home: "/home/jo".into(),
             you,
             logged_on: false,
