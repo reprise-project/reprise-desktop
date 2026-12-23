@@ -159,6 +159,20 @@ impl LineEnd {
         }
     }
 
+    /// Its name in the `status-line-end` message and in an [`Origin`].
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            LineEnd::Lf => "lf",
+            LineEnd::Crlf => "crlf",
+            LineEnd::Cr => "cr",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<LineEnd> {
+        let all = [LineEnd::Lf, LineEnd::Crlf, LineEnd::Cr];
+        all.into_iter().find(|e| e.key() == key)
+    }
+
     /// `text` with its breaks as the edit splits them: CR ones become LF.
     pub(crate) fn to_edit(self, text: &str) -> std::borrow::Cow<'_, str> {
         match self {
@@ -490,18 +504,90 @@ pub(crate) fn recovery_dir() -> Option<PathBuf> {
     reprisefs::recovery::dir("notepad")
 }
 
+/// The file unsaved text belongs to: where a save of the text goes once it is recovered, in which
+/// format, and what tells whether another program changed the file since the text was read from it.
+/// Kept with the recovery file as [`Origin::to_bytes`] writes it.
+#[derive(Clone, Debug)]
+pub(crate) struct Origin {
+    pub(crate) path: PathBuf,
+    /// None for a file that was not there yet.
+    pub(crate) stamp: Option<Stamp>,
+    pub(crate) format: Format,
+}
+
+impl Origin {
+    /// A line of fields between spaces, then the path to the end: paths may hold line breaks.
+    fn to_bytes(&self) -> Vec<u8> {
+        use std::os::unix::ffi::OsStrExt;
+        let encoding = ENCODINGS[self.format.encoding_row()].0;
+        let mut line = format!("{encoding} {}", self.format.line_end.key());
+        if let Some(Stamp { file, bytes }) = self.stamp {
+            let (mtime, nsec) = (file.mtime, file.mtime_nsec);
+            line += &format!(" {mtime} {nsec} {} {}", file.len, file.ino);
+            if let Some(hash) = bytes {
+                line += &format!(" {hash}");
+            }
+        }
+        line.push('\n');
+        [line.as_bytes(), self.path.as_os_str().as_bytes()].concat()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Origin> {
+        use std::os::unix::ffi::OsStrExt;
+        let cut = bytes.iter().position(|&b| b == b'\n')?;
+        let mut fields = std::str::from_utf8(&bytes[..cut]).ok()?.split(' ');
+        let encoding = fields.next()?;
+        let row = ENCODINGS.iter().position(|(key, ..)| *key == encoding)?;
+        let line_end = LineEnd::from_key(fields.next()?)?;
+        let stamp = match fields.collect::<Vec<_>>()[..] {
+            [] => None,
+            [mtime, nsec, len, ino, ref hash @ ..] => Some(Stamp {
+                file: Seen {
+                    mtime: mtime.parse().ok()?,
+                    mtime_nsec: nsec.parse().ok()?,
+                    len: len.parse().ok()?,
+                    ino: ino.parse().ok()?,
+                },
+                bytes: hash.first().and_then(|h| h.parse().ok()),
+            }),
+            _ => return None,
+        };
+        let format = Format {
+            line_end,
+            ..Format::default()
+        };
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[cut + 1..]));
+        path.is_absolute().then(|| Origin {
+            path,
+            stamp,
+            format: format.with_encoding_row(row),
+        })
+    }
+
+    /// The file the text in recovery file `file` belongs to. None for an Untitled text's, and for a
+    /// copy out of an archive that is gone, which nothing could be saved to.
+    pub(crate) fn of(file: &Path) -> Option<Origin> {
+        let origin = Origin::from_bytes(&reprisefs::recovery::origin(file)?)?;
+        let gone = reprisefs::archive::is_copy(&origin.path) && !origin.path.exists();
+        (!gone).then_some(origin)
+    }
+}
+
 /// Keeps `text`, its lines broken by `\n`, in the recovery file `held` claims or in a new one in
-/// `dir` for `stem` ([`reprisefs::recovery::keep`]).
+/// `dir` for `stem`, with the file it belongs to ([`reprisefs::recovery::keep`]).
 pub(crate) fn keep_recovery(
     dir: &Path,
     stem: &str,
     text: &str,
     format: Format,
+    origin: Option<&Origin>,
     held: Option<&reprisefs::recovery::Claim>,
 ) -> std::io::Result<reprisefs::recovery::Claim> {
     let lines: Vec<&str> = text.split('\n').collect();
     let bytes = recovery_bytes(&lines, format)?;
-    reprisefs::recovery::keep(dir, std::process::id(), stem, "txt", &bytes, held)
+    let origin = origin.map(Origin::to_bytes);
+    let pid = std::process::id();
+    reprisefs::recovery::keep(dir, pid, stem, "txt", &bytes, origin.as_deref(), held)
 }
 
 /// `lines` in `format`, or in UTF-8 for a code page: UTF-8 holds whatever was typed, and nothing
@@ -644,6 +730,44 @@ mod tests {
     }
 
     #[test]
+    fn an_origin_reads_back_as_it_was_written_and_a_damaged_one_not_at_all() {
+        let file = Seen {
+            mtime: -1,
+            mtime_nsec: 5,
+            len: 7,
+            ino: u64::MAX,
+        };
+        let hashed = Some(u64::MAX);
+        let stamps = [None, Some(None), Some(hashed)].map(|s| s.map(|bytes| Stamp { file, bytes }));
+        for (row, stamp) in (0..ENCODINGS.len()).flat_map(|r| stamps.map(|s| (r, s))) {
+            for line_end in [LineEnd::Lf, LineEnd::Crlf, LineEnd::Cr] {
+                let format = Format {
+                    line_end,
+                    ..Format::default()
+                };
+                let origin = Origin {
+                    path: "/a folder/line\nbreak 1".into(),
+                    stamp,
+                    format: format.with_encoding_row(row),
+                };
+                let read = Origin::from_bytes(&origin.to_bytes()).expect("reads back");
+                assert_eq!((&read.path, read.format), (&origin.path, origin.format));
+                let seen = |o: &Origin| o.stamp.map(|s| (s.file, s.bytes));
+                assert_eq!(seen(&read), seen(&origin));
+            }
+        }
+        for bad in [
+            "",
+            "utf-8 lf",
+            "utf-8 lf\nnotes.txt",
+            "x lf\n/a",
+            "utf-8 lf 1 2\n/a",
+        ] {
+            assert!(Origin::from_bytes(bad.as_bytes()).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn every_byte_reads_in_a_code_page_and_writes_back_as_itself() {
         let bytes: Vec<u8> = (0..=255).collect();
         for page in [Encoding::Cp1252, Encoding::Cp1250, Encoding::Iso8859_2] {
@@ -739,7 +863,7 @@ mod tests {
                 ..Format::default()
             };
             let text = "\u{151}\u{65e5}";
-            let kept = keep_recovery(tmp.path(), "a", text, format, None).expect("write");
+            let kept = keep_recovery(tmp.path(), "a", text, format, None, None).expect("write");
             assert_eq!(std::fs::read(kept.path()).expect("read"), text.as_bytes());
         }
     }

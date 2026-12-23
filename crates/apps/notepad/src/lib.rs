@@ -63,7 +63,7 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_scroll_corner;
 use reprisekit::pointer::DoubleClick;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::text::{TextRenderer, access_key};
 use reprisekit::textedit::{EditKey, TextEdit, keysym};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
@@ -174,6 +174,9 @@ struct Notepad {
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file Yes opens whose read has not answered: it opens on the wake it lands on.
     recovering: Option<(PathBuf, reprisexdg::worker::Answer<file::Rescue>)>,
+    /// Recovery files answered Yes that open in windows of their own once no box is up
+    /// ([`Notepad::open_accepted`]). A Notepad that ends before leaves them for the next start.
+    accepted: Vec<Claim>,
     typing: file::Typing,
     /// The open of a file whose read has not answered: its box holds the windows' input back.
     opening: Option<opening::Opening>,
@@ -298,6 +301,7 @@ impl Notepad {
             home_wake: Default::default(),
             recycling: Vec::new(),
             recovering: None,
+            accepted: Vec::new(),
             typing: file::Typing::default(),
             opening: None,
             discarding: None,
@@ -601,7 +605,8 @@ impl App for Notepad {
         let reply = [recovered, opened, written]
             .into_iter()
             .flatten()
-            .fold(reply, Reply::and);
+            .fold(reply, Reply::and)
+            .and(self.open_accepted());
         if win == MAIN {
             self.hold_caret(ctx);
         }

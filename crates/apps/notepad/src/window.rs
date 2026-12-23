@@ -1,7 +1,6 @@
 //! The main window's edit box: its font, layout, status bar, drawing and access tree.
 
 use super::*;
-use crate::document::LineEnd;
 
 pub(crate) const EDIT_PX: u32 = 13;
 /// The status bar's fixed panels at 100% text: the caret's line and column (its least width,
@@ -260,11 +259,6 @@ impl Notepad {
             pad: statusbar::TEXT_PAD,
             icon: None,
         };
-        let line_end = match self.format.line_end {
-            LineEnd::Lf => "lf",
-            LineEnd::Crlf => "crlf",
-            LineEnd::Cr => "cr",
-        };
         let encoding = shown_encoding(ENCODINGS[self.format.encoding_row()].0);
         let encoding_w = fit_panel_w(ctx, &encoding, ENCODING_PANEL_W);
         let widest = tr!("status-position", line = "99999999", column = "9999999");
@@ -285,7 +279,10 @@ impl Notepad {
                     icon: None,
                 },
                 panel(self.bar_text(), fit_panel_w(ctx, &widest, POSITION_PANEL_W)),
-                panel(tr!("status-line-end", end = line_end), LINE_END_PANEL_W),
+                panel(
+                    tr!("status-line-end", end = self.format.line_end.key()),
+                    LINE_END_PANEL_W,
+                ),
                 panel(encoding, encoding_w),
                 panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
             ],

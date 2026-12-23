@@ -144,7 +144,14 @@ impl Notepad {
             .and_then(|p| p.file_stem())
             .map_or_else(|| tr!("untitled"), |n| n.to_string_lossy().into_owned());
         let format = self.format;
-        move || document::keep_recovery(&dir, &stem, &text, format, over.as_ref())
+        // The next Notepad may start in another folder.
+        let path = (self.path.as_ref()).and_then(|p| std::path::absolute(p).ok());
+        let origin = path.map(|path| document::Origin {
+            path,
+            stamp: self.stamp,
+            format,
+        });
+        move || document::keep_recovery(&dir, &stem, &text, format, origin.as_ref(), over.as_ref())
     }
 
     /// Takes in the end of the write out.
