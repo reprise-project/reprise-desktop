@@ -390,7 +390,7 @@ impl State {
         // what it does not use comes back through a virtual keyboard
         // (`imefield`).
         let mut field_key = None;
-        let mut greeter_key = None;
+        let mut greeter_key = Vec::new();
         let to_ime = if pressed {
             let to = from_seat
                 && crate::imefield::field_route(&routed.route)
@@ -402,7 +402,7 @@ impl State {
         } else {
             released == Some(Owner::Ime)
         };
-        if to_ime {
+        if to_ime || (pressed && self.compose_field_key(&routed.route, code)) {
             routed.route = KeyRoute::Swallow;
         }
         let repeat_route = (pressed && from_seat).then(|| routed.route.clone());
@@ -1670,6 +1670,39 @@ mod tests {
             s.handle_key((code + 8).into(), true, InputTime::now());
             s.handle_key((code + 8).into(), false, InputTime::now());
         });
+    }
+
+    #[test]
+    fn a_dead_key_composes_in_the_run_box_and_loses_no_key() {
+        const DEAD_CIRCUMFLEX: u32 = 41;
+        const KEY_E: u32 = 18;
+        const KEY_T: u32 = 20;
+        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
+        let mut h = crate::harness::Harness::with_config(config);
+        h.state.apply_keyboard();
+        h.output("TEST-1", 1024, 768);
+        h.state.compose = Some(crate::compose::table_of("<dead_circumflex> <e> : \"ê\"\n"));
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        for (keys, text) in [
+            (&[DEAD_CIRCUMFLEX, KEY_E][..], "ê"),
+            (&[DEAD_CIRCUMFLEX, KEY_T], "ê^t"),
+            (&[DEAD_CIRCUMFLEX, KEY_BACKSPACE, KEY_E], "ê^te"),
+            (&[DEAD_CIRCUMFLEX], "ê^te"),
+        ] {
+            for &key in keys {
+                tap(&mut h, key);
+            }
+            assert_eq!(run_box_text(&h.state), text);
+        }
+        h.state.close_all_dialogs();
+        h.run_for(20);
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        tap(&mut h, KEY_E);
+        assert_eq!(
+            run_box_text(&h.state),
+            "e",
+            "the sequence went with its box"
+        );
     }
 
     /// Hold `code` until `done` holds, then release it. A turn fires the repeat timer at most

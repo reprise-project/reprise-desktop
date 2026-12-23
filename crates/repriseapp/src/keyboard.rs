@@ -3,7 +3,9 @@
 //! `~/.XCompose` and a home folder on a dead mount would hang the loop; keys type uncomposed
 //! until it is there.
 
-use crate::Host;
+use crate::{Host, MAIN};
+use reprisekit::compose::{Fed, Press, Sequence};
+use reprisekit::textedit::EditKey;
 use smithay_client_toolkit::{
     dispatch2::Dispatch2,
     reexports::calloop::{
@@ -18,6 +20,7 @@ use wayland_client::{
     protocol::{wl_keyboard, wl_surface},
 };
 use xkbcommon::xkb;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Which of the comma-separated xkb `layouts` (each with its variant in `variants`) give the
 /// Compose key of `options` another use at every level: with several layouts, the option keeps to
@@ -68,6 +71,8 @@ pub(crate) struct Xkb {
     keymap: Option<(OwnedFd, usize)>,
     state: Option<xkb::State>,
     compose: Compose,
+    /// What the compose state has begun.
+    sequence: Sequence,
     /// Delay in ms and interval; None while the compositor disables repeat.
     repeat: Option<(u32, Duration)>,
     focus: Option<wl_surface::WlSurface>,
@@ -189,11 +194,37 @@ impl Xkb {
             logo: on(xkb::MOD_NAME_LOGO),
             num_lock: on(xkb::MOD_NAME_NUM),
         };
-        // The held key was fed to compose at its press; a second feed would end the sequence.
-        if let Some(r) = self.repeating.as_mut().filter(|r| r.key.utf8.is_some()) {
+        if let Some(r) = self.repeating.as_mut() {
             r.key.utf8 = Some(state.key_get_utf8(xkb::Keycode::new(r.key.raw_code + 8)));
         }
         mods
+    }
+
+    /// The press of wl_keyboard key `code` through the compose sequence. A chord neither begins
+    /// nor ends one.
+    fn compose(&mut self, code: u32) -> Press {
+        let Some(state) = self.compile() else {
+            return Press::default();
+        };
+        let sym = state.key_get_one_sym(xkb::Keycode::new(code + 8));
+        let chord = [xkb::MOD_NAME_CTRL, xkb::MOD_NAME_ALT, xkb::MOD_NAME_LOGO]
+            .iter()
+            .any(|m| state.mod_name_is_active(m, xkb::STATE_MODS_EFFECTIVE));
+        self.compose.start();
+        match self.compose.state() {
+            Some(c) if !chord => {
+                (self.sequence).press(sym.raw(), &mut |sym| feed(c, Keysym::new(sym)))
+            }
+            _ => Press::default(),
+        }
+    }
+
+    /// The keyboard or the caret went to another field: a sequence begun in the last one ends.
+    pub(crate) fn end_sequence(&mut self) {
+        self.sequence.end();
+        if let Some(c) = self.compose.state() {
+            c.reset();
+        }
     }
 
     /// The key event for wl_keyboard key `code`, text only on a press; None without a keymap.
@@ -201,9 +232,7 @@ impl Xkb {
         self.compile()?;
         let state = self.state.as_ref()?;
         let keysym = state.key_get_one_sym(xkb::Keycode::new(code + 8));
-        let utf8 = pressed
-            .then(|| typed(state, &mut self.compose, keysym, code))
-            .flatten();
+        let utf8 = pressed.then(|| state.key_get_utf8(xkb::Keycode::new(code + 8)));
         Some(KeyEvent {
             time,
             raw_code: code,
@@ -233,20 +262,18 @@ impl Xkb {
     }
 }
 
-/// The text key `code` types, through the compose table once it has loaded.
-fn typed(state: &xkb::State, compose: &mut Compose, keysym: Keysym, code: u32) -> Option<String> {
-    compose.start();
-    match compose.state() {
-        Some(c) => match c.feed(keysym) {
-            xkb::FeedResult::Ignored => None,
-            xkb::FeedResult::Accepted => match c.status() {
-                xkb::Status::Composed => c.utf8(),
-                xkb::Status::Nothing => Some(state.key_get_utf8(xkb::Keycode::new(code + 8))),
-                _ => None,
-            },
-        },
-        None => Some(state.key_get_utf8(xkb::Keycode::new(code + 8))),
+fn feed(state: &mut xkb::compose::State, sym: Keysym) -> Fed {
+    if state.feed(sym) == xkb::FeedResult::Ignored {
+        return Fed::Plain;
     }
+    let fed = match state.status() {
+        xkb::Status::Nothing => return Fed::Plain,
+        xkb::Status::Composing => return Fed::Waiting,
+        xkb::Status::Composed => Fed::Composed(Zeroizing::new(state.utf8().unwrap_or_default())),
+        xkb::Status::Cancelled => Fed::Cancelled,
+    };
+    state.reset();
+    fed
 }
 
 fn compose_table() -> Option<xkb::compose::State> {
@@ -346,6 +373,7 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
             Event::Leave { serial, surface } => {
                 host.stop_repeat();
                 host.xkb.focus = None;
+                host.xkb.end_sequence();
                 host.leave(conn, qh, keyboard, &surface, serial);
             }
             Event::Key {
@@ -354,9 +382,27 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
                 key,
                 state: WEnum::Value(state),
             } => {
-                let Some(event) = host.xkb.key(time, key, state == KeyState::Pressed) else {
+                let mut press = match state {
+                    KeyState::Pressed => host.xkb.compose(key),
+                    _ => Press::default(),
+                };
+                let Some(mut event) = host.xkb.key(time, key, state == KeyState::Pressed) else {
                     return;
                 };
+                if press.took {
+                    event.utf8.zeroize();
+                    event.utf8 = Some(press.text.to_string());
+                    host.echo_key(&event, true);
+                    host.stop_repeat();
+                }
+                if !press.text.is_empty() {
+                    let win = host.focus.unwrap_or(MAIN);
+                    host.typed(win, EditKey::Insert(std::mem::take(&mut *press.text)));
+                }
+                if press.took {
+                    event.utf8.zeroize();
+                    return;
+                }
                 match state {
                     KeyState::Released => {
                         if host.xkb.repeating.as_ref().map(|r| r.key.raw_code) == Some(key) {
@@ -437,6 +483,7 @@ mod tests {
             matches!(xkb.compose, Compose::Unloaded),
             "a release types nothing: no compose table"
         );
+        xkb.compose(30);
         let down = xkb.key(2, 30, true).expect("a keymap");
         assert_eq!(down.utf8.as_deref(), Some("a"));
         assert!(!matches!(xkb.compose, Compose::Unloaded));
@@ -472,6 +519,7 @@ mod tests {
         let (fd, size) = keymap_fd();
         xkb.take_keymap(fd, size);
         xkb.compose.start_with(compose_behind_gate);
+        assert_eq!(composed(&mut xkb, 30), (String::new(), false));
         let down = xkb.key(1, 30, true).expect("a keymap");
         assert_eq!(down.utf8.as_deref(), Some("a"));
         drop(gate);
@@ -525,15 +573,15 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_shift_while_a_dead_key_repeats_leaves_the_sequence_to_compose() {
+    /// The German layout over the compose `table`.
+    fn german(table: &str) -> Xkb {
         let mut xkb = Xkb::default();
         let (fd, size) = layouts_fd("de");
         xkb.take_keymap(fd, size);
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let table = xkb::compose::Table::new_from_buffer(
             &context,
-            "<dead_acute> <E> : \"É\" Eacute\n<dead_acute> <dead_acute> : \"´\" acute\n",
+            table,
             "C",
             xkb::compose::FORMAT_TEXT_V1,
             xkb::compose::COMPILE_NO_FLAGS,
@@ -543,18 +591,50 @@ mod tests {
             &table,
             xkb::compose::STATE_NO_FLAGS,
         )));
-        let acute = xkb.key(1, 13, true).expect("a keymap");
-        assert_eq!(acute.keysym, Keysym::dead_acute);
-        assert_eq!(acute.utf8, None, "a dead key types nothing");
-        xkb.repeating = Some(repeating(acute));
+        xkb
+    }
+
+    const DEAD_ACUTE: u32 = 13;
+    const E: u32 = 18;
+    const T: u32 = 20;
+
+    /// What the press of `code` composes, and whether the sequence took the key.
+    fn composed(xkb: &mut Xkb, code: u32) -> (String, bool) {
+        let press = xkb.compose(code);
+        (press.text.to_string(), press.took)
+    }
+
+    #[test]
+    fn a_shift_after_a_dead_key_leaves_the_sequence_to_compose() {
+        let mut xkb = german("<dead_acute> <E> : \"É\" Eacute\n");
+        assert_eq!(composed(&mut xkb, DEAD_ACUTE), (String::new(), true));
+        assert_eq!(composed(&mut xkb, 42), (String::new(), false), "Shift");
         xkb.modifiers(1, 0, 0, 0);
-        let e = xkb.key(2, 18, true).expect("a keymap");
-        assert_eq!(e.utf8.as_deref(), Some("É"));
-        assert_eq!(
-            xkb.repeating.as_ref().unwrap().key.utf8,
-            None,
-            "the held dead key still types nothing"
-        );
+        assert_eq!(composed(&mut xkb, E), ("É".into(), true));
+    }
+
+    #[test]
+    fn a_letter_that_does_not_fit_a_dead_key_types_after_its_accent() {
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
+        composed(&mut xkb, DEAD_ACUTE);
+        assert_eq!(composed(&mut xkb, T), ("´".into(), false));
+        let t = xkb.key(1, T, true).expect("a keymap");
+        assert_eq!(t.utf8.as_deref(), Some("t"));
+        composed(&mut xkb, DEAD_ACUTE);
+        xkb.modifiers(1 << 2, 0, 0, 0);
+        assert_eq!(composed(&mut xkb, T), (String::new(), false), "Ctrl+T");
+        xkb.modifiers(0, 0, 0, 0);
+        assert_eq!(composed(&mut xkb, E), ("é".into(), true), "still waiting");
+    }
+
+    #[test]
+    fn a_dead_key_waits_for_no_letter_in_another_field() {
+        let mut xkb = german("<dead_acute> <e> : \"é\" eacute\n");
+        composed(&mut xkb, DEAD_ACUTE);
+        xkb.end_sequence();
+        for key in [E, T] {
+            assert_eq!(composed(&mut xkb, key), (String::new(), false));
+        }
     }
 
     #[test]

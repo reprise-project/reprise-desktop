@@ -54,6 +54,7 @@ pub mod classic;
 pub mod clock;
 pub mod colorfilter;
 pub mod completion;
+pub mod compose;
 pub mod controls;
 pub mod copyart;
 pub mod cues;

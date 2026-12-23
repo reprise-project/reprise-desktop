@@ -699,6 +699,13 @@ pub struct TextSpot {
 }
 
 impl TextSpot {
+    /// Both are the same field, whatever changed in it.
+    pub fn same_field(&self, other: &TextSpot) -> bool {
+        (self.field, self.secret, self.multiline) == (other.field, other.secret, other.multiline)
+    }
+}
+
+impl TextSpot {
     pub fn offset(mut self, dx: i32, dy: i32) -> TextSpot {
         self.field.x += dx;
         self.field.y += dy;

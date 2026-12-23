@@ -26,8 +26,7 @@ pub fn plan(sent: Option<&TextSpot>, want: Option<&TextSpot>, from_ime: bool) ->
             None => Vec::new(),
         };
     };
-    let same_field = sent
-        .filter(|s| (s.field, s.secret, s.multiline) == (want.field, want.secret, want.multiline));
+    let same_field = sent.filter(|s| s.same_field(want));
     let mut out = Vec::new();
     match same_field {
         Some(s) => {

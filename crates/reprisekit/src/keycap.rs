@@ -338,8 +338,17 @@ fn one_code(code: u32) -> u32 {
 
 /// Whether keysym `sym` types a character.
 pub fn types_char(sym: u32) -> bool {
+    utf32(sym) != 0
+}
+
+/// The character keysym `sym` types, control characters aside.
+pub fn typed_char(sym: u32) -> Option<char> {
+    char::from_u32(utf32(sym)).filter(|c| !c.is_control())
+}
+
+fn utf32(sym: u32) -> u32 {
     // SAFETY: a pure function on a keysym value.
-    unsafe { xkb_keysym_to_utf32(sym) != 0 }
+    unsafe { xkb_keysym_to_utf32(sym) }
 }
 
 #[cfg(test)]

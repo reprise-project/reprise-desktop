@@ -484,6 +484,7 @@ struct Host {
     /// The tokens `Reply::handoffs` asked for, given as `Event::Handoff` ([`Host::hand`]).
     hands: hands::Hands,
     down_syms: input::DownSyms,
+    withheld: input::Withheld,
     /// The time the last pointer press carried, real or a reader's
     /// (`access_msg`): a reader's click is stamped a second past the
     /// double-click time after it, so two never make a double click.

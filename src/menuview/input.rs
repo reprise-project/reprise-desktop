@@ -126,9 +126,7 @@ impl State {
         if held || dragging || !self.start_on_top() {
             return false;
         }
-        if (keys::KEY_dead_grave..=keys::KEY_dead_longsolidusoverlay).contains(&sym)
-            || sym == keys::KEY_Multi_key
-        {
+        if reprisekit::compose::begins(sym) {
             return true;
         }
         let ch = keys::key_char(sym).map(String::from);
