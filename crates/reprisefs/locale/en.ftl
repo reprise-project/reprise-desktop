@@ -814,6 +814,8 @@ trash-no-bin = it is on a drive without a Recycle Bin
 trash-removes-immediately = its drive removes files immediately when deleted
 trash-too-big = it is too big for the Recycle Bin
 trash-in-bin = it is in the Recycle Bin already
+# Why an item was not moved or copied over another, after "Cannot copy NAME: "; $why is one of the reasons above or of io-why in reprisekit.
+replace-bin-refused = the existing file could not go to the Recycle Bin and is still there: { $why }
 drive-bin-not-sticky = the drive's shared Recycle Bin is not sticky
 drive-bin-not-yours = the drive's Recycle Bin is not yours
 drive-bin-not-a-folder = the drive's Recycle Bin is a link or a file

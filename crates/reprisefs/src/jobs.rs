@@ -2519,67 +2519,88 @@ mod tests {
 
     /// The bin refuses the old file once, so it gets its name back; it is still the one the Yes was
     /// about.
+    /// A file alone, and the second one that a merge replaces.
     #[test]
     fn a_retry_replaces_the_file_that_its_bin_refused_before() {
-        let t = tempfile::tempdir().unwrap();
-        let p = |n: &str| t.path().join(n);
-        for (n, text) in [("src/a.txt", "new"), ("dest/a.txt", "old")] {
-            std::fs::create_dir_all(p(n).parent().unwrap()).unwrap();
-            std::fs::write(p(n), text).unwrap();
-        }
-        ops::AFTER_SWAP.set(Some(|at, _| {
-            let once = at.with_file_name("once");
-            match once.exists() {
-                true => Ok(()),
-                false => {
-                    std::fs::write(once, "")?;
-                    Err(std::io::Error::other("the bin refuses"))
+        for (name, files) in [
+            ("a.txt", &["a.txt"][..]),
+            ("R", &["R/a.txt", "R/last.txt"][..]),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let p = |n: &str| t.path().join(n);
+            for (dir, text) in [("src", "new"), ("dest", "old")] {
+                for file in files {
+                    let file = p(dir).join(file);
+                    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    std::fs::write(file, text).unwrap();
                 }
             }
-        }));
-        let it = PutItem {
-            replace: Some(Replacing {
-                seen: crate::replace::Seen::of(&p("dest/a.txt")).unwrap(),
-                ..Default::default()
-            }),
-            ..item(p("src/a.txt"), DropOp::Move)
-        };
-        let batch = Batch {
-            items: vec![it],
-            same: Vec::new(),
-            bins: Some(Bins::new(p("Trash"), Vec::new())),
-            history: None,
-        };
-        let (wtx, woke) = channel();
-        let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
-            let _ = wtx.send(());
-        });
-        ops::AFTER_SWAP.set(None);
-        let read = |n: &str| std::fs::read_to_string(p(n)).unwrap();
-        let mut got = Vec::new();
-        while !job.is_finished() {
-            woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
-            for ev in job.poll() {
-                if matches!(ev, PutEvent::Failed { .. }) {
-                    assert_eq!(read("dest/a.txt"), "old", "it is back");
-                    job.meter().decide(Decision::Retry);
+            ops::AFTER_SWAP.set(Some(|at, _| {
+                let once = at.with_file_name("once");
+                if at.ends_with("R/a.txt") || once.exists() {
+                    return Ok(());
                 }
-                got.push(ev);
+                std::fs::write(once, "")?;
+                Err(std::io::Error::other("the bin refuses"))
+            }));
+            let (src, dest) = (p("src").join(name), p("dest").join(name));
+            let inside = ops::merge_clashes(&src, &dest, true);
+            let it = PutItem {
+                replace: Some(Replacing {
+                    seen: crate::replace::Seen::of(&dest).unwrap(),
+                    files: inside.into_iter().collect(),
+                    ..Default::default()
+                }),
+                ..item(src, DropOp::Move)
+            };
+            let batch = Batch {
+                items: vec![it],
+                same: Vec::new(),
+                bins: Some(Bins::new(p("Trash"), Vec::new())),
+                history: None,
+            };
+            let (wtx, woke) = channel();
+            let mut job = PutJob::start_asking(batch, p("dest"), ACTION_DEADLINE, move || {
+                let _ = wtx.send(());
+            });
+            ops::AFTER_SWAP.set(None);
+            let last = files[files.len() - 1];
+            let read = |n: &str| std::fs::read_to_string(p(n)).unwrap();
+            let mut got = Vec::new();
+            while !job.is_finished() {
+                woke.recv_timeout(Duration::from_secs(5)).expect("a wake");
+                for ev in job.poll() {
+                    if let PutEvent::Failed { error, .. } = &ev {
+                        assert_eq!(read(&format!("dest/{last}")), "old", "it is back");
+                        assert!(
+                            error.to_string().ends_with(
+                                "the existing file could not go to the Recycle Bin and is still \
+                                 there: the bin refuses"
+                            ),
+                            "{error}"
+                        );
+                        job.meter().decide(Decision::Retry);
+                    }
+                    got.push(ev);
+                }
+            }
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [
+                        PutEvent::Failed { .. },
+                        PutEvent::Landed { replaced: true, over, left, .. },
+                        PutEvent::Finished,
+                    ] if !over.gone && left.is_empty()
+                ),
+                "{got:?}"
+            );
+            for file in files {
+                assert_eq!(read(&format!("dest/{file}")), "new", "{file}");
+                let binned = Path::new("Trash/files").join(Path::new(file).file_name().unwrap());
+                assert_eq!(read(binned.to_str().unwrap()), "old", "{file}");
             }
         }
-        assert!(
-            matches!(
-                got.as_slice(),
-                [
-                    PutEvent::Failed { .. },
-                    PutEvent::Landed { replaced: true, over, .. },
-                    PutEvent::Finished,
-                ] if over.steps.len() == 1 && !over.gone
-            ),
-            "{got:?}"
-        );
-        assert_eq!(read("dest/a.txt"), "new");
-        assert_eq!(read("Trash/files/a.txt"), "old");
     }
 
     #[test]
