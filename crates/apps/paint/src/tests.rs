@@ -1574,6 +1574,59 @@ fn write_gif(path: &Path) -> Vec<u8> {
     bytes
 }
 
+/// Reads any HEIC as a picture of 3x2, or says its library is missing.
+struct Heic {
+    missing: bool,
+}
+
+impl repriseapp::decode::ImageDecoder for Heic {
+    fn probe(&self, bytes: &[u8]) -> bool {
+        repriseapp::decode::is_heic(bytes)
+    }
+
+    fn decode(
+        &self,
+        _: &[u8],
+        _: (u32, u32),
+        _: repriseapp::decode::Budget,
+    ) -> Result<repriseapp::decode::Decoded, repriseapp::decode::Unread> {
+        if self.missing {
+            return Err(repriseapp::decode::Unread::NoDecoder);
+        }
+        Ok(repriseapp::decode::Decoded {
+            canvas: Canvas::new(3, 2),
+            width: 3,
+            height: 2,
+            profile: Default::default(),
+        })
+    }
+}
+
+#[test]
+fn a_heic_opens_and_saves_under_a_new_name_and_one_without_its_library_names_the_package() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("IMG_2002.HEIC");
+    let heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic";
+    std::fs::write(&path, heic).unwrap();
+    let open = |missing: bool| {
+        let mut decoders = repriseapp::decode::Decoders::built_in();
+        decoders.register(Box::new(Heic { missing }));
+        file::open_with(&decoders, &path)
+    };
+    let mut p = Paint::new(None);
+    p.doc = open(false).unwrap();
+    p.path = Some(path.clone());
+    assert_eq!((p.doc.img.w, p.doc.img.h), (3, 2));
+    p.save();
+    let dlg = p.saveas.as_ref().expect("Save As opens");
+    assert_eq!(dlg.file_name(), "IMG_2002.png");
+    p.saveas_driven(Driven::Picked(dir.path().join("IMG_2002.png")));
+    assert!(dir.path().join("IMG_2002.png").exists());
+    assert_eq!(std::fs::read(&path).unwrap(), heic, "the HEIC stays");
+    let why = open(true).err().unwrap();
+    assert!(why.contains("install the libde265 package"), "{why}");
+}
+
 #[test]
 fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
     let dir = tempfile::tempdir().unwrap();
@@ -1587,6 +1640,11 @@ fn save_on_a_gif_opens_save_as_on_a_png_and_leaves_the_gif() {
     assert_eq!(dlg.file_name(), "party.png");
     assert_eq!(dlg.filter(), 0, "Save as type is PNG");
     assert!(p.after_save.is_none());
+
+    p.saveas = None;
+    p.set_background();
+    assert!(p.saveas.is_some(), "no background can show a GIF");
+    assert_eq!(p.after_save, Some(Then::Background));
 
     p.saveas = None;
     p.doc.dirty = true;

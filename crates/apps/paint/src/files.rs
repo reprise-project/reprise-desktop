@@ -6,6 +6,7 @@ use super::*;
 use crate::file::Said;
 use repriseapp::filedlg::{Driven, taken};
 use repriseapp::saveas::{self, Worker};
+use reprisefs::pictures::is_picture;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
 use std::path::Path;
@@ -555,13 +556,13 @@ impl Paint {
         self.copy_to = None;
     }
 
-    /// The picture's file as the desktop background, saved first when it has changes; a copy out
-    /// of a compressed folder is kept elsewhere first.
+    /// The picture's file as the desktop background, saved first when it has changes or is of a
+    /// type the background cannot show; a copy out of a compressed folder is kept elsewhere first.
     pub(crate) fn set_background(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
         let path = match (self.path.clone(), self.writable()) {
-            (Some(path), _) if !self.doc.dirty => path,
+            (Some(path), _) if !self.doc.dirty && is_picture(&path) => path,
             (_, Some((path, how))) => {
                 if self.refuses(&path, Some(Then::Background)) {
                     return Reply::redraw_all();

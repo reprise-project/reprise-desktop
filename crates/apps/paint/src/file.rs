@@ -16,7 +16,7 @@ use std::path::Path;
 
 /// `bytes` as a picture, turned upright by its Exif orientation.
 pub fn decode(bytes: &[u8]) -> Result<Bitmap, String> {
-    decode_with(&Decoders::default_set(), bytes)
+    decode_with(&Decoders::viewer_set(), bytes)
 }
 
 /// [`decode`] by `decoders`.
@@ -35,7 +35,8 @@ pub fn decode_canvas(decoders: &Decoders, bytes: &[u8]) -> Result<Canvas, String
 fn unread(why: Unread) -> String {
     match why {
         Unread::TooLarge => tr!("picture-too-large"),
-        Unread::Unreadable | Unread::NoDecoder => tr!("unreadable"),
+        Unread::Unreadable => tr!("unreadable"),
+        Unread::NoDecoder => tr!("no-heic-decoder"),
     }
 }
 
@@ -43,8 +44,13 @@ fn unread(why: Unread) -> String {
 /// its Exif but for what can hold the picture as it was ([`orient::without_pictures`]) and its
 /// words.
 pub fn open(path: &Path) -> Result<Doc, String> {
+    open_with(&Decoders::viewer_set(), path)
+}
+
+/// [`open`] by `decoders`.
+pub fn open_with(decoders: &Decoders, path: &Path) -> Result<Doc, String> {
     let bytes = read(path)?;
-    let d = Decoders::default_set()
+    let d = decoders
         .decode_to_save(&bytes, Budget::viewer())
         .map_err(unread)?;
     let mut doc = Doc::new(Bitmap::from_canvas(&d.canvas));
