@@ -75,11 +75,25 @@ pub fn set_enabled(
 /// The id of the entry the screen reader's log-on check box writes when the user has none of their own.
 pub const READER: &str = "reprise-screen-reader";
 
-fn starts_reader(e: &Entry) -> bool {
+/// The on-screen keyboard the Keyboard page tells of.
+pub const OSK: &str = "squeekboard";
+
+fn starts(e: &Entry, program: &str) -> bool {
     let argv = apps::exec_argv(&e.exec_line);
     argv.first()
         .and_then(|p| Path::new(p).file_name())
-        .is_some_and(|n| n == screenreader::PROGRAM)
+        .is_some_and(|n| n == program)
+}
+
+fn starts_reader(e: &Entry) -> bool {
+    starts(e, screenreader::PROGRAM)
+}
+
+/// Whether one of `entries` starts [`OSK`] on `desktops`.
+pub fn osk_at_logon(entries: &[Entry], desktops: &[String]) -> bool {
+    entries
+        .iter()
+        .any(|e| starts(e, OSK) && e.runs_on(desktops))
 }
 
 /// Whether one of `entries` starts the screen reader on `desktops`.
@@ -160,9 +174,24 @@ pub fn existing(dir: &Path, config_dirs: &[PathBuf], stem: &str) -> Option<PathB
         .find(|p| p.exists())
 }
 
+/// The id [`add`] lists `path` under: `id`'s stem, else the file's.
+pub fn entry_id(path: &Path, id: Option<&DesktopId>) -> std::io::Result<String> {
+    let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
+    match id {
+        Some(id) => Ok(id.stem().to_string()),
+        None => path
+            .file_stem()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(&tr!("autostart-no-file-name")))?
+            .to_str()
+            .map(str::to_string)
+            .ok_or_else(|| invalid(&tr!("autostart-its-name-is-not-valid-utf"))),
+    }
+}
+
 /// Add `path` to the user autostart directory: a `.desktop` file is copied in as it stands, anything
-/// else is wrapped in a launcher that runs it. The entry takes `id`'s stem, else the file's; it
-/// returns the id the new entry will be listed under.
+/// else is wrapped in a launcher that runs it. Returns the new entry's id
+/// ([`entry_id`]).
 ///
 /// Refuses an id autostart has a file for under `dir` or `config_dirs` ([`existing`]) rather than
 /// overwriting or shadowing it, and a name that is not UTF-8, since the id and `Exec=` are text.
@@ -174,16 +203,7 @@ pub fn add(
 ) -> std::io::Result<String> {
     let invalid = |why: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
     let not_utf8 = || invalid(&tr!("autostart-its-name-is-not-valid-utf"));
-    let stem = match id {
-        Some(id) => id.stem().to_string(),
-        None => path
-            .file_stem()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| invalid(&tr!("autostart-no-file-name")))?
-            .to_str()
-            .ok_or_else(not_utf8)?
-            .to_string(),
-    };
+    let stem = entry_id(path, id)?;
     let text = if path.extension().is_some_and(|e| e == "desktop") {
         std::fs::read_to_string(path)?
     } else {

@@ -429,10 +429,12 @@ impl SettingsApp {
                 {
                     return r;
                 }
-                if key == form::Key::Edit(EditKey::Delete { word: false })
-                    && crate::registry::open(&self.sheet) == Page::Shortcuts
-                {
-                    return self.remove_shortcut();
+                if key == form::Key::Edit(EditKey::Delete { word: false }) {
+                    match crate::registry::open(&self.sheet) {
+                        Page::Shortcuts => return self.remove_shortcut(),
+                        Page::Startup => return self.delete_startup(),
+                        _ => {}
+                    }
                 }
                 if let Some(r) = self.list_key(&key, cm) {
                     return r;

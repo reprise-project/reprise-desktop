@@ -645,6 +645,9 @@ screen-reader-off = Screen reader off
 screen-reader-missing = No screen reader installed
 screen-reader-failed = The screen reader did not start
 
+## Keyboard layout menu
+layout-menu-settings = &Settings...
+
 ## Night light
 night-light-off = Off
 night-light-panel-paused = Paused until { $time }

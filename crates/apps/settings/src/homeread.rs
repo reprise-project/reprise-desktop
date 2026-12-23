@@ -154,12 +154,13 @@ pub(crate) struct StateEdits {
 }
 
 /// The installed themes the Fonts and Icons, Cursor and Sound pages offer, from folders under
-/// home among others, and whether a Qt tool is on `PATH`.
+/// home among others, and whether a Qt tool and squeekboard are on `PATH`.
 #[derive(Default)]
 pub(crate) struct Themes {
     pub(crate) icons: Vec<ThemeRow>,
     pub(crate) gtk: Vec<String>,
     pub(crate) qt_tools: bool,
+    pub(crate) squeekboard: bool,
     pub(crate) cursors: Vec<String>,
     pub(crate) sounds: Vec<String>,
     /// What each event plays from each of `sounds`.
@@ -172,6 +173,7 @@ impl Themes {
             icons: crate::icon_themes(),
             gtk: crate::gtk_themes(),
             qt_tools: crate::qt_tools(),
+            squeekboard: reprisefs::autostart::find_program(crate::autostart::OSK).is_some(),
             cursors: crate::cursors::themes(),
             ..Themes::sounds_in(&repriseaudio::sounds::sound_dirs())
         }
@@ -493,6 +495,8 @@ impl SettingsApp {
     /// the focus, a caret, an open list and the page's scroll stay, with the values the sheet
     /// holds.
     pub(crate) fn themes_read(&mut self, themes: &Themes) {
+        self.osk_installed = themes.squeekboard;
+        self.show_osk_note();
         let a = self.area();
         let pages = [
             (
