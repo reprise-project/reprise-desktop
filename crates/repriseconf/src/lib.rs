@@ -60,6 +60,11 @@ pub fn state_path() -> PathBuf {
         .join("state.toml")
 }
 
+/// Where the compositor keeps copies of the configured backgrounds ([`reprisefs::keptpicture`]).
+pub fn backgrounds_path() -> PathBuf {
+    state_path().with_file_name("backgrounds")
+}
+
 /// The compositor state file's key naming the picture the running slideshow shows on every desktop
 /// and output without a picture of its own; absent while no slideshow runs.
 pub const SLIDESHOW_PICTURE: &str = "slideshow_picture";

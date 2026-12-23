@@ -458,6 +458,8 @@ impl SettingsApp {
                 })
             }),
             None => self.spawn(move || {
+                let kept = repriseconf::backgrounds_path();
+                let file = reprisefs::keptpicture::standing(&kept, &file);
                 Decoders::default_set().decode_file(&file, backgroundpage::DECODE_MAX)
             }),
         };
