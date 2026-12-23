@@ -72,6 +72,7 @@ pub(crate) fn window(app_id: &str, pid: u32) -> AppWindow {
         title: String::new(),
         button: true,
         owner: 0,
+        icon: String::new(),
     }
 }
 

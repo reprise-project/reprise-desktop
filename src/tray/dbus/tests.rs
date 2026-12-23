@@ -3404,11 +3404,13 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             title: title.into(),
             button,
             owner: 0,
+            icon: String::new(),
         };
     let windows = vec![
         window(3, "org.kde.ark", 41, "notes.zip - Ark", true),
         reprisebus::tray::AppWindow {
             owner: 3,
+            icon: "user-trash".into(),
             ..window(7, "foot", 0, "", false)
         },
     ];

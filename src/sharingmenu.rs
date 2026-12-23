@@ -18,10 +18,17 @@ use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 
 /// The rows for `shares`, apps named by `name` from their app id in name order, Remote Desktop
-/// last; the shares in row order.
-fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<MenuItem>) {
+/// last; the shares in row order. `unnamed` names the programs without an app id, where known.
+fn menu(
+    shares: Vec<Share>,
+    name: impl Fn(&str) -> String,
+    unnamed: Option<String>,
+) -> (Vec<Share>, Vec<MenuItem>) {
     let mut named: Vec<(Option<String>, Share)> = (shares.into_iter())
         .map(|s| match &s.sharer {
+            Sharer::App(id) if id.is_empty() && (s.screen || s.window) => {
+                (Some(unnamed.clone().unwrap_or_else(|| name(id))), s)
+            }
             Sharer::App(id) => (Some(name(id)), s),
             Sharer::RemoteDesktop => (None, s),
         })
@@ -37,11 +44,15 @@ fn menu(shares: Vec<Share>, name: impl Fn(&str) -> String) -> (Vec<Share>, Vec<M
                     Sharer::App(id) if id.is_empty() => tr!("sharing-menu-stop-control-unnamed"),
                     _ => tr!("sharing-menu-stop-control", app = escape_mnemonic(n)),
                 },
-                Some(n) => tr!(
-                    "sharing-menu-stop",
-                    what = escape_mnemonic(&crate::privacy::what_label(s.screen, s.window)),
-                    app = escape_mnemonic(n)
-                ),
+                Some(n) => {
+                    let what = escape_mnemonic(&crate::privacy::what_label(s.screen, s.window));
+                    match &s.sharer {
+                        Sharer::App(id) if id.is_empty() && unnamed.is_none() => {
+                            tr!("sharing-menu-stop-unnamed", what = what)
+                        }
+                        _ => tr!("sharing-menu-stop", what = what, app = escape_mnemonic(n)),
+                    }
+                }
                 None => tr!("sharing-menu-disconnect"),
             };
             MenuItem::item(&label)
@@ -63,7 +74,8 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
         };
         (Vec::new(), vec![MenuItem::entry(line).enabled(false)])
     } else {
-        menu(shares, |id| crate::privacy::app_name(state, id))
+        let unnamed = crate::privacy::unnamed_app(state, &shares);
+        menu(shares, |id| crate::privacy::app_name(state, id), unnamed)
     };
     let usable = state.usable_area(Some(output));
     let layout = MenuStyle::context_for(&state.config.theme, &items)
@@ -178,6 +190,15 @@ mod tests {
             screen,
             window,
             control: false,
+            direct: false,
+        }
+    }
+
+    /// A share of a client the portal did not name.
+    fn direct(screen: bool, window: bool) -> Share {
+        Share {
+            direct: true,
+            ..share(app(""), screen, window)
         }
     }
 
@@ -228,14 +249,15 @@ mod tests {
                 ..share(app("obs"), true, false)
             },
         ];
-        let (order, items) = menu(shares, |id| match id {
+        let name = |id: &str| match id {
             "firefox" => "Firefox".into(),
             "q&a" => "Q&A".into(),
             "obs" => "OBS".into(),
             "a.zed" => "Zed".into(),
             "" => "An application".into(),
             _ => "R&D".into(),
-        });
+        };
+        let (order, items) = menu(shares, name, None);
         let rows: Vec<(String, Option<char>)> = (items.iter())
             .map(|it| match it {
                 MenuItem::Entry { label, .. } => (label.clone(), it.access_key()),
@@ -284,14 +306,60 @@ mod tests {
             share(app("zed"), true, false),
             share(app("alpha"), true, false),
         ];
-        let (order, _) = menu(shares, |id| match id {
+        let name = |id: &str| match id {
             "zed" => "Zed".into(),
             id => id.into(),
-        });
+        };
+        let (order, _) = menu(shares, name, None);
         let sharers: Vec<Sharer> = order.into_iter().map(|s| s.sharer).collect();
         assert_eq!(
             sharers,
             [app("alpha"), app("zed"), app("zoom"), Sharer::RemoteDesktop]
+        );
+    }
+
+    #[test]
+    fn a_program_without_an_app_id_goes_by_the_name_on_its_cast() {
+        let mut h = Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut named = h.connect_app_capture(SIZE, "obs");
+        let _obs = sharing(&mut h, &mut named);
+        let mut unnamed = h.connect_app_capture(SIZE, "");
+        let _s = sharing(&mut h, &mut unnamed);
+        let labels = |h: &mut Harness, names: &[&str]| -> Vec<String> {
+            h.state.close_menu();
+            h.state.privacy.set_cast_apps(names);
+            click(h, BTN_RIGHT);
+            (h.state.menus[0].items.iter())
+                .filter_map(|it| match it {
+                    MenuItem::Entry { label, .. } => Some(label.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            labels(&mut h, &["Brave", "obs"]),
+            [
+                "Stop sharing your screen with Brave",
+                "Stop sharing your screen with obs"
+            ]
+        );
+        let unknown = [
+            "Stop sharing your screen with an application",
+            "Stop sharing your screen with obs",
+        ];
+        assert_eq!(labels(&mut h, &["obs"]), unknown);
+        assert_eq!(
+            labels(&mut h, &["An application", "Brave", "obs"]),
+            unknown,
+            "one of two has no name"
+        );
+        let mut recorder = h.connect_capture(SIZE);
+        let _r = sharing(&mut h, &mut recorder);
+        assert_eq!(
+            labels(&mut h, &["Brave", "obs"]),
+            unknown,
+            "its Stop ends the capture without the portal too"
         );
     }
 
@@ -513,10 +581,7 @@ mod tests {
             h.state.captures.output_gone(&o);
         }
         unnamed.ext_end(&mut h, s);
-        assert_eq!(
-            crate::privacy::shares(&h.state),
-            [share(app(""), true, false)]
-        );
+        assert_eq!(crate::privacy::shares(&h.state), [direct(true, false)]);
         h.until("its row goes", |s| crate::privacy::shares(s).is_empty());
     }
 
@@ -547,10 +612,7 @@ mod tests {
         }
         h.state.close_menu();
         click(&mut h, BTN_LEFT);
-        let both = vec![
-            share(app(""), true, false),
-            share(app("firefox"), true, false),
-        ];
+        let both = vec![direct(true, false), share(app("firefox"), true, false)];
         assert_eq!(open_shares(&h), Some(both.clone()));
         flap(&mut h, true);
         assert_eq!(open_shares(&h), Some(both));
@@ -751,12 +813,12 @@ mod tests {
         record(&mut h, &mut rec);
         assert!(h.state.privacy.sharing_shown(), "a recording");
         click(&mut h, BTN_LEFT);
-        assert_eq!(open_shares(&h), Some(vec![share(app(""), true, false)]));
+        assert_eq!(open_shares(&h), Some(vec![direct(true, false)]));
         let label = match &h.state.menus[0].items[0] {
             MenuItem::Entry { label, .. } => label.clone(),
             _ => panic!("a row"),
         };
-        assert_eq!(label, "Stop sharing your screen with An application");
+        assert_eq!(label, "Stop sharing your screen with an application");
         h.state.menu_activate(0, 0);
         rec.roundtrip(&mut h);
         assert!(!h.state.privacy.sharing_shown(), "the dot goes at once");

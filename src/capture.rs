@@ -1739,6 +1739,9 @@ pub struct Share {
     pub screen: bool,
     pub window: bool,
     pub control: bool,
+    /// Whether a client the portal did not name is among its captures; only an app without an app
+    /// id has one.
+    pub direct: bool,
 }
 
 fn sharer_of(session: &SessionRef) -> Option<Sharer> {
@@ -1758,22 +1761,50 @@ fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
     }
 }
 
+/// Whether the portal did not name this client: a program capturing without it.
+fn is_direct(d: &ClientState) -> bool {
+    let own = [&d.remote_capture, &d.recorder_capture];
+    d.capture_app.get().is_none() && !own.iter().any(|mark| mark.load(Ordering::Relaxed))
+}
+
+/// Hands `each` the client of every ongoing ext session and wlr recording, and whether it shows a
+/// window.
+fn each_ongoing(state: &State, mut each: impl FnMut(&ClientState, bool)) {
+    for s in state.captures.sessions.iter().filter(|s| ongoing(s)) {
+        if let Some(client) = s.client()
+            && let Some(d) = client.get_data()
+            && let Some(shown) = shown(&s.source())
+        {
+            each(d, matches!(shown, Shown::Window(_)));
+        }
+    }
+    for (_, d) in wlr_recorders(state) {
+        if let Some(d) = d.downcast_ref() {
+            each(d, false);
+        }
+    }
+}
+
+/// Whether the ongoing captures show a screen (or an area of one) and a window: those through the
+/// portal, then those of clients it did not name.
+pub fn shown_by(state: &State) -> [(bool, bool); 2] {
+    let mut by = [(false, false); 2];
+    each_ongoing(state, |d, window| {
+        let (screen, win) = &mut by[usize::from(is_direct(d))];
+        *screen |= !window;
+        *win |= window;
+    });
+    by
+}
+
 /// Whom the ongoing ext sessions and the wlr recordings share the screen with, each once and
 /// sorted.
 pub fn sharers(state: &State) -> Vec<Share> {
-    let ext = (state.captures.sessions.iter())
-        .filter(|s| ongoing(s))
-        .filter_map(|s| {
-            Some((
-                sharer_of(s)?,
-                matches!(shown(&s.source())?, Shown::Window(_)),
-            ))
-        });
-    let recorders = wlr_recorders(state);
-    let wlr =
-        (recorders.iter()).filter_map(|(_, d)| Some((sharer_of_client(d.downcast_ref()?)?, false)));
     let mut out: Vec<Share> = Vec::new();
-    for (sharer, window) in ext.chain(wlr) {
+    each_ongoing(state, |d, window| {
+        let Some(sharer) = sharer_of_client(d) else {
+            return;
+        };
         let at = match out.iter().position(|x| x.sharer == sharer) {
             Some(i) => i,
             None => {
@@ -1782,13 +1813,15 @@ pub fn sharers(state: &State) -> Vec<Share> {
                     screen: false,
                     window: false,
                     control: false,
+                    direct: false,
                 });
                 out.len() - 1
             }
         };
+        out[at].direct |= is_direct(d);
         out[at].screen |= !window;
         out[at].window |= window;
-    }
+    });
     out.sort_by(|a, b| a.sharer.cmp(&b.sharer));
     out
 }

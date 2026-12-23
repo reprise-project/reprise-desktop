@@ -46,6 +46,10 @@ impl Screens for FakeScreens {
         Ok((vec![screen], vec![window]))
     }
 
+    fn windows(&self) -> Vec<reprisebus::tray::AppWindow> {
+        Vec::new()
+    }
+
     fn ask(
         &self,
         _: picker::Turn<'static>,

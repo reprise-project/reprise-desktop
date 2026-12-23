@@ -31,10 +31,9 @@ pub(crate) const STILL_HOLD: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct Privacy {
-    /// What the last ongoing captures showed: a screen or area, a window.
-    screen: bool,
-    window: bool,
-    /// What the ongoing captures show now, as `screen` and `window`: none once they end.
+    /// What the last ongoing captures showed ([`crate::capture::shown_by`]).
+    shown: [(bool, bool); 2],
+    /// Whether the ongoing captures show a screen or area and a window now: neither once they end.
     ongoing: (bool, bool),
     /// Whether an ext session was ongoing at the last `note_live`.
     ext: bool,
@@ -60,6 +59,9 @@ pub struct Privacy {
     still_timer: Option<RegistrationToken>,
     mic_apps: Vec<String>,
     share_apps: Vec<String>,
+    /// The apps the portal casts to, by the names it put on the casts, "An application" for one it
+    /// had no name for.
+    cast_apps: Vec<String>,
     camera_apps: Vec<String>,
     camera_holders: Vec<crate::camdev::Holder>,
     _mic: Option<MicMonitor>,
@@ -100,6 +102,11 @@ impl Privacy {
     #[cfg(test)]
     pub fn set_sharing(&mut self, on: bool) {
         self.sharing = on;
+    }
+
+    #[cfg(test)]
+    pub fn set_cast_apps(&mut self, names: &[&str]) {
+        self.cast_apps = names.iter().map(|n| n.to_string()).collect();
     }
 
     /// Whether the tray's dot shows: a capture is shared, a process repeats stills, or an app
@@ -170,7 +177,7 @@ pub fn sharing_tip(state: &State) -> String {
     let p = &state.privacy;
     let mut lines = Vec::new();
     if p.sharing {
-        lines.push(share_label(&p.share_apps, p.screen, p.window));
+        lines.extend(share_lines(&p.share_apps, p.shown));
     } else if let Some((screen, window)) = p.still {
         lines.push(still_label(screen, window));
     }
@@ -285,6 +292,27 @@ pub(crate) fn app_name(state: &State, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
+/// Whom the shares of programs without an app id go to: the names the portal put on its casts that
+/// no other of `shares` has. None when one of them has no name or captures without the portal: its
+/// share ends with theirs.
+pub(crate) fn unnamed_app(state: &State, shares: &[Share]) -> Option<String> {
+    if shares.iter().any(|s| s.direct) {
+        return None;
+    }
+    let named: Vec<String> = (shares.iter())
+        .filter_map(|s| match &s.sharer {
+            Sharer::App(id) if !id.is_empty() => Some(app_name(state, id)),
+            _ => None,
+        })
+        .collect();
+    let unnamed = tr!("privacy-app-unnamed");
+    let left: Vec<&str> = (state.privacy.cast_apps.iter())
+        .filter(|a| !named.contains(a))
+        .map(String::as_str)
+        .collect();
+    (!left.is_empty() && !left.contains(&unnamed.as_str())).then(|| left.join(", "))
+}
+
 fn control_label(apps: &[String]) -> String {
     let who = Who::of(apps);
     tr!(
@@ -389,7 +417,12 @@ pub fn captures_changed(state: &mut State) {
     crate::sharingmenu::captures_changed(state);
     note_live(state, at);
     let ongoing = kinds(&crate::captureborder::ongoing(state));
+    let shown = crate::capture::shown_by(state);
+    let live = ongoing.0 || ongoing.1;
     let p = &mut state.privacy;
+    if live {
+        p.shown = shown;
+    }
     if ongoing == p.ongoing {
         return;
     }
@@ -399,9 +432,7 @@ pub fn captures_changed(state: &mut State) {
         ongoing.0,
         ongoing.1
     );
-    let live = ongoing.0 || ongoing.1;
     let from = if live {
-        (p.screen, p.window) = ongoing;
         at
     } else if p.sharing {
         p.live_at.unwrap_or(at)
@@ -450,6 +481,7 @@ fn live(state: &State) -> Vec<Share> {
             screen: false,
             window: false,
             control: true,
+            direct: false,
         };
         add(&mut live, control);
     }
@@ -463,6 +495,7 @@ fn add(shares: &mut Vec<Share>, share: Share) {
             x.screen |= share.screen;
             x.window |= share.window;
             x.control |= share.control;
+            x.direct |= share.direct;
         }
         None => shares.push(share),
     }
@@ -595,7 +628,24 @@ fn kinds<O, W>(targets: &[Captured<O, W>]) -> (bool, bool) {
     )
 }
 
-/// The dot's tooltip: who is sharing what. `screen` and `window` say
+/// The dot's tooltip while something is shared: `apps`, the consumers of the portal's casts, with
+/// what the captures `through` it show, and an application with what those `beside` it do. While
+/// no name is known, one line for all.
+fn share_lines(apps: &[String], [through, beside]: [(bool, bool); 2]) -> Vec<String> {
+    let shows = |(screen, window)| screen || window;
+    if apps.is_empty() || !shows(through) {
+        let (screen, window) = (through.0 || beside.0, through.1 || beside.1);
+        return vec![share_label(&[], screen, window)];
+    }
+    let mut lines = vec![share_label(apps, through.0, through.1)];
+    if shows(beside) {
+        let unnamed = [tr!("privacy-app-unnamed")];
+        lines.push(share_label(&unnamed, beside.0, beside.1));
+    }
+    lines
+}
+
+/// Who is sharing what. `screen` and `window` say
 /// what kind of capture is live; `apps` names the consumers, if known.
 fn share_label(apps: &[String], screen: bool, window: bool) -> String {
     if apps.is_empty() {
@@ -659,26 +709,8 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
         })
         .ok()?;
     let inserted = handle.insert_source(rx, |event, _, state| {
-        let Event::Msg(latest) = event else {
-            return;
-        };
-        let mut share: Vec<String> = (latest.share.iter())
-            .map(|c| c.shown(&state.app_index))
-            .collect();
-        share.sort();
-        share.dedup();
-        let p = &mut state.privacy;
-        if latest.mic != p.mic_apps || share != p.share_apps || latest.camera != p.camera_apps {
-            log::info!(
-                "microphone in use by {:?}; sharing to {:?}; camera in use by {:?}",
-                latest.mic,
-                latest.share,
-                latest.camera
-            );
-            p.mic_apps = latest.mic;
-            p.share_apps = share;
-            p.camera_apps = latest.camera;
-            state.redraw_taskbars();
+        if let Event::Msg(latest) = event {
+            apps_changed(state, latest);
         }
     });
     if let Err(e) = inserted {
@@ -691,7 +723,36 @@ fn start_mic_monitor(handle: &LoopHandle<'static, State>) -> Option<MicMonitor> 
     })
 }
 
+fn apps_changed(state: &mut State, latest: Apps) {
+    let shown = |consumers: &[Consumer]| {
+        let mut names: Vec<String> = (consumers.iter())
+            .map(|c| c.shown(&state.app_index))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    let (share, cast) = (shown(&latest.share), shown(&latest.cast));
+    let p = &mut state.privacy;
+    p.cast_apps = cast;
+    if latest.mic != p.mic_apps || share != p.share_apps || latest.camera != p.camera_apps {
+        log::info!(
+            "microphone in use by {:?}; sharing to {:?}; camera in use by {:?}",
+            latest.mic,
+            latest.share,
+            latest.camera
+        );
+        p.mic_apps = latest.mic;
+        p.share_apps = share;
+        p.camera_apps = latest.camera;
+        state.redraw_taskbars();
+    }
+}
+
+/// The `node.name` of the portal's cast for an app.
 const SCREENCAST_NODE: &str = "reprise-screencast";
+/// The `node.name` of its cast for the screen recorder or the remote desktop server.
+const OWN_SCREENCAST_NODE: &str = "reprise-own-screencast";
 
 #[derive(Default, Clone)]
 struct NodeInfo {
@@ -746,6 +807,8 @@ struct Reports<'a> {
 struct Apps {
     mic: Vec<String>,
     share: Vec<Consumer>,
+    /// The apps the portal casts to, by its word alone.
+    cast: Vec<Consumer>,
     camera: Vec<String>,
 }
 
@@ -791,6 +854,11 @@ impl Consumer {
 }
 
 impl NodeInfo {
+    /// Whether it is a cast of the portal's.
+    fn is_cast(&self) -> bool {
+        self.name == SCREENCAST_NODE || self.name == OWN_SCREENCAST_NODE
+    }
+
     /// A node from its registry global, whose props hold only PipeWire's node global keys.
     fn from_global<'a>(get: impl Fn(&str) -> Option<&'a str>) -> NodeInfo {
         let get = |k: &str| get(k).unwrap_or("").to_string();
@@ -822,7 +890,7 @@ impl Graph {
     fn sharing(&self) -> Vec<Consumer> {
         let mut apps: Vec<Consumer> = (self.links.values())
             .filter_map(|(out, inp)| Some((self.nodes.get(out)?, self.nodes.get(inp)?)))
-            .filter(|(o, i)| o.name == SCREENCAST_NODE && i.class.starts_with("Stream/Input/Video"))
+            .filter(|(o, i)| o.is_cast() && i.class.starts_with("Stream/Input/Video"))
             .map(|(o, i)| match o.app.is_empty() {
                 false => Consumer {
                     name: o.app.clone(),
@@ -836,11 +904,26 @@ impl Graph {
         apps
     }
 
+    /// The apps the portal casts to, by the name it put on each cast's node, empty for one it had
+    /// no name for.
+    fn casting(&self) -> Vec<Consumer> {
+        let mut apps: Vec<Consumer> = (self.nodes.values())
+            .filter(|n| n.name == SCREENCAST_NODE)
+            .map(|n| Consumer {
+                name: n.app.clone(),
+                ..Consumer::default()
+            })
+            .collect();
+        apps.sort();
+        apps.dedup();
+        apps
+    }
+
     /// The apps filming right now: Running video capture streams fed by a
     /// video source that is not a Reprise screencast.
     fn filming(&self) -> Vec<String> {
         self.consumers("Stream/Input/Video", true, |o| {
-            o.class == "Video/Source" && o.name != SCREENCAST_NODE
+            o.class == "Video/Source" && !o.is_cast()
         })
     }
 
@@ -886,6 +969,7 @@ impl Graph {
         Apps {
             mic: self.recording(),
             share: self.sharing(),
+            cast: self.casting(),
             camera: self.filming(),
         }
     }
@@ -1050,8 +1134,11 @@ fn watch_graph(
                 match &obj.type_ {
                     ObjectType::Node => {
                         let node = NodeInfo::from_global(|k| props.get(k));
-                        let class = node.class.clone();
+                        let (class, cast) = (node.class.clone(), node.is_cast());
                         graph.borrow_mut().nodes.insert(obj.id, node);
+                        if cast {
+                            report_add();
+                        }
                         let directions = repriseaudio::Direction::of_class(&class);
                         if !directions.is_empty()
                             && let Some(registry) = registry_weak.upgrade()
@@ -1430,6 +1517,39 @@ mod tests {
         assert_eq!(names(g.sharing()), ["Chromium"]);
     }
 
+    #[test]
+    fn a_stop_row_names_no_cast_of_the_recorder_or_the_remote_desktop_server() {
+        let mut g = Graph::default();
+        for (id, name, app, consumer) in [
+            (1, SCREENCAST_NODE, "Brave", "Chromium input"),
+            (2, OWN_SCREENCAST_NODE, "", "Screen Recorder"),
+            (3, OWN_SCREENCAST_NODE, "Remote Desktop", "Remote Desktop"),
+        ] {
+            let mut cast = node("Video/Source", app, true);
+            cast.name = name.into();
+            g.nodes.insert(id, cast);
+            g.nodes
+                .insert(10 + id, node("Stream/Input/Video", consumer, true));
+            g.links.insert(100 + id, (id, 10 + id));
+        }
+        assert!(g.filming().is_empty(), "no cast is a camera");
+        let mut h = crate::harness::Harness::new();
+        apps_changed(&mut h.state, g.report());
+        assert_eq!(
+            h.state.privacy.share_apps,
+            ["Brave", "Remote Desktop", "Screen Recorder"],
+            "the tooltip names all three"
+        );
+        let share = Share {
+            sharer: Sharer::App(String::new()),
+            screen: true,
+            window: false,
+            control: false,
+            direct: false,
+        };
+        assert_eq!(unnamed_app(&h.state, &[share]).as_deref(), Some("Brave"));
+    }
+
     fn names(consumers: Vec<Consumer>) -> Vec<String> {
         consumers.into_iter().map(|c| c.name).collect()
     }
@@ -1562,6 +1682,40 @@ mod tests {
         assert_eq!(
             share_label(&["Chromium".into(), "obs".into()], true, true),
             "Chromium and obs are sharing your screen and a window"
+        );
+    }
+
+    #[test]
+    fn the_tooltip_names_an_app_only_with_what_it_shares_beside_a_capture_without_the_portal() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", SIZE.0, SIZE.1);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 20, 20);
+        let mut brave = h.connect_app_capture(SIZE, "");
+        let cast = brave.window_session(&mut h);
+        let brave_only = Apps {
+            share: vec![Consumer {
+                name: "Brave".into(),
+                ..Consumer::default()
+            }],
+            ..Apps::default()
+        };
+        apps_changed(&mut h.state, brave_only);
+        assert_eq!(sharing_tip(&h.state), "Brave is sharing a window");
+        let mut recorder = h.connect_capture(SIZE);
+        for _ in 0..2 {
+            recorder.wlr_shot(&mut h);
+            h.run_for(40);
+        }
+        assert_eq!(
+            sharing_tip(&h.state),
+            "Brave is sharing a window\nAn application is sharing your screen"
+        );
+        brave.ext_end(&mut h, cast);
+        assert_eq!(
+            sharing_tip(&h.state),
+            "Your screen is being shared",
+            "Brave's stream has not gone yet"
         );
     }
 

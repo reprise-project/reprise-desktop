@@ -418,9 +418,14 @@ fn run(
     let context = pipewire::context::ContextRc::new(&main_loop, None).map_err(|e| e.to_string())?;
     let core = context.connect_rc(None).map_err(|e| e.to_string())?;
     let registry = core.get_registry_rc().map_err(|e| e.to_string())?;
+    // The compositor tells an app's cast from its own programs' by the name.
+    let node_name = match capturer {
+        Capturer::App(_) => "reprise-screencast",
+        Capturer::RemoteDesktop | Capturer::Recorder => "reprise-own-screencast",
+    };
     let mut props = pipewire::properties::properties! {
         *pipewire::keys::MEDIA_CLASS => "Video/Source",
-        *pipewire::keys::NODE_NAME => "reprise-screencast",
+        *pipewire::keys::NODE_NAME => node_name,
         *pipewire::keys::MEDIA_ROLE => "Screen",
     };
     if !app.is_empty() {

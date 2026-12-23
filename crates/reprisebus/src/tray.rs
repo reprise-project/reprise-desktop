@@ -356,20 +356,21 @@ pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
     task_windows(&call("TaskWindows", &())?)
 }
 
-/// A `TaskWindows` reply, also from a compositor older than [`AppWindow::owner`], which reads as
-/// no window owning another.
+/// A `TaskWindows` reply, also from a compositor older than [`AppWindow::icon`], which reads as
+/// none set.
 fn task_windows(reply: &zbus::Message) -> zbus::Result<Vec<AppWindow>> {
     let body = reply.body();
     body.deserialize().or_else(|e| {
-        let old: Vec<(u64, String, u32, String, bool)> = body.deserialize().map_err(|_| e)?;
+        let old: Vec<(u64, String, u32, String, bool, u64)> = body.deserialize().map_err(|_| e)?;
         Ok((old.into_iter())
-            .map(|(id, app_id, pid, title, button)| AppWindow {
+            .map(|(id, app_id, pid, title, button, owner)| AppWindow {
                 id,
                 app_id,
                 pid,
                 title,
                 button,
-                owner: 0,
+                owner,
+                icon: String::new(),
             })
             .collect())
     })
@@ -472,6 +473,9 @@ pub struct AppWindow {
     /// The window that owns it, whatever that one's client (a box's or a portal file chooser's
     /// parent); 0 for none.
     pub owner: u64,
+    /// The theme icon name its client set for it, a string of the client's choosing; empty for
+    /// none.
+    pub icon: String,
 }
 
 /// Call `changed` from a thread of its own with the windows not answering pings: once when the
@@ -715,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn task_windows_reads_a_reply_without_owners_as_owning_none() {
+    fn task_windows_reads_a_reply_without_icons_as_none_set() {
         let window = AppWindow {
             id: 3,
             app_id: "org.kde.ark".into(),
@@ -723,15 +727,19 @@ mod tests {
             title: "notes.zip - Ark".into(),
             button: true,
             owner: 7,
+            icon: "folder".into(),
         };
         let call = || zbus::Message::method_call("/", "TaskWindows");
         let new = call().build(&(vec![window.clone()],)).unwrap();
         assert_eq!(task_windows(&new).unwrap(), std::slice::from_ref(&window));
-        let old = (call().build(&(vec![(3u64, "org.kde.ark", 41u32, "notes.zip - Ark", true)],)))
-            .unwrap();
+        let old = (3u64, "org.kde.ark", 41u32, "notes.zip - Ark", true, 7u64);
+        let old = call().build(&(vec![old],)).unwrap();
         assert_eq!(
             task_windows(&old).unwrap(),
-            [AppWindow { owner: 0, ..window }]
+            [AppWindow {
+                icon: String::new(),
+                ..window
+            }]
         );
         let other = call().build(&(vec![1u32],)).unwrap();
         assert!(task_windows(&other).is_err());

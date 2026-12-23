@@ -1044,6 +1044,7 @@ impl State {
                     title: w.title(),
                     button: self.has_task_button(w),
                     owner: self.task_owner(w).map_or(0, |o| o.raw()),
+                    icon: w.icon_name.clone().unwrap_or_default(),
                 }
             })
             .collect();

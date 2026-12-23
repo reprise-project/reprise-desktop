@@ -51,6 +51,7 @@ mod wayland;
 
 use cast::Cast;
 use reprisebus::mutex::lock;
+use reprisebus::tray::AppWindow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -465,6 +466,7 @@ pub(crate) struct Served<'a> {
     server: &'a zbus::ObjectServer,
     handle: ObjectPath<'a>,
     cancel: Arc<AtomicBool>,
+    frontend: Frontend,
     sandboxed: bool,
     _held: Held,
 }
@@ -516,6 +518,7 @@ impl<'a> Served<'a> {
             handle: handle.clone(),
             _held: held,
             cancel,
+            frontend: asker.frontend.clone(),
             sandboxed,
         })
     }
@@ -523,6 +526,15 @@ impl<'a> Served<'a> {
     /// Whether the app that asked runs sandboxed; false for an empty app id.
     pub(crate) fn sandboxed(&self) -> bool {
         self.sandboxed
+    }
+
+    /// The pid of the program that asked when the frontend knows no app id for it: a host program
+    /// that left the scope it was launched in, as Chromium's browsers do.
+    async fn unnamed_program(&self, app_id: &str) -> Option<u32> {
+        if !app_id.is_empty() || self.frontend.sandboxed_app(self.handle()).await {
+            return None;
+        }
+        self.frontend.requester_pid(self.handle()).await
     }
 
     pub(crate) fn closed(&self) -> bool {
@@ -999,6 +1011,8 @@ pub(crate) enum Pick {
 
 /// What the share dialog offers besides the targets.
 pub(crate) struct Offer {
+    /// The name of the app that asks, empty for one without.
+    app: String,
     remember: bool,
     /// The remembered target of a share the person stopped: picked, with Remember ticked, as the
     /// dialog opens.
@@ -1012,6 +1026,8 @@ pub(crate) struct Offer {
 pub(crate) trait Screens: Send + Sync {
     /// [`Listed`] for `desk`. Blocking.
     fn list(&self, desk: Option<&[String]>) -> Result<Listed, String>;
+    /// The compositor's own list of its windows; empty when it does not answer. Blocking.
+    fn windows(&self) -> Vec<AppWindow>;
     /// The share dialog over `entries`, modal on `parent`: the target picked and whether Remember
     /// was ticked, None when it was cancelled. Blocking.
     fn ask(
@@ -1042,6 +1058,10 @@ impl Screens for LiveScreens {
         Ok((on_desk(wl.numbered_outputs(), desk), wl.toplevels()))
     }
 
+    fn windows(&self) -> Vec<AppWindow> {
+        app_windows()
+    }
+
     fn ask(
         &self,
         turn: picker::Turn<'static>,
@@ -1065,7 +1085,7 @@ impl Screens for LiveScreens {
         let picked = picker::pick(
             turn,
             picker::Purpose::Share,
-            &crate::remotedesktop::display_name(app_id),
+            &offer.app,
             asks,
             entries,
             preselect,
@@ -1172,9 +1192,20 @@ pub(crate) async fn pick_and_cast(
         held => (restore, held),
     };
     let parent = picker_parent((sessions, key), &pick, restore.as_ref(), &listed, parent).await?;
+    let program = request.unnamed_program(app_id).await;
+    let (id, windows) = (app_id.to_string(), screens.clone());
+    let named = blocking::unblock(move || match program {
+        Some(pid) => {
+            let apps = || reprisefs::apps::scan(&reprisefs::apps::default_dirs());
+            window_app_name(&windows.windows(), pid, apps).unwrap_or_default()
+        }
+        None => crate::remotedesktop::display_name(&id),
+    });
+    let app_name = named.await;
     let picking = screens.clone();
     let kept = kept.or_else(|| grant_target(&stops_link?.stops().held(kind, app_id)?));
     let offer = Offer {
+        app: app_name.clone(),
         kind,
         remember: persist_mode > 0,
         kept,
@@ -1223,10 +1254,9 @@ pub(crate) async fn pick_and_cast(
         return Err(RESPONSE_OTHER);
     }
     let targets: Vec<_> = chosen.targets.iter().map(|(t, _)| t.clone()).collect();
-    let (id, screens) = (app_id.to_string(), screens.clone());
+    let screens = screens.clone();
     let mut casts = match blocking::unblock(move || {
         let _turn = lock(&CAST_TURN);
-        let app = crate::remotedesktop::display_name(&id);
         start_each(
             &targets,
             |t| {
@@ -1234,7 +1264,7 @@ pub(crate) async fn pick_and_cast(
                     t.clone(),
                     cursor_mode_for(cursor_mode, t),
                     capturer.clone(),
-                    app.clone(),
+                    app_name.clone(),
                 )
             },
             Cast::stop,
@@ -1682,7 +1712,13 @@ fn choose(
         // Another picker may have been up meanwhile: list what is there now.
         (outputs, toplevels) = screens.list(desk.as_deref())?;
     }
-    choose_from(pick, types, &outputs, &toplevels, restore, |entries| {
+    choose_from(pick, types, &outputs, &toplevels, restore, |mut entries| {
+        set_window_icons(
+            &mut entries,
+            &toplevels,
+            &screens.windows(),
+            dialog::has_icon(),
+        );
         let Some(turn) = turn else {
             log::error!("Start: the share dialog came up without its turn, answering Cancel");
             return None;
@@ -1888,6 +1924,76 @@ pub(crate) fn share_entries(
         }
     }
     entries
+}
+
+/// The compositor's own list of its windows; empty when it does not answer. Blocking.
+pub(crate) fn app_windows() -> Vec<AppWindow> {
+    reprisebus::tray::windows_by_app()
+        .inspect_err(|e| log::info!("the compositor's windows: {e}"))
+        .unwrap_or_default()
+}
+
+/// Whether `entry` is an installed web app's: its browser starts it by the site's id or address,
+/// and its name is the site's choice.
+fn is_web_app(entry: &reprisefs::apps::AppEntry) -> bool {
+    (entry.exec_line.split_whitespace())
+        .any(|arg| arg.starts_with("--app-id=") || arg.starts_with("--app="))
+}
+
+/// The desktop entry's name of the program `pid`, by the windows it shows: its own entry where it
+/// is a browser that shows web apps too, None where it is not clear which one that is. Blocking.
+fn window_app_name(
+    windows: &[AppWindow],
+    pid: u32,
+    apps: impl FnOnce() -> Vec<reprisefs::apps::AppEntry>,
+) -> Option<String> {
+    let mut ids: Vec<_> = (windows.iter().filter(|w| w.pid == pid))
+        .filter_map(|w| reprisefs::apps::AppId::new(&w.app_id))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return None;
+    }
+    let apps = apps();
+    let mut entries: Vec<_> = (ids.iter())
+        .filter_map(|id| reprisefs::apps::entry_for_app_id(&apps, id, |_| true))
+        .collect();
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    entries.dedup_by(|a, b| a.id == b.id);
+    if ids.len() > 1 {
+        entries.retain(|e| !is_web_app(e));
+    }
+    match entries.as_slice() {
+        [only] => Some(only.name.clone()),
+        _ => None,
+    }
+}
+
+/// The icon a window set for itself, as the taskbar shows it, on its row in `entries` in place of
+/// its program's where the icon theme `has` it; `toplevels` name the rows' windows, found in
+/// `windows` by app id and title.
+pub(crate) fn set_window_icons(
+    entries: &mut [picker::Entry],
+    toplevels: &[wayland::ToplevelInfo],
+    windows: &[AppWindow],
+    mut has: impl FnMut(&str) -> bool,
+) {
+    for e in entries {
+        let Target::Toplevel(id) = &e.target else {
+            continue;
+        };
+        let shown = (toplevels.iter().find(|t| t.identifier == *id)).and_then(|t| {
+            windows
+                .iter()
+                .find(|w| w.app_id == t.app_id && w.title == t.title)
+        });
+        // A path would be read as an icon file of the client's choosing.
+        let named = shown.filter(|w| !w.icon.is_empty() && !w.icon.contains('/'));
+        if let Some(w) = named.filter(|w| has(&w.icon)) {
+            e.icon = w.icon.clone();
+        }
+    }
 }
 
 struct Request {
@@ -2417,6 +2523,109 @@ mod tests {
         assert_eq!(
             names(on_desk(outputs, Some(&lock))),
             ["REMOTE-1", "REMOTE-2"]
+        );
+    }
+
+    fn app_window(app_id: &str, pid: u32, title: &str, icon: &str) -> AppWindow {
+        AppWindow {
+            app_id: app_id.into(),
+            pid,
+            title: title.into(),
+            icon: icon.into(),
+            ..AppWindow::default()
+        }
+    }
+
+    #[test]
+    fn a_program_without_an_app_id_is_named_by_the_window_it_shows() {
+        let apps = || {
+            let entry = "[Desktop Entry]\nType=Application\nName=Brave\nExec=brave %U\n";
+            let id = "brave-browser.desktop".parse().unwrap();
+            vec![reprisefs::apps::parse_desktop(entry, &id).unwrap()]
+        };
+        let windows = [
+            app_window("foot", 40, "~", ""),
+            app_window("", 41, "", ""),
+            app_window("brave-browser", 41, "Meet", ""),
+        ];
+        let name = |pid| window_app_name(&windows, pid, apps);
+        assert_eq!(name(41).as_deref(), Some("Brave"));
+        assert_eq!(name(40), None, "no desktop entry");
+        assert_eq!(name(42), None, "no window");
+    }
+
+    #[test]
+    fn a_browser_that_shows_web_apps_too_goes_by_its_own_name() {
+        let apps = || {
+            let entries = [
+                ("brave-browser", "Brave", "brave %U"),
+                ("brave-abc-Default", "Your Bank", "brave --app-id=abc"),
+                ("brave-xyz-Default", "Chat", "brave --app-id=xyz"),
+                ("writer", "Writer", "office --writer"),
+                ("calc", "Calc", "office --calc"),
+            ];
+            Vec::from(entries.map(|(id, name, exec)| {
+                let entry =
+                    format!("[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\n");
+                let id = format!("{id}.desktop").parse().unwrap();
+                reprisefs::apps::parse_desktop(&entry, &id).unwrap()
+            }))
+        };
+        let name = |ids: &[&str]| {
+            let windows: Vec<_> = ids.iter().map(|id| app_window(id, 41, "", "")).collect();
+            window_app_name(&windows, 41, apps)
+        };
+        let (web, other) = ("brave-abc-Default", "brave-xyz-Default");
+        assert_eq!(
+            name(&[web, "brave-browser", "Brave-browser"]).as_deref(),
+            Some("Brave")
+        );
+        assert_eq!(name(&[web, web]).as_deref(), Some("Your Bank"), "alone");
+        assert_eq!(name(&[web, other]), None, "either may ask");
+        assert_eq!(name(&[web, "brave-nightly"]), None, "a window of no entry");
+        assert_eq!(name(&["writer", "calc"]), None, "two of its own");
+    }
+
+    #[test]
+    fn a_window_that_set_an_icon_keeps_it_in_the_share_box() {
+        let top = |id: &str, title: &str| wayland::ToplevelInfo {
+            identifier: id.into(),
+            title: title.into(),
+            app_id: "reprise.explorer".into(),
+        };
+        let toplevels = [
+            top("1", "Pictures"),
+            top("2", "Recycle Bin"),
+            top("3", "x"),
+            top("4", "y"),
+            top("5", "z"),
+        ];
+        let entry = |id: &str| picker::Entry {
+            label: String::new(),
+            icon: "system-file-manager".into(),
+            screen: false,
+            target: Target::Toplevel(id.into()),
+        };
+        let mut entries = ["1", "2", "3", "4", "5"].map(entry);
+        let shown = |title: &str, icon: &str| app_window("reprise.explorer", 9, title, icon);
+        let windows = [
+            shown("Recycle Bin", "user-trash"),
+            shown("Pictures", "folder"),
+            shown("x", ""),
+            shown("y", "/tmp/y.png"),
+            shown("z", "not-in-the-theme"),
+        ];
+        let has = |name: &str| name != "not-in-the-theme";
+        set_window_icons(&mut entries, &toplevels, &windows, has);
+        assert_eq!(
+            entries.map(|e| e.icon),
+            [
+                "folder",
+                "user-trash",
+                "system-file-manager",
+                "system-file-manager",
+                "system-file-manager"
+            ]
         );
     }
 
