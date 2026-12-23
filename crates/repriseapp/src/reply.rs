@@ -177,10 +177,11 @@ pub(crate) fn report_within<F: Send + 'static>(
     });
 }
 
-/// The name of the first of `apps` with a desktop entry, else of the program `argv` runs.
+/// The name of the first of `apps` there is, by its desktop entry, else of the program `argv`
+/// runs: an app whose entry is gone does not go by the name of the one after it.
 fn started_name(apps: &[Option<AppId>], argv: &[OsString]) -> String {
-    let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
-    let named = apps.iter().flatten().find_map(|app| {
+    let named = apps.iter().flatten().next().and_then(|app| {
+        let entries = reprisefs::apps::scan(&reprisefs::apps::default_dirs());
         reprisefs::apps::entry_for_app_id(&entries, app, |_| true).map(|e| e.name.clone())
     });
     named.unwrap_or_else(|| program_name(argv))
