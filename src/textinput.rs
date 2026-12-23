@@ -72,7 +72,7 @@ use smithay::reexports::{
 };
 
 use crate::{
-    compose::ClientCompose,
+    compose::Compose,
     compositor::State,
     inputproto::{AppSession, InputSource},
     raster::Rect,
@@ -91,7 +91,9 @@ pub struct Ime {
     pub vk: VkKeymap,
     vk_key: bool,
     /// The focused client's compose sequence, from its first composed-for press.
-    compose: Option<ClientCompose>,
+    compose: Option<Compose>,
+    /// The compose sequence of Reprise's own field with the keyboard, and that field.
+    pub own_compose: Option<(crate::imefield::OwnField, Compose)>,
 }
 
 struct ImePopup {
@@ -144,6 +146,7 @@ impl Ime {
             vk: VkKeymap::default(),
             vk_key: false,
             compose: None,
+            own_compose: None,
         }
     }
 }
@@ -1135,13 +1138,13 @@ impl State {
         let Some(table) = self.compose.as_ref() else {
             return false;
         };
-        let compose = (self.ime.compose).get_or_insert_with(|| ClientCompose::over(table));
-        let (text, took) = compose.press(sym);
-        if !text.is_empty() {
-            ti.with_active_text_input(|ti, _| ti.commit_string(Some(text.clone())));
+        let compose = (self.ime.compose).get_or_insert_with(|| Compose::over(table));
+        let press = compose.press(sym);
+        if !press.text.is_empty() {
+            ti.with_active_text_input(|ti, _| ti.commit_string(Some(press.text.to_string())));
             ti.done(false);
         }
-        took
+        press.took
     }
 
     /// The keyboard went to another field: a sequence begun in the last one ends.

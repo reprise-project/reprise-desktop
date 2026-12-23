@@ -273,6 +273,9 @@ impl Host {
             fresh = false;
             spot = self.draw_app(i, &mut canvas, scale, None, false);
         }
+        if self.focus == Some(id) && caret_moved(self.slots[i].spot.as_ref(), spot.as_ref()) {
+            self.xkb.end_sequence();
+        }
         self.slots[i].spot = spot.clone();
         if canvas.take_reread() {
             self.slots[i].access.state.dirty = true;
@@ -527,6 +530,14 @@ fn set_opaque(
             surface.set_opaque_region(Some(region.wl_region()));
         }
         Err(e) => log::warn!("opaque region: {e}"),
+    }
+}
+
+/// Whether the caret went to another field between two draws, into the first one or out of the last.
+fn caret_moved(was: Option<&TextSpot>, now: Option<&TextSpot>) -> bool {
+    match (was, now) {
+        (Some(was), Some(now)) => !was.same_field(now),
+        _ => was.is_some() != now.is_some(),
     }
 }
 
@@ -987,6 +998,20 @@ mod tests {
 
     fn on(order: Order) -> Option<Target> {
         Some(Target::client(Subpixel::Auto, order, Turn::Normal, 1.0))
+    }
+
+    #[test]
+    fn the_caret_moves_between_fields_and_from_or_to_none() {
+        let spot = |x, text| {
+            let field = Rect::new(x, 0, 80, 20);
+            reprisekit::textedit::TextEdit::new(text, false).spot(field, field)
+        };
+        let (name, typed, other) = (spot(0, ""), spot(0, "a"), spot(100, ""));
+        assert!(!caret_moved(Some(&name), Some(&typed)));
+        assert!(caret_moved(Some(&name), Some(&other)));
+        assert!(caret_moved(None, Some(&name)), "from a list");
+        assert!(caret_moved(Some(&name), None));
+        assert!(!caret_moved(None, None));
     }
 
     #[test]

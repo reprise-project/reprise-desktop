@@ -573,8 +573,9 @@ pub struct State {
     pub attention_flash: crate::attention::Flash,
     pub peek: crate::peek::Peek,
     pub titles: crate::retitle::Flush,
-    /// The Compose table the login and lock screens and the focused client's text input
-    /// read, each with a state of its own; None when the locale has no Compose file.
+    /// The Compose table the login and lock screens, Reprise's own fields and the focused
+    /// client's text input read, each with a state of its own; None when the locale has no
+    /// Compose file.
     pub compose: Option<smithay::input::keyboard::xkb::compose::Table>,
     pub notify: crate::notifyview::NotifyView,
     pub tooltip: crate::tooltip::TooltipView,
@@ -1066,7 +1067,7 @@ impl State {
             attention_flash: Default::default(),
             peek: Default::default(),
             titles: Default::default(),
-            compose: crate::compose::Compose::table_from_locale(),
+            compose: crate::compose::table_from_locale(),
             notify: Default::default(),
             tooltip: Default::default(),
             access: crate::access::Access::new(&handle),

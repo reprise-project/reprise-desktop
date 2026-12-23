@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use reprisekit::compose::Press;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::logon::{
     Drawn, Transition, draw_logon, draw_spinner, logon_changed, logon_column, logon_fit_media,
@@ -20,8 +21,9 @@ use smithay::input::keyboard::{Keycode, KeysymHandle, ModifiersState, xkb};
 use smithay::input::pointer::AxisFrame;
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle};
+use zeroize::Zeroizing;
 
-use crate::compose::{Compose, Fed, key_text};
+use crate::compose::Compose;
 use crate::compositor::State;
 use crate::editkeys::KeyText;
 use crate::keys;
@@ -56,6 +58,8 @@ pub struct LogonView {
     /// The screen's parts on its output, in layout coordinates.
     pub layout: Option<LogonLayout>,
     pub compose: Option<Compose>,
+    /// The part that had the keyboard at the last press its sequence heard.
+    composing: Part,
     /// The screen is drawn but not shown, and takes no pointer.
     pub hidden: bool,
     wheel: reprisekit::pointer::WheelCarry,
@@ -97,6 +101,7 @@ impl Play {
 impl LogonView {
     pub fn new(model: Logon, compose: Option<Compose>) -> LogonView {
         LogonView {
+            composing: model.focus,
             model,
             covers: Vec::new(),
             layout: None,
@@ -108,6 +113,13 @@ impl LogonView {
             shown: None,
             ring: None,
             painted: None,
+        }
+    }
+
+    /// Forget a dead key or Compose sequence begun.
+    fn end_sequence(&mut self) {
+        if let Some(c) = self.compose.as_mut() {
+            c.end();
         }
     }
 
@@ -167,6 +179,8 @@ pub enum Typed {
     /// Never `EditKey::Insert`: text comes as `Text`.
     Edit(EditKey),
     Text(KeyText),
+    /// Text of a compose sequence, finished or given up.
+    Composed(Zeroizing<String>),
     /// Alt with a letter, lowercase.
     Access(char),
     /// Alt alone.
@@ -176,38 +190,56 @@ pub enum Typed {
 
 /// A press `h` decoded for the login screen, inside the keyboard's filter: only xkb and the
 /// compose state are read, so nothing here reaches the keyboard's focus.
-pub fn decode(state: &mut State, host: &Host, h: &KeysymHandle<'_>) -> Option<Typed> {
-    let mods = (state.seat.get_keyboard()).map(|k| k.modifier_state())?;
-    let guard = h.xkb().lock().ok()?;
+pub fn decode(state: &mut State, host: &Host, h: &KeysymHandle<'_>) -> Vec<Typed> {
+    let Some(mods) = (state.seat.get_keyboard()).map(|k| k.modifier_state()) else {
+        return Vec::new();
+    };
+    let Ok(guard) = h.xkb().lock() else {
+        return Vec::new();
+    };
     // SAFETY: the state reference does not outlive the lock guard.
     let xkb = unsafe { guard.state() };
     decode_with(state, host, &mods, xkb, h.raw_code())
 }
 
-/// The key `code` under `xkb` with `mods` held, decoded for the login screen.
+/// The key `code` under `xkb` with `mods` held, decoded for the login screen: what it composes, then
+/// the key itself.
 pub fn decode_with(
     state: &mut State,
     host: &Host,
     mods: &ModifiersState,
     xkb: &xkb::State,
     code: Keycode,
-) -> Option<Typed> {
-    let (v, _) = (host.view)(state)?;
+) -> Vec<Typed> {
+    let Some((v, _)) = (host.view)(state) else {
+        return Vec::new();
+    };
+    let busy = v.model.busy;
+    if busy || v.composing != v.model.focus {
+        v.composing = v.model.focus;
+        v.end_sequence();
+    }
+    let press = match v.compose.as_mut() {
+        Some(c) if !(busy || mods.alt || mods.ctrl || mods.logo) => {
+            c.press(xkb.key_get_one_sym(code).raw())
+        }
+        _ => Press::default(),
+    };
+    let mut typed = Vec::with_capacity(2);
+    if !press.text.is_empty() {
+        typed.push(Typed::Composed(press.text));
+    }
+    if !press.took {
+        typed.extend(plain_key(mods, xkb, code));
+    }
+    typed
+}
+
+/// The key `code` by itself.
+fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<Typed> {
     let syms = xkb.key_get_syms(code);
     if (syms.iter()).any(|s| matches!(s.raw(), keys::KEY_Alt_L | keys::KEY_Alt_R)) {
         return Some(Typed::Alt);
-    }
-    // A chord neither starts nor ends a sequence, so it never types a composed character.
-    let fed = match v.compose.as_mut() {
-        Some(c) if !(mods.alt || mods.ctrl || mods.logo) => {
-            c.feed(xkb.key_get_one_sym(code).raw(), key_text)
-        }
-        _ => Fed::Plain,
-    };
-    match fed {
-        Fed::Swallowed | Fed::Cancelled => return None,
-        Fed::Composed(t) => return Some(Typed::Text(t)),
-        Fed::Plain => {}
     }
     for sym in syms {
         return Some(match sym.raw() {
@@ -240,7 +272,17 @@ pub fn decode_with(
 }
 
 /// A key on the login screen, pressed (`typed`, from [`decode`]) or released: Caps Lock is
-/// followed either way. The power key asks, as the screen's own power button does.
+/// followed either way.
+pub fn keys(state: &mut State, host: &Host, typed: Vec<Typed>) {
+    if typed.is_empty() {
+        key(state, host, None);
+    }
+    for t in typed {
+        key(state, host, Some(t));
+    }
+}
+
+/// One key of [`keys`]. The power key asks, as the screen's own power button does.
 pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
     let caps = (host.caps_lock)(state);
     let Some((v, _)) = (host.view)(state) else {
@@ -267,6 +309,7 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
         Typed::Down => m.key(LogonKey::Down),
         Typed::Edit(k) => m.key(LogonKey::Edit(k.clone())),
         Typed::Text(text) => m.key(LogonKey::Text(text.as_str())),
+        Typed::Composed(text) => m.key(LogonKey::Text(text)),
         Typed::Access(k) => m.key(LogonKey::Access(*k)),
         Typed::Alt => m.key(LogonKey::Alt),
     };
@@ -306,6 +349,7 @@ pub fn click(state: &mut State, host: &Host, pos: Point<f64, Logical>) {
         return;
     };
     v.keyed = false;
+    v.end_sequence();
     let action = v.model.click(part);
     act(state, host, action);
     update(state, host);
@@ -348,6 +392,7 @@ pub fn wheel(state: &mut State, host: &Host, frame: &AxisFrame) {
     } else {
         LogonKey::Down
     };
+    v.end_sequence();
     for _ in 0..notches.unsigned_abs() {
         v.model.key(key.clone());
     }

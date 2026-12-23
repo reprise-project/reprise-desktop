@@ -45,6 +45,23 @@ impl DownSyms {
     }
 }
 
+/// The keys down that a password field heard, by code: a release names its key as well, and may
+/// come when another field has the keyboard.
+#[derive(Default)]
+pub(crate) struct Withheld(Vec<u32>);
+
+impl Withheld {
+    /// Whether key `code` is told to no one; `secret` when it types into a password field.
+    fn key(&mut self, code: u32, pressed: bool, secret: bool) -> bool {
+        let held = self.0.contains(&code);
+        self.0.retain(|&c| c != code);
+        if pressed && secret {
+            self.0.push(code);
+        }
+        secret || (held && !pressed)
+    }
+}
+
 /// The event a key press makes: under Super, a [`Event::SuperKey`].
 fn pressed(input: KeyInput, logo: bool) -> Event {
     if logo {
@@ -85,7 +102,7 @@ impl Host {
         }
     }
 
-    fn echo_key(&self, event: &KeyEvent, pressed: bool) {
+    pub(crate) fn echo_key(&mut self, event: &KeyEvent, pressed: bool) {
         let Some(echo) = &self.key_echo else {
             return;
         };
@@ -109,7 +126,8 @@ impl Host {
             .focus
             .and_then(|f| self.slots.iter().find(|s| s.id == f))
             .is_some_and(|s| s.access.state.secret);
-        if secret && typed.is_some() {
+        let made = typed.is_some() || reprisekit::compose::makes_text(event.keysym.raw());
+        if (self.withheld).key(event.raw_code, pressed, secret && made) {
             return;
         }
         let text = match typed {
@@ -232,6 +250,22 @@ impl Host {
         }
     }
 
+    /// An edit in `win` that comes with no key of its own: an input method's, or composed text.
+    pub(crate) fn typed(&mut self, win: WinId, edit: EditKey) {
+        let utf8 = match &edit {
+            EditKey::Insert(s) => Some(s.clone()),
+            _ => None,
+        };
+        let input = KeyInput {
+            sym: 0,
+            utf8,
+            mods: Mods::default(),
+            edit: Some(edit),
+        };
+        self.ctx.caret_on = true;
+        self.input(win, Event::Key(input));
+    }
+
     fn text_input_event(&mut self, event: zwp_text_input_v3::Event) {
         use zwp_text_input_v3::Event as E;
         let entered = match &event {
@@ -270,17 +304,7 @@ impl Host {
                 let keys = t.done();
                 self.ctx.caret_on = true;
                 for key in keys {
-                    let utf8 = match &key {
-                        EditKey::Insert(s) => Some(s.clone()),
-                        _ => None,
-                    };
-                    let input = KeyInput {
-                        sym: 0,
-                        utf8,
-                        mods: Mods::default(),
-                        edit: Some(key),
-                    };
-                    self.input(win, Event::Key(input));
+                    self.typed(win, key);
                 }
                 self.mark_dirty(win);
             }
@@ -622,7 +646,7 @@ impl Dispatch2<zwp_text_input_v3::ZwpTextInputV3, Host> for TextInputOf {
 
 #[cfg(test)]
 mod tests {
-    use super::{DownSyms, precedes, pressed};
+    use super::{DownSyms, Withheld, precedes, pressed};
     use crate::{Event, KeyInput, Mods};
 
     #[test]
@@ -644,6 +668,19 @@ mod tests {
         d.press(48, b);
         d.press(48, b);
         assert_eq!(d.release(48, b), b);
+    }
+
+    #[test]
+    fn the_release_of_a_password_letter_is_told_to_no_one_after_tab() {
+        const N: u32 = 49;
+        let mut w = Withheld::default();
+        assert!(w.key(N, true, true));
+        assert!(w.key(N, false, false), "up in a plain field");
+        assert!(!w.key(N, true, false), "typed there");
+        assert!(!w.key(N, false, false));
+        w.key(N, true, true);
+        assert!(!w.key(N, true, false), "still held, it repeats there");
+        assert!(!w.key(N, false, false));
     }
 
     #[test]

@@ -1482,9 +1482,9 @@ pub fn key(state: &mut State, pressed: bool, handle: &KeysymHandle<'_>) -> bool 
             // SAFETY: the state reference does not outlive the lock guard.
             decode(state, side, unsafe { xkb.state() }, handle.raw_code())
         }
-        false => None,
+        false => Vec::new(),
     };
-    logonview::key(state, host(side), typed);
+    logonview::keys(state, host(side), typed);
     false
 }
 
@@ -1492,11 +1492,10 @@ pub fn key(state: &mut State, pressed: bool, handle: &KeysymHandle<'_>) -> bool 
 /// lock mode (`console::keys`).
 pub fn key_with(state: &mut State, pressed: bool, xkb: &xkb::State, code: Keycode) {
     let side = Side::Console;
-    if pressed
-        && screen_shows(state, side)
-        && let Some(t) = decode(state, side, xkb, code)
-    {
-        logonview::key(state, host(side), Some(t));
+    if pressed && screen_shows(state, side) {
+        for t in decode(state, side, xkb, code) {
+            logonview::key(state, host(side), Some(t));
+        }
     }
 }
 
@@ -1515,13 +1514,8 @@ pub fn access(state: &State, side: Side) -> Option<reprisekit::access::Tree> {
     l.view.access()
 }
 
-/// The key `code` under `xkb`, through `side`'s compose sequence; None while it types nothing.
-fn decode(
-    state: &mut State,
-    side: Side,
-    xkb: &xkb::State,
-    code: Keycode,
-) -> Option<logonview::Typed> {
+/// The key `code` under `xkb`, through `side`'s compose sequence; empty while it types nothing.
+fn decode(state: &mut State, side: Side, xkb: &xkb::State, code: Keycode) -> Vec<logonview::Typed> {
     let mut mods = ModifiersState::default();
     mods.update_with(xkb);
     logonview::decode_with(state, host(side), &mods, xkb, code)
@@ -1712,6 +1706,11 @@ mod tests {
         let l = h.state.lock.console.as_mut().expect("locked");
         l.set_input(password);
         submit(&mut h.state, Side::Console);
+        verified(h);
+    }
+
+    /// Turn the loop until the password's check ends (or 5 s pass).
+    fn verified(h: &mut crate::harness::Harness) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while (h.state.lock.console.as_ref()).is_some_and(Lock::verifying) {
             assert!(std::time::Instant::now() < end, "the check ends");
@@ -2097,81 +2096,114 @@ mod tests {
         );
     }
 
-    #[test]
-    fn alt_on_the_lock_screen_underlines_the_labels_even_with_a_dead_key_pending() {
-        use smithay::input::keyboard::xkb::{self, compose};
-        const DEAD_CIRCUMFLEX: u32 = 41;
-        const KEY_LEFTALT: u32 = 56;
+    const DEAD_CIRCUMFLEX: u32 = 41;
+    const KEY_E: u32 = 18;
+    const KEY_LEFTALT: u32 = 56;
+
+    /// The locked German desktop, where a dead ^ then e is "ê".
+    fn german_lock() -> crate::harness::Harness {
         let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.state.apply_keyboard();
         h.output("TEST-1", 1024, 768);
         h.state.lock.helpers.finger = |_| None;
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let table = compose::Table::new_from_buffer(
-            &ctx,
-            "<dead_circumflex> <e> : \"ê\"\n",
-            "C",
-            compose::FORMAT_TEXT_V1,
-            compose::COMPILE_NO_FLAGS,
-        )
-        .expect("the table compiles");
-        h.state.compose = Some(table);
+        h.state.compose = Some(crate::compose::table_of("<dead_circumflex> <e> : \"ê\"\n"));
         lock(&mut h.state);
-        let underlined = |h: &crate::harness::Harness| {
-            h.state.lock.console.as_ref().unwrap().view.model.underlined
-        };
-        assert!(!underlined(&h));
-        for code in [DEAD_CIRCUMFLEX, KEY_LEFTALT] {
-            h.key(code, true);
-            h.key(code, false);
-        }
-        assert!(underlined(&h), "Alt brings out the underlines");
-        assert_eq!(h.state.lock.console.as_ref().unwrap().input(), "");
+        h
+    }
+
+    fn tap(h: &mut crate::harness::Harness, code: u32) {
+        h.key(code, true);
+        h.key(code, false);
+    }
+
+    fn console(h: &mut crate::harness::Harness) -> &mut Lock {
+        h.state.lock.console.as_mut().unwrap()
+    }
+
+    #[test]
+    fn alt_on_the_lock_screen_underlines_the_labels_even_with_a_dead_key_pending() {
+        let mut h = german_lock();
+        assert!(!console(&mut h).view.model.underlined);
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        tap(&mut h, KEY_LEFTALT);
+        assert!(
+            console(&mut h).view.model.underlined,
+            "Alt brings out the underlines"
+        );
+        assert_eq!(console(&mut h).input(), "");
     }
 
     #[test]
     fn a_dead_key_never_composes_with_an_alt_chord() {
-        use smithay::input::keyboard::xkb::{self, compose};
-        const DEAD_CIRCUMFLEX: u32 = 41;
-        const KEY_E: u32 = 18;
-        const KEY_LEFTALT: u32 = 56;
-        let config = crate::config::Config::parse("[keyboard]\nlayout = \"de\"\n").unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.state.apply_keyboard();
-        h.output("TEST-1", 1024, 768);
-        h.state.lock.helpers.finger = |_| None;
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let table = compose::Table::new_from_buffer(
-            &ctx,
-            "<dead_circumflex> <e> : \"ê\"\n",
-            "C",
-            compose::FORMAT_TEXT_V1,
-            compose::COMPILE_NO_FLAGS,
-        )
-        .expect("the table compiles");
-        h.state.compose = Some(table);
-        lock(&mut h.state);
-        let tap = |h: &mut crate::harness::Harness, code: u32| {
-            h.key(code, true);
-            h.key(code, false);
-        };
+        let mut h = german_lock();
         let alt = |h: &mut crate::harness::Harness, code: u32| {
             h.key(KEY_LEFTALT, true);
             tap(h, code);
             h.key(KEY_LEFTALT, false);
         };
-        fn input(h: &crate::harness::Harness) -> &str {
-            h.state.lock.console.as_ref().unwrap().input()
-        }
         tap(&mut h, DEAD_CIRCUMFLEX);
         alt(&mut h, KEY_E);
-        assert_eq!(input(&h), "", "^ then Alt+E");
+        assert_eq!(console(&mut h).input(), "", "^ then Alt+E");
         tap(&mut h, KEY_E);
-        assert_eq!(input(&h), "ê", "the dead key still waits for a plain E");
+        assert_eq!(
+            console(&mut h).input(),
+            "ê",
+            "the dead key still waits for a plain E"
+        );
         alt(&mut h, DEAD_CIRCUMFLEX);
         tap(&mut h, KEY_E);
-        assert_eq!(input(&h), "êe", "Alt+^ starts no sequence");
+        assert_eq!(console(&mut h).input(), "êe", "Alt+^ starts no sequence");
+    }
+
+    #[test]
+    fn a_dead_key_in_a_password_shows_nothing_and_loses_no_key() {
+        const KEY_BACKSPACE: u32 = 14;
+        const KEY_TAB: u32 = 15;
+        const KEY_T: u32 = 20;
+        let mut h = german_lock();
+        let before = console(&mut h).view.model.clone();
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        assert!(console(&mut h).view.model == before, "the screen stays");
+        tap(&mut h, KEY_T);
+        assert_eq!(console(&mut h).input(), "^t");
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        tap(&mut h, KEY_BACKSPACE);
+        assert_eq!(console(&mut h).input(), "^t", "Backspace only ends it");
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        tap(&mut h, KEY_TAB);
+        assert_eq!(console(&mut h).input(), "^t^");
+        assert_ne!(console(&mut h).view.model.focus, before.focus, "and Tab");
+    }
+
+    #[test]
+    fn a_dead_key_of_one_login_field_types_nothing_in_another() {
+        let mut h = german_lock();
+        tap(&mut h, DEAD_CIRCUMFLEX);
+        console(&mut h).view.model.focus = logon::Part::Cancel;
+        tap(&mut h, KEY_E);
+        assert_eq!(console(&mut h).input(), "e");
+    }
+
+    #[test]
+    fn a_dead_key_before_or_during_a_check_types_nothing_after_it() {
+        let mut h = german_lock();
+        h.state.lock.helpers.password = |_, _| sh("read p; echo '= 7'");
+        for during in [false, true] {
+            console(&mut h).set_input("wrong");
+            if !during {
+                tap(&mut h, DEAD_CIRCUMFLEX);
+            }
+            press(&mut h, logon::Part::Submit);
+            assert!(console(&mut h).verifying());
+            if during {
+                tap(&mut h, DEAD_CIRCUMFLEX);
+            }
+            verified(&mut h);
+            assert_eq!(console(&mut h).input(), "", "a wrong password is wiped");
+            tap(&mut h, KEY_E);
+            assert_eq!(console(&mut h).input(), "e", "pressed during it: {during}");
+        }
     }
 
     #[test]

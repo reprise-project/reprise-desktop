@@ -294,6 +294,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         start_token: started.token,
         hands: Default::default(),
         down_syms: Default::default(),
+        withheld: Default::default(),
         press_time: 0,
         compositor,
         xdg_shell,

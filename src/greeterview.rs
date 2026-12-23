@@ -293,7 +293,7 @@ pub fn lost(state: &mut State) {
 }
 
 /// A press `h` decoded for the login screen, inside the keyboard's filter.
-pub fn decode(state: &mut State, h: &KeysymHandle<'_>) -> Option<Typed> {
+pub fn decode(state: &mut State, h: &KeysymHandle<'_>) -> Vec<Typed> {
     #[cfg(test)]
     state.greeter.heard.push(Heard::Key(
         h.modified_syms().iter().map(|s| s.raw()).collect(),
@@ -301,8 +301,8 @@ pub fn decode(state: &mut State, h: &KeysymHandle<'_>) -> Option<Typed> {
     logonview::decode(state, &HOST, h)
 }
 
-pub fn key(state: &mut State, typed: Option<Typed>) {
-    logonview::key(state, &HOST, typed);
+pub fn key(state: &mut State, typed: Vec<Typed>) {
+    logonview::keys(state, &HOST, typed);
 }
 
 pub fn type_text(state: &mut State, text: &str) {

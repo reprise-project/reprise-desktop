@@ -40,7 +40,8 @@ use smithay::{
 };
 
 use crate::{
-    caret::Editor, compositor::State, dialogview::DialogKey, keyroute::KeyRoute, raster::Rect,
+    caret::Editor, compose::Compose, compositor::State, dialogview::DialogKey, keyroute::KeyRoute,
+    raster::Rect,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +199,14 @@ pub fn spot_logical(mut spot: TextSpot, scale: i32) -> TextSpot {
     spot.field = down(spot.field);
     spot.caret = down(spot.caret);
     spot
+}
+
+/// Which of Reprise's own fields has the keyboard. The place tells a box's fields apart, and is
+/// None until the first draw.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OwnField {
+    editor: Editor,
+    drawn: Option<Rect>,
 }
 
 pub fn field_route(route: &KeyRoute) -> bool {
@@ -467,6 +476,7 @@ impl State {
     }
 
     pub fn ime_field_sync(&mut self) {
+        self.settle_own_compose();
         let im = self.ime.im.clone().filter(|im| im.is_alive());
         if im.is_none() && !self.ime.field.active() {
             return;
@@ -500,6 +510,62 @@ impl State {
             self.redraw_editor(e);
         }
         self.place_ime_popup();
+    }
+
+    /// The press of `code`, on its way to Reprise's own field under `route`, through the field's
+    /// compose sequence: true when the sequence took it.
+    pub fn compose_field_key(&mut self, route: &KeyRoute, code: Keycode) -> bool {
+        let Some(field) = self
+            .own_field()
+            .filter(|f| field_editor(route) == Some(f.editor))
+        else {
+            return false;
+        };
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return false;
+        };
+        let mods = keyboard.modifier_state();
+        if mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        let sym = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // SAFETY: the state is only read here; no reference to it outlives the lock.
+            unsafe { xkb.state() }.key_get_one_sym(code).raw()
+        });
+        let Some(table) = self.compose.as_ref() else {
+            return false;
+        };
+        let (editor, own) = (field.editor, &mut self.ime.own_compose);
+        let (_, compose) = own.get_or_insert_with(|| (field, Compose::over(table)));
+        let mut press = compose.press(sym);
+        if !press.text.is_empty() {
+            let text = std::mem::take(&mut *press.text);
+            self.field_edits(editor, vec![EditKey::Insert(text)]);
+        }
+        press.took
+    }
+
+    /// Reprise's own field that has the keyboard.
+    fn own_field(&self) -> Option<OwnField> {
+        let editor = self.editor()?;
+        let drawn = self.ime.drawn.as_ref().filter(|d| d.editor == editor);
+        Some(OwnField {
+            editor,
+            drawn: drawn.map(|d| d.spot.field),
+        })
+    }
+
+    /// A sequence begun in one of Reprise's fields ends as the keyboard turns to another or none.
+    fn settle_own_compose(&mut self) {
+        let now = self.own_field();
+        self.ime.own_compose.take_if(|(begun, _)| match now {
+            Some(now) if begun.drawn.is_none() && now.editor == begun.editor => {
+                *begun = now;
+                false
+            }
+            now => now != Some(*begun),
+        });
     }
 
     pub fn ime_focus_changed(&mut self, focused: Option<&WlSurface>) {
