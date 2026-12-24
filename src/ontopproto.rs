@@ -194,6 +194,7 @@ mod tests {
         h.roundtrip(&mut c);
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+        h.state.focus_window(app.id);
         let password = h.map_toplevel(&mut p, "reprise.polkit", 300, 150);
         h.state.focus_window(app.id);
         h.roundtrip(&mut c);

@@ -3086,12 +3086,13 @@ fn an_x11_parent_reprise_does_not_manage_owns_nothing() {
     assert_eq!(h.state.owner_from(Some(handle)), Some(main.id));
 }
 
-/// The windows bottom to top: the normal layer, the on-top one, then X11 popups.
+/// The windows bottom to top: the normal layer, the on-top one, X11 popups, then prompts.
 fn stacking(h: &crate::harness::Harness) -> Vec<super::WindowId> {
     let layers = [
         h.state.layers.windows,
         h.state.layers.on_top,
         h.state.layers.popups,
+        h.state.layers.prompts,
     ];
     let trees = layers.map(|l| h.state.scene.children(l)).concat();
     let window = |t| h.state.windows.iter().find(|w| w.tree.node() == t);
@@ -3804,7 +3805,7 @@ fn a_consent_prompt_takes_the_keyboard_from_its_apps_modal_box() {
 }
 
 #[test]
-fn two_consent_prompts_with_a_box_each_send_every_window_to_the_newest_box() {
+fn two_consent_prompts_of_one_app_keep_their_boxes_and_the_app_leads_to_the_older() {
     let mut h = forgetful();
     let mut c = h.connect();
     let app = h.map_toplevel(&mut c, "test.app", 400, 300);
@@ -3814,9 +3815,46 @@ fn two_consent_prompts_with_a_box_each_send_every_window_to_the_newest_box() {
     let mut p2 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
     let prompt2 = map_consent_over(&mut h, &mut p2, app);
     let box2 = h.map_modal(&mut p2, "test.prompter", prompt2, (120, 60));
-    for w in [app, prompt1, box1, prompt2, box2] {
-        assert_eq!(h.state.modal_target(w.id), box2.id, "from {:?}", w.id);
+    for (w, to) in [
+        (app, box1),
+        (prompt1, box1),
+        (box1, box1),
+        (prompt2, box2),
+        (box2, box2),
+    ] {
+        assert_eq!(h.state.modal_target(w.id), to.id, "from {:?}", w.id);
     }
+    h.state.focus_window(app.id);
+    assert_eq!(h.state.focused, Some(box1.id));
+    assert!(above(&h, prompt1.id, box2.id), "the second prompt waits");
+}
+
+#[test]
+fn a_file_dialog_keeps_the_keyboard_from_a_consent_prompt_of_the_same_app() {
+    let mut h = forgetful();
+    let mut c = h.connect();
+    let app = h.map_toplevel(&mut c, "test.app", 400, 300);
+    let mut p1 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let chooser = h.map_modal_of(&mut p1, "test.app", None, (300, 200));
+    let owner = h.state.win(app.id).unwrap().wl_surface().clone();
+    let child = h.state.win(chooser.id).unwrap().wl_surface().clone();
+    smithay::wayland::compositor::with_states(&child, |states| {
+        let data = states
+            .data_map
+            .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>();
+        crate::mutex::lock(data.expect("toplevel role")).parent = Some(owner);
+    });
+    h.state.on_parent_changed(chooser.id);
+    let mut p2 = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt = map_consent_over(&mut h, &mut p2, app);
+    for w in [chooser, app] {
+        h.state.focus_window(w.id);
+        assert_eq!(h.state.focused, Some(chooser.id), "from {:?}", w.id);
+    }
+    assert!(above(&h, chooser.id, prompt.id));
+    p1.destroy(chooser);
+    h.roundtrip(&mut p1);
+    assert_eq!(h.state.focused, Some(prompt.id));
 }
 
 #[test]

@@ -58,6 +58,9 @@ pub const HELP_DIALOG_TAG: &str = "help-dialog";
 pub const FIXED_DIALOG_TAG: &str = "fixed-dialog";
 pub const FILE_DIALOG_TAG: &str = "file-dialog";
 pub const DEVICE_PROMPT_TAG: &str = "device-prompt";
+/// Before the pid of the process whose unlock waits for a password box, heard only from
+/// reprise-polkit ([`crate::mapfocus::names_asker`]).
+pub const ASKED_BY_TAG: &str = "asked-by:";
 /// A floating tool window, such as a toolbar for a canvas: it opens beside its owner
 /// ([`beside`]).
 pub const TOOL_WINDOW_TAG: &str = "tool-window";
@@ -398,6 +401,13 @@ pub struct Window {
     /// set at map and as its tag or parent changes: after a wake it waits for the picture and
     /// hears the keyboard again (`wake`).
     pub prompt: bool,
+    /// A prompt that takes the keyboard as it maps ([`crate::mapfocus::is_prompt_window`]), set
+    /// with `prompt`; one at a time has it ([`crate::promptqueue`]).
+    pub asks: bool,
+    /// Mapped while another prompt had the keyboard, which has not come to its family since.
+    pub waits: bool,
+    /// The process whose unlock a password box says it is for ([`ASKED_BY_TAG`]).
+    pub asked_by: Option<i32>,
     /// The dialog this window stands over: a Browse... file dialog child's
     /// (`dialogview::browse`), stacked over the dialogs and owned by that dialog.
     pub over_dialog: Option<u64>,
@@ -1050,9 +1060,11 @@ impl State {
         let file_dialog = tag == FILE_DIALOG_TAG;
         let device_prompt = tag == DEVICE_PROMPT_TAG;
         let tool = tag == TOOL_WINDOW_TAG;
+        let asked_by = tag.strip_prefix(ASKED_BY_TAG).map(|p| p.parse().ok());
         let place = (!file_dialog
             && !device_prompt
             && !tool
+            && asked_by.is_none()
             && !tag.is_empty()
             && DialogTag::from_tag(tag) == DialogTag::None)
             .then(|| capped(tag.to_string()));
@@ -1066,6 +1078,7 @@ impl State {
         };
         let retagged = std::mem::replace(&mut win.device_prompt, device_prompt) != device_prompt;
         win.tool = tool;
+        win.asked_by = asked_by.flatten();
         if retagged {
             self.refresh_prompt(w);
         }
@@ -1084,17 +1097,18 @@ impl State {
         }
     }
 
-    /// Decide `w`'s [`Window::prompt`] from its process, tag and parent.
+    /// Decide `w`'s [`Window::prompt`] and [`Window::asks`] from its process, tag and parent.
     pub(crate) fn refresh_prompt(&mut self, w: WindowId) {
         let was = self.prompt_window(w);
-        let prompt = self.prompt_pid(w).is_some_and(|pid| {
-            let win = self.win(w);
-            let tagged = win.is_some_and(|x| x.device_prompt);
-            let dialog = win.is_some_and(|x| x.parent_handle().is_some());
-            crate::mapfocus::arms_on_enter(pid, tagged, dialog)
-        });
+        let pid = self.prompt_pid(w);
+        let tagged = self.win(w).is_some_and(|x| x.device_prompt);
+        let dialog = (self.win(w)).is_some_and(|x| x.parent_handle().is_some());
+        let asks = pid.is_some_and(|pid| crate::mapfocus::is_prompt_window(pid, tagged));
+        let prompt =
+            asks || pid.is_some_and(|pid| crate::mapfocus::arms_on_enter(pid, tagged, dialog));
         if let Some(win) = self.win_mut(w) {
             win.prompt = prompt;
+            win.asks = asks;
         }
         self.note_prompt_became(w, was);
     }

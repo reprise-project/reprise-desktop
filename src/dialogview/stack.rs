@@ -29,7 +29,8 @@ impl State {
     /// Show `d`, placed per `d.placement` on the output under the pointer. A dialog with the same
     /// `identity` is raised instead of reopened, its cues out when a key asked ([`Cues::reopen`]).
     /// A Welcome panel takes the screen alone and closes the switchers; any other dialog waits in
-    /// `held` while one is up, and otherwise opened under the 3D switcher joins its stack
+    /// `held` while one is up, as the location prompt does behind a prompt with the keyboard
+    /// ([`crate::promptqueue`]), and otherwise opened under the 3D switcher joins its stack
     /// (`flip_join`) and stays hidden until its cards land (`flip_hide_dialog`).
     pub fn open_dialog(&mut self, d: Dialog) {
         self.open_dialog_id(d);
@@ -43,7 +44,9 @@ impl State {
             self.close_all_dialogs();
             return self.open_view(d, None);
         }
-        if self.dialog_is_modal() {
+        let behind = matches!(d.form().map(|f| &f.kind), Some(FormKind::Location(_)))
+            && self.front_prompt().is_some();
+        if behind || self.dialog_is_modal() {
             let held = &mut self.dialogs.held;
             match held.iter().position(|h| h.identity() == d.identity()) {
                 Some(i) => held[i] = d,
@@ -505,18 +508,24 @@ impl State {
 
     fn remove_dialog(&mut self, index: usize, gone: Gone) {
         let v = self.dialogs.views.remove(index);
+        let consent = v.dialog.form().is_some_and(|f| f.open_page().is_consent());
         let on_taskbar = v.dialog.on_taskbar();
         self.destroy_dialog(v, gone);
         self.settle_dialogs();
         self.sync_dialog_tasks(on_taskbar);
         if gone == Gone::Closed {
-            self.raise_held();
+            if consent {
+                self.next_prompt(false);
+            }
+            self.raise_held(true);
         }
     }
 
     /// Once no Welcome panel is up, open the boxes that waited for it, those still wanted, and
-    /// offer the End Programs a panel cleared away.
-    fn raise_held(&mut self) {
+    /// offer the End Programs a panel cleared away. Without `keyboard` the boxes open without it,
+    /// and no End Program is offered. A location prompt behind a prompt with the keyboard is held
+    /// again.
+    pub(crate) fn raise_held(&mut self, keyboard: bool) {
         if self.dialog_is_modal() {
             return;
         }
@@ -524,14 +533,19 @@ impl State {
         let opens = !held.is_empty();
         for d in held {
             if self.still_wanted(&d) {
-                self.open_dialog(d);
+                match keyboard {
+                    true => self.open_dialog_id(d),
+                    false => self.open_dialog_behind(d),
+                };
             }
         }
         if opens {
             crate::location::icons_landed(self);
             crate::sessionend::icons_landed(self);
         }
-        self.offer_due_ends();
+        if keyboard {
+            self.offer_due_ends();
+        }
     }
 
     /// Whether a box that waited under a Welcome panel still has someone asking.
@@ -719,7 +733,7 @@ impl State {
         if removed {
             self.settle_dialogs();
             self.sync_dialog_tasks(on_taskbar);
-            self.raise_held();
+            self.raise_held(true);
         }
     }
 

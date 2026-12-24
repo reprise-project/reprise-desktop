@@ -44,6 +44,15 @@ pub(super) fn owner_chain_has<T: Copy + Eq + std::hash::Hash>(
     false
 }
 
+/// [`State::prompt_rank`], the lowest first. A box that is no consent prompt ranks with its
+/// program's other dialogs until a prompt waits behind it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum PromptRank {
+    None,
+    Waits,
+    Front,
+}
+
 impl State {
     pub fn parent_window(&self, w: WindowId) -> Option<WindowId> {
         let p = self.win(w)?.parent_handle()?;
@@ -229,8 +238,8 @@ impl State {
     }
 
     /// The order of `a` and `b` in their family, top last: an owned window over its owner; else,
-    /// under the owner they share, a branch holding a consent prompt over one without, then the
-    /// branch with the newest [`State::branch_seq`] on top.
+    /// under the owner they share, the higher [`State::prompt_rank`], then the branch with the
+    /// newest [`State::branch_seq`] on top, or the oldest where both wait.
     fn family_cmp(&self, a: WindowId, b: WindowId) -> std::cmp::Ordering {
         let chain = |w| {
             let mut v = vec![w];
@@ -250,16 +259,30 @@ impl State {
         }
         let branch = |c: &[WindowId], other: &[WindowId]| {
             let top = c[c.iter().rposition(|x| !other.contains(x)).unwrap_or(0)];
-            (self.holds_consent(top), self.branch_seq(top))
+            let (rank, seq) = (self.prompt_rank(top), self.branch_seq(top));
+            let seq = if rank == PromptRank::Waits {
+                u64::MAX - seq
+            } else {
+                seq
+            };
+            (rank, seq)
         };
         let seq = |w| self.win(w).map_or(0, |x| x.map_seq);
         (branch(&ca, &cb), seq(a), a.0).cmp(&(branch(&cb, &ca), seq(b), b.0))
     }
 
-    /// Whether `w` is a consent prompt or owns a mapped one, directly or not.
-    fn holds_consent(&self, w: WindowId) -> bool {
+    /// How `w`, with the mapped windows it owns, directly or not, stands by the prompts in it.
+    fn prompt_rank(&self, w: WindowId) -> PromptRank {
+        let queued = self.windows.iter().any(|x| x.waits);
         (self.windows.iter())
-            .any(|x| x.consent && (x.id == w || (x.mapped && self.is_owner_of(w, x.id))))
+            .filter(|x| x.id == w || (x.mapped && self.is_owner_of(w, x.id)))
+            .map(|x| match x.waits {
+                true => PromptRank::Waits,
+                false if x.consent || queued && self.queues(x.id) => PromptRank::Front,
+                false => PromptRank::None,
+            })
+            .max()
+            .unwrap_or(PromptRank::None)
     }
 
     /// The newest map of `w` and the mapped modal boxes it owns, directly or not.
@@ -277,14 +300,16 @@ impl State {
     /// covered only by a dialog over it, so of two modal siblings the later mapped, with the boxes
     /// each owns, is on top, and a consent prompt is over the app's own dialogs. A consent prompt
     /// and a prompt that is not modal (a job's progress box) stand beside the rest: only a dialog
-    /// they own covers them.
+    /// they own covers them. No prompt covers another one or its boxes.
     fn covering(&self, w: WindowId) -> Option<WindowId> {
         let me = self.win(w)?;
         let home = self.home(w);
         let beside = me.consent || (me.dialog_tag == DialogTag::Prompt && !me.is_modal());
         let modal = me.is_modal();
+        let mine = self.prompt_of(w);
+        let other = |d| mine.is_some() && self.prompt_of(d).is_some_and(|p| Some(p) != mine);
         (self.windows.iter())
-            .filter(|d| d.mapped && d.id != w && d.is_modal())
+            .filter(|d| d.mapped && d.id != w && d.is_modal() && !other(d.id))
             .filter(|d| match beside {
                 true => self.is_owner_of(w, d.id),
                 false => {

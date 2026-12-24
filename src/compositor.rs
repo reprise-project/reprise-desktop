@@ -135,7 +135,8 @@ pub struct Layers {
     pub popups: TreeId,
     /// Mini views (`miniview`), above every window.
     pub minis: TreeId,
-    /// Consent prompts (`Window::consent`), above every on-top window and mini view.
+    /// Consent prompts (`Window::consent`), above every on-top window and mini view, and while a
+    /// prompt waits ([`crate::promptqueue`]) the password boxes and choosers too.
     pub prompts: TreeId,
     pub top: TreeId,
     pub taskbar: TreeId,
@@ -1141,6 +1142,7 @@ impl State {
             self.refresh_x11_frames();
             self.refresh_opaque_bars();
             self.refresh_kept_screens();
+            self.settle_prompts();
             crate::notifyview::fullscreen_changed(self);
         }
         #[cfg(test)]

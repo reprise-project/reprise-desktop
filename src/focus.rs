@@ -42,7 +42,7 @@ impl State {
                     crate::layer::focus_layer(self, &s);
                 }
             }
-            Next::Window(w) => self.focus_window(w),
+            Next::Window(w) => self.focus_window(self.waiting_over(w)),
             Next::Nobody => {
                 self.enter_keyboard(None);
                 self.restack();
@@ -449,17 +449,17 @@ impl State {
     }
 
     /// Put each window's tree in its layer: `layers.fullscreen` ([`State::is_lifted`]),
-    /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts`
-    /// (consent prompts), `layers.popups` (X11 menus and tooltips of the focused client),
-    /// `layers.on_top` (also the
-    /// focused modal dialog or close answer with what it owns) or `layers.windows`. Walks all
-    /// windows: one that just left fullscreen or on top has its flag cleared and still has to come
-    /// down. Reparenting lands a tree on top of its new parent, so this runs before the focused
-    /// window is raised.
+    /// `layers.menu` (over the dialogs, `Window::over_dialog`), `layers.prompts` (consent prompts,
+    /// and every prompt while one waits, ordered by [`State::stack_prompts`]), `layers.popups` (X11
+    /// menus and tooltips of the focused client), `layers.on_top` (also the focused modal dialog or
+    /// close answer with what it owns) or `layers.windows`. Walks all windows: one that just left
+    /// fullscreen or on top has its flag cleared and still has to come down. Reparenting lands a
+    /// tree on top of its new parent, so this runs before the focused window is raised.
     pub fn restack(&mut self) {
         let keepers = self.screen_keepers();
         let mut came_up = Vec::new();
         let lifts = [self.focused_modal(), self.focused_answer()];
+        let queued = self.prompts_queue();
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
             let Some(win) = self.win(w) else {
@@ -469,7 +469,7 @@ impl State {
                 self.layers.fullscreen
             } else if win.over_dialog.is_some() {
                 self.layers.menu
-            } else if win.consent {
+            } else if win.consent || queued && self.prompt_of(w).is_some() {
                 self.layers.prompts
             } else if win.override_redirect && self.serves_focus(w) {
                 self.layers.popups
@@ -489,6 +489,7 @@ impl State {
         for k in came_up {
             self.stack_family(k, k);
         }
+        self.stack_prompts();
         crate::autohideview::poke(self);
         crate::notifyview::suppress_changed(self);
         self.sync_vrr();
@@ -589,7 +590,7 @@ impl State {
     }
 
     /// `w` and the windows that own it, outwards.
-    fn with_owners(&self, w: WindowId) -> Vec<WindowId> {
+    pub(crate) fn with_owners(&self, w: WindowId) -> Vec<WindowId> {
         let mut chain = vec![w];
         while let Some(o) =
             (chain.last().and_then(|&x| self.owner(x))).filter(|o| !chain.contains(o))
@@ -644,6 +645,7 @@ impl State {
         if self.focused == Some(w) {
             self.scene.raise_to_top(tree);
             self.raise_children(w);
+            self.stack_prompts();
             // Already active, but something may have taken the keyboard since; the seat
             // is the source of truth.
             let surface = self.win(w).map(|x| x.wl_surface().clone());
@@ -668,6 +670,7 @@ impl State {
         if let Some(x) = self.win_mut(w) {
             x.keyboard_seq = Some(crate::taskbar::next_seq());
         }
+        self.end_wait(w);
         self.toplevels.dirty = true;
         self.focus_order.retain(|p| *p != w);
         self.focus_order.push(w);
@@ -811,7 +814,7 @@ impl State {
     }
 
     /// Whether Reprise itself has the keyboard, in a dialog or the taskbar.
-    fn reprise_types(&self) -> bool {
+    pub(crate) fn reprise_types(&self) -> bool {
         self.dialogs.active || self.bar_shared.keys.is_some()
     }
 
@@ -974,7 +977,7 @@ impl State {
 
     /// Whether `w`, mapping at `now`, is a modal xdg-dialog box of a `[focus] prompts` program
     /// within [`mapfocus::PROMPT_INPUT`] of the user's press or key into a program.
-    fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
+    pub(crate) fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
         let modal = self
             .win(w)
             .is_some_and(|x| matches!(x.kind, crate::window::Kind::Xdg(_)) && x.modal);

@@ -146,6 +146,9 @@ impl State {
             bare_caption: false,
             consent: false,
             prompt: false,
+            asks: false,
+            waits: false,
+            asked_by: None,
             over_dialog: None,
             frame_target: reprisekit::raster::Target::plain(1),
             wm_caps: None,
@@ -692,6 +695,10 @@ impl State {
             win.over_dialog = over_dialog;
         }
         self.refresh_prompt(w);
+        let waits = self.gives_way(w, answers);
+        if waits {
+            self.start_waiting(w);
+        }
         crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = asked;
@@ -713,6 +720,9 @@ impl State {
         let mut on_top = false;
         let on_map = (!closing).then(|| {
             crate::mapfocus::on_map(locked, shown, bar_keys, &mut activated, |a| {
+                if waits {
+                    return false;
+                }
                 let unfocused = self.opens_unfocused(w, a, kept);
                 on_top = unfocused == Some(true);
                 let weighed = match returning {
@@ -743,6 +753,14 @@ impl State {
         match on_map {
             // Closing: behind, without a flash for a window about to go.
             None => self.place_behind_focus(w),
+            Some(on) if waits => {
+                match on {
+                    OnMap::Locked => {}
+                    OnMap::Elsewhere if here => self.ask_attention(self.home(w)),
+                    _ => self.ask_attention(w),
+                }
+                self.place_waiting(w);
+            }
             Some(OnMap::Locked) => {
                 self.place_behind_focus(w);
                 self.raise_children(w);
@@ -937,6 +955,7 @@ impl State {
         self.session.owe();
         // Before anything hides it: its still is taken as it shows.
         self.window_closing(w);
+        let was_front = self.is_front_prompt(w);
         let was_focused = self.focused == Some(w);
         let was_back = self.bar_returns_to(w);
         let frame = self.leaving_frame(w);
@@ -958,6 +977,7 @@ impl State {
             return;
         };
         win.mapped = false;
+        win.waits = false;
         win.keyboard_seq = None;
         win.activate_on_map = None;
         let tree = win.tree;
@@ -971,6 +991,7 @@ impl State {
         }
         if parks {
             self.park_keyboard(w);
+        } else if was_front && self.next_prompt(was_focused) {
         } else if was_focused {
             self.focus_after(over);
         } else if was_back {
@@ -1125,11 +1146,19 @@ impl State {
     }
 
     /// After `w`, a keyring prompt closed on its withdrawal, left with the keyboard: no window gets
-    /// it, so the rest of a half-typed password goes nowhere until a click or a new window.
+    /// it, so the rest of a half-typed password goes nowhere until a click or a new window. A
+    /// prompt that waited behind it stays in view without the keyboard, and the location prompt
+    /// opens so.
     fn park_keyboard(&mut self, w: WindowId) {
         log::info!("the keyboard goes nowhere after the keyring's closed prompt {w:?}");
+        for x in &mut self.windows {
+            x.waits = false;
+        }
         self.enter_keyboard(None);
         self.restack();
+        if !self.desktop_locked() {
+            self.raise_held(false);
+        }
     }
 
     /// The focus after a window that stood `over` a dialog (`Window::over_dialog`) left it: that
@@ -1149,6 +1178,7 @@ impl State {
         crate::sessionend::keep_if_signal_pending(self);
         // A window closing without the keyboard leaves it where it is: under the taskbar's keys,
         // Start, a menu or the desktop.
+        let front = self.is_front_prompt(w);
         let focused = self.focused == Some(w);
         let back = self.bar_returns_to(w);
         let departing = (self.win(w).filter(|x| x.mapped && !x.override_redirect))
@@ -1178,6 +1208,7 @@ impl State {
         self.close_ended_programs();
         if parks {
             self.park_keyboard(w);
+        } else if front && self.next_prompt(focused) {
         } else if focused {
             self.focus_after(over);
         } else if back {

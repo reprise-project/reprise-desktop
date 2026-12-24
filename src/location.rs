@@ -82,6 +82,8 @@ pub struct Location {
     in_use: bool,
     apps: Vec<String>,
     pending: Vec<(String, Vec<async_channel::Sender<bool>>)>,
+    /// When the prompt was asked for, in [`crate::taskbar::next_seq`]'s order.
+    asked_seq: u64,
     enabled: Option<async_channel::Sender<bool>>,
 }
 
@@ -238,6 +240,7 @@ fn asked(state: &mut State, ask: Ask) {
     let (px, u) = (t.fonts.size_px, t.text);
     let d = crate::dialog::Dialog::location_prompt(&fields, desktop_id.clone(), &state.text, px, u);
     state.location.pending.push((desktop_id, vec![reply]));
+    state.location.asked_seq = crate::taskbar::next_seq();
     state.open_dialog(d);
     if waited {
         state.wait_for_icons(crate::icon::IconWaiter::Location);
@@ -338,6 +341,15 @@ pub fn waiting(state: &State, desktop_id: &str) -> bool {
     (state.location.pending.iter()).any(|(id, replies)| id == desktop_id && !replies.is_empty())
 }
 
+/// When the prompt held back from the screen was asked for ([`Location::asked_seq`]), while a call
+/// waits on it.
+pub(crate) fn held_since(state: &State) -> Option<u64> {
+    (state.dialogs.held.iter())
+        .filter_map(asker)
+        .any(|id| waiting(state, id))
+        .then_some(state.location.asked_seq)
+}
+
 /// A caller waiting on the prompt for `desktop_id`, as `asked` adds one.
 #[cfg(test)]
 pub(crate) fn wait_on(state: &mut State, desktop_id: &str) -> async_channel::Receiver<bool> {
@@ -357,7 +369,7 @@ fn abandoned(replies: &mut Vec<async_channel::Sender<bool>>) -> bool {
 
 /// An `AuthorizeApp` about `desktop_id` gave up: once no caller waits on
 /// its prompt any more, the prompt closes unanswered.
-fn expired(state: &mut State, desktop_id: &str) {
+pub(crate) fn expired(state: &mut State, desktop_id: &str) {
     let Some(at) = state
         .location
         .pending
