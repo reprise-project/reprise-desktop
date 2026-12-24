@@ -353,6 +353,9 @@ impl State {
         {
             return self.field_read(source, FieldOver { mime, ..over });
         }
+        if !refused {
+            self.restart_caret();
+        }
         let took = !refused
             && match over.field {
                 Field::Dialog(id) => self.dialog_field_dropped(id, &field_line(over.mime, &bytes)),
@@ -399,9 +402,6 @@ impl State {
             let edit = d.rename.as_mut().map(|(_, e)| e);
             at.zip(edit).is_some_and(|(at, e)| e.drop_text(at, &line))
         });
-        if took {
-            self.restart_caret();
-        }
         self.relayout_desktop();
         took
     }

@@ -1,3 +1,4 @@
+use super::BLINK;
 use crate::harness::{Harness, KeyHeard, TestClient};
 
 const ESC: u32 = 1;
@@ -718,4 +719,25 @@ fn an_area_shot_of_the_focused_window_takes_its_caption_active() {
     );
     assert!(h.state.draws_active(t.id), "active as the still is taken");
     assert_eq!(caption(&h, t.id), active);
+}
+
+#[test]
+fn the_caret_of_a_field_rests_lit_until_the_next_key() {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    h.state.toggle_launcher();
+    let blinking = |h: &Harness| h.state.caret.timer.is_some();
+    let turn = BLINK.as_millis() as u64;
+    h.run_for(turn + turn / 2);
+    assert!(blinking(&h));
+    assert!(!h.state.caret.on);
+
+    h.run_for(u64::from(reprisekit::anim::CARET_BLINKS) * turn);
+    assert!(!blinking(&h), "no timer wakes the desktop");
+    assert!(h.state.caret.on);
+
+    keys(&mut h, &[(A, true), (A, false)]);
+    assert!(blinking(&h));
+    h.run_for(turn + turn / 2);
+    assert!(!h.state.caret.on, "it blinks again");
 }

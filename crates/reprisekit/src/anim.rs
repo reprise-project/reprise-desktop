@@ -423,6 +423,32 @@ fn breaths_on(t: Duration) -> Duration {
     Duration::from_millis((p / 2 + (peaks_passed + PULSE_BREATHS - 1) * p) as u64)
 }
 
+/// How many turns a text caret takes without input before it rests lit: about ten seconds of a
+/// host's blink timer.
+pub const CARET_BLINKS: u32 = 20;
+
+/// The turns a text caret took since the last input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaretBlink(u32);
+
+impl CaretBlink {
+    /// A key, a click or a change of focus.
+    pub fn stir(&mut self) {
+        self.0 = 0;
+    }
+
+    /// One turn went by for a caret that was `lit`. Whether it is lit now.
+    pub fn turn(&mut self, lit: bool) -> bool {
+        self.0 = (self.0 + 1).min(CARET_BLINKS);
+        !lit || self.rests()
+    }
+
+    /// It stays lit and needs no timer.
+    pub fn rests(&self) -> bool {
+        self.0 == CARET_BLINKS
+    }
+}
+
 /// Where a progress glint is at host clock `t`, 0 entering the fill to 1 leaving it (eased),
 /// and when the next frame is due; `None` while it rests, with the wait until its next run.
 pub fn glint(t: Duration) -> (Option<f64>, Duration) {
@@ -558,6 +584,27 @@ mod tests {
         assert_eq!(running.light(mid).0, before, "the light keeps its place");
         let (lit, _) = breathe(&running, mid, mid + PULSE_PERIOD * 10);
         assert_eq!(peaks(&lit), 5, "five peaks after the stir");
+    }
+
+    #[test]
+    fn a_caret_blinks_then_rests_lit_until_input_stirs_it() {
+        let mut caret = CaretBlink::default();
+        let run = |caret: &mut CaretBlink, mut lit: bool| {
+            let mut turns = Vec::new();
+            while !caret.rests() {
+                lit = caret.turn(lit);
+                turns.push(lit);
+            }
+            turns
+        };
+        let turns = run(&mut caret, true);
+        assert_eq!(turns.len(), CARET_BLINKS as usize);
+        assert_eq!(turns[..3], [false, true, false]);
+        assert!(caret.turn(true), "a turn for a waiting tip leaves it lit");
+        caret.stir();
+        let from_dark = run(&mut caret, false);
+        assert_eq!(from_dark.len(), turns.len());
+        assert_eq!(from_dark.last(), Some(&true), "it rests lit from any phase");
     }
 
     #[test]

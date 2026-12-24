@@ -2280,18 +2280,27 @@ fn the_blink_goes_to_the_keyboard_then_the_pointer_then_nowhere() {
 
 #[test]
 fn only_the_keyboards_window_blinks_its_caret_and_a_waiting_tip_blinks_anywhere() {
+    use reprisekit::anim::{CARET_BLINKS, CaretBlink};
     let find = WinId::named("find");
-    assert!(takes_blinks(MAIN, true, false, Some(MAIN)));
+    let turns = Some(CaretBlink::default());
+    assert!(takes_blinks(MAIN, turns, false, Some(MAIN)));
     assert!(
-        !takes_blinks(MAIN, true, false, Some(find)),
+        !takes_blinks(MAIN, turns, false, Some(find)),
         "a caret in a window without the keyboard"
     );
     assert!(
-        !takes_blinks(MAIN, true, false, None),
+        !takes_blinks(MAIN, turns, false, None),
         "nothing has the keyboard"
     );
-    assert!(takes_blinks(MAIN, false, true, None), "a label tip waits");
-    assert!(!takes_blinks(MAIN, false, false, Some(MAIN)));
+    assert!(takes_blinks(MAIN, None, true, None), "a label tip waits");
+    assert!(!takes_blinks(MAIN, None, false, Some(MAIN)));
+
+    let mut rests = CaretBlink::default();
+    for _ in 0..CARET_BLINKS {
+        rests.turn(true);
+    }
+    assert!(!takes_blinks(MAIN, Some(rests), false, Some(MAIN)));
+    assert!(takes_blinks(MAIN, Some(rests), true, Some(MAIN)));
 }
 
 #[test]

@@ -329,10 +329,11 @@ struct Slot {
 
 impl Slot {
     /// [`deliver::takes_blinks`].
-    fn blinks(&self, focus: Option<WinId>) -> bool {
+    fn blinks(&self, focus: Option<WinId>, turns: reprisekit::anim::CaretBlink) -> bool {
         let offer = self.offered.as_ref().is_some_and(|o| o.waiting());
         let caret = self.spot.is_some() || self.blink.caret().is_some();
-        deliver::takes_blinks(self.id, caret, self.tip_waits || offer, focus)
+        let tip = self.tip_waits || offer;
+        deliver::takes_blinks(self.id, caret.then_some(turns), tip, focus)
     }
 
     fn fit(&self) -> sizing::Fit {
@@ -599,6 +600,7 @@ struct Host {
     icon_jobs: iconjobs::IconJobs,
     /// The caret blink timer is in the loop; it leaves while no window blinks ([`Host::arm_blink`]).
     blink_armed: bool,
+    caret_blink: reprisekit::anim::CaretBlink,
     motion: motion::HostMotion,
     shm_trouble: draw::ShmTrouble,
     /// A timer will retry the frames that found no shm buffer.

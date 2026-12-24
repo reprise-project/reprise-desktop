@@ -158,7 +158,7 @@ impl Host {
         self.ctx.before_sign = (self.xkb.before_sign(event.raw_code, event.keysym))
             .map(|place| (event.keysym.raw(), place));
         event.utf8.zeroize();
-        self.ctx.caret_on = true;
+        self.stir_caret();
         self.key_last = true;
         let win = self.focus.unwrap_or(MAIN);
         self.stir_pulse(win);
@@ -181,6 +181,9 @@ impl Host {
     }
 
     pub(crate) fn pointer(&mut self, win: WinId, input: PointerInput) {
+        if matches!(input, PointerInput::Press { .. }) {
+            self.caret_blink.stir();
+        }
         self.input(win, Event::Pointer(input));
     }
 
@@ -258,7 +261,7 @@ impl Host {
             mods: Mods::default(),
             edit: Some(edit),
         };
-        self.ctx.caret_on = true;
+        self.stir_caret();
         self.input(win, Event::Key(input));
     }
 
@@ -302,7 +305,7 @@ impl Host {
                     self.typed(win, key);
                 }
                 if composed {
-                    self.ctx.caret_on = true;
+                    self.stir_caret();
                     self.mark_dirty(win);
                 }
             }
@@ -401,6 +404,7 @@ impl KeyboardHandler for Host {
         self.focus_last = Some(id);
         self.focus_serial = serial;
         self.stir_pulse(id);
+        self.caret_blink.stir();
         if let Some(s) = self.slot_mut(id) {
             s.access.window_focus(true);
             s.dirty |= s.activation.entered();

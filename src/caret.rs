@@ -31,6 +31,7 @@ pub enum Editor {
 pub struct Caret {
     timer: Option<RegistrationToken>,
     pub on: bool,
+    blink: reprisekit::anim::CaretBlink,
     /// A popup that takes every key held the keys at the last `follow_client_keyboard`.
     closing: bool,
     /// [`State::shell_holds_keys`] at the last `follow_frame_keys`.
@@ -42,6 +43,7 @@ impl Default for Caret {
         Caret {
             timer: None,
             on: true,
+            blink: Default::default(),
             closing: false,
             shell_keys: false,
         }
@@ -233,6 +235,7 @@ impl State {
 
     pub fn restart_caret(&mut self) {
         self.caret.on = true;
+        self.caret.blink.stir();
         if let Some(t) = self.caret.timer.take() {
             self.handle.remove(t);
         }
@@ -260,7 +263,7 @@ impl State {
             self.caret.timer = None;
             return TimeoutAction::Drop;
         };
-        self.caret.on = !self.caret.on;
+        self.caret.on = self.caret.blink.turn(self.caret.on);
         match editor {
             Editor::Launcher => self.redraw_launcher(),
             Editor::Dialog => self.blink_dialog(),
@@ -270,6 +273,10 @@ impl State {
             Editor::ClipView => self.redraw_clipview(),
             Editor::EmojiView => self.redraw_emoji(),
             Editor::NotifyReply => crate::notifyview::blink(self),
+        }
+        if self.caret.blink.rests() {
+            self.caret.timer = None;
+            return TimeoutAction::Drop;
         }
         TimeoutAction::ToDuration(BLINK)
     }

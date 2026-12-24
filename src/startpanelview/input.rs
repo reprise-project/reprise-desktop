@@ -154,6 +154,9 @@ impl State {
 
     /// From a screen reader.
     pub fn start_panel_focus(&mut self, spot: Spot) {
+        if spot == Spot::Search {
+            self.restart_caret();
+        }
         self.start_panel_event(|m| m.focus_on(spot));
     }
 
