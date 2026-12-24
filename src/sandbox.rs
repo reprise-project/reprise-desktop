@@ -117,7 +117,7 @@ pub enum Process {
     /// Its root holds Flatpak's `/.flatpak-info`, which a Flatpak app has even without a
     /// security context.
     Flatpak,
-    /// It runs in a strict or devmode snap: a `snap.*` AppArmor profile, else a `snap.*` scope.
+    /// It runs in a strict or devmode snap ([`Placement::Snap`]); a classic one is `Host`.
     Snap,
     /// Gone by the time it was inspected, or hiding its root inside a pid namespace.
     Unknown,
