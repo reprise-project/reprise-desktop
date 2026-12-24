@@ -45,8 +45,9 @@ const DELAY_RETRY: Duration = Duration::from_secs(30);
 const HINT_RETRY: Duration = Duration::from_secs(5);
 /// How long a closed lid with no external output waits before its action
 /// when closing didn't cause that state (the lid at startup, reported before
-/// any output exists, or the last external output leaving). Gives late
-/// outputs (a dock's, a display that drops out briefly) time to show up.
+/// any output exists, the last external output leaving, or a wake from sleep
+/// with the lid still shut). Gives late outputs (a dock's, a display that
+/// drops out briefly) time to show up.
 /// logind's `HoldoffTimeoutSec` default.
 const LID_GRACE: Duration = Duration::from_secs(30);
 
@@ -750,6 +751,9 @@ pub(crate) fn report(state: &mut State, r: Report) {
             crate::displays::reread(state);
             crate::autozone::resumed(state);
             state.clock_resumed();
+            if state.power.lid_closed {
+                arm_lid_check(state);
+            }
         }
         Report::Lock => {
             log::info!("power: logind asks for the lock");
@@ -1291,14 +1295,29 @@ pub fn switch_toggled(state: &mut State, switch: Option<Switch>, st: SwitchState
         }
         SwitchState::Off => {
             log::info!("power: lid opened");
-            state.power.lid_closed = false;
-            restore_panels(state);
-            if let Some(t) = state.power.lid_timer.take() {
-                state.handle.remove(t);
-            }
-            follow_lid(state);
+            lid_opened(state);
             crate::idle::notify_activity(state);
         }
+    }
+}
+
+fn lid_opened(state: &mut State) {
+    state.power.lid_closed = false;
+    restore_panels(state);
+    if let Some(t) = state.power.lid_timer.take() {
+        state.handle.remove(t);
+    }
+    follow_lid(state);
+}
+
+/// The seat's input devices come back through `resume`. libinput reports a lid then only while it
+/// is shut, so one that was shut and is not reported again was opened away from the seat.
+pub(crate) fn input_back(state: &mut State, resume: impl FnOnce(&mut State)) {
+    let was_closed = std::mem::take(&mut state.power.lid_closed);
+    resume(state);
+    if was_closed && !state.power.lid_closed {
+        log::info!("power: lid opened away from the seat");
+        lid_opened(state);
     }
 }
 
@@ -2088,6 +2107,81 @@ mod tests {
             assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
             lid_grace_over(&mut h.state);
             assert!(h.state.console_locked(), "lid_close ran");
+        }
+
+        #[test]
+        fn waking_with_the_lid_shut_runs_the_lid_action_again() {
+            let (mut h, _jobs) = laptop();
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            assert!(h.state.console_locked(), "lid_close ran");
+            crate::lockview::unlock(&mut h.state);
+            assert!(!h.state.console_locked());
+            report(&mut h.state, Report::Resumed);
+            assert!(!h.state.console_locked(), "the wake waits out the grace");
+            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            lid_grace_over(&mut h.state);
+            assert!(h.state.console_locked(), "lid_close ran again");
+        }
+
+        #[test]
+        fn waking_with_the_lid_open_or_docked_runs_no_lid_action() {
+            let (mut h, _jobs) = laptop();
+            report(&mut h.state, Report::Resumed);
+            assert!(h.state.power.lid_timer.is_none(), "the lid is open");
+            h.head("DP-1", 1920, 1080);
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            report(&mut h.state, Report::Resumed);
+            lid_grace_over(&mut h.state);
+            assert!(!h.state.console_locked(), "docked, lid_close does not run");
+        }
+
+        /// The lid shuts, the session leaves its seat and comes back to it, `reported` being what
+        /// libinput says of the lid then, and the machine wakes from sleep.
+        fn wakes_after_time_away(reported: Option<SwitchState>) -> Harness {
+            let (mut h, _jobs) = laptop();
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            crate::backend::pause_session(&mut h.state);
+            crate::backend::activate_session(&mut h.state);
+            crate::power::input_back(&mut h.state, |state| {
+                if let Some(lid) = reported {
+                    switch_toggled(state, Some(Switch::Lid), lid);
+                }
+            });
+            crate::lockview::unlock(&mut h.state);
+            report(&mut h.state, Report::Resumed);
+            h
+        }
+
+        #[test]
+        fn a_lid_opened_away_from_the_seat_runs_no_lid_action_after_a_wake() {
+            let mut h = wakes_after_time_away(None);
+            assert!(!h.state.power.lid_closed);
+            assert!(h.state.power.lid_timer.is_none(), "no lid check");
+            lid_grace_over(&mut h.state);
+            assert!(!h.state.console_locked());
+        }
+
+        #[test]
+        fn a_lid_still_shut_after_time_away_runs_the_lid_action_after_a_wake() {
+            let mut h = wakes_after_time_away(Some(SwitchState::On));
+            assert!(h.state.power.lid_timer.is_some(), "the lid check is armed");
+            lid_grace_over(&mut h.state);
+            assert!(h.state.console_locked(), "lid_close ran");
+        }
+
+        #[test]
+        fn a_docked_lid_opened_away_from_the_seat_brings_the_panel_back_and_drops_its_check() {
+            let mut h = Harness::with_config(Config::default());
+            h.head("eDP-1", 800, 600);
+            h.head("DP-1", 1920, 1080);
+            let shown = |h: &Harness| h.state.scene.outputs().len();
+            switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+            assert_eq!(shown(&h), 1, "docked, the shut panel leaves the layout");
+            report(&mut h.state, Report::Resumed);
+            assert!(h.state.power.lid_timer.is_some());
+            crate::power::input_back(&mut h.state, |_| {});
+            assert_eq!(shown(&h), 2);
+            assert!(h.state.power.lid_timer.is_none());
         }
 
         #[test]
