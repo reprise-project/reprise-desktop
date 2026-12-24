@@ -1385,17 +1385,18 @@ impl State {
         if self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w) {
             return;
         }
-        let Some((app, title)) = self.win(w).map(|x| (x.session_app(), x.title())) else {
+        let Some((app, mark)) =
+            (self.win(w)).map(|x| (x.session_app(), self.session.mark(&x.title())))
+        else {
             return;
         };
         let now = std::time::Instant::now();
-        let mark = self.session.mark(&title);
         let Some(r) = self.session.resnapping.claim(&app, mark, w, now) else {
             return;
         };
         let Some(out) = self.output_of_monitor(&r.monitor) else {
             log::info!(
-                "session: {app} {title:?} not snapped back, monitor {} is gone",
+                "session: {app} {w:?} not snapped back, monitor {} is gone",
                 r.monitor.0
             );
             return;
@@ -1410,7 +1411,7 @@ impl State {
             return;
         };
         log::info!(
-            "session: {app} {title:?} back in zone {} on {} (matched by {:?})",
+            "session: {app} {w:?} back in zone {} on {} (matched by {:?})",
             r.zone,
             out.name(),
             r.matched
