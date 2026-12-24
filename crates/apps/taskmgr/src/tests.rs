@@ -2343,11 +2343,11 @@ fn a_window_is_its_program_by_pid_and_a_sandboxed_one_by_app_id() {
 }
 
 thread_local! {
-    static ENDED: std::cell::RefCell<Vec<(String, Vec<i32>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ENDED: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn record_end(unit: String, pids: Vec<i32>, signal: bool) {
-    ENDED.with_borrow_mut(|e| e.push((unit, pids, signal)));
+fn record_end(unit: String, signal: bool, _: worker::Unheard) {
+    ENDED.with_borrow_mut(|e| e.push((unit, signal)));
 }
 
 #[test]
@@ -2358,17 +2358,43 @@ fn end_task_on_a_program_that_answers_closes_its_windows_and_waits_for_it() {
     click_row(&mut t, &mut ctx, 0);
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
     let unit = program(&t, "Ark").unit.clone().unwrap();
-    let pids = (t.snap.scopes.iter().find(|s| s.unit == unit))
-        .unwrap()
-        .pids
-        .clone();
     assert_eq!(
         ENDED.take(),
-        [(unit.clone(), pids, true)],
-        "the program's processes are asked to close their windows"
+        [(unit.clone(), true)],
+        "the program's scope is asked to close its windows"
     );
     assert!(t.asks.is_empty(), "End Now waits");
     assert!(matches!(&t.ending[..], [e] if e.target == Target::Scope(unit.clone())));
+}
+
+#[test]
+fn end_task_without_word_on_a_program_showing_no_window_offers_end_now_until_it_ends() {
+    let mut ctx = ctx();
+    let mut t = mgr();
+    t.end_task = |_, _, unheard| unheard();
+    let shown = || showing(vec![window("reprise.notepad", 40)]);
+    t.take(shown(), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    select_app(&mut t, &mut ctx, "Ark");
+    let unit = program(&t, "Ark").unit.clone().unwrap();
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    let up = |t: &TaskMgr| matches!(t.asks.up(), Some((_, Ask::EndUnheard(u))) if *u == unit);
+    for _ in 0..2 {
+        t.take(shown(), &mut ctx);
+        assert!(up(&t) && t.asks.iter().count() == 1);
+    }
+    let mut gone = shown();
+    gone.scopes.retain(|s| s.unit != unit);
+    t.take(gone, &mut ctx);
+    assert!(t.asks.is_empty(), "it ended by itself");
+
+    t.take(shown(), &mut ctx);
+    t.event(MAIN, Event::Resized, &mut ctx);
+    select_app(&mut t, &mut ctx, "Notepad");
+    t.event(MAIN, key(keysym::DELETE), &mut ctx);
+    t.take(shown(), &mut ctx);
+    assert!(t.asks.is_empty(), "one showing a window is waited on");
+    assert_eq!(t.ending.len(), 1);
 }
 
 /// Ark's scope beside a window of its program's whose client runs sandboxed outside it.
@@ -5137,10 +5163,11 @@ fn end_task_on_a_helper_showing_a_window_closes_it_and_never_signals_the_helper(
     pages::follow_form(&mut t, &ctx);
     assert!(enabled(&t, pages::END_TASK));
     t.event(MAIN, key(keysym::DELETE), &mut ctx);
-    let ended = ENDED.take();
-    assert!(
-        matches!(&ended[..], [(_, pids, false)] if *pids == [60]),
-        "its window is asked to close, and the scope is not signalled once none shows: {ended:?}"
+    let scope = t.snap.scopes.iter().find(|s| s.pids == [60]).unwrap();
+    assert_eq!(
+        ENDED.take(),
+        [(scope.unit.clone(), false)],
+        "its window is asked to close, and the scope is not signalled once none shows"
     );
 }
 

@@ -23,6 +23,14 @@ pub fn is_service(cgroup: &str) -> bool {
         .is_some_and(|unit| unit.ends_with(".service"))
 }
 
+/// The processes in scope `unit` under `slice`; None when they cannot be read, as once the scope
+/// is gone.
+pub fn pids(slice: &Path, unit: &str) -> Option<Vec<i32>> {
+    let procs = std::fs::read_to_string(slice.join(unit).join("cgroup.procs")).ok()?;
+    let pids = procs.lines().filter_map(|l| l.trim().parse().ok());
+    Some(pids.collect())
+}
+
 /// The app scopes under `slice` that still hold a process, sorted by unit.
 pub fn read(slice: &Path) -> Vec<Scope> {
     let Ok(dir) = std::fs::read_dir(slice) else {
@@ -33,11 +41,7 @@ pub fn read(slice: &Path) -> Vec<Scope> {
             let e = e.ok()?;
             let unit = e.file_name().into_string().ok()?;
             let app = reprisefs::apps::AppId::new(&app_of(&unit)?)?;
-            let procs = std::fs::read_to_string(e.path().join("cgroup.procs")).ok()?;
-            let pids: Vec<i32> = procs
-                .lines()
-                .filter_map(|l| l.trim().parse().ok())
-                .collect();
+            let pids = pids(slice, &unit)?;
             (!pids.is_empty()).then_some(Scope { unit, app, pids })
         })
         .collect();
@@ -93,5 +97,21 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_scopes_processes_are_those_it_holds_when_read_and_none_once_it_is_gone() {
+        let slice = tempfile::tempdir().unwrap();
+        let unit = "app-reprise-org.kde.ark-1ax2x3.scope";
+        let dir = slice.path().join(unit);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("cgroup.procs"), "4242\n").unwrap();
+        assert_eq!(pids(slice.path(), unit), Some(vec![4242]));
+        std::fs::write(dir.join("cgroup.procs"), "4242\n4250\n").unwrap();
+        assert_eq!(pids(slice.path(), unit), Some(vec![4242, 4250]));
+        std::fs::write(dir.join("cgroup.procs"), "").unwrap();
+        assert_eq!(pids(slice.path(), unit), Some(Vec::new()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(pids(slice.path(), unit), None);
     }
 }
