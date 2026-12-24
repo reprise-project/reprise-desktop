@@ -271,6 +271,24 @@ fn own_list(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// Whether `folder` is a folder itself, no link, that `uid` owns and nobody else can write. The
+/// group may only where it is the user's private one and no ACL stands behind its bits.
+pub(crate) fn only_ours(folder: &Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::symlink_metadata(folder) else {
+        return false;
+    };
+    let alone = || match meta.mode() & 0o022 {
+        0 => true,
+        0o020 => {
+            crate::sysinfo::is_private_group(uid, meta.gid())
+                && matches!(own_list(folder), Ok(None))
+        }
+        _ => false,
+    };
+    meta.is_dir() && meta.uid() == uid && alone()
+}
+
 fn shown(account: Account, names: &Names) -> (String, usize) {
     let (Account::User(id) | Account::Group(id)) = account;
     names
