@@ -208,7 +208,7 @@ fn step(
     *since = None;
     if left.is_empty() {
         release_compiler(&mut b.renderer);
-        crate::malloc::trim();
+        reprisefs::malloc::trim();
         return TimeoutAction::Drop;
     }
     make(glass, water, &mut b.renderer, left.remove(0));

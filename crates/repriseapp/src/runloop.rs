@@ -156,6 +156,7 @@ impl RunError {
 /// Fails only before the first window, when the compositor cannot be reached or lacks a needed
 /// global.
 pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
+    reprisefs::malloc::pin_mmap_threshold();
     filedlg::remember_as(&app.app_id());
     let conn =
         Connection::connect_to_env().map_err(failed("cannot connect to a Wayland compositor"))?;

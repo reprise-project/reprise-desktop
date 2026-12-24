@@ -229,7 +229,6 @@ mod lockmedia;
 mod lockpower;
 mod lockview;
 mod magnifier;
-mod malloc;
 mod mapfocus;
 mod migrate;
 mod mirror;
@@ -358,7 +357,7 @@ fn main() {
     // Before the journal takes stdout, so --version and --help print where they were asked.
     let cli = Cli::parse();
     let locale = spawn::take_user_locale();
-    malloc::pin_mmap_threshold();
+    reprisefs::malloc::pin_mmap_threshold();
     spawn::block_signals();
     // zbus logs every served call at info and Smithay its GL devices; RUST_LOG
     // turns them back on.
