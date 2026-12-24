@@ -35,6 +35,9 @@ mod near;
 pub(crate) mod note;
 mod rename;
 mod scroll;
+mod scrolled;
+#[cfg(test)]
+mod scrolled_tests;
 
 pub use access::access;
 use access::cells_area;
@@ -60,6 +63,7 @@ pub use scroll::{
     drag_hthumb, drag_thumb, ensure_visible, follow, hpage, hscroll, hstep, page, reveal, scroll,
     scroll_across, top_in, wheel,
 };
+pub use scrolled::Place;
 
 pub const ROW_H: i32 = 17;
 pub const ICON_PX: i32 = 16;

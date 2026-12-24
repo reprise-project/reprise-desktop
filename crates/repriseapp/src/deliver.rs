@@ -326,6 +326,9 @@ impl Host {
             }
         }
         if let Some(s) = self.slot_mut(win) {
+            if let Some(by) = reply.scrolled.take() {
+                s.changed.scroll(by);
+            }
             s.changed.add(std::mem::take(&mut reply.changed));
         }
         let shape = reply.pointer.or(keys::take_pointer());

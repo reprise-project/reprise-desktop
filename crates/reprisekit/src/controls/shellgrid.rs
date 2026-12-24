@@ -427,7 +427,7 @@ pub(crate) fn draw_heading(
 }
 
 /// How far the ink of an entry or a heading may run past its rect, at 100% text.
-const DRAWS_PAST: i32 = 8;
+pub(crate) const DRAWS_PAST: i32 = 8;
 
 /// The three icon modes' body, into a canvas of its own so a cell scrolled past an edge clips.
 pub(crate) fn draw_grid(

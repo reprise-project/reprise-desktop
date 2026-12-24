@@ -2,7 +2,7 @@
 //! than the window with the whole window drawn afresh.
 
 use reprisekit::pins::filled_px;
-use reprisekit::raster::{Canvas, Order, Rect, Subpixel, Target, Turn};
+use reprisekit::raster::{Canvas, Order, Rect, Scrolled, Subpixel, Target, Turn};
 
 use crate::changed::{Due, SlotChanged};
 use crate::draw::{
@@ -17,6 +17,8 @@ pub enum Frame {
     Whole,
     /// These areas alone, and how many device px they filled.
     Parts(Vec<Rect>, u64),
+    /// The same once the window's px moved.
+    Scrolled(Scrolled, Vec<Rect>, u64),
 }
 
 /// Window `win` of a program, `ctx.size` large, with the frame it shows.
@@ -55,6 +57,9 @@ impl FrameCheck {
         if reply.names() {
             self.changed.named();
         }
+        if let Some(by) = reply.scrolled {
+            self.changed.scroll(by);
+        }
         self.changed.add(reply.changed);
         self.dirty |= reply.redraw || reply.redraw_all;
     }
@@ -67,7 +72,8 @@ impl FrameCheck {
         let frame = match self.dirty || !self.changed.is_empty() {
             true => match self.changed.due(&mut self.dirty) {
                 Due::Whole => self.frame(app, None, ctx),
-                Due::Rects(rects) => self.frame(app, Some(&rects), ctx),
+                Due::Rects(rects) => self.frame(app, Some(Only::Rects(&rects)), ctx),
+                Due::Scrolled(by, rects) => self.frame(app, Some(Only::Scrolled(by, &rects)), ctx),
             },
             false => Frame::None,
         };
@@ -75,9 +81,8 @@ impl FrameCheck {
         frame
     }
 
-    fn frame(&mut self, app: &mut dyn App, changed: Option<&[Rect]>, ctx: &mut Ctx) -> Frame {
-        let only = changed.map(Only::Rects);
-        let start = SlotMotion::default().start(true, false, only, ctx.size);
+    fn frame(&mut self, app: &mut dyn App, only: Option<Only>, ctx: &mut Ctx) -> Frame {
+        let start = SlotMotion::default().start(true, false, only, &self.last, ctx.size);
         if start == FrameStart::Clear {
             self.shown.pixels.fill(0);
         }
@@ -89,6 +94,7 @@ impl FrameCheck {
         self.surface.show(&self.shown, &start);
         match start {
             FrameStart::Redraw(areas) => Frame::Parts(areas, px),
+            FrameStart::Scroll(by, areas) => Frame::Scrolled(by, areas, px),
             _ => Frame::Whole,
         }
     }
@@ -144,8 +150,7 @@ impl Surface {
         let k = self.frames / Self::HELD % 2;
         let made = self.buffers[k].is_empty();
         let last = last_frame(self.attached, (k, made), self.frames > 0, false);
-        let areas = start.areas().map(<[Rect]>::to_vec);
-        let damage = surface_damage(areas, start.keeps_pixels(), canvas.scale(), || {
+        let damage = surface_damage(start.damage(), start.keeps_pixels(), canvas.scale(), || {
             changed_rects(&self.buffers[last?], &canvas.pixels, width)
         });
         let size = canvas.pixels.len() * 4;
@@ -201,7 +206,7 @@ pub fn check_blink_for_tests(app: &mut dyn App, win: WinId, ctx: &mut Ctx) -> (u
             ctx.caret_on = on;
             let reply = app.event(win, Event::Blink, ctx);
             assert!(reply.redraw, "the program answers the blink");
-            let Frame::Parts(areas, blink) = w.frame(app, Some(&[caret]), ctx) else {
+            let Frame::Parts(areas, blink) = w.frame(app, Some(Only::Rects(&[caret])), ctx) else {
                 panic!("{target:?}: only the caret changed");
             };
             assert_eq!(areas, [caret]);

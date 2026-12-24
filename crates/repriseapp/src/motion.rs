@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use reprisekit::anim::Pulse;
-use reprisekit::raster::{Canvas, FrameAsk, Rect};
+use reprisekit::raster::{Canvas, FrameAsk, Rect, Scrolled};
 use reprisekit::textedit::{Preedit, TextSpot};
 use smithay_client_toolkit::reexports::calloop::RegistrationToken;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -43,6 +43,8 @@ pub(crate) enum Only<'a> {
     Motion,
     /// The rects a reply named, or the one the caret blinks in ([`Canvas::report_caret`]).
     Rects(&'a [Rect]),
+    /// These, after a move.
+    Scrolled(Scrolled, &'a [Rect]),
 }
 
 /// What a frame does with the canvas its window drew last.
@@ -57,20 +59,33 @@ pub(crate) enum FrameStart {
     /// A frame for less than the window ([`Only`]) clears and draws again these areas alone, one
     /// after the other ([`redraw_in`]).
     Redraw(Vec<Rect>),
+    /// A [`FrameStart::Redraw`] once the canvas's px moved.
+    Scroll(Scrolled, Vec<Rect>),
 }
 
 impl FrameStart {
     /// The areas a [`FrameStart::Redraw`] keeps to.
     pub(crate) fn areas(&self) -> Option<&[Rect]> {
         match self {
-            FrameStart::Redraw(areas) => Some(areas),
+            FrameStart::Redraw(areas) | FrameStart::Scroll(_, areas) => Some(areas),
             _ => None,
         }
     }
 
+    /// Where a frame that keeps to its areas shows something else than the last one.
+    pub(crate) fn damage(&self) -> Option<Vec<Rect>> {
+        let areas = self.areas()?.iter().copied();
+        Some(match self {
+            FrameStart::Scroll(by, _) => std::iter::once(by.area)
+                .chain(areas.filter(|a| a.intersect(&by.area) != *a))
+                .collect(),
+            _ => areas.collect(),
+        })
+    }
+
     /// The shm copy can then keep to the damage.
     pub(crate) fn keeps_pixels(&self) -> bool {
-        matches!(self, FrameStart::Keep | FrameStart::Redraw(_))
+        matches!(self, FrameStart::Keep) || self.areas().is_some()
     }
 }
 
@@ -144,19 +159,35 @@ impl SlotMotion {
         fresh: bool,
         keeps: bool,
         only: Option<Only>,
+        last: &Drawn,
         size: (i32, i32),
     ) -> FrameStart {
         let areas = match only {
             None => Vec::new(),
             Some(Only::Motion) => areas(self.rects.iter().copied(), size),
-            Some(Only::Rects(rects)) => areas(rects.iter().chain(&self.rects).copied(), size),
+            Some(Only::Scrolled(by, _)) if self.covers(by.area, last, size) => Vec::new(),
+            Some(Only::Rects(rects) | Only::Scrolled(_, rects)) => {
+                areas(rects.iter().chain(&self.rects).copied(), size)
+            }
         };
-        match (fresh, keeps) {
-            (false, _) => FrameStart::New,
-            (true, true) => FrameStart::Keep,
-            (true, false) if areas.is_empty() => FrameStart::Clear,
-            (true, false) => FrameStart::Redraw(areas),
+        match (fresh, keeps, only) {
+            (false, ..) => FrameStart::New,
+            (true, true, _) => FrameStart::Keep,
+            (true, false, _) if areas.is_empty() => FrameStart::Clear,
+            (true, false, Some(Only::Scrolled(by, _))) => FrameStart::Scroll(by, areas),
+            (true, false, _) => FrameStart::Redraw(areas),
         }
+    }
+
+    /// Whether `area` goes past the window, or a caret, a tip, a layer or a moving part of the
+    /// `last` frame lies over it: its px can then not move.
+    fn covers(&self, area: Rect, last: &Drawn, (w, h): (i32, i32)) -> bool {
+        let spot = last.spot.as_ref().map(|s| s.caret);
+        let told = [spot, last.caret, last.tip, last.sides.layer];
+        let mut over = (told.iter().flatten())
+            .chain(&self.rects)
+            .chain(&self.rests);
+        area.intersect(&Rect::new(0, 0, w, h)) != area || over.any(|r| r.intersects(area))
     }
 
     /// A moving part lies outside `areas`, so a redraw kept to them missed it.
@@ -322,6 +353,9 @@ pub(crate) fn paint(
         let (drawn, moving) = draw(c);
         return (drawn, moving, start);
     };
+    if let FrameStart::Scroll(by, _) = start {
+        c.scroll(by);
+    }
     let mut told: Option<Drawn> = None;
     let mut moving = Moving::default();
     for &area in areas {
@@ -500,7 +534,7 @@ mod tests {
         let mut m = SlotMotion::default();
         let now = Instant::now();
         assert_eq!(
-            m.start(true, false, Some(Only::Motion), SIZE),
+            m.start(true, false, Some(Only::Motion), &Drawn::default(), SIZE),
             FrameStart::Clear,
             "nothing moved"
         );
@@ -511,21 +545,21 @@ mod tests {
         m.drawn(Some(ask(vec![OK, CANCEL])), now);
         let both = OK.join(&CANCEL);
         assert_eq!(
-            m.start(true, false, Some(Only::Motion), SIZE),
+            m.start(true, false, Some(Only::Motion), &Drawn::default(), SIZE),
             FrameStart::Redraw(vec![both])
         );
         assert_eq!(
-            m.start(true, false, None, SIZE),
+            m.start(true, false, None, &Drawn::default(), SIZE),
             FrameStart::Clear,
             "not motion alone"
         );
         assert_eq!(
-            m.start(true, true, Some(Only::Motion), SIZE),
+            m.start(true, true, Some(Only::Motion), &Drawn::default(), SIZE),
             FrameStart::Keep,
             "a kept canvas"
         );
         assert_eq!(
-            m.start(false, false, Some(Only::Motion), SIZE),
+            m.start(false, false, Some(Only::Motion), &Drawn::default(), SIZE),
             FrameStart::New,
             "a stale canvas"
         );
@@ -688,7 +722,9 @@ mod tests {
         fn frame(&mut self, scene: Scene, blink: Option<Rect>, scale: i32) -> (FrameStart, u64) {
             let fresh = self.canvas.as_ref().is_some_and(|c| c.scale() == scale);
             let only = blink.as_ref().map(|r| Only::Rects(std::slice::from_ref(r)));
-            let start = self.motion.start(fresh, false, only, SIZE);
+            let start = self
+                .motion
+                .start(fresh, false, only, &Drawn::default(), SIZE);
             let mut c = match (&start, self.canvas.take()) {
                 (FrameStart::New, _) | (_, None) => Canvas::with_scale(200, 80, scale),
                 (FrameStart::Clear, Some(mut c)) => {
@@ -792,7 +828,13 @@ mod tests {
         let mut m = SlotMotion::default();
         m.drawn(moving.ask, Instant::now());
 
-        let start = m.start(true, false, Some(Only::Rects(&ROWS)), WIDE);
+        let start = m.start(
+            true,
+            false,
+            Some(Only::Rects(&ROWS)),
+            &Drawn::default(),
+            WIDE,
+        );
         let areas = start.areas().expect("less than the window").to_vec();
         assert_eq!(areas, [ROWS[0], ROWS[1], PULSE]);
         let (drawn, moving, end) = paint(&mut c, start.clone(), &last, |c| {
@@ -806,6 +848,50 @@ mod tests {
         let mut whole = Canvas::new(WIDE.0 as u32, WIDE.1 as u32);
         skipping(&mut whole, Some(1), false);
         assert!(c.pixels == whole.pixels);
+    }
+
+    #[test]
+    fn a_scroll_under_something_of_the_hosts_draws_whole() {
+        let list = Rect::new(150, 100, 700, 600);
+        let by = Scrolled {
+            area: list,
+            dx: 0,
+            dy: -30,
+        };
+        let rects = [Rect::new(150, 670, 700, 30), Rect::new(850, 100, 17, 600)];
+        let start = |m: &SlotMotion, by: Scrolled, last: &Drawn| {
+            m.start(true, false, Some(Only::Scrolled(by, &rects)), last, WIDE)
+        };
+        type Put = fn(&mut Drawn, &mut SlotMotion, Rect);
+        let cases: [(&str, Put); 6] = [
+            ("a caret", |d, _, r| d.caret = Some(r)),
+            ("a field", |d, _, r| {
+                d.spot = Some(TextEdit::new("", false).spot(r, r))
+            }),
+            ("a tip", |d, _, r| d.tip = Some(r)),
+            ("a layer", |d, _, r| d.sides.layer = Some(r)),
+            ("a moving part", |_, m, r| m.rects.push(r)),
+            ("a part at rest", |_, m, r| m.rests.push(r)),
+        ];
+        for (what, put) in cases {
+            for (r, whole) in [
+                (Rect::new(190, 300, 2, 20), true),
+                (Rect::new(10, 10, 80, 20), false),
+            ] {
+                let (mut last, mut m) = (Drawn::default(), SlotMotion::default());
+                put(&mut last, &mut m, r);
+                let start = start(&m, by, &last);
+                assert_eq!(start == FrameStart::Clear, whole, "{what}, {r:?}");
+            }
+        }
+
+        let (m, last) = (SlotMotion::default(), Drawn::default());
+        let moved = start(&m, by, &last);
+        assert_eq!(moved, FrameStart::Scroll(by, rects.to_vec()));
+        assert_eq!(moved.damage(), Some(vec![list, rects[1]]));
+        let area = Rect::new(150, 100, 700, 701);
+        let past = start(&m, Scrolled { area, ..by }, &last);
+        assert_eq!(past, FrameStart::Clear, "past the window's foot");
     }
 
     #[test]
@@ -879,7 +965,7 @@ mod tests {
         assert_eq!(half.rests, [shown]);
         for _ in 0..2 {
             m.drawn(half.ask.clone(), now);
-            let start = m.start(true, false, Some(Only::Motion), SIZE);
+            let start = m.start(true, false, Some(Only::Motion), &Drawn::default(), SIZE);
             assert_eq!(start, FrameStart::Redraw(vec![shown]));
             assert!(!m.outside(&[shown]), "no whole frame has to follow");
         }
@@ -889,7 +975,13 @@ mod tests {
         assert!(past.rests.is_empty());
         m.drawn(past.ask, now);
         assert_eq!(m.due, None, "a part nobody sees asks for no frames");
-        let blink = m.start(true, false, Some(Only::Rects(&[caret])), SIZE);
+        let blink = m.start(
+            true,
+            false,
+            Some(Only::Rects(&[caret])),
+            &Drawn::default(),
+            SIZE,
+        );
         assert_eq!(blink, FrameStart::Redraw(vec![caret]));
         assert!(!m.outside(&[caret]));
     }
@@ -911,7 +1003,7 @@ mod tests {
         let caret = Rect::new(40, 10, 3, 14);
         let mut m = SlotMotion::default();
         let blink = Some(Only::Rects(std::slice::from_ref(&caret)));
-        let start = |m: &SlotMotion, keeps| m.start(true, keeps, blink, SIZE);
+        let start = |m: &SlotMotion, keeps| m.start(true, keeps, blink, &Drawn::default(), SIZE);
         assert_eq!(start(&m, false), FrameStart::Redraw(vec![caret]));
         let ask = FrameAsk {
             after: Duration::from_millis(100),

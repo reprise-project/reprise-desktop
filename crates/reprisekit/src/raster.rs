@@ -14,7 +14,7 @@ mod target;
 mod tests;
 
 pub use encode::{is_opaque, opaque_rgb, straight_rgba, to_png, to_png_with_alpha, write_preview};
-pub use geometry::{Fill, Insets, Rect, RectF, fit_size, nine_source};
+pub use geometry::{Fill, Insets, Rect, RectF, Scrolled, fit_size, nine_source};
 pub use paint::{EdgeStyle, rounded_border, rounded_fill};
 pub use target::{Lcd, Order, Subpixel, Target, Turn, draw_scale, published};
 
@@ -942,6 +942,26 @@ impl Canvas {
 
     pub fn clear_rect(&mut self, r: Rect) {
         self.fill_raw(r, 0);
+    }
+
+    /// Moves the px, whatever the clip. Those that came from outside the area keep what they show.
+    pub fn scroll(&mut self, by: Scrolled) {
+        let to = by.carry(by.area.intersect(&self.bounds()));
+        let to = to.intersect(&self.bounds()).scaled(self.scale);
+        if to.is_empty() {
+            return;
+        }
+        let dw = self.device_size().0 as usize;
+        let (dx, dy) = (by.dx * self.scale, by.dy * self.scale);
+        let mut row = |y: i32| {
+            let from = (y - dy) as usize * dw + (to.x - dx) as usize;
+            let at = y as usize * dw + to.x as usize;
+            self.pixels.copy_within(from..from + to.width as usize, at);
+        };
+        match dy > 0 {
+            true => (to.y..to.bottom()).rev().for_each(&mut row),
+            false => (to.y..to.bottom()).for_each(&mut row),
+        }
     }
 
     /// To the opaque complement; a translucent pixel is read as over black.

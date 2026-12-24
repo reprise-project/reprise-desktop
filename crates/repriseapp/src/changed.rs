@@ -2,7 +2,7 @@
 //! they add up until the window's next frame, which draws them alone over the last frame's
 //! pixels ([`motion::paint`](crate::motion::paint)).
 
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Rect, Scrolled};
 
 /// What one more pass of a program's draw costs, in logical px of a list it could paint meanwhile:
 /// a 1900x1000 folder window walks in the time of 7000 px (Details), 10000 over icons, 40000 over
@@ -19,11 +19,15 @@ const MOST: usize = 16;
 pub(crate) enum Due {
     Whole,
     Rects(Vec<Rect>),
+    /// These draw anew once the last frame's px moved.
+    Scrolled(Scrolled, Vec<Rect>),
 }
 
 /// What changed in a window since its last frame, when no plain redraw asks for all of it.
 #[derive(Debug, Default)]
 pub(crate) struct SlotChanged {
+    /// What moved. A px no rect holds shows what the last frame had where the move took it from.
+    scrolled: Option<Scrolled>,
     rects: Vec<Rect>,
     /// The program heard something and did not say what it changed: the next frame is whole.
     doubt: bool,
@@ -57,26 +61,36 @@ impl SlotChanged {
         }
     }
 
+    /// The rects named before go along; those of the same event come after.
+    pub(crate) fn scroll(&mut self, by: Scrolled) {
+        let moved = match self.scrolled {
+            Some(was) => was.then(by),
+            None => Some(by),
+        };
+        self.doubt |= moved.is_none();
+        self.scrolled = moved;
+        let carried: Vec<Rect> = self.rects.iter().map(|r| by.carry(*r)).collect();
+        self.add(carried);
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
-        self.rects.is_empty()
+        self.rects.is_empty() && self.scrolled.is_none()
     }
 
     pub(crate) fn doubts(&self) -> bool {
         self.doubt
     }
 
-    /// `None` when the frame has to be whole.
-    fn take(&mut self) -> Option<Vec<Rect>> {
-        let rects = std::mem::take(&mut self.rects);
-        (!self.doubt && !rects.is_empty()).then_some(rects)
-    }
-
     /// The whole window when a plain redraw left it `dirty`.
     pub(crate) fn due(&mut self, dirty: &mut bool) -> Due {
-        let rects = self.take();
-        match std::mem::take(dirty) {
-            true => Due::Whole,
-            false => rects.map_or(Due::Whole, Due::Rects),
+        let rects = std::mem::take(&mut self.rects);
+        let scrolled = self.scrolled.take().filter(|s| (s.dx, s.dy) != (0, 0));
+        if std::mem::take(dirty) || self.doubt || rects.is_empty() {
+            return Due::Whole;
+        }
+        match scrolled {
+            Some(by) => Due::Scrolled(by, rects),
+            None => Due::Rects(rects),
         }
     }
 
@@ -129,6 +143,10 @@ mod tests {
     const WINDOW: (i32, i32) = (1000, 800);
     const ROW: Rect = Rect::new(200, 100, 700, 18);
 
+    fn due(c: &mut SlotChanged) -> Due {
+        c.due(&mut false)
+    }
+
     fn below(r: Rect, dy: i32) -> Rect {
         Rect::new(r.x, r.y + dy, r.width, r.height)
     }
@@ -169,18 +187,96 @@ mod tests {
     #[test]
     fn rects_add_up_until_a_frame_and_stay_few() {
         let mut c = SlotChanged::default();
-        assert_eq!(c.take(), None);
+        assert_eq!(due(&mut c), Due::Whole);
         c.add([ROW, Rect::default(), Rect::new(210, 105, 20, 5)]);
-        assert_eq!(c.take(), Some(vec![ROW]), "a rect inside another adds none");
+        assert_eq!(
+            due(&mut c),
+            Due::Rects(vec![ROW]),
+            "a rect inside another adds none"
+        );
         c.add([Rect::new(210, 105, 20, 5), ROW]);
-        assert_eq!(c.take(), Some(vec![ROW]));
+        assert_eq!(due(&mut c), Due::Rects(vec![ROW]));
         assert!(c.is_empty());
 
         let many: Vec<Rect> = (0..60).map(|i| Rect::new(i * 15, i * 12, 8, 8)).collect();
         c.add(many.iter().copied());
-        let rects = c.take().expect("named rects");
+        let Due::Rects(rects) = due(&mut c) else {
+            panic!("named rects");
+        };
         assert!(rects.len() <= MOST);
         assert!(many.iter().all(|m| rects.iter().any(|r| r.join(m) == *r)));
+    }
+
+    #[test]
+    fn a_scroll_takes_the_rects_named_before_it_along() {
+        const LIST: Rect = Rect::new(200, 50, 700, 600);
+        let by = |dy: i32| Scrolled {
+            area: LIST,
+            dx: 0,
+            dy,
+        };
+        let strip = Rect::new(200, 632, 700, 18);
+        let bar = Rect::new(900, 50, 17, 600);
+        // What came in at the foot, moved up by a second step.
+        let first = below(strip, -18);
+        let cases = [
+            (
+                "a rect, then a scroll",
+                vec![(None, ROW), (Some(-18), strip)],
+                Some(-18),
+                vec![ROW, below(ROW, -18), strip],
+            ),
+            (
+                "a scroll, then a rect",
+                vec![(Some(-18), strip), (None, ROW)],
+                Some(-18),
+                vec![strip, ROW],
+            ),
+            (
+                "two scrolls",
+                vec![(Some(-18), strip), (Some(-18), strip)],
+                Some(-36),
+                vec![strip, first],
+            ),
+            (
+                "there and back",
+                vec![(Some(-18), strip), (Some(18), bar)],
+                None,
+                vec![strip, bar],
+            ),
+            (
+                "a rect outside",
+                vec![(None, bar), (Some(-18), strip)],
+                Some(-18),
+                vec![bar, strip],
+            ),
+        ];
+        for (what, events, moved, rects) in cases {
+            let mut c = SlotChanged::default();
+            for (dy, r) in events {
+                c.heard(false);
+                c.named();
+                if let Some(dy) = dy {
+                    c.scroll(by(dy));
+                }
+                c.add([r]);
+            }
+            let want = match moved {
+                Some(dy) => Due::Scrolled(by(dy), rects),
+                None => Due::Rects(rects),
+            };
+            assert!(!c.is_empty(), "{what}");
+            assert_eq!(due(&mut c), want, "{what}");
+        }
+
+        let mut c = SlotChanged::default();
+        c.scroll(by(-18));
+        c.scroll(Scrolled {
+            area: bar,
+            ..by(-18)
+        });
+        c.add([strip, bar]);
+        assert_eq!(due(&mut c), Due::Whole, "two areas");
     }
 
     #[test]
@@ -188,15 +284,19 @@ mod tests {
         let mut c = SlotChanged::default();
         c.heard(true);
         c.add([ROW]);
-        assert_eq!(c.take(), Some(vec![ROW]), "pointer motion is believed");
+        assert_eq!(
+            due(&mut c),
+            Due::Rects(vec![ROW]),
+            "pointer motion is believed"
+        );
 
         c.heard(false);
         c.heard(true);
         c.named();
         c.add([ROW]);
         assert_eq!(
-            c.take(),
-            None,
+            due(&mut c),
+            Due::Whole,
             "a named answer does not speak for an earlier one"
         );
         c.drawn();
@@ -204,6 +304,10 @@ mod tests {
         c.heard(false);
         c.named();
         c.add([ROW]);
-        assert_eq!(c.take(), Some(vec![ROW]), "a key's answer named its rects");
+        assert_eq!(
+            due(&mut c),
+            Due::Rects(vec![ROW]),
+            "a key's answer named its rects"
+        );
     }
 }
