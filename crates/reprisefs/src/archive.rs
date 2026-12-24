@@ -169,6 +169,11 @@ pub(crate) fn excluding(name: &[u8]) -> OsString {
     OsString::from_vec([b"^".as_slice(), &escaped(name), b"$"].concat())
 }
 
+/// [`excluding`], and with it all below it.
+pub(crate) fn excluding_below(name: &[u8]) -> OsString {
+    OsString::from_vec([b"^".as_slice(), &escaped(name)].concat())
+}
+
 /// `name` with every byte but `/` escaped, so a pattern matches it as it is.
 pub(crate) fn escaped(name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 * name.len());

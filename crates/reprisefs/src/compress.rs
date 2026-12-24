@@ -1,7 +1,7 @@
 //! Compressing items into a zip with `bsdtar`. The zip is written under a temp name beside it and
 //! renamed once whole, so a cancelled or failed run leaves no half zip.
 
-use crate::archive::{Scratch, Store};
+use crate::archive::{Scratch, Store, excluding};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
 use crate::ops::{self, LeftOut, Why};
 use crate::progress::{Cause, Decision, Meter, Phase, Totals};
@@ -12,6 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -310,8 +311,11 @@ fn zip(
         ),
     };
     if let Some(work) = &work {
-        let options = leaving_out(work, skipped.iter().map(PathBuf::as_path))
-            .map_err(|why| undo(Failure::Tool(why)))?;
+        let options = leaving_out(
+            work,
+            skipped.iter().map(|p| excluding(p.as_os_str().as_bytes())),
+        )
+        .map_err(|why| undo(Failure::Tool(why)))?;
         argv.splice(1..1, options);
     }
     let mut child = extract::spawn(&argv, false, path).map_err(undo)?;
@@ -478,7 +482,6 @@ fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
     use std::time::Duration;
