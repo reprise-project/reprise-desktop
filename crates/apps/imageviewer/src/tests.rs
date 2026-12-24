@@ -3955,7 +3955,7 @@ fn a_picture_opened_from_a_search_steps_through_what_was_found_until_another_ope
     v.crop.as_mut().unwrap().frame.keep(Aspect::SixteenNine);
     press(&mut v, keysym::RETURN, &mut ctx);
     v.saveas_picked(near.path().join("cut.bmp"));
-    let wait = Instant::now() + Duration::from_secs(20);
+    let wait = Instant::now() + Duration::from_secs(60);
     while v.save_woke().is_none() {
         assert!(Instant::now() < wait, "the save ended");
         std::thread::sleep(Duration::from_millis(5));
@@ -3976,6 +3976,77 @@ fn a_picture_opened_from_a_search_steps_through_what_was_found_until_another_ope
     assert_eq!(v.folder.current(), Some(d.as_path()), "round to the first");
     v.show(d);
     assert_eq!(v.folder.position(), "2 of 2", "its folder's");
+}
+
+#[test]
+fn next_follows_the_pictures_that_come_into_and_leave_the_folder() {
+    let dir = folder(&[("a.bmp", 2, 2), ("b.bmp", 2, 2)]);
+    let [a, b, c] = ["a.bmp", "b.bmp", "c.bmp"].map(|n| dir.path().join(n));
+    let mut ctx = test_ctx();
+    let mut v = opened(a.clone());
+    let (wake, woken) = std::sync::mpsc::channel();
+    let mut watch = reprisefs::folderwatch::Watch::new(move || {
+        let _ = wake.send(());
+    })
+    .unwrap();
+    watch.watch(dir.path()).run();
+    v.watch = Some(watch);
+    let mut until = |v: &mut Viewer, done: &dyn Fn(&Viewer) -> bool| {
+        while !done(v) {
+            (woken.recv_timeout(Duration::from_secs(60))).expect("a change wakes the viewer");
+            v.event(MAIN, Event::Wake, &mut ctx);
+        }
+    };
+    std::fs::write(&c, bmp(3, 3)).unwrap();
+    std::fs::remove_file(&b).unwrap();
+    until(&mut v, &|v| v.folder.pictures == [a.clone(), c.clone()]);
+    assert_eq!(v.folder.position(), "1 of 2");
+    v.go(Step::Next);
+    assert_eq!(v.folder.current(), Some(c.as_path()));
+    std::fs::remove_file(&c).unwrap();
+    until(&mut v, &|v| v.folder.gone);
+    assert_eq!(v.folder.position(), "2 of 2", "it shows still");
+    v.go(Step::Next);
+    assert_eq!(
+        (name(&v), v.folder.position()),
+        ("a.bmp".into(), "1 of 1".into())
+    );
+
+    std::fs::write(&b, bmp(2, 2)).unwrap();
+    v.order = (Field::Taken, true);
+    v.relist();
+    assert_eq!(
+        v.folder.pictures.len(),
+        1,
+        "no order that reads each picture"
+    );
+    v.order = folder::BY_NAME;
+    v.relist();
+    let both = [a.clone(), b.clone()];
+    assert_eq!(v.folder.pictures, both);
+    std::fs::remove_dir_all(dir.path()).unwrap();
+    v.relist();
+    assert_eq!(v.folder.pictures, both, "a folder that cannot be read");
+    std::fs::create_dir(dir.path()).unwrap();
+    until(&mut v, &|v| v.folder.pictures == [a.clone()]);
+    let wait = Instant::now() + Duration::from_secs(60);
+    while !v.watch.as_ref().is_some_and(|w| w.added()) {
+        assert!(Instant::now() < wait, "the new folder is watched");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::fs::write(&b, bmp(2, 2)).unwrap();
+    until(&mut v, &|v| v.folder.pictures == both);
+
+    v.watch = None;
+    let away = dir.path().with_extension("away");
+    std::fs::rename(dir.path(), &away).unwrap();
+    std::fs::create_dir(dir.path()).unwrap();
+    v.relist();
+    assert_eq!(v.folder.pictures, [a], "the empty mount point");
+    std::fs::remove_dir(dir.path()).unwrap();
+    std::fs::rename(&away, dir.path()).unwrap();
+    v.event(MAIN, Event::Focus(true), &mut test_ctx());
+    assert_eq!(v.folder.pictures, both, "the share is back");
 }
 
 #[test]

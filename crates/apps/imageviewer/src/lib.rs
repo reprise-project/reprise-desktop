@@ -380,7 +380,11 @@ impl Viewer {
     fn step_through(&mut self, pictures: Vec<PathBuf>) {
         let at = (pictures.iter()).position(|p| Some(p.as_path()) == self.folder.current());
         if let Some(at) = at {
-            self.folder = Folder { pictures, at };
+            self.folder = Folder {
+                pictures,
+                at,
+                ..Folder::default()
+            };
             self.found = true;
         }
     }
@@ -410,6 +414,16 @@ impl Viewer {
             if !self.found {
                 self.send(Job::List(dir, self.order));
             }
+        }
+    }
+
+    /// An order that reads every picture would read them all again at each change.
+    fn relist(&mut self) {
+        if self.in_folder()
+            && !folder::reads_pictures(self.order.0)
+            && let Some(dir) = self.folder.current().and_then(Path::parent)
+        {
+            self.send(Job::List(dir.to_path_buf(), self.order));
         }
     }
 
@@ -491,7 +505,7 @@ impl Viewer {
         let at = self.folder.pictures.iter().position(|p| *p == path);
         match at.filter(|_| self.walk.is_none()) {
             Some(at) => {
-                self.folder.at = at;
+                self.folder.go(at);
                 self.opening = Some(path);
                 self.load_current();
                 self.list_folder();
@@ -929,8 +943,13 @@ impl App for Viewer {
                 }
             }
         };
-        if woke {
-            self.stale |= self.watch.as_mut().is_some_and(|w| w.take_changed());
+        if woke && self.watch.as_mut().is_some_and(|w| w.take_changed()) {
+            self.stale = true;
+            // Deleted and made again, the folder is another one.
+            if self.watch.as_mut().is_some_and(|w| w.take_gone().is_some()) {
+                self.watch_folder();
+            }
+            self.relist();
         }
         self.reread();
         self.sync_menus();

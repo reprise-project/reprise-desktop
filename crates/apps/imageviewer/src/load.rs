@@ -125,7 +125,7 @@ pub enum Msg {
         generation: u64,
         picture: Picture,
     },
-    /// The file is as it was, or gone.
+    /// The file is as it was, or gone, or the folder could not be listed.
     Unchanged,
     /// The file is another one, `stamp`, that does not read as a picture.
     Unread {
@@ -278,10 +278,8 @@ fn delete(path: &std::path::Path, erase: bool, asked: Option<Stamp>) -> Result<(
     bins.trash(path).map(drop).map_err(|e| why(&e))
 }
 
-/// Starts the worker. Jobs run in order, with two exceptions. An open or a render is skipped while a
-/// newer one of its kind waits behind it, and a read again also while an open does. A listing that
-/// reads each picture runs on a thread of its own, so the pictures open meanwhile; it posts the
-/// folder in name order first, to step through until then.
+/// Starts the worker. Jobs run in order, less those [`replaces`] drops. A listing that reads each
+/// picture runs on a thread of its own and posts the folder in name order first.
 pub fn spawn(post: Poster<Msg>) -> Sender<Job> {
     let (tx, rx) = channel::<Job>();
     std::thread::Builder::new()
@@ -313,12 +311,14 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
                 let dir = dir.clone();
                 let listing = std::thread::Builder::new().name("imageviewer-list".into());
                 if let Err(e) = listing.spawn(move || {
-                    own.post(Msg::Listed {
-                        pictures: crate::folder::list(&dir, crate::folder::BY_NAME),
-                        dir,
-                        order,
-                        early: true,
-                    });
+                    if let Ok(pictures) = crate::folder::list(&dir, crate::folder::BY_NAME) {
+                        own.post(Msg::Listed {
+                            dir,
+                            order,
+                            early: true,
+                            pictures,
+                        });
+                    }
                     own.post(run(job));
                 }) {
                     log::warn!("imageviewer: list the folder: {e}");
@@ -329,9 +329,8 @@ fn work(rx: Receiver<Job>, post: Poster<Msg>) {
     }
 }
 
-/// Whether `later` makes the result of the earlier `job` one the viewer drops: each open
-/// raises the generation, a later read again finds what the earlier one would, and each render is
-/// asked for the view as it is now.
+/// Whether `later` makes the result of the earlier `job` one the viewer drops: an open raises the
+/// generation, and each other job is asked for the file, the folder or the view as it is now.
 fn replaces(later: &Job, job: &Job) -> bool {
     matches!(
         (later, job),
@@ -340,6 +339,7 @@ fn replaces(later: &Job, job: &Job) -> bool {
             Job::Open { .. } | Job::OpenEntry { .. } | Job::Reread { .. }
         ) | (Job::Reread { .. }, Job::Reread { .. })
             | (Job::Render { .. }, Job::Render { .. })
+            | (Job::List(..), Job::List(..))
     )
 }
 
@@ -386,11 +386,17 @@ pub fn run(job: Job) -> Msg {
                 },
             }
         }
-        Job::List(dir, order) => Msg::Listed {
-            pictures: crate::folder::list(&dir, order),
-            dir,
-            order,
-            early: false,
+        Job::List(dir, order) => match crate::folder::list(&dir, order) {
+            Ok(pictures) => Msg::Listed {
+                dir,
+                order,
+                early: false,
+                pictures,
+            },
+            Err(e) => {
+                log::warn!("imageviewer: list the folder: {e}");
+                Msg::Unchanged
+            }
         },
         Job::ListArchive { zip, inner_dir } => Msg::ListedArchive {
             pictures: crate::walk::list(&zip, &inner_dir),
@@ -461,7 +467,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_queued_opens_post_one_opened() {
+    fn queued_opens_and_listings_post_one_answer_each() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.png");
         std::fs::write(&path, b"not a picture").unwrap();
@@ -470,10 +476,11 @@ mod tests {
             generation,
             path: path.clone(),
         };
+        let list = || Job::List(dir.path().into(), crate::folder::BY_NAME);
         tx.send(open(1)).unwrap();
-        tx.send(Job::List(dir.path().into(), crate::folder::BY_NAME))
-            .unwrap();
+        tx.send(list()).unwrap();
         tx.send(open(2)).unwrap();
+        tx.send(list()).unwrap();
         tx.send(open(3)).unwrap();
         drop(tx);
         let (post, posted) = Poster::channel(repriseapp::Waker::noop());

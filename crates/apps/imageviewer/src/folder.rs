@@ -7,6 +7,7 @@ use reprisefs::media::Media;
 use reprisekit::controls::shellview::{Field, SortBy};
 use reprisekit::tr;
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// A Details field and whether ascending.
@@ -27,6 +28,8 @@ pub enum Step {
 pub struct Folder {
     pub pictures: Vec<PathBuf>,
     pub at: usize,
+    /// The current picture's file is no longer in the folder.
+    pub gone: bool,
 }
 
 impl Folder {
@@ -34,7 +37,7 @@ impl Folder {
     pub fn of(path: PathBuf) -> Folder {
         Folder {
             pictures: vec![path],
-            at: 0,
+            ..Folder::default()
         }
     }
 
@@ -42,23 +45,37 @@ impl Folder {
         self.pictures.get(self.at).map(PathBuf::as_path)
     }
 
-    /// A shown picture the listing missed (renamed, or no picture by name) keeps its place by name.
+    /// A shown picture the listing lacks keeps its place: until it is left when its file is gone,
+    /// for good when [`list`] leaves such a name out.
     pub fn listed(&mut self, mut pictures: Vec<PathBuf>) {
         let Some(current) = self.current().map(Path::to_path_buf) else {
             self.pictures = pictures;
             self.at = 0;
             return;
         };
-        let at = match pictures.iter().position(|p| *p == current) {
+        let found = pictures.iter().position(|p| *p == current);
+        self.gone = found.is_none() && listable(&current);
+        let at = match found {
             Some(i) => i,
             None => {
-                let i = pictures.partition_point(|p| by_name(p, &current).is_lt());
+                let i = self.place_in(&pictures, &current);
                 pictures.insert(i, current);
                 i
             }
         };
         self.pictures = pictures;
         self.at = at;
+    }
+
+    /// Behind the nearest picture before `current` that is still listed, as the listing can be in
+    /// any [`Order`]; by name when `current` stood alone.
+    fn place_in(&self, listed: &[PathBuf], current: &Path) -> usize {
+        if self.pictures.len() < 2 {
+            return listed.partition_point(|p| by_name(p, current).is_lt());
+        }
+        let places: HashMap<&PathBuf, usize> = listed.iter().zip(0..).collect();
+        let mut before = self.pictures[..self.at].iter().rev();
+        before.find_map(|p| places.get(p)).map_or(0, |i| i + 1)
     }
 
     /// A picture just written joins in name order when [`list`] would list it; the current one
@@ -92,7 +109,18 @@ impl Folder {
             Step::First => 0,
             Step::Last => n - 1,
         };
-        std::mem::replace(&mut self.at, to) != to
+        let moved = to != self.at;
+        self.go(to);
+        moved
+    }
+
+    /// Makes picture `to` the current one. The one before leaves the list if it is gone.
+    pub fn go(&mut self, to: usize) {
+        let from = std::mem::replace(&mut self.at, to);
+        if from != to && std::mem::take(&mut self.gone) {
+            self.pictures.remove(from);
+            self.at -= usize::from(from < to);
+        }
     }
 
     /// True when `path` was the current picture: the next one is current then, or the one before
@@ -107,6 +135,7 @@ impl Folder {
             return false;
         }
         self.at = i.min(self.pictures.len().saturating_sub(1));
+        self.gone = false;
         true
     }
 
@@ -129,6 +158,11 @@ fn name(p: &Path) -> String {
 fn hidden(p: &Path) -> bool {
     p.file_name()
         .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+}
+
+/// Whether [`list`] lists a file named as `p` is.
+fn listable(p: &Path) -> bool {
+    !hidden(p) && repriseapp::decode::is_viewable(p)
 }
 
 fn by_name(a: &Path, b: &Path) -> std::cmp::Ordering {
@@ -154,9 +188,9 @@ fn facts(path: &Path) -> Option<Media> {
     named_read(path, move || Ok(reprisefs::media::picture(&p))).ok()?
 }
 
-/// The pictures straight inside `dir` that the viewer decodes, hidden files left out; none when it
-/// cannot be read. A picture that states no date taken or size goes before those that do.
-pub fn list(dir: &Path, order: Order) -> Vec<PathBuf> {
+/// The pictures straight inside `dir` that the viewer decodes, hidden files left out. A picture
+/// that states no date taken or size goes before those that do.
+pub fn list(dir: &Path, order: Order) -> io::Result<Vec<PathBuf>> {
     list_reading(dir, order, facts)
 }
 
@@ -165,24 +199,23 @@ fn list_reading(
     dir: &Path,
     (field, asc): Order,
     read: impl Fn(&Path) -> Option<Media>,
-) -> Vec<PathBuf> {
+) -> io::Result<Vec<PathBuf>> {
     let globs = match field {
         Field::Kind => reprisefs::apps::mime_globs(),
         _ => reprisefs::apps::MimeDb::empty(),
     };
-    let pictures = || {
-        let items = reprisefs::listing::try_read_dir(dir, &globs).unwrap_or_default();
-        (items.into_iter())
-            .filter(|it| !hidden(&it.path))
-            .filter(|it| repriseapp::decode::is_viewable(&it.path) && it.path.is_file())
-            .collect::<Vec<Item>>()
+    let pictures = || -> io::Result<Vec<Item>> {
+        let items = reprisefs::listing::try_read_dir(dir, &globs)?;
+        Ok((items.into_iter())
+            .filter(|it| listable(&it.path) && it.path.is_file())
+            .collect::<Vec<Item>>())
     };
-    let mut items = pictures();
+    let mut items = pictures()?;
     let mut facts: HashMap<PathBuf, Option<Media>> = HashMap::new();
     if reads_pictures(field) {
         facts.extend(items.iter().map(|it| (it.path.clone(), read(&it.path))));
         // The reads can take minutes on a slow drive, and pictures come and go meanwhile.
-        items = pictures();
+        items = pictures()?;
     }
     let mut fact = |path: &Path| match facts.remove(path) {
         Some(known) => known,
@@ -203,7 +236,7 @@ fn list_reading(
     if !asc {
         out.reverse();
     }
-    out.into_iter().map(|(_, _, p)| p).collect()
+    Ok(out.into_iter().map(|(_, _, p)| p).collect())
 }
 
 #[cfg(test)]
@@ -231,7 +264,11 @@ mod tests {
             std::fs::write(dir.path().join(n), b"").unwrap();
         }
         std::fs::create_dir(dir.path().join("sub.png")).unwrap();
-        let names: Vec<String> = list(dir.path(), BY_NAME).iter().map(|p| name(p)).collect();
+        let names: Vec<String> = list(dir.path(), BY_NAME)
+            .unwrap()
+            .iter()
+            .map(|p| name(p))
+            .collect();
         assert_eq!(names, ["beach.webp", "img2.gif", "Img9.JPG", "img10.png"]);
     }
 
@@ -242,7 +279,11 @@ mod tests {
             std::fs::write(dir.path().join(n), vec![0; len]).unwrap();
         }
         let names = |order: Order| -> Vec<String> {
-            list(dir.path(), order).iter().map(|p| name(p)).collect()
+            list(dir.path(), order)
+                .unwrap()
+                .iter()
+                .map(|p| name(p))
+                .collect()
         };
         assert_eq!(
             names((Field::Name, false)),
@@ -282,7 +323,7 @@ mod tests {
         photo("c.jpg", None, (40, 40));
         std::fs::write(dir.path().join("d.jpg"), b"not a picture").unwrap();
         let names = |field, asc| -> Vec<String> {
-            let listed = list(dir.path(), (field, asc));
+            let listed = list(dir.path(), (field, asc)).unwrap();
             listed.iter().map(|p| name(p)).collect()
         };
         assert_eq!(
@@ -313,7 +354,7 @@ mod tests {
             })
         };
         assert_eq!(
-            list_reading(dir.path(), (Field::Taken, true), taken),
+            list_reading(dir.path(), (Field::Taken, true), taken).unwrap(),
             [at("d.png"), at("c.png"), at("b.png")]
         );
     }
@@ -327,6 +368,50 @@ mod tests {
         f.listed(paths(&["a.png", "c.png"]));
         assert_eq!(f.pictures, paths(&["a.png", "b.svg", "c.png"]));
         assert_eq!(f.at, 1);
+        f.step(Step::Next);
+        assert_eq!(f.pictures.len(), 3, "a name the listing leaves out stays");
+    }
+
+    #[test]
+    fn a_picture_that_is_gone_leaves_the_list_with_the_step_off_it() {
+        for (step, at) in [
+            (Step::Next, "c.png"),
+            (Step::Previous, "a.png"),
+            (Step::First, "a.png"),
+            (Step::Last, "c.png"),
+        ] {
+            let mut f = Folder::of(paths(&["b.png"]).remove(0));
+            f.listed(paths(&["a.png", "c.png"]));
+            assert_eq!(f.position(), "2 of 3", "it keeps its place while it shows");
+            assert!(f.step(step));
+            assert_eq!(f.pictures, paths(&["a.png", "c.png"]));
+            assert_eq!(f.current(), Some(paths(&[at])[0].as_path()));
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_gone_keeps_its_place_in_a_listing_in_any_order() {
+        for (before, at, listed, after) in [
+            ("dcba", 1, "dba", "dcba"),
+            ("dcba", 1, "edba", "edcba"),
+            ("dcba", 2, "da", "dba"),
+            ("dcba", 2, "a", "ba"),
+            ("cadb", 3, "cad", "cadb"),
+        ] {
+            let paths = |names: &str| -> Vec<PathBuf> {
+                let names = names.chars().map(|n| format!("/home/u/Pictures/{n}.png"));
+                names.map(PathBuf::from).collect()
+            };
+            let mut f = Folder {
+                pictures: paths(before),
+                at,
+                ..Folder::default()
+            };
+            let current = f.current().map(Path::to_path_buf);
+            f.listed(paths(listed));
+            assert_eq!(f.pictures, paths(after), "{before} listed as {listed}");
+            assert_eq!(f.current().map(Path::to_path_buf), current);
+        }
     }
 
     #[test]
@@ -334,6 +419,7 @@ mod tests {
         let mut f = Folder {
             pictures: paths(&["b.png", "c.png"]),
             at: 1,
+            ..Folder::default()
         };
         f.add(&paths(&["a.png"])[0]);
         assert_eq!(f.pictures, paths(&["a.png", "b.png", "c.png"]));
@@ -347,6 +433,7 @@ mod tests {
         let mut f = Folder {
             pictures: paths(&["a", "b", "c"]),
             at: 0,
+            ..Folder::default()
         };
         assert!(f.step(Step::Previous));
         assert_eq!(f.at, 2);
@@ -371,6 +458,7 @@ mod tests {
             let mut f = Folder {
                 pictures: paths(&["a", "b", "c"]),
                 at,
+                ..Folder::default()
             };
             assert_eq!(f.remove(&paths(&[removed])[0]), moved);
             let current = &paths(&[current])[0];
