@@ -1888,6 +1888,31 @@ fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
 }
 
 #[test]
+fn a_put_whose_copies_have_todays_date_says_so_once_something_landed() {
+    let undated = || [PutEvent::Undated, PutEvent::Finished];
+    assert_eq!(put_ending_with(undated().into()), None);
+    let landed = PutEvent::Landed {
+        index: 0,
+        landed: "a.txt".into(),
+        id: None,
+        copied: None,
+        replaced: false,
+        overtaken: false,
+        unlisted: false,
+        left: Default::default(),
+        over: Default::default(),
+        relinked: None,
+    };
+    let events = [landed].into_iter().chain(undated()).collect();
+    let (title, text) = put_ending_with(events).expect("a box");
+    assert_eq!(title, "Some Dates Were Not Kept");
+    assert_eq!(
+        text,
+        "Some items have today's date, because the drive or server did not let them keep their own."
+    );
+}
+
+#[test]
 fn a_look_for_taken_names_that_steps_past_the_deadline_brings_the_prompt_up() {
     let mut ctx = test_ctx();
     let t = tempfile::tempdir().expect("a temp dir");

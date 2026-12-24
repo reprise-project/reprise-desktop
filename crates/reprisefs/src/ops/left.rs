@@ -224,6 +224,8 @@ pub enum Reason {
     Allow(String),
     /// Unfinished copies a put could not remove.
     Unfinished,
+    /// Copies the drive or server refused their dates, which are not named.
+    Undated,
     /// Files skipped as the same as the ones there, which are no longer so.
     Differs,
     /// Items answered Yes that changed since, with the ones coming in put beside them.
@@ -259,6 +261,7 @@ impl Reason {
             Reason::RotateAll(why) => tr!("not-turned-all", count = count, why = why.as_str()),
             Reason::Allow(why) => tr!("rights-kept-many", count = count, why = why.as_str()),
             Reason::Unfinished => tr!("unfinished-copy-many", count = count),
+            Reason::Undated => tr!("undated"),
             Reason::Differs => tr!("same-changed-many", count = count),
             Reason::Beside => tr!("not-replaced-many", count = count),
             Reason::BesideWith => tr!("not-replaced-with-many", count = count),
@@ -462,6 +465,12 @@ impl Told {
             let failure = (tr!("unfinished-copy-title"), line);
             self.failed(failure, &path, Reason::Unfinished);
         }
+    }
+
+    /// Takes in that copies have today's date ([`crate::jobs::PutEvent::Undated`]).
+    pub fn undated(&mut self) {
+        let failure = (tr!("undated-title"), tr!("undated"));
+        self.failed(failure, "", Reason::Undated);
     }
 
     /// Takes in what the item `name` that landed left out, by the title and text of its own box.

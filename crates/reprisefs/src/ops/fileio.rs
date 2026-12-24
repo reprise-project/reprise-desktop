@@ -1105,6 +1105,8 @@ fn refill(
 /// of a phone). A file's set-user-ID and set-group-ID bits stay behind, as the copy belongs to
 /// whoever copies. A copy off a phone, camera or SMB share (`gadget`, the umask from
 /// [`gadget_umask`]) gets a new file's or folder's mode under that umask, and no time gvfs gives as 0.
+/// A drive or server that refuses the times is noted for this thread's put ([`take_undated`]); one
+/// that keeps none, as a phone, is not.
 pub(crate) fn copy_meta(
     from: &std::fs::File,
     from_meta: &std::fs::Metadata,
@@ -1141,8 +1143,28 @@ pub(crate) fn copy_meta(
     if let Some(t) = known(from_meta.modified()) {
         times = times.set_modified(t);
     }
-    let _ = to.set_times(times);
+    if set_times(to, times).is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
+        UNDATED.set(true);
+    }
     Ok(())
+}
+
+thread_local! {
+    /// A copy on this thread was refused the times of what it copied.
+    static UNDATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether [`copy_meta`] was refused the times of a copy on this thread since the last call.
+pub(crate) fn take_undated() -> bool {
+    UNDATED.take()
+}
+
+fn set_times(to: &std::fs::File, times: std::fs::FileTimes) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(errno) = TIMES_FAIL.get() {
+        return Err(io::Error::from_raw_os_error(errno));
+    }
+    to.set_times(times)
 }
 
 /// The gvfs backends that give a file no mode: a phone (`mtp`), a camera (`gphoto2`), an iPhone or
@@ -1241,6 +1263,8 @@ fn set_mode(to: &std::fs::File, mode: std::fs::Permissions) -> io::Result<()> {
 thread_local! {
     /// Tests: the errno every mode change of a copy or a save on this thread fails with.
     pub(crate) static MODE_FAILS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+    /// Tests: the errno every change of a copy's times on this thread fails with.
+    pub(crate) static TIMES_FAIL: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
     /// Tests: the errno each next rename of a save over its file fails with, and whether the file is
     /// removed first.
     pub(crate) static RENAME_FAILS: std::cell::Cell<&'static [(i32, bool)]> =
