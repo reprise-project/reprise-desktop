@@ -2535,18 +2535,83 @@ fn copy_new_removes_the_destination_when_the_read_fails() {
 }
 
 #[test]
-fn put_in_refuses_a_fifo_as_the_source() {
+fn put_in_refuses_a_fifo_or_a_socket_as_the_source() {
     let t = tempfile::tempdir().unwrap();
-    let pipe = t.path().join("pipe");
-    mkfifo(&pipe);
+    mkfifo(&t.path().join("pipe"));
+    let _socket = std::os::unix::net::UnixListener::bind(t.path().join("socket")).unwrap();
     let dest = t.path().join("dest");
     fs::create_dir(&dest).unwrap();
     let sc = |_: &str| None;
+    for name in ["pipe", "socket"] {
+        let src = t.path().join(name);
+        let e = put_in(&src, name, false, &dest, DropOp::Copy, &[], &sc).unwrap_err();
+        assert_eq!(e.to_string(), "Only files and folders can be copied.");
+        assert!(matches!(e, PutError::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
+        assert!(fs::read_dir(&dest).unwrap().next().is_none());
+    }
+}
 
-    let e = put_in(&pipe, "pipe", false, &dest, DropOp::Copy, &[], &sc).unwrap_err();
+#[test]
+fn a_copy_of_a_sparse_file_keeps_its_holes() {
+    use std::os::unix::fs::{FileExt, MetadataExt};
+    const SIZE: u64 = 64 << 20;
+    let t = tempfile::tempdir().unwrap();
+    let (src, dest) = (t.path().join("disk.img"), t.path().join("dest"));
+    fs::create_dir(&dest).unwrap();
+    // Two stretches with a hole at each end, one from the start to the end, and a hole alone.
+    let island = 3 * 4096;
+    for starts in [&[5 << 20, 20 << 20][..], &[0, SIZE - island], &[]] {
+        let file = fs::File::create(&src).unwrap();
+        file.set_len(SIZE).unwrap();
+        for (i, &at) in starts.iter().enumerate() {
+            file.write_all_at(&vec![i as u8 + 1; island as usize], at)
+                .unwrap();
+        }
+        let meter = std::sync::Arc::new(crate::progress::Meter::default());
+        let sc = |_: &str| None;
+        crate::progress::metered(&meter, || {
+            put_in(&src, "", false, &dest, DropOp::Copy, &[], &sc).unwrap()
+        });
+        let copy = dest.join("disk.img");
+        assert!(
+            fs::read(&src).unwrap() == fs::read(&copy).unwrap(),
+            "{starts:?}"
+        );
+        let blocks = |p: &Path| fs::metadata(p).unwrap().blocks();
+        assert!(
+            blocks(&copy) <= blocks(&src) + 64,
+            "{starts:?}: {} blocks",
+            blocks(&copy)
+        );
+        assert_eq!(meter.snapshot().bytes, SIZE);
+        let rest = super::copy::CLONED_AT.take();
+        assert_eq!(rest, Some(crate::progress::Rest::Flushing));
+        fs::remove_file(copy).unwrap();
+    }
+}
 
-    assert!(matches!(e, PutError::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
-    assert!(fs::read_dir(&dest).unwrap().next().is_none());
+#[test]
+fn a_range_copy_is_done_by_hand_only_where_the_first_call_copies_nothing() {
+    use super::copy::{Ranged, ranged};
+    let failed = |errno| Err(io::Error::from_raw_os_error(errno));
+    let got = |went, begun| ranged(went, begun).map_err(|e| e.raw_os_error());
+    for (went, first) in [(7, Ranged::Went(7)), (0, Ranged::ByHand)] {
+        let later = Ranged::Went(went);
+        assert_eq!(
+            (got(Ok(went), false), got(Ok(went), true)),
+            (Ok(first), Ok(later))
+        );
+    }
+    for (errno, first, later) in [
+        (libc::EINTR, Ok(Ranged::Again), Ok(Ranged::Again)),
+        (libc::EXDEV, Ok(Ranged::ByHand), Err(Some(libc::EXDEV))),
+        (libc::EIO, Err(Some(libc::EIO)), Err(Some(libc::EIO))),
+    ] {
+        assert_eq!(
+            (got(failed(errno), false), got(failed(errno), true)),
+            (first, later)
+        );
+    }
 }
 
 #[test]

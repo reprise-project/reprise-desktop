@@ -691,11 +691,8 @@ fn make_dir(dir: BorrowedFd, name: &CStr, mode: u32) -> io::Result<bool> {
 pub(crate) fn write_record(mut record: std::fs::File, body: &str) -> io::Result<()> {
     use std::io::Write;
     record.write_all(body.as_bytes())?;
-    // SAFETY: a `statfs` of zeros is a valid value for `fstatfs` to write to.
-    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `record` is open and `fs` is a live local.
-    let known = unsafe { libc::fstatfs(record.as_raw_fd(), &mut fs) } == 0;
-    if known && !matches!(fs.f_type, libc::MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC) {
+    let fat = |fs: u64| [libc::MSDOS_SUPER_MAGIC, EXFAT_SUPER_MAGIC].contains(&(fs as _));
+    if crate::ops::at::fs_type(&record).is_some_and(|fs| !fat(fs)) {
         #[cfg(test)]
         RECORDS_HANDED.set(RECORDS_HANDED.get() + 1);
         // SAFETY: `record` is open; the call takes no memory. A file system without it writes the

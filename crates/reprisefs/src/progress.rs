@@ -915,48 +915,35 @@ pub(crate) fn flushing<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// Keeps a large file's dirty pages to about two windows: each full window is sent to the disk
-/// and the one before it waited for.
+/// and the one before it waited for. A window over a hole is as long as the hole.
+#[derive(Default)]
 pub(crate) struct Writeback {
+    waited: u64,
     sent: u64,
 }
 
 impl Writeback {
-    pub(crate) fn new() -> Writeback {
-        Writeback { sent: 0 }
-    }
-
     /// `file` holds `len` bytes so far.
     pub(crate) fn advance(&mut self, file: &std::fs::File, len: u64, meter: &Meter) {
         use std::os::fd::AsRawFd;
-        while len >= self.sent + WINDOW {
-            let fd = file.as_raw_fd();
-            // SAFETY: `fd` is open for the duration of the calls; sync_file_range reads no memory.
-            meter.flushed(os_result(unsafe {
-                libc::sync_file_range(
-                    fd,
-                    self.sent as i64,
-                    WINDOW as i64,
-                    libc::SYNC_FILE_RANGE_WRITE,
-                )
-            }));
-            if self.sent >= WINDOW {
-                let r = meter.flush_wait(|| {
-                    // SAFETY: as above.
-                    os_result(unsafe {
-                        libc::sync_file_range(
-                            fd,
-                            (self.sent - WINDOW) as i64,
-                            WINDOW as i64,
-                            libc::SYNC_FILE_RANGE_WAIT_BEFORE
-                                | libc::SYNC_FILE_RANGE_WRITE
-                                | libc::SYNC_FILE_RANGE_WAIT_AFTER,
-                        )
-                    })
-                });
-                meter.flushed(r);
-            }
-            self.sent += WINDOW;
+        let full = len - len % WINDOW;
+        if full <= self.sent {
+            return;
         }
+        let sync = |from: u64, to: u64, flags| {
+            // SAFETY: `file` is open; sync_file_range reads no memory.
+            os_result(unsafe {
+                libc::sync_file_range(file.as_raw_fd(), from as i64, (to - from) as i64, flags)
+            })
+        };
+        meter.flushed(sync(self.sent, full, libc::SYNC_FILE_RANGE_WRITE));
+        if self.waited < self.sent {
+            let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE
+                | libc::SYNC_FILE_RANGE_WRITE
+                | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+            meter.flushed(meter.flush_wait(|| sync(self.waited, self.sent, flags)));
+        }
+        (self.waited, self.sent) = (self.sent, full);
     }
 
     /// Whether any window was sent: the file was large enough to be flushed as it went.
@@ -1406,6 +1393,20 @@ mod tests {
             m.set_paused(false);
         });
         assert_eq!(m.stirring(), (3, Rest::No), "a flush's end is a step");
+    }
+
+    #[test]
+    fn a_large_file_is_waited_for_a_window_at_a_time_and_a_hole_in_it_at_once() {
+        let file = tempfile::tempfile().unwrap();
+        let (m, mut back) = (Meter::default(), Writeback::default());
+        let mut waits = |len: u64| {
+            back.advance(&file, len, &m);
+            m.stirring().0
+        };
+        let past = 1 << 40;
+        let lens = [WINDOW - 1, WINDOW, 2 * WINDOW, past, past + WINDOW];
+        assert_eq!(lens.map(&mut waits), [0, 0, 1, 2, 3]);
+        assert!(m.flush_error().is_none());
     }
 
     #[test]

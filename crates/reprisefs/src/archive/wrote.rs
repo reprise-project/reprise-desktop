@@ -411,7 +411,7 @@ impl Closed {
         loop {
             match closed.lease() {
                 Ok(()) => return Ok(closed),
-                Err(e) if no_leases(&e, fs_type(&closed.file)) => {
+                Err(e) if no_leases(&e, at::fs_type(&closed.file)) => {
                     closed.leased = false;
                     return Ok(closed);
                 }
@@ -455,17 +455,6 @@ fn no_leases(e: &io::Error, kind: Option<u64>) -> bool {
     const NFS: u64 = 0x6969;
     e.raw_os_error() == Some(libc::EINVAL)
         || (e.kind() == io::ErrorKind::WouldBlock && kind == Some(NFS))
-}
-
-/// The `statfs` type of the file system `file` is on.
-pub(super) fn fs_type(file: &File) -> Option<u64> {
-    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: `file` is open and `fs` points at room for a statfs.
-    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: fstatfs returned 0, so it filled `fs`.
-    Some(unsafe { fs.assume_init() }.f_type as u64)
 }
 
 /// `fcntl(2)` with a command that takes an int or nothing.
@@ -762,7 +751,7 @@ mod tests {
             (Mark::Neither,      Holds::FolderMade, Stays,  Binned),
         ];
         let tmp = File::open(std::env::temp_dir()).unwrap();
-        let overlay = fs_type(&tmp) == Some(0x794c_7630);
+        let overlay = at::fs_type(&tmp) == Some(0x794c_7630);
         for (mark, holds, let_go_of, two_days_on) in table {
             if overlay && holds == Holds::Mapped {
                 // Past libtest's capture, so a passing run's log shows it.

@@ -852,6 +852,8 @@ erase-holds-mount = a folder in it is a mounted drive
 erase-folder-replaced = a folder in it was replaced while it was removed
 # Why a move failed at a device, pipe or socket inside the folder moved.
 special-other-drive = Only files and folders can be moved to another drive.
+# The same for a copy.
+special-copy = Only files and folders can be copied.
 # Why a shortcut could not be made, ending a sentence after "Cannot create a shortcut to NAME: ".
 shortcut-unwritable-name = a name with a control character or a space other than a plain one cannot go in a shortcut
 # Why a restore failed, each ending a sentence after "Cannot restore NAME: ".

@@ -204,6 +204,17 @@ pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
     open_at(cwd(), &path, libc::O_PATH)
 }
 
+/// The `statfs` type of the file system `file` is on.
+pub(crate) fn fs_type(file: &std::fs::File) -> Option<u64> {
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `file` is open and `fs` points at room for a statfs.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: fstatfs returned 0, so it filled `fs`.
+    Some(unsafe { fs.assume_init() }.f_type as u64)
+}
+
 pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     // SAFETY: a zeroed `stat` is a valid out-buffer and `fd` is open.
     unsafe {

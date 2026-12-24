@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -620,6 +620,13 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Tests: how the job's watch took the last try to clone a file.
+    pub(crate) static CLONED_AT: std::cell::Cell<Option<crate::progress::Rest>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// Tests: run with each source file a copy is about to open.
     pub(crate) static BEFORE_READ: std::cell::Cell<Option<EntryHook>> =
         const { std::cell::Cell::new(None) };
@@ -659,6 +666,10 @@ pub(crate) fn copy_new(from: &Path, top: Top, to: &(impl Dest + ?Sized)) -> io::
 pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> io::Result<Ident> {
     #[cfg(test)]
     before_read(from);
+    // A socket cannot be opened at all, and the error does not say why.
+    if std::fs::symlink_metadata(from).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
+        return Err(special());
+    }
     let src = top.open(from, libc::O_NONBLOCK)?;
     if dest.takes(from) {
         return Ok(Ident::of(&src.metadata()?));
@@ -667,6 +678,10 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
     let gadget = super::fileio::gadget_umask(from);
     let made = |held: BorrowedFd, id| dest.made_as(held, id);
     copy_file(src, from, dir.as_fd(), &name, gadget, made, &mut None)
+}
+
+fn special() -> io::Error {
+    of_entry(io::ErrorKind::InvalidInput, tr!("special-copy"))
 }
 
 /// `made` runs with the new file, held open, and its device and inode. `gadget` is as
@@ -682,10 +697,7 @@ fn copy_file(
 ) -> io::Result<Ident> {
     let opened = src.metadata()?;
     if !opened.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Only files and folders can be copied.",
-        ));
+        return Err(special());
     }
     // Owner read and write until `copy_meta`: setting an xattr needs write permission.
     let mut dst = File::from(
@@ -721,51 +733,154 @@ fn copy_file(
     copied
 }
 
-/// [`copy_new`] under a put's meter: 1 MiB chunks through `copy_file_range` (else read and
-/// write), each counted, paused and cancellable, a large file flushed as it goes.
+/// What a `copy_file_range` call left to do.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Ranged {
+    /// It copied this much; 0 at the end of the file.
+    Went(usize),
+    Again,
+    /// Read and write instead.
+    ByHand,
+}
+
+/// `begun`: an earlier call copied some. A first one that copies nothing tells of an empty file or
+/// of a FUSE file whose size is only known once it is read, which has a size of 0.
+pub(super) fn ranged(went: io::Result<usize>, begun: bool) -> io::Result<Ranged> {
+    let e = match went {
+        Ok(0) if !begun => return Ok(Ranged::ByHand),
+        Ok(n) => return Ok(Ranged::Went(n)),
+        Err(e) => e,
+    };
+    match e.raw_os_error() {
+        Some(libc::EINTR) => Ok(Ranged::Again),
+        Some(libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP | libc::EINVAL) if !begun => {
+            Ok(Ranged::ByHand)
+        }
+        _ => Err(e),
+    }
+}
+
+/// Whether `file` is on a file system that says truly where its files have holes and leaves one at
+/// once where a write goes past the end. FAT writes the zeros out first, in one long call.
+fn keeps_holes(file: &File) -> bool {
+    let fs = at::fs_type(file);
+    [
+        libc::BTRFS_SUPER_MAGIC,
+        libc::EXT4_SUPER_MAGIC,
+        libc::F2FS_SUPER_MAGIC,
+        libc::NFS_SUPER_MAGIC,
+        libc::OVERLAYFS_SUPER_MAGIC,
+        libc::TMPFS_MAGIC,
+        libc::XFS_SUPER_MAGIC,
+    ]
+    .iter()
+    .any(|&known| fs == Some(known as u64))
+}
+
+/// Where the first stretch of data at or past `from` starts and ends, `file` set to its start; None
+/// when only a hole is left.
+fn next_data(file: &File, from: u64) -> io::Result<Option<(u64, u64)>> {
+    let seek = |to: u64, whence| {
+        // SAFETY: `file` is open.
+        match unsafe { libc::lseek(file.as_raw_fd(), to as libc::off_t, whence) } {
+            -1 => Err(io::Error::last_os_error()),
+            at => Ok(at as u64),
+        }
+    };
+    let start = match seek(from, libc::SEEK_DATA) {
+        Err(e) if e.raw_os_error() == Some(libc::ENXIO) => return Ok(None),
+        start => start?,
+    };
+    let end = seek(start, libc::SEEK_HOLE)?;
+    seek(start, libc::SEEK_SET)?;
+    Ok(Some((start, end)))
+}
+
+/// [`copy_new`] under a put's meter, which counts, pauses and cancels it: one clone where the file
+/// system shares the blocks, else chunk by chunk, with the holes of a sparse file kept.
 fn copy_metered(
     src: &mut std::fs::File,
     dst: &std::fs::File,
     meter: &crate::progress::Meter,
 ) -> io::Result<u64> {
-    use std::io::{Read, Write};
-    use std::os::fd::AsRawFd;
+    use std::io::{Read, Seek, SeekFrom, Write};
     const CHUNK: usize = 1 << 20;
+    // A flush: the file system writes out what is dirty of `src` before it shares the blocks.
+    let cloned = meter.flush_wait(|| {
+        #[cfg(test)]
+        CLONED_AT.set(Some(meter.stirring().1));
+        // SAFETY: both fds are open; one that fails leaves both files at their start.
+        unsafe { libc::ioctl(dst.as_raw_fd(), libc::FICLONE, src.as_raw_fd()) == 0 }
+    });
+    if cloned {
+        let len = dst.metadata()?.len();
+        meter.wrote(len)?;
+        meter.wrote_file(dst, len, true);
+        return Ok(len);
+    }
     let mut buf = Vec::new();
-    let mut back = crate::progress::Writeback::new();
+    let mut back = crate::progress::Writeback::default();
     let mut len = 0u64;
     let mut out = dst;
-    let mut ranged = true;
+    let (mut range, mut begun) = (true, false);
+    let meta = src.metadata()?;
+    let mut sparse = meta.blocks() * 512 < meta.len() && keeps_holes(src) && keeps_holes(dst);
+    // Where the stretch of data being copied ends.
+    let mut until = if sparse { 0 } else { u64::MAX };
     loop {
         #[cfg(test)]
         if len > 0 {
             super::cut::lost()?;
         }
-        let n = if ranged {
+        if len == until {
+            let size = src.metadata()?.len().max(len);
+            match next_data(src, len) {
+                Ok(Some((start, end))) => {
+                    meter.wrote(start - len)?;
+                    len = start;
+                    out.seek(SeekFrom::Start(len))?;
+                    // The last stretch goes on to the end of what can be read.
+                    until = if start < end && end < size {
+                        end
+                    } else {
+                        u64::MAX
+                    };
+                }
+                Ok(None) => {
+                    meter.wrote(size - len)?;
+                    len = size;
+                    break;
+                }
+                Err(_) if len == 0 => {
+                    (sparse, until) = (false, u64::MAX);
+                    src.seek(SeekFrom::Start(0))?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let chunk = usize::try_from(until - len).map_or(CHUNK, |left| left.min(CHUNK));
+        let n = if range {
             // SAFETY: both fds are open; null offsets use and advance each file's own position.
-            let n = unsafe {
+            let went = unsafe {
                 libc::copy_file_range(
                     src.as_raw_fd(),
                     std::ptr::null_mut(),
                     dst.as_raw_fd(),
                     std::ptr::null_mut(),
-                    CHUNK,
+                    chunk,
                     0,
                 )
             };
-            if n >= 0 {
-                n as usize
-            } else {
-                let e = io::Error::last_os_error();
-                match e.raw_os_error() {
-                    Some(libc::EINTR) => continue,
-                    Some(libc::EXDEV | libc::ENOSYS | libc::EOPNOTSUPP | libc::EINVAL)
-                        if len == 0 =>
-                    {
-                        ranged = false;
-                        continue;
-                    }
-                    _ => return Err(e),
+            let went = usize::try_from(went).map_err(|_| io::Error::last_os_error());
+            match ranged(went, begun)? {
+                Ranged::Went(n) => {
+                    begun = true;
+                    n
+                }
+                Ranged::Again => continue,
+                Ranged::ByHand => {
+                    range = false;
+                    continue;
                 }
             }
         } else {
@@ -773,7 +888,8 @@ fn copy_metered(
                 let size = src.metadata().map_or(0, |m| m.len());
                 buf = vec![0; size.clamp(1 << 16, CHUNK as u64) as usize];
             }
-            match src.read(&mut buf) {
+            let room = buf.len().min(chunk);
+            match src.read(&mut buf[..room]) {
                 Ok(n) => {
                     out.write_all(&buf[..n])?;
                     n
@@ -788,6 +904,9 @@ fn copy_metered(
         len += n as u64;
         back.advance(dst, len, meter);
         meter.wrote(n as u64)?;
+    }
+    if sparse {
+        dst.set_len(len)?;
     }
     meter.wrote_file(dst, len, back.used());
     Ok(len)
