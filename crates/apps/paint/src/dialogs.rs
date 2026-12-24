@@ -499,11 +499,16 @@ impl Paint {
                         let (grown_w, grown_h) = skewed_size(w, h, sh, sv);
                         let sides = |w: i32, h: i32| (w as u32, h as u32);
                         let px = |w: i64, h: i64| w as u64 * h as u64;
-                        // Beside the resize's own: the picture as copy and RGBA, the resized one
-                        // and the skewed one.
+                        let between = match (sh, sv) {
+                            (0, _) | (_, 0) => 0,
+                            _ => px(grown_w, h.into()),
+                        };
+                        // Beside the resize's own: the picture as copy and RGBA, the resized one,
+                        // the one with its rows slanted and the skewed one.
                         let bytes = resize_bytes(sides(img.w, img.h), sides(w, h), filter)
                             + 8 * px(img.w.into(), img.h.into())
                             + 4 * px(w.into(), h.into())
+                            + 4 * between
                             + 4 * px(grown_w, grown_h);
                         if grown_w > i64::from(MAX_SIDE) || grown_h > i64::from(MAX_SIDE) {
                             Err(tr!("too-large", max = MAX_SIDE).into())

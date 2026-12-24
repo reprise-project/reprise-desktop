@@ -36,12 +36,21 @@ fn normal(p: u32) -> u32 {
     if p >> 24 == 0 { TRANSPARENT } else { p }
 }
 
-/// In `i64`, so a steep angle cannot wrap.
+/// The columns slant over the width the slanted rows grew to. In `i64`, so a steep angle cannot
+/// wrap.
 pub fn skewed_size(w: i32, h: i32, h_deg: i32, v_deg: i32) -> (i64, i64) {
-    let grow = |side: i32, deg: i32| {
-        (f64::from(side) * f64::from(deg).to_radians().tan().abs()).round() as i64
+    let grow = |side: i64, deg: i32| {
+        (side as f64 * f64::from(deg).to_radians().tan().abs()).round() as i64
     };
-    (i64::from(w) + grow(h, h_deg), i64::from(h) + grow(w, v_deg))
+    let w = i64::from(w) + grow(h.into(), h_deg);
+    (w, i64::from(h) + grow(w, v_deg))
+}
+
+/// How far line `i` of `lines` moves when they slant by `deg`, all of them forward.
+fn shift(i: i32, lines: i32, deg: i32) -> i32 {
+    let tan = f64::from(deg).to_radians().tan();
+    let from = if tan >= 0.0 { i } else { lines - 1 - i };
+    (f64::from(from) * tan.abs()).round() as i32
 }
 
 impl Bitmap {
@@ -203,29 +212,18 @@ impl Bitmap {
         ))
     }
 
-    /// Slants rows right by `h_deg` and columns down by `v_deg`, grown to hold the result;
-    /// uncovered pixels are `bg`.
+    /// Slants the rows right by `h_deg`, then the columns of that down by `v_deg`, so no two pixels
+    /// land on one. Grown to hold the result; uncovered pixels are `bg`.
     pub fn skewed(&self, h_deg: i32, v_deg: i32, bg: u32) -> Bitmap {
-        let (th, tv) = (
-            (h_deg as f64).to_radians().tan(),
-            (v_deg as f64).to_radians().tan(),
-        );
+        if h_deg != 0 && v_deg != 0 {
+            return self.skewed(h_deg, 0, bg).skewed(0, v_deg, bg);
+        }
         let (w, h) = skewed_size(self.w, self.h, h_deg, v_deg);
         let mut out = Bitmap::new(w as i32, h as i32, bg);
         for y in 0..self.h {
-            let sx = if th >= 0.0 {
-                y as f64
-            } else {
-                (self.h - 1 - y) as f64
-            };
-            let ox = (sx * th.abs()).round() as i32;
+            let ox = shift(y, self.h, h_deg);
             for x in 0..self.w {
-                let sy = if tv >= 0.0 {
-                    x as f64
-                } else {
-                    (self.w - 1 - x) as f64
-                };
-                let oy = (sy * tv.abs()).round() as i32;
+                let oy = shift(x, self.w, v_deg);
                 out.set(x + ox, y + oy, self.px[(y * self.w + x) as usize]);
             }
         }
@@ -415,6 +413,24 @@ mod tests {
         assert_eq!(rows(&b.resized(4, 2, Filter::Nearest)), ["##..", "..##"]);
         let big = from_rows(&["##..", "##..", "..##", "..##"]);
         assert_eq!(rows(&big.resized(2, 2, Filter::Nearest)), ["#.", ".#"]);
+    }
+
+    #[test]
+    fn a_skew_by_two_angles_keeps_every_pixel_without_holes() {
+        let b = Bitmap::new(40, 30, R);
+        for (h_deg, v_deg) in [(45, 45), (30, -30), (30, 30), (-45, 45)] {
+            let out = b.skewed(h_deg, v_deg, WHITE);
+            let size = (i64::from(out.w), i64::from(out.h));
+            assert_eq!(size, skewed_size(40, 30, h_deg, v_deg));
+            let kept = out.px.iter().filter(|&&p| p == R).count();
+            assert_eq!(kept, 40 * 30, "{h_deg}, {v_deg}");
+            let holes = (0..out.w).any(|x| {
+                let column: Vec<u32> = (0..out.h).filter_map(|y| out.get(x, y)).collect();
+                let runs = column.chunk_by(|a, b| a == b).filter(|r| r[0] == R);
+                runs.count() > 1
+            });
+            assert!(!holes, "{h_deg}, {v_deg}");
+        }
     }
 
     #[test]
