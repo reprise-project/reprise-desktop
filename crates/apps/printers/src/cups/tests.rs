@@ -153,6 +153,9 @@ fn devices_are_driverless_over_ipp() {
     assert!(!driverless_uri(
         "dnssd://Office%20Jet._pdl-datastream._tcp.local/"
     ));
+    assert!(!driverless_uri(
+        "dnssd://Lab._ipp._tcp.x._pdl-datastream._tcp.local/"
+    ));
     assert!(!driverless_uri("usb://HP/LaserJet?serial=1"));
     let d = Device {
         uri: "usb://HP/LaserJet".into(),
