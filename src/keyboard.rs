@@ -1504,6 +1504,7 @@ impl State {
                         if let Some(pointer) = self.seat.get_pointer() {
                             pointer.set_location(at);
                         }
+                        self.note_app_led();
                         crate::backend::schedule_pointer(self, at);
                         self.set_resize_edges(picked);
                         return;

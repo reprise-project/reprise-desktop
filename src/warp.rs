@@ -28,6 +28,8 @@ pub enum Refused {
     Serial,
     /// Off the surface or its input region.
     Outside,
+    /// Something else takes the pointer there.
+    Covered,
 }
 
 struct Ask {
@@ -101,7 +103,12 @@ impl State {
             }),
             at,
         })?;
-        self.pointer_to(target, InputTime::now());
+        let target = self.clamp_to_layout(target);
+        let there = self.scene_hit(target).client();
+        if there.is_none_or(|(s, _)| root_of(&s) != root_of(surface)) {
+            return Err(Refused::Covered);
+        }
+        self.pointer_led_to(target, InputTime::now());
         self.refresh_constraint();
         Ok(())
     }
@@ -134,6 +141,35 @@ mod tests {
             size: Some((200, 100).into()),
             region: None,
             at: (20.0, 30.0).into(),
+        }
+    }
+
+    #[test]
+    fn a_warp_stays_off_what_covers_the_window_and_the_click_after_it_answers_no_prompt() {
+        use crate::harness::{Harness, LEFT, clock::advance};
+        use reprisekit::controls::form::CONSENT_ARM;
+        let mut h = Harness::new();
+        let ((mut p, prompt), (mut c, app)) = crate::consent::tests::prompt_and_window(&mut h);
+        h.state.move_to(app.id, 100, 100);
+        h.state.move_to(prompt.id, 250, 100);
+        h.pointer_to(130.0, 200.0);
+        advance(CONSENT_ARM);
+        h.roundtrip(&mut c);
+        let from = h.state.pointer_location();
+        let at = c.side.pointer_at;
+        c.warp_pointer(app, (at.0 + 170.0, at.1));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.pointer_location(), from, "the prompt covers it");
+        c.warp_pointer(app, (at.0 + 110.0, at.1));
+        h.roundtrip(&mut c);
+        assert_eq!(h.state.pointer_location(), (240.0, 200.0).into());
+        h.pointer_to(260.0, 200.0);
+        for heard in [0, 2] {
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), heard);
+            advance(CONSENT_ARM * 2);
         }
     }
 
