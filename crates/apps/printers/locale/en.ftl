@@ -300,6 +300,8 @@ fail-rename = Could not rename the printer
 fail-modify = Could not change the printer
 fail-test-page = Could not print a test page
 fail-cancel-job = Could not cancel the document
+# A line of the box over dropped files that did not print. why is a sentence.
+drop-refused = { $file }: { $why }
 drop-no-default = There is no default printer. Drop the files on a printer, or set one as the default.
 drop-no-printer = There is no printer to print on. Add a printer first.
 fail-pause-job = Could not pause the document
