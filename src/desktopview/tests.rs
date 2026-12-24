@@ -5832,6 +5832,39 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     drop(stopped);
 }
 
+#[test]
+fn a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path() {
+    if !crate::harness::in_child_with_mounts(
+        "desktopview::tests::a_start_the_file_menus_and_the_security_page_never_wait_on_a_stopped_folder_of_path",
+    ) {
+        return;
+    }
+    let harness = crate::harness::Harness::new();
+    let (mut h, desk) = desktop_on(
+        harness,
+        "desktop-stopped-path",
+        &["a.txt"],
+        BTreeMap::new(),
+        |_| {},
+    );
+    crate::fsjobs::setup(&mut h.state);
+    let bin = crate::harness::scratch().join("stopped-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let dirs = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
+    // SAFETY: the child runs this test alone, before any thread of it reads the environment.
+    unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
+    let stopped = crate::harness::StoppedMount::over(&bin);
+    h.state.spawn_argv_activated(&["true"]);
+    assert!(h.state.icon_menu_rows(icon(&h, "a.txt")).is_some());
+    let file = desk.join("a.txt");
+    let facts = crate::desktop::FileFacts::plain(&file);
+    assert!(!h.state.file_menu_rows(&file, &facts).0.is_empty());
+    crate::securityview::open(&mut h.state);
+    assert!(h.state.security.is_open());
+    drop(stopped);
+}
+
 /// An unselected label, on a clear canvas, stays grey either way.
 #[test]
 fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {

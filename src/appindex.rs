@@ -27,6 +27,38 @@ pub struct AppIndexWatch {
     scan_again: bool,
     /// The scan at start gave up and no scan has landed since.
     unindexed: bool,
+    pub(crate) tools: Tools,
+}
+
+/// Programs that menu rows and the security page need, looked up off the loop: a folder of `PATH`
+/// may be in a home that does not answer. Until the first look all count as there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tools {
+    pub lp: bool,
+    pub bsdtar: bool,
+    /// Both that Change a password runs.
+    pub password: bool,
+}
+
+impl Default for Tools {
+    fn default() -> Tools {
+        Tools {
+            lp: true,
+            bsdtar: true,
+            password: true,
+        }
+    }
+}
+
+impl Tools {
+    fn find() -> Tools {
+        let there = |program| reprisefs::autostart::find_program(program).is_some();
+        Tools {
+            lp: reprisefs::props::has_lp(),
+            bsdtar: reprisefs::archive::has_bsdtar(),
+            password: there(crate::securityview::ACCOUNTS) && there("passwd"),
+        }
+    }
 }
 
 impl AppIndexWatch {
@@ -95,6 +127,10 @@ fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
 }
 
 pub fn setup(state: &mut State) {
+    state.spawn_fs_job(|| {
+        let tools = Tools::find();
+        Box::new(move |state: &mut State| state.apps_watch.tools = tools)
+    });
     rescan_when_links_answer(state);
     match watch(state) {
         Ok(()) => sync(state),
@@ -245,6 +281,7 @@ fn rescan(state: &mut State) {
         let uninstall = crate::startmenu::uninstall_offers(&files);
         let providers =
             reprisefs::searchproviders::scan(&reprisefs::searchproviders::default_dirs());
+        let tools = Tools::find();
         Box::new(move |state: &mut State| {
             log::info!("app index rescanned ({} entries)", apps.len());
             state.app_files = files;
@@ -252,6 +289,7 @@ fn rescan(state: &mut State) {
             state.search_providers = providers;
             indexed(state, apps);
             let w = &mut state.apps_watch;
+            w.tools = tools;
             w.scanning = false;
             if std::mem::take(&mut w.scan_again) {
                 rescan(state);

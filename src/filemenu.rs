@@ -36,6 +36,7 @@ fn found_menu(
     facts: &desktop::FileFacts,
     script_open: ScriptOpen,
     mime: Option<&str>,
+    has_lp: bool,
 ) -> IconMenu {
     let compress = (facts.compress.clone()).filter(|_| mime != Some("application/zip"));
     if facts.is_dir {
@@ -46,7 +47,7 @@ fn found_menu(
         };
     }
     IconMenu {
-        print: reprisefs::props::prints(mime, reprisefs::props::has_lp()),
+        print: reprisefs::props::prints(mime, has_lp),
         edit: reprisefs::props::editor(path, mime).is_some(),
         background: crate::desktopview::is_background(&facts.target),
         allow_launching: facts.allow_launching,
@@ -71,10 +72,17 @@ impl State {
             .then(|| path.file_name())
             .flatten()
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
+        let tools = self.apps_watch.tools;
         let m = IconMenu {
             paste: self.clip_pastable(),
-            no_bsdtar: !reprisefs::archive::has_bsdtar(),
-            ..found_menu(path, facts, self.config.script_open, mime.as_deref())
+            no_bsdtar: !tools.bsdtar,
+            ..found_menu(
+                path,
+                facts,
+                self.config.script_open,
+                mime.as_deref(),
+                tools.lp,
+            )
         };
         file_menu(m)
     }
@@ -237,7 +245,7 @@ mod tests {
     fn a_found_paths_menu_comes_from_its_facts() {
         let gone = Path::new("/nonexistent/reprise-found/tool.desktop");
         let rows = |facts: &desktop::FileFacts| {
-            file_menu(found_menu(gone, facts, ScriptOpen::Run, None)).1
+            file_menu(found_menu(gone, facts, ScriptOpen::Run, None, true)).1
         };
         let folder = desktop::FileFacts {
             is_dir: true,
@@ -277,10 +285,11 @@ mod tests {
             &facts,
             ScriptOpen::Run,
             Some("text/plain"),
+            true,
         );
         let (items, commands) = file_menu(found);
         let (icon, icon_commands) = icon_menu(IconMenu {
-            print: reprisefs::props::prints(Some("text/plain"), reprisefs::props::has_lp()),
+            print: reprisefs::props::prints(Some("text/plain"), true),
             edit: true,
             ..IconMenu::default()
         });
@@ -357,7 +366,7 @@ mod tests {
         let facts = desktop::file_facts(&iso);
         let zip = facts.compress.clone().expect("a zip to make");
         assert_ne!(zip, "disk.zip", "named past the zip already there");
-        let menu = |mime| file_menu(found_menu(&iso, &facts, ScriptOpen::Run, mime));
+        let menu = |mime| file_menu(found_menu(&iso, &facts, ScriptOpen::Run, mime, true));
         let (items, commands) = menu(Some("application/x-cd-image"));
         let compress = (commands.iter())
             .position(|c| *c == Some(DesktopCommand::Compress))
@@ -394,6 +403,7 @@ mod tests {
                 &desktop::file_facts(path),
                 ScriptOpen::Run,
                 None,
+                true,
             ));
             (labels(&items), commands)
         };

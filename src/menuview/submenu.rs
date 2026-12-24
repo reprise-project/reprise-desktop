@@ -440,12 +440,9 @@ impl State {
                 (items, commands)
             }
             DesktopCommand::SendTo => {
+                let bsdtar = self.apps_watch.tools.bsdtar;
                 let view = self.desktop.as_mut()?;
-                let mut rows = view.drives.send_to_rows(
-                    &view.send_dirs,
-                    folder,
-                    reprisefs::archive::has_bsdtar(),
-                );
+                let mut rows = view.drives.send_to_rows(&view.send_dirs, folder, bsdtar);
                 rows.extend(reprisefs::sendto::phone_rows());
                 let (mut items, commands) = crate::desktopview::send_to_menu(&rows);
                 let has = |n: &&str| self.icons.has_unread(n);
