@@ -6,9 +6,8 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-/// `e`, met as an item was to go into the folder `dir`, saying whose `dir` is when that is why it
-/// was refused. Only on a drive that keeps owners, where an administrator can hand over a folder that
-/// is no person's.
+/// `e`, saying whose folder `dir` is when that is why it refused an item. Only on a drive that
+/// keeps owners, where an administrator can hand over a folder that is no person's.
 pub(crate) fn met(e: io::Error, dir: &Path) -> io::Error {
     // SAFETY: geteuid cannot fail and touches no memory.
     met_by(e, dir, unsafe { libc::geteuid() }, || on_a_drive(dir))
@@ -63,8 +62,7 @@ fn shut_by(e: io::Error, dir: &Path, me: u32, drive: impl FnOnce() -> bool) -> i
     of_entry(e.kind(), said)
 }
 
-/// `e`, met as the file or folder `from` was copied or moved, saying whose `from` is when this
-/// process may not read it.
+/// `e`, saying whose `from` is when this process may not read it.
 pub(crate) fn unread(e: io::Error, from: &Path) -> io::Error {
     // SAFETY: geteuid cannot fail and touches no memory.
     unread_by(e, from, unsafe { libc::geteuid() }, || {
@@ -98,7 +96,6 @@ fn readable(path: &Path) -> bool {
     unsafe { libc::access(c.as_ptr(), libc::R_OK) == 0 }
 }
 
-/// The sentence for a folder of `owner`'s.
 fn theirs(owner: u32) -> String {
     let (kind, name) = person(owner);
     tr!("copy-folder-theirs", kind = kind, name = name, uid = owner)

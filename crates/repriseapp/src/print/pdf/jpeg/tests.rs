@@ -1,7 +1,6 @@
 use super::*;
 use image::ImageEncoder as _;
 
-/// A `w` x `h` JPEG, grey or colour, tagged Exif Orientation `exif` when given.
 fn jpeg(w: u32, h: u32, gray: bool, exif: Option<u8>) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90);
@@ -28,12 +27,11 @@ fn of(b: &[u8]) -> Option<Jpeg> {
     Jpeg::of(Arc::new(b.to_vec()))
 }
 
-/// The offset of the first segment with `marker`.
 fn segment(b: &[u8], marker: u8) -> usize {
     b.windows(2).position(|w| w == [0xFF, marker]).unwrap()
 }
 
-/// `b` with a `marker` segment holding `payload` right after its start of image.
+/// Right after the start of image.
 fn with_segment(b: &[u8], marker: u8, payload: &[u8]) -> Vec<u8> {
     let len = (payload.len() + 2) as u16;
     let mut out = b[..2].to_vec();

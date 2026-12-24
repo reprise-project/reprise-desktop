@@ -21,13 +21,13 @@ thread_local! {
     static CAPS_LOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether Caps Lock is on, as the compositor last said. A change redraws every window.
+/// As the compositor last said. A change redraws every window.
 pub fn caps_lock() -> bool {
     CAPS_LOCK.with(|c| c.get())
 }
 
-/// The keysym each held key went down as, by keycode, so its release reports that keysym even
-/// when a modifier changed in between (`a` down, Shift down, `A` up).
+/// The keysym each held key went down as, by keycode: its release reports that one even when a
+/// modifier changed in between.
 #[derive(Debug, Default)]
 pub(crate) struct DownSyms(Vec<(u32, u32)>);
 
@@ -62,7 +62,6 @@ impl Withheld {
     }
 }
 
-/// The event a key press makes: under Super, a [`Event::SuperKey`].
 fn pressed(input: KeyInput, logo: bool) -> Event {
     if logo {
         Event::SuperKey(input)
@@ -72,8 +71,8 @@ fn pressed(input: KeyInput, logo: bool) -> Event {
 }
 
 impl Host {
-    /// The keysym a program reads for `event`: under Ctrl, Alt or Super, a non-Latin letter reads
-    /// as the Latin keysym another configured layout gives the key.
+    /// Under Ctrl, Alt or Super a non-Latin letter reads as the Latin keysym another configured
+    /// layout gives the key.
     fn key_sym(&self, event: &KeyEvent) -> u32 {
         let sym = event.keysym.raw();
         let chord = self.mods.ctrl || self.mods.alt || self.mods.logo;
@@ -120,8 +119,7 @@ impl Host {
             .utf8
             .as_deref()
             .filter(|t| t.chars().all(|c| !c.is_control()) && !t.is_empty());
-        // What goes into a password field stays in the program; the reader
-        // hears the bullets the field reports instead.
+        // What goes into a password field stays in the program.
         let secret = self
             .focus
             .and_then(|f| self.slots.iter().find(|s| s.id == f))
@@ -194,8 +192,8 @@ impl Host {
         }
     }
 
-    /// Binds the keyboard `new_capability` left due, once a window has shown its first frame;
-    /// the compositor sends `enter` to a keyboard bound while one of the client's windows has focus.
+    /// Once a window has shown its first frame. The compositor sends `enter` to a keyboard bound
+    /// while one of the client's windows has focus.
     pub(crate) fn bind_keyboard(&mut self, conn: &Connection, qh: &QueueHandle<Self>) {
         if !self.keyboard_due || !self.slots.iter().any(|s| s.mapped) {
             return;
@@ -208,7 +206,6 @@ impl Host {
         self.keyboard = Some(seat.get_keyboard(qh, crate::keyboard::KeyboardData));
     }
 
-    /// Window `id` lost the keyboard.
     fn lose_keyboard(&mut self, id: WinId) {
         if self.focus == Some(id) {
             self.focus = None;
@@ -237,9 +234,7 @@ impl Host {
         }
     }
 
-    /// Redraw flyout `id`, which just gained or lost the keyboard, so its
-    /// default button follows. A toplevel redraws on the configure that
-    /// changes its `activated`, or as the keyboard leaves or enters it (`Activation`).
+    /// So a flyout's default button follows the keyboard. A toplevel redraws with its `Activation`.
     fn redraw_if_active_shows(&mut self, id: WinId) {
         let flyout = self
             .slots
@@ -428,8 +423,7 @@ impl KeyboardHandler for Host {
             }
         };
         let window = self.slot_of(surface);
-        // A menu popup, open or just destroyed, or a window handing the keyboard to its menu:
-        // where it went is known once the turn's events are in.
+        // Where the keyboard went is known once the turn's events are in.
         let to_menu = window.is_some_and(|id| self.has_menu(id));
         if window.is_none() && was_on.is_some() || to_menu {
             self.kb_settle = true;

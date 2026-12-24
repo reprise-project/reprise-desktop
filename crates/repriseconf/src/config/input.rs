@@ -10,7 +10,6 @@ pub struct KeyboardConfig {
     pub options: String,
     pub repeat_rate: i32,
     pub repeat_delay: i32,
-    /// Each window keeps the layout last active while it had the keyboard.
     pub layout_per_window: bool,
 }
 
@@ -36,9 +35,7 @@ pub struct PointerConfig {
     pub natural_scroll: bool,
     /// What a scroll is multiplied by before programs see it, [`PointerConfig::SCROLL_SPEED`].
     pub scroll_speed: f64,
-    /// Left and right pressed together are a middle click.
     pub middle_emulation: bool,
-    /// The primary and secondary buttons swap, through libinput.
     pub left_handed: bool,
 }
 
@@ -65,9 +62,7 @@ pub enum ClickMethod {
     /// The pad's own default.
     #[default]
     Default,
-    /// The bottom strip is split into left, middle and right buttons.
     Areas,
-    /// One, two or three fingers on the pad click left, right or middle.
     Clickfinger,
 }
 
@@ -94,9 +89,7 @@ impl ClickMethod {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TouchpadConfig {
     pub pointer: PointerConfig,
-    /// Off, the pad moves nothing; the touchpad keys flip it.
     pub enabled: bool,
-    /// The pad is off while a mouse is plugged in.
     pub disable_with_mouse: bool,
     pub click_method: ClickMethod,
     pub tap_to_click: bool,
@@ -135,16 +128,13 @@ pub struct TabletConfig {
     pub keep_aspect: bool,
 }
 
-/// The `[[tablets]]` entry for the tablet called `name`.
 pub fn find_tablet<'a>(list: &'a [TabletConfig], name: &str) -> Option<&'a TabletConfig> {
     list.iter().find(|t| crate::glob::glob(&t.name, name))
 }
 
-/// `[shortcut_overlay]`: the keyboard shortcut sheet holding Super alone shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShortcutOverlay {
     pub enabled: bool,
-    /// How long Super is held alone before the sheet shows, in ms.
     pub delay_ms: u32,
 }
 

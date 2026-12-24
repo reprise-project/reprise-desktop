@@ -12,20 +12,19 @@ pub enum SessionRequest {
         interface: Interface,
     },
     SwitchUser,
-    /// The session's outputs as they run now: sent after `Hello` and on each layout change.
+    /// Sent after `Hello` and on each layout change.
     Outputs {
         outputs: Vec<ShownOutput>,
     },
 }
 
-/// What reprise-login tells a session. A session skips a reply it does not know.
+/// A session skips a reply it does not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionReply {
-    /// Sent before reprise-login closes a session's link because the session is not one of its own.
+    /// Sent before reprise-login closes the link of a session that is not one of its own.
     Refused,
-    /// The login screen's High Contrast switch, `None` while it was never switched: sent to a
-    /// session reprise-login links, and again on each change.
+    /// `None` while it was never switched. Sent on link and on each change.
     LoginScreen { high_contrast: Option<bool> },
 }
 

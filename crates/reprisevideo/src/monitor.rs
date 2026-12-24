@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 /// Takes each chunk of captured samples, and the graph cycle that captured it.
 pub type Samples = Box<dyn FnMut(&[u8], Instant) + Send>;
 
-/// Run `body` on a new PipeWire connection whose loop quits on a stop from `stopped` or a core
-/// error. `body` gets the loop, the core and whether a stop came.
+/// `body` gets a loop that quits on a stop from `stopped` or a core error, the core, and whether a
+/// stop came.
 pub fn on_pipewire(
     stopped: pipewire::channel::Receiver<()>,
     body: impl FnOnce(
@@ -73,7 +73,6 @@ fn connect<E: From<String>>(
     body(&main_loop, &core, &stopping)
 }
 
-/// What [`capture`] listens to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tap<'a> {
     /// The monitor of the sink of this name; the default sink, followed as it changes, for None.
@@ -86,11 +85,10 @@ pub enum Tap<'a> {
 /// How long a stream following the default may stay unlinked after it streamed before its capture
 /// ends.
 const UNLINKED_FOR: Duration = Duration::from_secs(2);
-/// How long the default sink's monitor may have no sink left before its capture ends: a headset
-/// that is the only sink is re-created when its profile switches.
+/// The same with no sink left: a headset that is the only sink is re-created when its profile
+/// switches.
 const NO_SINK_FOR: Duration = Duration::from_secs(5);
 
-/// Why a capture ended by itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ended {
     /// The microphone's stream failed before it streamed, as WirePlumber fails it with no source.
@@ -123,11 +121,9 @@ impl std::fmt::Display for Ended {
     }
 }
 
-/// Capture `tap` into `samples`: S16LE stereo at `rate`, in the chunks PipeWire hands over, each
-/// with the time of the cycle that queued it, so chunks the thread takes late in a burst keep
-/// their own times. Runs until a stop from `stopped`, a core error, a stream error, for a named
-/// sink the sink going or, for the default sink and the microphone, it going with none to follow
-/// ([`Ended`]). The stream is called `name` for program `app`.
+/// S16LE stereo at `rate`, in the chunks PipeWire hands over, each with the time of the cycle that
+/// queued it, so chunks taken late in a burst keep their own times. Runs until a stop from
+/// `stopped` or an [`Ended`].
 pub fn capture(
     tap: Tap,
     app: &str,
@@ -246,8 +242,7 @@ fn follows(tap: Tap) -> Option<(Ended, Ended)> {
     }
 }
 
-/// Keeps `unlinked` told how many sinks there are to follow, from `core`'s registry, while the
-/// returned registry and listener live.
+/// Counts the sinks into `unlinked` while the returned registry and listener live.
 fn follow_sinks(
     core: &pipewire::core::CoreRc,
     unlinked: Rc<Cell<Unlinked>>,
@@ -305,7 +300,6 @@ impl Unlinked {
         }
     }
 
-    /// `left` sinks are there to follow.
     fn sinks(&mut self, left: usize, now: Instant) {
         match left {
             0 => _ = self.no_sink.get_or_insert(now),
@@ -313,8 +307,7 @@ impl Unlinked {
         }
     }
 
-    /// What a capture ends with for the stream error `e`, which goes to the log as it came, given
-    /// its tap's [`follows`].
+    /// For the stream error `e`, logged as it came, given its tap's [`follows`].
     fn ended(&self, e: String, defaults: Option<(Ended, Ended)>) -> Ended {
         let Some((missing, lost)) = defaults else {
             return Ended::Failed(e);
@@ -327,15 +320,12 @@ impl Unlinked {
         }
     }
 
-    /// Unlinked for [`UNLINKED_FOR`], and for the default sink's monitor no sink left for
-    /// [`NO_SINK_FOR`].
     fn gone(&self, now: Instant) -> bool {
         let long = |t: Option<Instant>, d| t.is_some_and(|t| now.saturating_duration_since(t) >= d);
         long(self.since, UNLINKED_FOR) && (!self.waits_for_sinks || long(self.no_sink, NO_SINK_FOR))
     }
 }
 
-/// The first data block of a dequeued `buffer`.
 fn first_data(buffer: &mut pipewire::sys::pw_buffer) -> Option<&mut spa::buffer::Data> {
     // SAFETY: a dequeued buffer's spa_buffer holds `n_datas` blocks at `datas`, and `Data` is a
     // transparent `spa_data`.
@@ -348,8 +338,7 @@ fn first_data(buffer: &mut pipewire::sys::pw_buffer) -> Option<&mut spa::buffer:
     }
 }
 
-/// The instant of the stream clock's `ns` when that clock reads `now_ns` at `now`; `now` when
-/// PipeWire left `ns` unset.
+/// When the stream clock, `now_ns` at `now`, read `ns`; `now` when PipeWire left `ns` unset.
 fn cycle_instant(ns: u64, now_ns: u64, now: Instant) -> Instant {
     let ago = Duration::from_nanos(now_ns.saturating_sub(ns));
     match ns {

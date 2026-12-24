@@ -1,10 +1,7 @@
-//! Printing for a program: File > Page Setup..., Print Preview... and Print... in modal child
-//! windows, and the job sent to CUPS as a PDF, or written to a file through Save as PDF. A
-//! program hands its document over whole ([`Doc`]); listing the printers, cutting the document
-//! into pages, drawing them at [`DPI`] and sending
-//! them all run on threads, so the event loop never waits on cupsd or on drawing. Print Preview
-//! shows the pages the job would print, drawn one at a time as they show. A program routes the
-//! windows [`Printing::owns`] here and calls [`Printing::wake`] on `Event::Wake`.
+//! Printing for a program: Page Setup, Print Preview and Print in modal child windows, the job
+//! sent to CUPS as a PDF or written to a file. Listing, layout, drawing and sending run on threads,
+//! so the loop never waits on cupsd. A program routes the windows [`Printing::owns`] here and calls
+//! [`Printing::wake`] on `Event::Wake`.
 
 pub mod cups;
 mod doc;
@@ -45,27 +42,21 @@ use std::time::{Duration, Instant};
 pub const PAGE_SETUP: WinId = WinId::named("pagesetup");
 pub const PRINT: WinId = WinId::named("print");
 pub const PREVIEW: WinId = WinId::named("printpreview");
-/// Printing Preferences, over Print.
 pub const PREFS: WinId = WinId::named("printprefs");
 
-/// The Printers folder the Print dialog's Printers... button opens.
 const PRINTERS_PROGRAM: &str = "reprise-printers";
 
-/// Device pixels per inch the pages are drawn at.
 pub const DPI: i32 = 300;
 
-/// The resolution a picture prints at when it states none: a picture pixel the size of a
-/// logical pixel on screen at scale 1.
+/// For a picture that states no resolution: a pixel the size of a logical pixel at scale 1.
 pub const SCREEN_DPI: u32 = 96;
 
-/// How long the Print dialog looks for driverless printers on the network.
+/// How long the Print dialog looks for driverless printers.
 const BROWSE_BUDGET: Duration = Duration::from_secs(2);
 
-/// How long a program that quits waits for jobs still being sent: room to draw a
-/// [`printdlg::MAX_PAGES`] job, whose every socket step has its own timeout.
+/// How long a program that quits waits for jobs: room to draw [`printdlg::MAX_PAGES`] pages.
 const QUIT_WAIT: Duration = Duration::from_secs(600);
 
-/// The paper the user's locale prints on (LC_ALL, then LC_PAPER, then LANG).
 pub fn locale_setup() -> PageSetup {
     let locale = ["LC_ALL", "LC_PAPER", "LANG"]
         .iter()
@@ -78,18 +69,18 @@ enum Open {
     Setup(Form),
     Print {
         form: Form,
-        /// Which listing the dialog waits for, so a late one from an earlier opening is dropped.
+        /// Drops a late listing from an earlier opening.
         ask: u64,
         listed: Option<Box<Listed>>,
         /// `None` until the printers are listed.
         rows: Option<Rows>,
-        /// Enter came while the dialog looked for printers: Print goes ahead once they are listed.
+        /// Enter came before the printers were listed: Print goes ahead once they are.
         armed: bool,
-        /// The job's choices on the printer picked; picking another starts them over.
+        /// Picking another printer starts them over.
         prefs: Box<Prefs>,
         /// The Name row `prefs` belong to.
         prefs_at: usize,
-        /// Printing Preferences while it is open.
+        /// Printing Preferences.
         sheet: Option<Box<Form>>,
     },
     Preview {
@@ -97,23 +88,20 @@ enum Open {
         /// Which layout and pages the window waits for.
         ask: u64,
         laid: Option<Arc<Laid>>,
-        /// Asks the drawing thread for a page at a size; dropped, it ends the thread.
+        /// Page and size to draw; dropped, it ends the thread.
         pages: Sender<(u32, (u32, u32))>,
-        /// The window's client size when it opens ([`printpreview::open_size`]).
         size: (i32, i32),
     },
 }
 
-/// What a row of the Print dialog's Name box prints on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
-    /// Save as PDF: a file the user names.
+    /// Save as PDF.
     Pdf,
     /// The listed queue at this index.
     Queue(usize),
 }
 
-/// The Name box's rows: what each prints on, and how the dialog shows it.
 #[derive(Debug)]
 struct Rows {
     targets: Vec<Target>,
@@ -121,10 +109,8 @@ struct Rows {
 }
 
 impl Rows {
-    /// The listed printers and Save as PDF, which comes first when no queue is the default and
-    /// last otherwise; and the row picked at first, the default queue's or Save as PDF. With no
-    /// printer listed, Save as PDF's Comment says why; for a `protected` document its Where does,
-    /// and the Comment says that the PDF has no password.
+    /// The rows and the one picked at first: the default queue's, else Save as PDF, which then
+    /// comes first. The PDF of a `protected` document has no password, and its Comment says so.
     fn of(queues: &Result<cups::Queues, cups::Error>, protected: bool) -> (Rows, usize) {
         let list = queues.as_ref().map_or(&[][..], |q| &q.list);
         let default = (queues.as_ref().ok().and_then(|q| q.default.as_deref()))
@@ -175,13 +161,12 @@ impl Rows {
     }
 }
 
-/// A document Save as PDF writes once the file dialog's token is in ([`Printing::handoff`]).
+/// Written once the file dialog's token is in ([`Printing::handoff`]).
 struct ToPdf {
     laid: Arc<Laid>,
     range: Range,
 }
 
-/// What the listing thread found: the printers and the document cut into pages.
 struct Listed {
     queues: Result<cups::Queues, cups::Error>,
     laid: Arc<Laid>,
@@ -189,11 +174,10 @@ struct Listed {
 
 enum Msg {
     Listed(u64, Box<Listed>),
-    /// A job sent or saved, with what it printed blank or left out, or why it was refused.
+    /// A job sent or saved, or why it was refused.
     Sent(Result<Missed, cups::Error>),
-    /// Save as PDF wrote nothing.
     PdfFailed(topdf::Failure),
-    /// Save as PDF wrote a file into this folder.
+    /// The folder.
     PdfSaved(PathBuf),
     Laid(u64, Arc<Laid>),
     Page(u64, u32, Canvas),
@@ -202,7 +186,7 @@ enum Msg {
 /// What a print dialog asks the program to do.
 pub enum Step {
     Reply(Box<Reply>),
-    /// Page Setup closed on OK with [`Printing::setup`] changed; a program that keeps it saves it.
+    /// [`Printing::setup`] changed; a program that keeps it saves it.
     SetupChanged,
 }
 
@@ -218,7 +202,6 @@ pub struct Printing {
     errors: NoticeBox,
     /// The program's name, the title of the error boxes.
     title: String,
-    /// The title of the document the open Print dialog prints.
     job_title: String,
     warn_icon: Option<Canvas>,
     /// The icon scale `warn_icon` was fetched at.
@@ -227,30 +210,26 @@ pub struct Printing {
     asks: u64,
     /// Jobs being drawn or sent, and Save as PDFs being asked or written.
     sending: Vec<Job>,
-    /// Jobs sent and Save as PDFs asked whose `Msg::Sent` or `Msg::PdfFailed` has not come in.
+    /// Jobs whose `Msg::Sent` or `Msg::PdfFailed` has not come in.
     awaiting: usize,
-    /// Save as PDF waiting for the token its file dialog takes the focus with.
     to_pdf: Option<ToPdf>,
     /// The token Print asked for, before Save as PDF needs it.
     hand: Option<Handoff>,
-    /// The folder of the document printed ([`Printing::from_file`]), where Save as PDF opens
-    /// before a PDF was saved.
+    /// Of the document printed: where Save as PDF opens before a PDF was saved.
     folder: Option<PathBuf>,
-    /// The folder Save as PDF last wrote a file into, kept while the program runs.
+    /// The folder Save as PDF last wrote into.
     last_pdf: Option<PathBuf>,
-    /// The main window's xdg-foreign handle, which Save as PDF's dialog opens modal to.
+    /// The main window's xdg-foreign handle, for Save as PDF's dialog.
     main_handle: Option<String>,
-    /// The forms theme and font of the last event or draw, for [`Printing::children`].
+    /// Of the last event or draw, for [`Printing::children`].
     forms: Theme,
     text: Rc<TextRenderer>,
-    /// What Page Setup offers past the margins.
     kind: pagesetup::Kind,
     /// Device px per logical px of the preview's last draw.
     preview_scale: i32,
 }
 
 impl Printing {
-    /// Printing for the program called `title`, on the paper of the user's locale.
     pub fn new(title: &str) -> Printing {
         Printing {
             setup: locale_setup(),
@@ -276,20 +255,18 @@ impl Printing {
         }
     }
 
-    /// Page Setup with Header and Footer boxes, for a program that prints text; else it offers
-    /// a picture's scaling.
+    /// For a program that prints text; else Page Setup offers a picture's scaling.
     pub fn with_headers(mut self) -> Printing {
         self.kind = pagesetup::Kind::Text;
         self
     }
 
-    /// Open Page Setup on [`Printing::setup`].
     pub fn page_setup(&mut self, ctx: &Ctx) {
         self.follow_forms(ctx);
         self.open = Some(Open::Setup(pagesetup::form(&self.setup, self.kind)));
     }
 
-    /// The document printed is the file at `path`: Save as PDF opens in its folder.
+    /// Save as PDF opens in the folder of `path`.
     pub fn from_file(&mut self, path: Option<&Path>) {
         let path = path.and_then(|p| std::path::absolute(p).ok());
         self.folder = path
@@ -298,15 +275,14 @@ impl Printing {
             .map(Path::to_path_buf);
     }
 
-    /// Open Print for `doc`, titled `title` in the print queue. The dialog looks for printers
-    /// while a thread lists them and cuts `doc` into pages.
+    /// `title` names the job in the print queue.
     pub fn print(&mut self, doc: Doc, title: &str, ctx: &Ctx) {
         let setup = self.setup.clone();
         let named = title.to_string();
         self.print_laid(title, ctx, move || Arc::new(Laid::new(doc, setup, &named)));
     }
 
-    /// Open Print for the document `lay` cuts into pages on the listing thread.
+    /// `lay` runs on the listing thread.
     fn print_laid(
         &mut self,
         title: &str,
@@ -346,13 +322,12 @@ impl Printing {
         });
     }
 
-    /// Open Print Preview for `doc`, titled `title` should it be printed from there. A thread
-    /// cuts `doc` into pages as Print does, then draws each page the window shows.
+    /// `title` names the job should it be printed from there.
     pub fn preview(&mut self, doc: Doc, title: &str, ctx: &Ctx) {
         self.preview_at(doc, title, 0, ctx);
     }
 
-    /// [`Printing::preview`] opened on sheet `page` (from 0), or the last when there are fewer.
+    /// Opened on sheet `page` (from 0), or the last when there are fewer.
     pub fn preview_at(&mut self, doc: Doc, title: &str, page: u32, ctx: &Ctx) {
         self.follow_forms(ctx);
         self.asks += 1;
@@ -388,13 +363,12 @@ impl Printing {
         poster.clone()
     }
 
-    /// Whether `win` is a print dialog's or one of its error boxes'.
     pub fn owns(&self, win: WinId) -> bool {
         self.errors.owns(win) || self.dialog(win).is_some()
     }
 
-    /// No dialog or box is up and no job or Save as PDF is still to be answered, so a program
-    /// started only to print may end.
+    /// Nothing is open, being sent or still to be answered, so a program started only to print may
+    /// end.
     pub fn idle(&self) -> bool {
         self.open.is_none()
             && !self.errors.is_shown()
@@ -402,8 +376,6 @@ impl Printing {
             && self.awaiting == 0
     }
 
-    /// The window `win` covers: a box covers the dialog it was raised over, Printing Preferences
-    /// covers Print, a dialog the main window.
     pub fn parent(&self, win: WinId) -> Option<WinId> {
         if win == PREFS {
             return Some(PRINT);
@@ -577,7 +549,6 @@ impl Printing {
         }
     }
 
-    /// Printing Preferences closed, keeping the choices on `ok`'s sheet.
     fn prefs_closed(&mut self, ok: Option<&Form>) -> Step {
         if let Some(Open::Print { prefs, sheet, .. }) = &mut self.open {
             if let Some(f) = ok {
@@ -588,7 +559,6 @@ impl Printing {
         Step::reply(Reply::redraw_all())
     }
 
-    /// The preview's own keys and its page's box first, then its buttons.
     fn preview_event(&mut self, ev: &Event, ctx: &mut Ctx) -> Step {
         let Some(lay) = self.preview_layout(ctx) else {
             return Step::reply(Reply::none());
@@ -636,7 +606,7 @@ impl Printing {
         }
     }
 
-    /// The preview's layout in its window at the last draw's scale.
+    /// At the last draw's scale.
     fn preview_layout(&self, ctx: &Ctx) -> Option<printpreview::Layout> {
         let Some(Open::Preview { preview, .. }) = &self.open else {
             return None;
@@ -653,7 +623,6 @@ impl Printing {
         ))
     }
 
-    /// Print... in the preview: Print opens on the pages the preview showed.
     fn print_previewed(&mut self, ctx: &Ctx) -> Step {
         let Some(Open::Preview { laid: Some(l), .. }) = &self.open else {
             return Step::reply(Reply::none());
@@ -683,8 +652,8 @@ impl Printing {
         }
     }
 
-    /// Print on the picked printer, or Save as PDF; before the printers are listed, Print waits
-    /// for them. Each asks for a token, which Save as PDF's file dialog takes the focus with.
+    /// Before the printers are listed, Print waits for them. Asks for the token that Save as PDF's
+    /// file dialog takes the focus with.
     fn print_ok(&mut self, poster: Poster<Msg>) -> Step {
         let handed = |r: Reply| Step::reply(Reply { handoffs: 1, ..r });
         let Some(Open::Print {
@@ -771,7 +740,7 @@ impl Printing {
         Step::reply(Reply::redraw_all())
     }
 
-    /// Takes `Event::Handoff`, the token Print asked for: Save as PDF's file dialog opens with it.
+    /// Takes `Event::Handoff`.
     pub fn handoff(&mut self, h: Handoff) {
         self.hand = Some(h);
         if let Some((poster, _)) = &self.msgs {
@@ -780,8 +749,7 @@ impl Printing {
         }
     }
 
-    /// Once both the document and the token are in, asks where on a thread, writes the PDF there
-    /// and shows its balloon.
+    /// Runs once both the document and the token are in.
     fn save_pdf(&mut self, poster: Poster<Msg>) {
         if self.to_pdf.is_none() || self.hand.is_none() {
             return;
@@ -833,8 +801,7 @@ impl Printing {
                         if let Some(dir) = path.parent() {
                             poster.post(Msg::PdfSaved(dir.to_path_buf()));
                         }
-                        // The answer comes once the balloon's helper is started: a process
-                        // started only to print (reprise-explorer --print) ends on it.
+                        // Before the answer: a process started only to print ends on it.
                         announce(&path);
                         Msg::Sent(Ok(missed))
                     }
@@ -849,9 +816,8 @@ impl Printing {
         self.awaiting += 1;
     }
 
-    /// On `Event::Wake`: fills an open Print dialog with the printers listed, and shows why a
-    /// job sent was refused. Whether anything changed on screen; a program goes on with its
-    /// own wake handling either way.
+    /// True when anything changed on screen; the program goes on with its own wake handling either
+    /// way.
     pub fn wake(&mut self) -> bool {
         self.sending.retain(|j| !j.handle.is_finished());
         let Some((_, rx)) = &self.msgs else {
@@ -921,7 +887,6 @@ impl Printing {
         true
     }
 
-    /// Fills the dialog waiting for listing `ask`, and prints when Enter came while it looked.
     fn listed(&mut self, ask: u64, l: Box<Listed>) -> bool {
         let Some(Open::Print {
             form,
@@ -955,7 +920,6 @@ impl Printing {
         true
     }
 
-    /// Draw `win`; the preview also asks its drawing thread for the page it now wants.
     pub fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         if self.errors.owns(win) {
@@ -1024,15 +988,14 @@ impl Printing {
         }
     }
 
-    /// The dialog form behind `win`, for its drop lists and a screen reader.
     pub fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         let form = self.dialog_mut(win)?;
         Some(DropForm { form, px: None })
     }
 }
 
-/// Posts the answer `work` gives, or `failed` with the panic's message should it panic, so the
-/// answer [`Printing::idle`] waits for always comes.
+/// Posts `failed` with the panic's message should `work` panic, so the answer
+/// [`Printing::idle`] waits for always comes.
 fn answer(poster: &Poster<Msg>, failed: impl FnOnce(String) -> Msg, work: impl FnOnce() -> Msg) {
     let msg = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|p| {
         let why = (p.downcast_ref::<&str>().map(|s| s.to_string()))
@@ -1096,8 +1059,7 @@ impl Drop for Printing {
     }
 }
 
-/// Draw each page of `laid` `wanted` asks for, at the size it asks, until the preview drops its
-/// end; asks that pile up while a page is drawn are skipped for the last.
+/// Of the asks that pile up while a page is drawn, only the last is drawn.
 fn draw_pages(laid: &Laid, wanted: &Receiver<(u32, (u32, u32))>, out: impl Fn(u32, Canvas)) {
     let paper = laid.setup().size();
     while let Ok(mut want) = wanted.recv() {
@@ -1111,7 +1073,7 @@ fn draw_pages(laid: &Laid, wanted: &Receiver<(u32, (u32, u32))>, out: impl Fn(u3
     }
 }
 
-/// `ev` given to the preview's buttons, redrawn also when the page's box `view` changed.
+/// Also redrawn when the page's box `view` changed.
 fn buttons(preview: &mut Preview, ev: &Event, ctx: &Ctx, view: bool) -> Action {
     match form_input(&mut preview.form, ev, ctx) {
         Some(form::Event::Pressed(id)) => preview.pressed(id),
@@ -1127,23 +1089,19 @@ fn redraw(changed: bool) -> Action {
     }
 }
 
-/// The choices of `dests[at]` at its defaults.
 fn prefs_on(dests: &[Dest], at: usize) -> Prefs {
     Prefs::new(dests.get(at).map(|d| d.options.clone()).unwrap_or_default())
 }
 
-/// What Print asks of the printer for one job.
 struct JobAsks {
-    /// The job's name in the print queue.
+    /// In the print queue.
     title: String,
     copies: u32,
     asks: Vec<(Kind, String)>,
 }
 
-/// Draw `laid`'s pages in `range` one at a time into a PDF and send it to `queue`; for a
-/// `driverless` printer, to the temporary queue cupsd makes for it once there is a page to send.
-/// The job's id, none when no page was drawn and nothing was sent, and what printed blank or was
-/// left out.
+/// Draws the pages one at a time into a PDF and sends it; for a `driverless` printer, cupsd makes
+/// the queue once there is a page to send. No job id when no page was drawn.
 fn send(
     server: &http::Server,
     laid: &Laid,
@@ -1183,7 +1141,6 @@ fn send(
 /// The runs of blank pages, or the files left out, a box names before it counts the rest.
 const LISTED_RUNS: usize = 8;
 
-/// What the box after a job says of `missed`: the files it left out, else its blank pages.
 fn missed_text(missed: &Missed) -> String {
     if missed.left_out.is_empty() {
         let (pages, more) = page_list(&missed.blank);
@@ -1214,8 +1171,8 @@ fn missed_text(missed: &Missed) -> String {
     }
 }
 
-/// Pages (from 0) as the Print dialog's Pages box takes them, from 1: runs of three or more as
-/// ranges ("2, 5-7"), the first [`LISTED_RUNS`] of them, and how many pages are left out.
+/// `pages` (from 0) as "2, 5-7" (from 1), the first [`LISTED_RUNS`] runs, and how many pages are
+/// left out.
 fn page_list(pages: &[u32]) -> (String, usize) {
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for &p in pages {
@@ -1355,7 +1312,6 @@ mod tests {
         click_in(p, PREVIEW, id, ctx);
     }
 
-    /// Presses and releases on button `id` of window `win`; the release's step.
     fn click_in(p: &mut Printing, win: WinId, id: &str, ctx: &mut Ctx) -> Step {
         let r = p
             .dialog(win)
@@ -1402,7 +1358,6 @@ mod tests {
         assert_eq!((rows.targets, at), (vec![pdf], 0), "with no print service");
     }
 
-    /// The Comment row of the dialog opened on `queues`, with its first pick.
     fn comment(queues: Result<cups::Queues, cups::Error>) -> String {
         let (rows, at) = Rows::of(&queues, false);
         let f = printdlg::form(Some(&rows.dests), at, 1);

@@ -73,7 +73,6 @@ pub enum Hit {
 }
 
 impl Hit {
-    /// The control the hit names, for the page to focus.
     pub fn focus(self) -> Option<&'static str> {
         match self {
             Hit::Keyword(id) => id,
@@ -94,7 +93,6 @@ impl Hit {
     }
 }
 
-/// A heading of the Settings list, over the entries [`GROUPS`] lists under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Heading {
     Personalize,
@@ -136,7 +134,6 @@ impl Heading {
         GROUPS.iter().map(|(h, _)| *h).find(|h| h.slug() == slug)
     }
 
-    /// The heading `entry` sits under.
     pub fn of(entry: Entry) -> Option<Heading> {
         GROUPS
             .iter()
@@ -276,7 +273,6 @@ pub fn named(slug: &str) -> Option<Entry> {
 }
 
 impl Page {
-    /// The pages in list order.
     pub fn all() -> impl Iterator<Item = Page> {
         GROUPS.iter().flat_map(|(_, entries)| {
             entries.iter().filter_map(|e| match e {
@@ -286,7 +282,6 @@ impl Page {
         })
     }
 
-    /// Whether the page applies to this machine: the Login Manager page needs [`LOGIN_MANAGER`].
     pub fn installed(self) -> bool {
         self != Page::LoginManager || Path::new(LOGIN_MANAGER).exists()
     }
@@ -419,7 +414,6 @@ impl Page {
         self.find_among(query, self.keywords(), self.terms())
     }
 
-    /// [`Page::find`] with `keywords` and the control labels `terms`.
     fn find_among(
         self,
         query: &str,
@@ -550,7 +544,6 @@ pub struct Program {
 }
 
 impl Program {
-    /// The program's name, as search and menus show it.
     pub fn label(&self) -> String {
         (self.label)()
     }
@@ -560,8 +553,7 @@ impl Program {
         self.short_label.unwrap_or(self.label)()
     }
 
-    /// The words a search finds the program by besides its name, lower case. Formatted once per
-    /// process, as its catalog loads once.
+    /// [`Page::keywords`] for the program.
     pub fn keywords(&self) -> &'static [String] {
         static KEYWORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
         let all = KEYWORDS.get_or_init(|| {
@@ -600,7 +592,6 @@ fn keyword_for<'k>(query: &str, name: &str, keywords: &[&'k str]) -> Option<&'k 
         .or_else(|| (keywords.iter().copied()).find(|k| rest.iter().any(|w| word_starts(w, k))))
 }
 
-/// The keywords in a `page-*-keywords` message: comma separated, each trimmed.
 pub fn split_keywords(text: &str) -> Vec<String> {
     (text.split(','))
         .map(str::trim)
@@ -617,7 +608,6 @@ fn find_by_name(query: &str, name: &str, keywords: &[&str]) -> Option<Hit> {
     all_words(query, &hay).then_some(Hit::Keyword(None))
 }
 
-/// The program `id` (a desktop entry id) names.
 pub fn program(id: &str) -> Option<&'static Program> {
     PROGRAMS.iter().find(|p| p.id == id)
 }

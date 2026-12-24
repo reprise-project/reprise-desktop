@@ -19,13 +19,13 @@ thread_local! {
     static FOCUS_CUES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether the window of the event being handled shows its focus rectangles: it opened from the
-/// keyboard, or a key came since ([`reprisekit::cues`]).
+/// For the event being handled: its window opened from the keyboard, or a key came since
+/// ([`reprisekit::cues`]).
 pub fn focus_cues() -> bool {
     FOCUS_CUES.get()
 }
 
-/// Stands in for the window's cues in a program's tests, on the calling thread.
+/// For a program's tests, on the calling thread.
 #[doc(hidden)]
 pub fn fake_focus_cues(on: bool) {
     FOCUS_CUES.set(on);
@@ -34,15 +34,14 @@ pub fn fake_focus_cues(on: bool) {
 pub const TICK_MS: u64 = 50;
 
 impl Host {
-    /// The modal child gating `win`: the newest over `win`'s own window.
+    /// The newest over `win`'s own window.
     fn modal(&self, win: WinId) -> Option<WinId> {
         let beside = (self.slots.iter()).any(|s| s.id == win && stands_beside(s.caption, s.modal));
         let slots = self.slots.iter().map(|s| (s.id, s.modal));
         modal_over(win, beside, slots, |w| self.parent_of(w))
     }
 
-    /// Each window and the modal child gating its input, if any: none for a flyout or the modal
-    /// itself.
+    /// Each window with its [`Host::gate`]: none for a flyout or the modal itself.
     pub(crate) fn gates(&self) -> Vec<(WinId, Option<WinId>)> {
         self.slots.iter().map(|s| (s.id, self.gate(s.id))).collect()
     }
@@ -53,7 +52,6 @@ impl Host {
         self.modal(win).filter(|&m| m != win && !flyout)
     }
 
-    /// The modal children open.
     pub(crate) fn boxes(&self) -> Vec<WinId> {
         (self.slots.iter())
             .filter(|s| s.modal)
@@ -106,9 +104,8 @@ impl Host {
         self.shape.motion_for = motion.then_some(win);
         match self.slots.iter().find(|s| s.id == win) {
             Some(s) => self.ctx.aim(s),
-            // A hidden main window still takes events the host has no
-            // surface for (a `Wake`, a blink); a child with no surface
-            // does not exist at all, and a drop that landed on it is let go.
+            // A hidden main window still takes events without a surface (a `Wake`, a blink); a
+            // child with no surface is gone, and a drop that landed on it is let go.
             None if win == MAIN => self.ctx.flyout = None,
             None => {
                 if let Event::DragLeave { landed: Some(drop) } = ev {
@@ -216,16 +213,14 @@ impl Host {
         }
     }
 
-    /// Mark the reader trees of the windows `reply` to `win` draws again for a rebuild.
     fn reread(&mut self, win: WinId, reply: &Reply) {
         for s in &mut self.slots {
             s.access.state.dirty |= redraws(reply, win, s.id);
         }
     }
 
-    /// The edit menu's share of `ev` ([`editmenu`]); `true` when the program does not get it. The
-    /// menu shows on popups ([`menupopup`](crate::menupopup)), so only a pending right press draws
-    /// the window again. A window keeping its canvas has none.
+    /// `true` when the program does not get `ev`. The menu shows on popups
+    /// ([`menupopup`](crate::menupopup)), so only a pending right press draws the window again.
     fn edit_menu_event(&mut self, win: WinId, ev: &Event) -> bool {
         let Some(i) = self.slots.iter().position(|s| s.id == win) else {
             return false;
@@ -259,14 +254,12 @@ impl Host {
         }
     }
 
-    /// [`Ctx::menu_within`](crate::Ctx::menu_within) for a window `size` big.
     pub(crate) fn menu_within(&self, size: (i32, i32)) -> Rect {
         let (w, h) = self.ctx.output_size.unwrap_or(size);
         Rect::new(0, 0, w, h)
     }
 
-    /// `ev` for window `win`'s drop form, when it has one and `ev` is a drag over it or a tick
-    /// while one rests on it.
+    /// None unless `ev` is a drag over the window's drop form or a tick while one rests on it.
     fn field_drop(
         &mut self,
         win: WinId,
@@ -356,8 +349,7 @@ impl Host {
         if reply.quit {
             self.exit = true;
         }
-        // A resizable program's minimum can change with its text (a list widened for it): the
-        // main window tells the compositor and grows to it.
+        // A resizable program's minimum can change with its text (a list widened for it).
         if !self.app.fixed()
             && self
                 .slots
@@ -578,13 +570,12 @@ pub(crate) fn quiet(ev: &Event) -> bool {
     )
 }
 
-/// Whether `reply` to window `win` draws window `id` again.
 pub(crate) fn redraws(reply: &Reply, win: WinId, id: WinId) -> bool {
     (reply.draws() && id == win) || reply.redraw_all || reply.redraw_wins.contains(&id)
 }
 
-/// The modal child among `slots` that gates `win`: the newest with the same toplevel, or for a
-/// window that stands `beside` its family's boxes ([`stands_beside`]), the newest over it.
+/// The newest with the same toplevel, or for a window that stands `beside` its family's boxes
+/// ([`stands_beside`]), the newest over it.
 pub(crate) fn modal_over(
     win: WinId,
     beside: bool,
@@ -611,9 +602,8 @@ fn over(id: WinId, win: WinId, parent: impl Fn(WinId) -> Option<WinId>) -> bool 
     false
 }
 
-/// Whether a window takes input beside a box over another window of its family: a prompt that
-/// does not block, such as a job's progress box. The compositor's focus reads the same two facts:
-/// the `prompt` tag and no `set_modal`.
+/// Takes input beside a box over another window of its family: a prompt that does not block, such
+/// as a job's progress box. The compositor's focus reads the same two facts.
 pub(crate) fn stands_beside(caption: crate::Caption, modal: bool) -> bool {
     caption == crate::Caption::Prompt && !modal
 }
@@ -623,7 +613,7 @@ pub(crate) fn top_modal(slots: impl Iterator<Item = (WinId, bool)>) -> Option<Wi
     slots.filter(|&(_, modal)| modal).map(|(id, _)| id).last()
 }
 
-/// The windows ungated in `before` that a modal child gates in `after`.
+/// Ungated in `before`, gated in `after`.
 pub(crate) fn newly_covered(
     before: &[(WinId, Option<WinId>)],
     after: &[(WinId, Option<WinId>)],
@@ -636,9 +626,8 @@ pub(crate) fn newly_covered(
         .collect()
 }
 
-/// The windows open in `after` whose parent window was open in `before` and is not now: each
-/// gets one close request. The main window going hidden orphans nothing, since its children
-/// then stand as plain toplevels.
+/// The windows whose parent was open in `before` and is not now. The main window going hidden
+/// orphans nothing: its children then stand as plain toplevels.
 pub(crate) fn orphaned(
     before: &[WinId],
     after: &[WinId],
@@ -651,11 +640,8 @@ pub(crate) fn orphaned(
         .collect()
 }
 
-/// Whether `ev` on `win` is dropped because modal child `modal` is up:
-/// keys, pointer and close requests go to that child alone, so a window
-/// stays until the box over it is answered. A flyout is exempt: it sits
-/// over the whole output, the modal child included, so gating it would
-/// leave nothing on screen that takes input.
+/// Input goes to the modal child alone. A flyout is exempt: it covers the whole output, the modal
+/// child included, so gating it would leave nothing that takes input.
 pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout: bool) -> bool {
     let gated = matches!(
         ev,
@@ -673,8 +659,7 @@ pub(crate) fn input_blocked(ev: &Event, modal: Option<WinId>, win: WinId, flyout
     gated && !flyout && modal.is_some_and(|m| m != win)
 }
 
-/// The keyboard's window if it `blinks` ([`takes_blinks`]), else the pointer's (a hover tip
-/// ticks on the blink), else none.
+/// The pointer's window counts because a hover tip ticks on the blink.
 pub(crate) fn blink_target(
     focus: Option<WinId>,
     pointer_in: Option<WinId>,
@@ -686,9 +671,8 @@ pub(crate) fn blink_target(
         .find(|&w| blinks(w))
 }
 
-/// Whether window `id` takes caret blinks: it holds the keyboard and its last frame drew a
-/// focused field's `caret`, or a label tip waits on it. The host's blink timer runs only while
-/// one window does.
+/// Its last frame drew a focused field's `caret`, or a label tip waits on it. The host's blink
+/// timer runs only while one window does.
 pub(crate) fn takes_blinks(id: WinId, caret: bool, tip_waits: bool, focus: Option<WinId>) -> bool {
     (caret && focus == Some(id)) || tip_waits
 }

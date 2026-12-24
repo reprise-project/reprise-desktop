@@ -1,7 +1,6 @@
-//! A `DBusActivatable=true` desktop entry started through its running instance's
-//! `org.freedesktop.Application` (the Desktop Entry spec's D-Bus activation), with the launch's
-//! xdg-activation token in `platform-data`. The call never starts the program: an instance that
-//! is not running is the caller's to start by `Exec`, in its app scope.
+//! Starts a `DBusActivatable=true` desktop entry through its running instance's
+//! `org.freedesktop.Application`. An instance that is not running is the caller's to start by
+//! `Exec`, in its app scope.
 
 use crate::instance::Handoff;
 use crate::peer::AppIdentity;
@@ -16,14 +15,14 @@ const IFACE: &str = "org.freedesktop.Application";
 /// How long a running instance has to answer before the caller starts the program by `Exec`.
 pub const TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The well-known bus name of the desktop file id `stem` (without `.desktop`), when the id is one.
+/// `stem` is a desktop file id without `.desktop`; None when it is no bus name.
 pub fn bus_name(stem: &str) -> Option<String> {
     zbus::names::WellKnownName::try_from(stem)
         .ok()
         .map(|n| n.to_string())
 }
 
-/// The spec's object path for bus name `name`: `/` and the name, `.` as `/` and `-` as `_`.
+/// The Desktop Entry spec's: `/` and the name, `.` as `/` and `-` as `_`.
 pub fn object_path(name: &str) -> String {
     let path: String = name
         .chars()
@@ -36,8 +35,7 @@ pub fn object_path(name: &str) -> String {
     format!("/{path}")
 }
 
-/// `handoff` as `platform-data`: [`Handoff::platform_data`], the token also as
-/// `desktop-startup-id`.
+/// [`Handoff::platform_data`], the token also as `desktop-startup-id`.
 pub fn platform_data(handoff: &Handoff) -> HashMap<&'static str, Variant<'static>> {
     let mut data = handoff.platform_data();
     if let Some(t) = &handoff.token {
@@ -46,23 +44,19 @@ pub fn platform_data(handoff: &Handoff) -> HashMap<&'static str, Variant<'static
     data
 }
 
-/// What became of a start handed to a running instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The instance took it, or may still: an error reply of its own, or no answer within
-    /// [`TIMEOUT`] while it is still on the bus. Starting the program by `Exec` as well could act
-    /// twice.
+    /// The instance took it, or may still: it answered with its own error, or not within
+    /// [`TIMEOUT`]. Starting the program by `Exec` as well could act twice.
     Handed,
-    /// Nothing took it: no instance runs, its owner may not have the start, serves no
-    /// `org.freedesktop.Application`, or left the bus without answering. The caller starts the
-    /// program by `Exec`.
+    /// Nothing took it: no instance runs, or its owner may not have the start, does not serve the
+    /// interface or left the bus. The caller starts the program by `Exec`.
     NotThere,
 }
 
-/// `Activate` on bus name `name`'s running instance, or `Open` with `uris` when there are any,
-/// sent to the owner's unique name once checked. An owner outside any sandbox takes either; a
-/// sandboxed owner only `Activate`, and only as the Flatpak app `name` is
-/// ([`crate::peer::scoped_flatpak_app`]), since a host path in `Open` skips the document portal.
+/// Sent to the checked owner's unique name. A sandboxed owner gets only `Activate`, and only as the
+/// Flatpak app `name` is ([`crate::peer::scoped_flatpak_app`]), since a host path in `Open` skips
+/// the document portal.
 pub async fn activate(
     conn: &Connection,
     name: &str,
@@ -134,7 +128,7 @@ async fn activate_under(
     }
 }
 
-/// Whether error `e` proves no handler saw the call.
+/// The call reached no handler.
 pub(crate) fn nothing_took(e: &zbus::Error) -> bool {
     const UNHANDLED: [&str; 5] = [
         "org.freedesktop.DBus.Error.ServiceUnknown",
@@ -146,15 +140,14 @@ pub(crate) fn nothing_took(e: &zbus::Error) -> bool {
     crate::error::name(e).is_some_and(|n| UNHANDLED.contains(&n.as_str()))
 }
 
-/// Whether error `e` is the bus's `NoReply` for `owner` having left: it saw the call, if at all,
-/// in a process that is gone.
+/// The bus's `NoReply` for an `owner` that left: if the call was seen, then by a process that is
+/// gone.
 async fn left_unanswered(conn: &Connection, owner: &str, e: &zbus::Error) -> bool {
     let no_reply = crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply");
     no_reply && crate::peer::owner(conn, owner).await.is_none()
 }
 
-/// [`activate`] on the program's session bus connection, waiting for it. No bus is
-/// [`Outcome::NotThere`].
+/// [`activate`] on the program's session connection. No bus is [`Outcome::NotThere`].
 pub fn activate_blocking(name: &str, uris: &[String], handoff: &Handoff) -> Outcome {
     match crate::session() {
         Ok(conn) => crate::wait(activate(&conn, name, uris, handoff)),
@@ -200,10 +193,9 @@ mod tests {
         }
     }
 
-    /// Each call: the method, its URIs, its token and the name it was sent to.
+    /// Method, URIs, token and the name each call was sent to.
     type Calls = Arc<Mutex<Vec<(String, Vec<String>, Option<String>, String)>>>;
 
-    /// How [`FakeApp`] answers `Activate`.
     #[derive(Clone, Copy)]
     enum Answer {
         Done,
@@ -265,7 +257,7 @@ mod tests {
     const NAME: &str = "org.example.my-app";
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
 
-    /// A `proc` showing this process outside any sandbox.
+    /// This process outside any sandbox.
     fn host() -> tempfile::TempDir {
         crate::peer::tests::proc_showing(&[
             ("cgroup", &format!("{USER}/app-reprise-x-s1.scope\n")),
@@ -273,7 +265,6 @@ mod tests {
         ])
     }
 
-    /// A `proc` showing this process as Flatpak app `app_id`.
     fn flatpak(app_id: &str) -> tempfile::TempDir {
         crate::peer::tests::proc_showing(&[
             (
@@ -285,8 +276,8 @@ mod tests {
         ])
     }
 
-    /// Runs `body` with a caller on a private bus and `NAME` owned by an app serving `FakeApp` at
-    /// `path`, whose unique name it is handed.
+    /// `NAME` is owned by an app serving `FakeApp` at `path`; `body` gets the caller and the app's
+    /// unique name.
     fn with_app<F: Future<Output = ()>>(
         path: &str,
         answer: Answer,

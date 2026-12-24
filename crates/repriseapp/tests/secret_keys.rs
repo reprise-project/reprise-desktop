@@ -1,6 +1,5 @@
-//! A key typed into a password field leaves no copy of its text in freed
-//! memory once the host's `KeyInput` is dropped. Its own binary, because
-//! the check is a global allocator that scans every block as it is freed.
+//! A key typed into a password field leaves no copy of its text in freed memory. Its own binary, as
+//! the check is a global allocator that scans every block it frees.
 
 use repriseapp::KeyInput;
 use repriseapp::keys::dialog_key;
@@ -18,8 +17,7 @@ static LEAKED: AtomicBool = AtomicBool::new(false);
 
 struct Scan;
 
-// SAFETY: forwards to `System`; `dealloc` only reads the block it is handed,
-// which is live until the forwarded call.
+// SAFETY: forwards to `System`; `dealloc` only reads the still live block.
 unsafe impl GlobalAlloc for Scan {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: the caller's `alloc` contract, passed on unchanged.

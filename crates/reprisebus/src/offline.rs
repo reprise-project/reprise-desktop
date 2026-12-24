@@ -1,7 +1,5 @@
-//! PackageKit's offline updates: whether an update is prepared and triggered, triggering it for
-//! the next boot with what the computer does afterwards, and cancelling the trigger. systemd
-//! installs a triggered update at boot (`/system-update`); PackageKit asks polkit
-//! ([`TRIGGER_ACTION`]) before it triggers or cancels.
+//! PackageKit's offline updates: read their state, trigger one for the next boot, cancel it.
+//! systemd installs a triggered update at boot (`/system-update`).
 
 use crate::polkit::Told;
 use crate::{Props, prop};
@@ -110,9 +108,8 @@ fn flags(interactive: bool) -> MethodFlags {
 /// How PackageKit's engine errors reach the bus: unmapped GLib errors, by code.
 const ENGINE_ERROR: &str = "org.gtk.GDBus.UnmappedGError.Quark._pk_2dengine_2derror_2dquark.Code";
 
-/// Whether an error named `name` is PackageKit or the bus saying the caller may not: polkit
-/// refused, or its prompt was dismissed. The engine's codes 0 and 2 are Denied and
-/// RefusedByPolicy.
+/// Whether error `name` says polkit refused or its prompt was dismissed. The engine's codes 0 and 2
+/// are Denied and RefusedByPolicy.
 pub fn refused(name: &str) -> bool {
     name == "org.freedesktop.DBus.Error.AccessDenied"
         || name
@@ -149,9 +146,8 @@ pub fn cancel_now(interactive: bool) -> Result<(), Option<crate::polkit::Told>> 
 /// password polkitd took just before the withdrawal reaches PackageKit a moment later.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// A Trigger or Cancel's `answer`. One that timed out stands as done when PackageKit's state, as
-/// `read` now and again after `pause`, shows it `done`: a password typed just before the
-/// withdrawal went through.
+/// A Trigger or Cancel's `answer`. One that timed out counts as done when PackageKit's state, as
+/// `read` now or again after `pause`, shows it `done`.
 fn settled(
     answer: zbus::Result<()>,
     interactive: bool,
@@ -196,7 +192,6 @@ fn to_tell(e: &zbus::Error) -> Option<Told> {
     }
 }
 
-/// [`status`] on [`crate::system`]'s connection, blocking.
 pub fn read() -> Option<Status> {
     match crate::system() {
         Ok(conn) => crate::wait(status(&conn)),

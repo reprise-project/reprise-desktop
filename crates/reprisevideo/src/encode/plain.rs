@@ -25,8 +25,7 @@ pub struct Plain {
 }
 
 impl Plain {
-    /// `backend`'s encoder of `setup.codec` for `coded` pictures in `pixel`, taken from the
-    /// hardware `frames` on a GPU.
+    /// On a GPU, `coded` pictures come from the hardware `frames`.
     pub fn open(
         backend: Backend,
         setup: &Setup,
@@ -92,7 +91,6 @@ impl Plain {
         self.receive(out)
     }
 
-    /// Drain the encoder into `out`.
     pub fn finish(&mut self, out: &mut Vec<Packet>) -> Result<(), EncodeError> {
         self.encoder.send_eof().map_err(|e| self.error(e))?;
         self.receive(out)

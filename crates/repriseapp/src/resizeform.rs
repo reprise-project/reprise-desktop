@@ -1,6 +1,4 @@
-//! The Resize group of a picture's resize dialog: By percentage or pixels, the two sides,
-//! Maintain aspect ratio and the filter. Paint's Resize and Skew and the Image Viewer's Resize
-//! both lay it at [`GROUP`].
+//! The Resize group in Paint's and the Image Viewer's resize dialogs, laid at [`GROUP`].
 
 use crate::picture::Filter;
 use reprisekit::controls::combo::{COMBO_H, Combo};
@@ -18,15 +16,13 @@ pub const KEEP_RATIO: &str = "keep-ratio";
 pub const FILTER: &str = "filter";
 
 pub const GROUP: Rect = Rect::new(8, 6, 254, 152);
-/// The filter the group starts on: smooth, for photos.
+/// Smooth, for photos.
 pub const FIRST_FILTER: Filter = Filter::Bicubic;
-/// The largest percentage a side takes.
 pub const MOST_PERCENT: i32 = 500;
-/// The largest side a resize makes, in pixels.
+/// In pixels.
 pub const MAX_SIDE: i32 = 16384;
 
-/// Two labelled fields at `y` and `y + 28` with a unit after each: the ids of the fields, their
-/// labels and their units.
+/// `ids` are the two fields', their labels' and their units', in that order.
 pub fn rows(
     y: i32,
     ids: [&'static str; 6],
@@ -45,7 +41,6 @@ pub fn rows(
     ]
 }
 
-/// The group's items, at 100 percent with the aspect ratio kept.
 pub fn items() -> Vec<Item> {
     let mut items = vec![
         Item::group("resize", GROUP, &tr!("resize-group")),
@@ -84,14 +79,13 @@ pub fn items() -> Vec<Item> {
     items
 }
 
-/// `side` scaled by `num / den`, rounded, at least 1.
+/// Rounded, at least 1.
 fn scaled(side: i64, num: i64, den: i64) -> i64 {
     ((side * num + den / 2) / den.max(1)).max(1)
 }
 
-/// The fields after field `id` changed, for a `w` x `h` picture whose sides may reach
-/// `max_side`. By converts both fields to its unit; with Maintain aspect ratio on, the side not
-/// typed follows the one typed (Vertical follows Horizontal when the box is ticked).
+/// Updates the fields after field `id` changed. By converts both to its unit; with Maintain aspect
+/// ratio on, the side not typed follows the one typed.
 pub fn follow(f: &mut Form, id: &str, (w, h): (i32, i32), max_side: i32) {
     let (w, h) = (i64::from(w.max(1)), i64::from(h.max(1)));
     let pixels = f.checked(BY_PIXELS) == Some(true);
@@ -136,7 +130,6 @@ pub fn follow(f: &mut Form, id: &str, (w, h): (i32, i32), max_side: i32) {
     }
 }
 
-/// A whole number in `lo..=hi`.
 pub fn number(f: &Form, id: &str, lo: i32, hi: i32) -> Option<i32> {
     f.edit_text(id)
         .trim()
@@ -169,7 +162,6 @@ pub fn size(f: &Form, (w, h): (i32, i32), max_side: i32) -> Result<(i32, i32), S
     Ok((fit(sw) as i32, fit(sh) as i32))
 }
 
-/// The filter the combo box picks.
 pub fn filter(f: &Form) -> Filter {
     Filter::ALL[f.combo_selected(FILTER).unwrap_or(0)]
 }

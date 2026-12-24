@@ -1,10 +1,7 @@
-//! Reading a directory the way Explorer does: folders first (a symlink
-//! to a folder is a shortcut and sorts among the files), then by name
-//! ([`reprisekit::names::natural_key`]), hidden entries (a leading dot, or a line
-//! of the folder's `.hidden`) kept but flagged (the file dialog hides
-//! them), and each entry's kind and date text formatted for
-//! display. A host maps [`Item`] to the row type it draws and fills in
-//! the icon.
+//! Reading a directory the way Explorer shows it: folders first, then by name
+//! ([`reprisekit::names::natural_key`]), with each entry's kind and date text. Hidden entries (a
+//! leading dot, or a line of the folder's `.hidden`) are kept but flagged. A host maps [`Item`] to
+//! the row type it draws and fills in the icon.
 
 use crate::apps::MimeDb;
 use crate::{hidden, locale, places, props, recent};
@@ -21,53 +18,41 @@ use std::time::{Duration, Instant};
 pub struct Item {
     pub name: String,
     pub path: PathBuf,
-    /// Opens as a folder: a folder, or a symlink to one. Whether it
-    /// lists as a folder is [`Item::is_folder`].
+    /// A folder, or a symlink to one; [`Item::is_folder`] says whether it lists as a folder.
     pub is_dir: bool,
     pub is_link: bool,
-    /// A symlink to nothing. One whose target has not answered in time is not told apart from a
-    /// working one, as it may be.
+    /// A symlink to nothing; false while its target has not answered in time.
     pub broken_link: bool,
     pub exec: bool,
-    /// Runs when opened ([`crate::program::program`]), so it wears a program's icon. A listing
-    /// reads a file's for at most [`PROGRAM_WAIT`] and a symlink's within [`LINK_WAIT`]; one past
-    /// that lists with None.
+    /// What runs when it is opened ([`crate::program::program`]). None too past the read's wait
+    /// ([`PROGRAM_WAIT`], a symlink's [`LINK_WAIT`]).
     pub program: Option<crate::program::Program>,
     pub hidden: bool,
-    /// Bytes and the modification time; a symlink's are its own, not
-    /// its target's.
+    /// Bytes and modification time, for a symlink its own, not its target's.
     pub size: u64,
     pub modified: Option<i64>,
-    /// When a file, a link's target, last changed in any way (its ctime, seconds and nanoseconds):
-    /// other bytes under the same size and modification time still move it. None for a folder, and
-    /// where the listing reads no file.
+    /// The ctime (seconds, nanoseconds) of a file or a link's target, which other bytes under the
+    /// same size and modification time still move. None for a folder, and where the listing reads
+    /// no file.
     pub changed: Option<(i64, i64)>,
     pub mime: Option<String>,
-    /// The Type column: [`shortcut_text`] or [`web_shortcut_text`] for a shortcut
-    /// or a symlink, as its Properties sheet reads, else [`kind_outside_home`]'s.
+    /// The Type column's text.
     pub kind: String,
-    /// The type only home's mime database could describe: `kind` is the generic type until the
-    /// host reads the description ([`Item::describe`]).
+    /// A type only home's mime database can describe: `kind` is generic until [`Item::describe`].
     pub describing: Option<String>,
     pub drive: Option<crate::places::DriveKind>,
     /// A file system is mounted here, or it is a row of Computer for a folder of another person. It
     /// may never answer, so the listing gives its cached attributes and reads nothing inside it.
     pub mount_root: bool,
-    /// A regular file of this user's with its write bit, through a link
-    /// ([`crate::zipwrite::takes_writes`]): a zip that files go into.
+    /// This user's writable regular file, through a link too ([`crate::zipwrite::takes_writes`]).
     pub takes_writes: bool,
-    /// A zip that takes writes and flags an encrypted entry
-    /// ([`crate::archive::zip_flags_encryption`]).
+    /// A zip that takes writes, with an encrypted entry ([`crate::archive::zip_flags_encryption`]).
     pub has_password: bool,
-    /// An item listed in the Recycle Bin: where it was deleted from and
-    /// when, as its `.trashinfo` records them. Boxed so every other
-    /// listing's items stay small.
+    /// A Recycle Bin item's `.trashinfo` record. Boxed so every other listing's items stay small.
     pub trashed: Option<Box<crate::trash::Trashed>>,
-    /// A launcher or a web link ([`crate::apps::shortcut_at`]): listed by
-    /// its own name and icon. Boxed as `trashed` is.
+    /// A launcher or a web link ([`crate::apps::shortcut_at`]). Boxed as `trashed` is.
     pub shortcut: Option<Box<crate::apps::Shortcut>>,
-    /// An application `.desktop` file Allow Launching applies to
-    /// ([`crate::apps::Launchable::Asks`]), read with the listing so a menu reads no file.
+    /// Allow Launching applies to it ([`crate::apps::Launchable::Asks`]).
     pub allow_launching: bool,
     /// A folder whose bytes `size` holds: one in the Recycle Bin with a current `directorysizes`
     /// line ([`read_bin`]), 0 bytes for an empty one. Any other folder lists no size.
@@ -75,16 +60,14 @@ pub struct Item {
 }
 
 impl Item {
-    /// Types the item by the description [`Item::describing`] names, which may wait on home's
-    /// mime database.
+    /// Reads the description [`Item::describing`] names, which may wait on home's mime database.
     pub fn describe(&mut self, db: &MimeDb) {
         if let Some(d) = self.describing.take().and_then(|m| db.description(&m)) {
             self.kind = d;
         }
     }
 
-    /// The name it is shown under: a shortcut's own, a Recycle Bin item's original
-    /// ([`crate::trash::Trashed::name`]), else its file name.
+    /// A shortcut's own name, a Recycle Bin item's original one, else the file name.
     pub fn label(&self) -> &str {
         match (&self.shortcut, &self.trashed) {
             (Some(s), _) => s.name(),
@@ -93,15 +76,13 @@ impl Item {
         }
     }
 
-    /// Lists as a folder: sorts among the folders, stands in the Folders tree and shows no size
-    /// unless [`Item::folder_sized`]. A symlink to a folder is a shortcut,
-    /// listed among the files with its own size, though it still opens
-    /// as the folder ([`Item::is_dir`]).
+    /// Sorts among the folders, stands in the Folders tree and shows no size unless
+    /// [`Item::folder_sized`]. A symlink to a folder lists among the files, though it opens as the
+    /// folder ([`Item::is_dir`]).
     pub fn is_folder(&self) -> bool {
         self.is_dir && !self.is_link
     }
 
-    /// A file whose MIME type is a picture: Thumbnails and Tiles decode it.
     pub fn is_image(&self) -> bool {
         !self.is_dir
             && self
@@ -110,8 +91,7 @@ impl Item {
                 .is_some_and(|m| m.starts_with("image/"))
     }
 
-    /// A file Thumbnails and Tiles show a thumbnail of: a picture, or a type an installed
-    /// thumbnailer takes ([`crate::thumbnailers`]).
+    /// A picture, or a type an installed thumbnailer takes ([`crate::thumbnailers`]).
     pub fn thumbnailable(&self) -> bool {
         self.is_image()
             || !self.is_dir
@@ -120,11 +100,9 @@ impl Item {
     }
 }
 
-/// Everything in `dir`, folders ([`Item::is_folder`]) first then
-/// case-insensitively by name.
-/// `globs` is `apps::mime_globs()`; pass `MimeDb::empty()` to skip MIME.
-/// A symlink whose target has not answered within [`LINK_WAIT`] (one into a dead mount) lists as a
-/// link to a plain file would, and the folder is due again through [`Relist`] once the target answers.
+/// Everything in `dir`, folders ([`Item::is_folder`]) first, then by name; [`MimeDb::empty`] skips
+/// MIME. A symlink whose target has not answered within [`LINK_WAIT`] lists as a link to a plain
+/// file, and the folder is due again through [`Relist`] once it answers.
 pub fn read_dir(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     read_dir_with(dir, globs, link_target_of, LINK_WAIT)
 }
@@ -135,10 +113,9 @@ pub fn try_read_dir(dir: &Path, globs: &MimeDb) -> std::io::Result<Vec<Item>> {
     Ok(entries.into_iter().map(|(i, _)| i).collect())
 }
 
-/// A trash's `files/` as [`read_dir`] lists it, each item with its record
-/// ([`crate::trash::trashed`]) and a file typed by its original name, which a numbered entry
-/// stands for. An item without a record stays as listed. A folder with a current
-/// `directorysizes` line ([`crate::bincap::cached_sizes`]) lists its bytes, [`Item::folder_sized`].
+/// A trash's `files/`: each item with its record ([`crate::trash::trashed`]) and a file typed by
+/// its original name. A folder with a current `directorysizes` line
+/// ([`crate::bincap::cached_sizes`]) lists its bytes.
 pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
     let mut items = read_dir(dir, globs);
     let sizes = match items.iter().any(Item::is_folder) {
@@ -176,20 +153,18 @@ pub const LINK_WAIT: Duration = Duration::from_secs(2);
 /// threads stay bounded.
 const MAX_STUCK_LINKS: usize = 8;
 
-/// The links whose follow outlasted its wait and has not returned yet, by [`stuck_key`]. One
-/// blocked thread stands behind each key; a link with its key here is not followed again until
-/// that thread returns.
+/// The links whose follow outlasted its wait and has not returned yet, by [`stuck_key`]. A blocked
+/// thread stands behind each; its links are not followed again until it returns.
 static STUCK: Mutex<Stuck> = Mutex::new(Stuck {
     keys: BTreeMap::new(),
     capped: BTreeSet::new(),
 });
 
 struct Stuck {
-    /// Each key's folders that listed a link behind it unfollowed: they go to the [`Relist`]s
-    /// when its follow returns.
+    /// Each key's folders that listed a link unfollowed, for the [`Relist`]s when its follow
+    /// returns.
     keys: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
-    /// The folders that listed their links unfollowed past [`MAX_STUCK_LINKS`]: they go along
-    /// when any follow returns.
+    /// The folders cut off by [`MAX_STUCK_LINKS`], relisted when any follow returns.
     capped: BTreeSet<PathBuf>,
 }
 
@@ -201,9 +176,8 @@ fn folder_of(link: &Path) -> PathBuf {
     link.parent().unwrap_or(Path::new("/")).to_path_buf()
 }
 
-/// A host's ear for links listed unfollowed: once a blocked follow returns, the folders that
-/// listed a link behind it unfollowed are due a fresh listing, which [`Relist::take`] gives.
-/// Dropping it stops the calls.
+/// Folders that listed a link unfollowed are due a fresh listing once the blocked follow returns;
+/// [`Relist::take`] gives them. Dropping it stops the calls.
 pub struct Relist(Arc<Listener>);
 
 struct Listener {
@@ -226,7 +200,6 @@ impl Relist {
         Relist(l)
     }
 
-    /// The folders due a fresh listing since the last take.
     pub fn take(&self) -> BTreeSet<PathBuf> {
         std::mem::take(&mut lock(&self.0.due))
     }
@@ -261,8 +234,7 @@ fn read_dir_with(
         .collect()
 }
 
-/// [`read_dir_with`]'s items, each with whether its target answered: false for a symlink listed
-/// unfollowed, whose type nobody knows yet.
+/// Each item with whether its target answered: false for a symlink listed unfollowed.
 fn entries_with(
     dir: &Path,
     globs: &MimeDb,
@@ -272,7 +244,6 @@ fn entries_with(
     try_entries_with(dir, globs, follow, wait).unwrap_or_default()
 }
 
-/// [`entries_with`], or the error that kept `dir` from being read.
 fn try_entries_with(
     dir: &Path,
     globs: &MimeDb,
@@ -291,8 +262,7 @@ fn try_entries_with(
 /// the rest is listed: on a network share each read is a round trip.
 pub const PROGRAM_WAIT: Duration = Duration::from_millis(250);
 
-/// Fills [`Item::program`] of the executable files among `items`, in order, until `until`. A
-/// symlink's was read with its target ([`link_target_of`]), under the follow's wait.
+/// A symlink's was read with its target ([`link_target_of`]), under the follow's wait.
 fn read_programs<'a>(items: impl IntoIterator<Item = &'a mut Item>, until: Instant) {
     for it in items.into_iter().filter(|it| it.exec && !it.is_link) {
         if Instant::now() >= until {
@@ -308,8 +278,8 @@ fn read_program(it: &mut Item) {
     }
 }
 
-/// `dir`'s listing from `entries`, its read, with [`Item::program`] unread. A failed read fails
-/// it, so a folder whose read breaks off never lists as empty or partial.
+/// A failed read fails the whole listing, so a folder whose read breaks off never lists as empty or
+/// partial.
 fn entries_of(
     dir: &Path,
     entries: impl IntoIterator<Item = std::io::Result<std::fs::DirEntry>>,
@@ -335,10 +305,8 @@ fn entries_of(
         let followed = target.followed;
         (item_with(p, true, target, &listed, globs), followed)
     }));
-    // Sort on the collected `Item`s: re-statting in the comparator can
-    // change answers mid-sort and panic.
-    // `natural_key` breaks names differing only in case on the exact name, not on read_dir's
-    // order, which is the filesystem's hash order.
+    // Re-statting in the comparator could change answers mid-sort and panic. `natural_key` breaks
+    // names differing only in case on the exact name, not on read_dir's hash order.
     items.sort_by_cached_key(|(i, _)| (!i.is_folder(), reprisekit::names::natural_key(&i.name)));
     Ok(items)
 }
@@ -359,12 +327,10 @@ impl Halt<'_> {
 /// How often a wait with a [`Halt`] looks at its cancel flag.
 const HALT_POLL: Duration = Duration::from_millis(20);
 
-/// `follow` of each of `links`, read in order off the caller's thread; one per link. A link whose
-/// follow outlasts `wait` (counted from when the thread starts that follow) gives `T::default()`
-/// and the rest go on on a fresh thread; a link whose target is already stuck gives the default
-/// without a follow. Once `halt` is reached, the links not answered yet give the default. A
-/// thread left blocked ends when its mount answers or goes away; the folders that listed a link
-/// into it unfollowed meanwhile then go to every [`Relist`].
+/// `follow` of each of `links`, in order, off the caller's thread. A link whose follow outlasts
+/// `wait` gives `T::default()`, as do one whose target is already stuck and, once `halt` is
+/// reached, all not answered yet. A blocked thread ends when its mount answers or goes away, and
+/// the folders that listed a link into it then go to every [`Relist`].
 pub fn follow_links<T: Default + Send + 'static>(
     links: Vec<PathBuf>,
     follow: fn(&Path) -> T,
@@ -393,8 +359,7 @@ pub fn follow_links<T: Default + Send + 'static>(
             }
         }
         let (tx, rx) = std::sync::mpsc::channel::<(usize, Option<T>)>();
-        // The link the thread is inside `follow` of and when that follow started; changed under
-        // STUCK.
+        // The link being followed and since when; changed under STUCK.
         let following: Arc<Mutex<Option<(usize, Instant)>>> = Arc::new(Mutex::new(None));
         // Raised under STUCK when the caller halts, so the thread starts no further follow.
         let quit = Arc::new(AtomicBool::new(false));
@@ -501,9 +466,8 @@ pub fn follow_links<T: Default + Send + 'static>(
     out
 }
 
-/// What a stuck follow of `link` is remembered by: the network mount its target names (read
-/// without following, `..` taken lexically), so one dead mount stops every link into it, else the
-/// link itself.
+/// What a stuck follow of `link` is remembered by: the network mount its target names, so one dead
+/// mount stops every link into it, else the link itself. `..` is taken lexically.
 fn stuck_key(link: &Path, network: &std::collections::HashSet<PathBuf>) -> PathBuf {
     let Ok(target) = std::fs::read_link(link) else {
         return link.to_path_buf();
@@ -538,7 +502,7 @@ pub fn item_at(path: &Path, globs: &MimeDb) -> Item {
     it
 }
 
-/// [`item_at`]'s label without typing the item: a shortcut's name, else the file name.
+/// [`item_at`]'s label without typing the item.
 pub fn label_at(path: &Path) -> String {
     match target_of(path).shortcut {
         Some(s) => s.name().to_string(),
@@ -546,9 +510,8 @@ pub fn label_at(path: &Path) -> String {
     }
 }
 
-/// [`item_at`] of each of `paths`, in order, with the symlinks followed as a listing follows
-/// them ([`follow_links`], up to `halt`), so a link into a dead mount reads unfollowed instead of
-/// waiting.
+/// [`item_at`] of each of `paths`, with symlinks followed by [`follow_links`], so a link into a
+/// dead mount reads unfollowed instead of waiting.
 pub fn items_at(paths: &[PathBuf], globs: &MimeDb, halt: Option<Halt>) -> Vec<Item> {
     let is_links: Vec<bool> = paths.iter().map(|p| is_link(p)).collect();
     let links = (paths.iter().zip(&is_links))
@@ -580,8 +543,7 @@ fn is_link(p: &Path) -> bool {
         .is_some_and(|s| u32::from(s.stx_mode) & libc::S_IFMT == libc::S_IFLNK)
 }
 
-/// What an entry's listing reads through a symlink: everything that may wait on the target's
-/// file system. The default is a link whose target never answered.
+/// What may wait on the target's file system. The default is a link whose target never answered.
 #[derive(Default)]
 struct Target {
     /// A folder's or a mount root's attributes, which `meta` then leaves out.
@@ -597,9 +559,8 @@ struct Target {
     followed: bool,
 }
 
-/// One stat follows a link for its folder-ness and what opens it. A mount root is described from
-/// its cached attributes, and a folder from a [`statx`], since std's stat mounts an automount
-/// point.
+/// A mount root is described from its cached attributes, and a folder from a [`statx`], since std's
+/// stat mounts an automount point.
 fn target_of(p: &Path) -> Target {
     let cached = cached_statx(p, 0, STAT_MASK);
     let mount_root = cached.as_ref().is_some_and(is_mount_root_stx);
@@ -629,8 +590,7 @@ fn target_of(p: &Path) -> Target {
     }
 }
 
-/// [`target_of`] a symlink, with its program read ([`Item::program`]) on the follow's thread, so
-/// a target that hangs on its open is cut off by the follow's wait.
+/// Reads the program too, on the follow's thread, so a target that hangs ends with its wait.
 fn link_target_of(p: &Path) -> Target {
     let target = target_of(p);
     let program = (target.meta.as_ref())
@@ -657,7 +617,7 @@ pub fn own_size_modified(
     Some((own.len(), modified))
 }
 
-/// `t` in whole seconds from 1970, negative before it.
+/// Negative before 1970.
 pub(crate) fn unix_secs(t: std::time::SystemTime) -> i64 {
     match t.duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i64,
@@ -668,15 +628,13 @@ pub(crate) fn unix_secs(t: std::time::SystemTime) -> i64 {
     }
 }
 
-/// A modification time as the Date Modified column shows it: 0 is none in every folder. gvfs gives
-/// it a camera's or phone's folder that has no date; a flatpak or ostree tree dates every file 0
-/// on purpose, which reads blank too.
+/// 0 is no date: gvfs gives it a camera's or phone's folder without one, and a flatpak or ostree
+/// tree dates every file 0 on purpose.
 fn dated(secs: i64) -> Option<i64> {
     (secs != 0).then_some(secs)
 }
 
-/// The size and date the columns show are a symlink's own, a shortcut's as its Properties sheet
-/// reads them. `listed` is the folder's `.hidden`.
+/// `listed` is the folder's `.hidden`. A symlink's size and date are its own.
 fn item_with(
     p: &Path,
     is_link: bool,
@@ -778,9 +736,8 @@ impl Stat {
 
 const STAT_MASK: libc::c_uint = libc::STATX_TYPE | libc::STATX_SIZE | libc::STATX_MTIME;
 
-/// Whether a file system is mounted on `p` (following a link), asked without waiting on it: only
-/// the mount table and cached attributes. An idle automount point, an autofs mount of its own, is
-/// one.
+/// Whether a file system is mounted on `p` (following a link), from the mount table and cached
+/// attributes alone, so it never waits. An idle automount point is one.
 pub fn is_mount_root(p: &Path) -> bool {
     cached_statx(p, 0, libc::STATX_TYPE).is_some_and(|s| is_mount_root_stx(&s))
 }
@@ -808,17 +765,16 @@ fn statx(p: &Path, flags: libc::c_int, mask: libc::c_uint) -> Option<libc::statx
     (r == 0).then(|| unsafe { stx.assume_init() })
 }
 
-/// A file dialog's listed item and its Date Modified text.
+/// A row of a file dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub item: Item,
     pub modified: String,
 }
 
-/// `dir` as a file dialog lists it: [`read_dir`]'s order, hidden entries
-/// dropped unless `hidden`, and only the entries `keep` accepts, plus the links listed
-/// unfollowed, which may yet open as folders. The Recent Items
-/// place ([`places::RECENT`]) lists the recently used files instead.
+/// `dir` as a file dialog lists it, in [`read_dir`]'s order: the entries `keep` accepts, plus links
+/// listed unfollowed, which may yet open as folders. [`places::RECENT`] lists the recently used
+/// files.
 pub fn dialog_rows(
     dir: &Path,
     globs: &MimeDb,
@@ -849,9 +805,7 @@ fn dialog_rows_with(
 
 const RECENT_LIMIT: usize = 50;
 
-/// `files` (newest first) as Recent Items lists them: each row's
-/// `path` is the file's own, and a name already listed (the same name in
-/// another folder) is left out, so a name picks one file.
+/// `files`, newest first. A name already listed is left out, so a name picks one file.
 fn recent_rows(
     files: &[PathBuf],
     globs: &MimeDb,
@@ -867,8 +821,8 @@ fn recent_rows(
     rows(items, hidden, keep)
 }
 
-/// The `paths` a search found as a file dialog lists them: hidden entries dropped unless
-/// `hidden`, and only those `keep` accepts. A name may repeat, from another folder.
+/// `paths` a search found, filtered as [`dialog_rows`] does. A name may repeat, from another
+/// folder.
 pub fn found_rows<'a>(
     paths: impl IntoIterator<Item = &'a Path>,
     globs: &MimeDb,
@@ -880,8 +834,7 @@ pub fn found_rows<'a>(
     rows(items, hidden, keep)
 }
 
-/// `entries` a dialog lists: those not hidden (any, with `hidden`) that `keep` accepts or whose
-/// target never answered.
+/// Those not hidden (any, with `hidden`) that `keep` accepts or whose target never answered.
 fn rows(
     entries: impl IntoIterator<Item = (Item, bool)>,
     hidden: bool,
@@ -901,13 +854,11 @@ fn rows(
         .collect()
 }
 
-/// The type a listing and the Properties sheet give a program launcher
-/// or a symlink, whatever it points at.
+/// A program launcher's or a symlink's type, whatever it points at.
 pub fn shortcut_text() -> String {
     tr!("type-shortcut")
 }
 
-/// The type a listing and the Properties sheet give a symlink to nothing.
 pub fn broken_shortcut_text() -> String {
     tr!("type-broken-shortcut")
 }
@@ -920,7 +871,6 @@ pub fn is_gone(e: &std::io::Error) -> bool {
     )
 }
 
-/// The type a listing and the Properties sheet give a web link.
 pub fn web_shortcut_text() -> String {
     tr!("type-web-shortcut")
 }
@@ -957,8 +907,7 @@ fn type_text_outside_home(
     }
 }
 
-/// A folder's type, the MIME comment (`props::comment_of`) when
-/// shared-mime-info has one, else "TXT File" / "File".
+/// The MIME type's description when shared-mime-info has one, else "TXT File" / "File".
 pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) -> String {
     if is_dir {
         return tr!("type-folder");
@@ -999,8 +948,7 @@ pub fn kind_outside_home(
     }
 }
 
-/// The Date Modified text: the LC_TIME locale's [short date](locale::short_date), then the
-/// [clock](locale::clock_text).
+/// The Date Modified text.
 pub fn date_text(secs: i64, is_12h: bool) -> String {
     let tm = locale::localtime(secs);
     format!(
@@ -1702,10 +1650,9 @@ mod tests {
         unblock(&t.path().join("pipe"));
     }
 
-    /// Follows that wait for the test: every follow is counted, and one of a link named `held*`
-    /// blocks until [`open`] lets that entry (1 for the first follow of the link, 2 for the
-    /// second) through, and a [`Relist`] wake run on its thread afterwards blocks until
-    /// [`open_wake`] does. Any other link answers at once.
+    /// Follows that wait for the test. Each is counted, and one of a link named `held*` blocks
+    /// until [`open`] lets that entry through (1 for the link's first follow); a [`Relist`] wake on
+    /// its thread then blocks until [`open_wake`]. Any other link answers at once.
     mod gate {
         use std::cell::RefCell;
         use std::collections::{HashMap, HashSet};

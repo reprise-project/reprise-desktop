@@ -1,7 +1,5 @@
-//! The services of systemd's user and system managers: the loaded units and the unit files, and
-//! the jobs on one. A system service's job goes to the system manager, which asks polkit
-//! (`org.freedesktop.systemd1.manage-units`) itself; a user service's goes to the user manager.
-//! Only user unit files are enabled or disabled.
+//! The services of systemd's user and system managers, and the jobs on one. The system manager asks
+//! polkit itself; only user unit files are enabled or disabled.
 
 use zbus::proxy::MethodFlags;
 use zbus::{Connection, OwnedObjectPath, Proxy};
@@ -25,7 +23,6 @@ pub enum Verb {
     Start,
     Stop,
     Restart,
-    /// Enable the user unit file, so the service starts at the next login.
     Enable,
     Disable,
 }
@@ -105,7 +102,6 @@ pub fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// The bus `m` serves on: the session bus for the user manager.
 pub fn connection(m: Manager) -> zbus::Result<Connection> {
     match m {
         Manager::User => crate::session(),
@@ -121,7 +117,6 @@ where
         .await
 }
 
-/// The services the manager on `conn` has loaded.
 pub async fn loaded(conn: &Connection) -> zbus::Result<Vec<Loaded>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.service"]);
     let rows: Vec<Listed> = call(conn, "ListUnitsByPatterns", &(states, patterns))
@@ -140,7 +135,6 @@ pub async fn loaded(conn: &Connection) -> zbus::Result<Vec<Loaded>> {
         .collect())
 }
 
-/// The service unit files the manager on `conn` finds.
 pub async fn files(conn: &Connection) -> zbus::Result<Vec<UnitFile>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.service"]);
     let rows: Vec<(String, String)> = call(conn, "ListUnitFilesByPatterns", &(states, patterns))
@@ -161,9 +155,8 @@ pub enum Reread {
     Files,
 }
 
-/// The [`Reread`] a manager signal asks for: `UnitNew` and `UnitRemoved` of a service,
-/// `UnitFilesChanged`, and `Reloading` once a reload ends. A new unit file shows only after a
-/// reload, as no unit loads it.
+/// The [`Reread`] a manager signal asks for. A new unit file shows only after a reload, as no unit
+/// loads it.
 pub fn reread(m: &zbus::Message) -> Option<Reread> {
     let hdr = m.header();
     if hdr.path().map(|p| p.as_str()) != Some(PATH)
@@ -182,9 +175,8 @@ pub fn reread(m: &zbus::Message) -> Option<Reread> {
     }
 }
 
-/// Calls `asked` with each [`Reread`] the user manager signals until it returns false,
-/// connecting again after the bus or the manager goes, and asking [`Reread::Files`] then, as
-/// what changed in between was missed. Blocks.
+/// Calls `asked` with each [`Reread`] until it returns false; blocks. Reconnects after the bus or
+/// the manager goes, then asks [`Reread::Files`], as changes in between were missed.
 pub fn follow_rereads(mut asked: impl FnMut(Reread) -> bool) {
     let mut pause = std::time::Duration::ZERO;
     let mut again = false;
@@ -256,7 +248,6 @@ pub fn may_manage_system() -> bool {
     }
 }
 
-/// Why [`run`] did not run a job.
 #[derive(Debug)]
 pub enum Error {
     Bus(zbus::Error),
@@ -336,14 +327,12 @@ pub async fn run(conn: &Connection, m: Manager, name: &str, verb: Verb) -> Resul
     }
 }
 
-/// How a job [`carry_out`] ran failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failed {
     /// The password prompt was dismissed: nothing to tell.
     Dismissed,
     /// systemd or polkit said no, in these words.
     Told(Told),
-    /// [`Error::Unchanged`].
     Unchanged,
     /// [`Error::NotAService`] or [`Error::SystemUnitFile`]: nothing was sent.
     NotSent,

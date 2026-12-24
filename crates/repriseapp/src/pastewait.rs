@@ -1,15 +1,12 @@
-//! A paste reads as if it were synchronous. While a paste's source has not answered, the
-//! program's keys, pointer, input-method commits, screen reader requests and close requests from
-//! the compositor wait here, and once the paste lands they go on in the order they came. Input
-//! waits at most [`PASTE_HOLD`] from the ask: then it goes on, and the paste still lands when it
-//! comes, within the read's own limit. A key or commit typed ahead for a window that a box opened
-//! by replayed input (not by a landed paste) now gates goes to that box, where a program that
-//! handled each input at once would have had it; pointer input keeps its window, and the gate.
+//! A paste reads as if it were synchronous: while its source has not answered, the program's user
+//! input waits here for at most [`PASTE_HOLD`] and then goes on in the order it came. Drawing,
+//! timers, focus and drags go on; a drop re-checks the modal gate when its data arrives.
 //!
-//! Only user input waits: drawing, timers, wakes, focus, drags and the compositor's other events
-//! go on. A drag is answered live (the compositor asks for an accept on every motion) and its drop
-//! re-checks the modal gate when its data arrives. While input waits, a key's repeats are dropped
-//! and a pointer motion replaces the motion before it, so a slow source cannot flood the queue.
+//! A key or commit typed ahead for a window that a box opened by replayed input now gates goes to
+//! that box; pointer input keeps its window, and the gate.
+//!
+//! Key repeats are dropped and a motion replaces the one before it, so a slow source cannot flood
+//! the queue.
 
 use crate::{Event, PointerInput, WinId};
 use reprisekit::access::Request;
@@ -17,29 +14,25 @@ use std::collections::VecDeque;
 use std::time::Duration;
 use zeroize::Zeroize;
 
-/// How long input waits for a paste, from the ask.
+/// From the ask.
 pub const PASTE_HOLD: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PasteId(u64);
 
-/// What waits behind a paste.
 #[derive(Debug, PartialEq)]
 pub enum Held {
     Event(Event),
-    /// A screen reader's request, carried out once the input before it went on.
     Reader(Request),
 }
 
 struct Out {
     id: PasteId,
     win: WinId,
-    /// Input waits on it: [`PASTE_HOLD`] has not passed since the ask.
+    /// [`PASTE_HOLD`] has not passed since the ask.
     holds: bool,
 }
 
-/// The pastes out, those landed, and the input waiting on them. The host holds one; a program's
-/// tests may stand one in for the host's.
 #[derive(Default)]
 pub struct PasteWait {
     out: Vec<Out>,
@@ -55,7 +48,7 @@ pub struct PasteWait {
 }
 
 impl PasteWait {
-    /// A paste for `win` went out; the host calls [`PasteWait::release`] [`PASTE_HOLD`] later.
+    /// The host calls [`PasteWait::release`] [`PASTE_HOLD`] later.
     pub fn begin(&mut self, win: WinId) -> PasteId {
         self.next += 1;
         let id = PasteId(self.next);
@@ -67,16 +60,13 @@ impl PasteWait {
         id
     }
 
-    /// [`PASTE_HOLD`] passed since paste `id`'s ask: input no longer waits on it. True when it
-    /// did, so the input held may go on.
+    /// [`PASTE_HOLD`] passed since the ask; true when input waited on this paste.
     pub fn release(&mut self, id: PasteId) -> bool {
         let o = self.out.iter_mut().find(|o| o.id == id && o.holds);
         o.map(|o| o.holds = false).is_some()
     }
 
-    /// Paste `id`'s answer came: `ev` (None when the read failed) goes to its window from
-    /// [`PasteWait::pop`], ahead of the input that waited on it. Dropped when the paste is no
-    /// longer out (its window closed, or [`PasteWait::forget`]).
+    /// `ev` is None when the read failed. Dropped when the paste is no longer out.
     pub fn land(&mut self, id: PasteId, ev: Option<Event>) {
         let Some(i) = self.out.iter().position(|o| o.id == id) else {
             if let Some(ev) = ev {
@@ -103,8 +93,7 @@ impl PasteWait {
         self.out.len() != before
     }
 
-    /// Every paste still out, or landed and not yet handed on, never arrives, and the input that
-    /// waited on them is dropped ([`crate::Reply::drop_pastes`]). Key and button releases stay,
+    /// Drops every paste and the input that waited ([`crate::Reply::drop_pastes`]). Releases stay,
     /// so a key or button the program saw go down still comes up.
     pub fn forget(&mut self) {
         self.out.clear();
@@ -123,7 +112,7 @@ impl PasteWait {
         self.out.iter().any(|o| o.holds) || !self.landed.is_empty() || !self.held.is_empty()
     }
 
-    /// User input `ev` for `win`: back to go on now, or kept behind a paste.
+    /// `Some` goes on now; `None` was kept behind a paste.
     pub fn hold(&mut self, win: WinId, ev: Event) -> Option<Event> {
         let motion = |ev: &Event| matches!(ev, Event::Pointer(PointerInput::Motion { .. }));
         if !self.holding() {
@@ -136,7 +125,6 @@ impl PasteWait {
         None
     }
 
-    /// A screen reader's `req` for `win`, as [`PasteWait::hold`].
     pub fn hold_reader(&mut self, win: WinId, req: Request) -> Option<Request> {
         if !self.holding() {
             return Some(req);
@@ -145,10 +133,8 @@ impl PasteWait {
         None
     }
 
-    /// Where input `ev` for `win` goes on, `gate` being the box that gates `win` now (None for
-    /// input that did not wait): a key or input-method commit held for a window that a box opened
-    /// by input replayed in this wait now gates goes to that box, and a key's release goes where
-    /// its press went, also once the wait is over.
+    /// Where `ev` goes on, `gate` being the box that gates `win` (None for input that did not
+    /// wait). A key's release goes where its press went, also once the wait is over.
     pub fn aim(&mut self, win: WinId, ev: &Event, gate: Option<WinId>) -> WinId {
         match ev {
             Event::Key(k) | Event::SuperKey(k) => match gate.filter(|g| self.boxes.contains(g)) {
@@ -168,16 +154,13 @@ impl PasteWait {
         }
     }
 
-    /// Key `sym` went down (not a repeat): a release still owed to a box for an earlier press of
-    /// it never comes.
+    /// A press that is no repeat: a release still owed to a box for an earlier one never comes.
     pub fn pressed(&mut self, sym: u32) {
         self.downs.retain(|d| d.0 != sym);
     }
 
-    /// The modal boxes open `before` and `after` the input [`PasteWait::pop`] last handed on went
-    /// on: one that held input opened takes the keys typed ahead for the windows it gates
-    /// ([`PasteWait::aim`]). A box a landed paste opens does not: the keys held behind it were
-    /// typed before it was asked for.
+    /// A box that replayed input opened takes the keys typed ahead ([`PasteWait::aim`]). A box that
+    /// a landed paste opens does not: those keys were typed before it was asked for.
     pub fn opened(&mut self, before: &[WinId], after: &[WinId]) {
         self.boxes.retain(|b| after.contains(b));
         if self.replayed {
@@ -186,8 +169,7 @@ impl PasteWait {
         }
     }
 
-    /// What goes on next: a landed paste asked before every paste that still holds input, then,
-    /// once none holds it, the input that waited.
+    /// A landed paste waits for every earlier one that still holds input; held input goes last.
     pub fn pop(&mut self) -> Option<(WinId, Held)> {
         let holder = self.out.iter().filter(|o| o.holds).map(|o| o.id).min();
         let first = (self.landed.iter().enumerate())
@@ -211,7 +193,6 @@ impl PasteWait {
     }
 }
 
-/// Drops `ev`, wiping a paste's text.
 fn wipe(ev: Event) {
     if let Event::Pasted(mut t) | Event::PastedPrimary(mut t) = ev {
         t.zeroize();
@@ -257,9 +238,8 @@ mod tests {
         }
     }
 
-    /// A program whose Ctrl+V asks for the clipboard, whose Ctrl+O raises a box and whose Ctrl+S,
-    /// or a paste of "clash", opens a modal BOX over MAIN that Escape closes; it notes what it
-    /// handled, and a paste landing while its box is up.
+    /// Ctrl+V asks for the clipboard, Ctrl+O raises a box, Ctrl+S or a paste of "clash" opens a
+    /// modal BOX over MAIN that Escape closes.
     #[derive(Default)]
     struct Prog {
         handled: Vec<String>,
@@ -304,8 +284,7 @@ mod tests {
         }
     }
 
-    /// The host's part: input through `hold`, a paste out for each ask, what goes on next after
-    /// a landing or a release.
+    /// The host's part.
     struct Seat {
         wait: PasteWait,
         prog: Prog,
@@ -327,7 +306,6 @@ mod tests {
             }
         }
 
-        /// The modal BOX gating `win`.
         fn gate(&self, win: WinId) -> Option<WinId> {
             (win == MAIN && self.prog.modal).then_some(BOX)
         }
@@ -336,8 +314,6 @@ mod tests {
             self.gate(MAIN).into_iter().collect()
         }
 
-        /// `input` for `win` past the gate: a key for a window under the box, or for the box
-        /// once Escape closed it, is dropped.
         fn deliver(&mut self, win: WinId, input: Held) {
             let key = matches!(
                 input,
@@ -349,8 +325,7 @@ mod tests {
             self.send(win, input);
         }
 
-        /// The user's `ev` for `win`, as the host takes it: a press clears a release owed to a
-        /// box, and input that does not wait is aimed with no gate.
+        /// As the host takes it: a press clears a release owed to a box.
         fn input(&mut self, win: WinId, ev: Event) {
             if let Event::Key(k) | Event::SuperKey(k) = &ev {
                 self.wait.pressed(k.sym);
@@ -365,7 +340,6 @@ mod tests {
             self.input(win, Event::Key(k));
         }
 
-        /// `k` goes down and comes back up.
         fn tap(&mut self, win: WinId, k: KeyInput) {
             self.input(win, Event::Key(k.clone()));
             self.input(win, Event::KeyUp(k));
@@ -383,14 +357,12 @@ mod tests {
             }
         }
 
-        /// The `n`th paste asked answers `text`.
         fn answer(&mut self, n: usize, text: &str) {
             self.wait
                 .land(self.asked[n], Some(Event::Pasted(text.into())));
             self.go_on();
         }
 
-        /// [`PASTE_HOLD`] passed since the `n`th paste was asked.
         fn hold_passes(&mut self, n: usize) {
             if self.wait.release(self.asked[n]) {
                 self.go_on();

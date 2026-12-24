@@ -72,7 +72,6 @@ fn person(uid: u32) -> Option<String> {
     Some(account_name(uid).unwrap_or_else(|| tr!("delete-others-nameless", uid = uid)))
 }
 
-/// Whether `me` is the only person of `passwd`.
 fn alone(passwd: &str, me: u32) -> bool {
     matches!(&crate::opened::people(passwd)[..], [p] if p.uid == me)
 }
@@ -177,8 +176,7 @@ impl Others {
         !self.people.is_empty() || self.at_least
     }
 
-    /// The question `text` of a delete of `kind`, led by whose files it takes and by what could not
-    /// be looked at.
+    /// `text`, led by whose files the delete takes and what could not be looked at.
     pub fn lead(&self, kind: ConfirmKind, text: String) -> String {
         let many = if kind == ConfirmKind::Multiple {
             "yes"
@@ -202,7 +200,6 @@ impl Others {
         )
     }
 
-    /// `people` as a sentence names them; None with nobody.
     pub fn names(&self) -> Option<String> {
         let [first, rest @ ..] = &self.people[..] else {
             return None;
@@ -215,7 +212,6 @@ impl Others {
         ))
     }
 
-    /// The sentence naming `people`; None with nobody.
     fn whose(&self, kind: ConfirmKind, many: &str) -> Option<String> {
         let people = self.names()?;
         let (people, count) = (people.as_str(), self.files);

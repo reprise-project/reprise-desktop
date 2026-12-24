@@ -4,7 +4,6 @@ use reprisekit::controls::calendar::{DateNames, DateOrder};
 use reprisekit::tr;
 use std::sync::OnceLock;
 
-/// Broken-down local time of `secs` (thread-safe `localtime_r`).
 pub fn localtime(secs: i64) -> libc::tm {
     // SAFETY: `libc::tm` is plain data, and `localtime_r` writes only the
     // local `tm`.
@@ -16,8 +15,7 @@ pub fn localtime(secs: i64) -> libc::tm {
     }
 }
 
-/// The epoch of a local date-time, the inverse of `localtime`: -1 when
-/// libc cannot represent it, which a caller treats as no date.
+/// The inverse of `localtime`; -1 when libc cannot represent it, which a caller treats as no date.
 pub fn mktime(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
     // SAFETY: `libc::tm` is plain data, and `mktime` reads and normalizes
     // only the local `tm`.
@@ -34,10 +32,8 @@ pub fn mktime(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
     }
 }
 
-/// `tm` through strftime's `fmt` in the environment's LC_TIME locale (the
-/// one `LC_ALL`, `LC_TIME` or `LANG` names), whatever the process's global
-/// locale is, so every program names days and months in the same
-/// language. The C locale's names when the environment's does not load.
+/// In the environment's LC_TIME locale whatever the process's global one is, so every program names
+/// days and months in the same language; the C locale's when the environment's does not load.
 pub fn strftime(tm: &libc::tm, fmt: &CStr) -> String {
     strftime_in(env_locale(), tm, fmt)
 }
@@ -48,13 +44,12 @@ fn env_locale() -> Option<&'static TimeLocale> {
         .as_ref()
 }
 
-/// The LC_TIME locale's own date ("11/14/2026" in en_US, "14.11.2026" in de_DE): its `%x`, in [`strftime`].
+/// The locale's `%x`: "11/14/2026" in en_US, "14.11.2026" in de_DE.
 pub fn short_date(tm: &libc::tm) -> String {
     strftime(tm, SHORT_DATE)
 }
 
-/// The weekday and the date with the month named, in the order [`short_date`] writes day, month
-/// and year ("Saturday, November 14, 2026" in en_US, "Samstag 14 November 2026" in de_DE).
+/// "Saturday, November 14, 2026" in en_US, "Samstag 14 November 2026" in de_DE.
 pub fn long_date(tm: &libc::tm) -> String {
     long_date_in(env_locale(), tm)
 }
@@ -67,8 +62,7 @@ pub fn long_date_format() -> String {
 
 const SHORT_DATE: &CStr = c"%x";
 
-/// The LC_TIME locale dates are written in, as the environment names it ("hu_HU.UTF-8"); "C"
-/// when it names none or one that does not load.
+/// As the environment names it ("hu_HU.UTF-8"); "C" when it names none or one that does not load.
 pub fn time_locale() -> String {
     let named = ["LC_ALL", "LC_TIME", "LANG"]
         .into_iter()
@@ -107,7 +101,6 @@ const NARROW_DAYS: [(&str, [&str; 7]); 19] = [
     ("vi", ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]),
 ];
 
-/// `name` with its first character upper-cased.
 fn capitalised(name: &str) -> String {
     let mut chars = name.chars();
     chars
@@ -115,11 +108,10 @@ fn capitalised(name: &str) -> String {
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
-/// Months in their standalone form (`%OB`, which differs from `%B` where a date declines
-/// them). A weekday's head is its narrow name where [`NARROW_DAYS`] holds the language of
-/// `locale` ("hu_HU.UTF-8"), else its abbreviation's first letter, capitalised either way. The
-/// year goes first when the locale's `date(1)` format writes it before the month; dates follow
-/// its short date's order.
+/// Months in their standalone form (`%OB`, which differs from `%B` where a date declines them). A
+/// weekday's letter is its [`NARROW_DAYS`] name, else its abbreviation's first letter. The year
+/// goes first when the locale's `date(1)` format writes it before the month; dates follow its short
+/// date's order.
 fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
     let name = |mon: i32, wday: i32, fmt: &CStr| {
         // SAFETY: `libc::tm` is plain data; `%OB` reads only `tm_mon`, `%A` and `%a` `tm_wday`.
@@ -213,10 +205,9 @@ fn long_format_in(loc: Option<&TimeLocale>) -> String {
     )
 }
 
-/// The long date's strftime pattern for a locale whose short date is `d_fmt` (its `D_FMT`) and
-/// whose `date(1)` format is `date_fmt`. glibc has no long date: a year-first locale's comes from
-/// `date_fmt` ([`date_part`]), else it is reprisefs's `long-date` for the order `d_fmt` puts day,
-/// month and year in.
+/// glibc has no long date: a year-first locale's comes from its `date(1)` format `date_fmt`
+/// ([`date_part`]), else it is reprisefs's `long-date` for the day, month and year order of
+/// `d_fmt`.
 pub(crate) fn long_format_for(d_fmt: &str, date_fmt: Option<&str>) -> String {
     let order = date_order(d_fmt.as_bytes());
     (order == "ymd")
@@ -228,11 +219,10 @@ pub(crate) fn long_format_for(d_fmt: &str, date_fmt: Option<&str>) -> String {
 /// glibc's `date_fmt` for a locale that sets none.
 const DEFAULT_DATE_FMT: &str = "%a %b %e %H:%M:%S %Z %Y";
 
-/// The date in `date_fmt` as a long date: the clock and zone go with the separators next to them,
-/// names widen to the full month and weekday (dropping a "." after an abbreviated month), numbers
-/// lose their padding, bidi marks go, and ", %A" follows when it names no weekday. None unless it
-/// writes a year, a month and a day, and names the month or the weekday, or when a word after a
-/// separator leads into the clock (fa_IR's "، ساعت", "hour"), which the clock's going would strand.
+/// The date in `date_fmt` as a long date: without clock, zone, the separators next to them and bidi
+/// marks, with full names and unpadded numbers, and ", %A" added when it names no weekday. None
+/// unless it writes a year, a month and a day and names the month or weekday, or when a word leads
+/// into the clock (fa_IR's "، ساعت", "hour"), which would be left stranded.
 fn date_part(date_fmt: &str) -> Option<String> {
     if date_fmt == DEFAULT_DATE_FMT {
         return None;
@@ -417,19 +407,16 @@ impl Drop for TimeLocale {
     }
 }
 
-/// The hour and minute as the LC_TIME locale writes them ("9:05 AM" or "09:05"), in
-/// [`strftime`].
+/// The hour and minute as the LC_TIME locale writes them: "9:05 AM" or "09:05".
 pub fn short_time(tm: &libc::tm) -> String {
     clock_text(tm, is_12h())
 }
 
-/// The hour and minute of `tm` in [`clock_format`]'s form: "9:05 AM" or "09:05".
 pub fn clock_text(tm: &libc::tm, is_12h: bool) -> String {
     strftime(tm, clock_format(is_12h, false)).trim().to_string()
 }
 
-/// The clock's strftime pattern every date with a time uses: the 12-hour hour space-padded
-/// (`%l`, which the caller trims), the 24-hour one zero-padded; `seconds` adds `:%S`.
+/// The 12-hour hour is space-padded (`%l`, which the caller trims), the 24-hour one zero-padded.
 pub fn clock_format(is_12h: bool, seconds: bool) -> &'static CStr {
     match (is_12h, seconds) {
         (true, true) => c"%l:%M:%S %p",
@@ -439,9 +426,7 @@ pub fn clock_format(is_12h: bool, seconds: bool) -> &'static CStr {
     }
 }
 
-/// Whether the environment's LC_TIME locale writes the time in 12-hour form.
-/// Reads the locale named by `LC_ALL`, `LC_TIME` or `LANG` once, whatever the
-/// process's global locale is.
+/// Whether the environment's LC_TIME locale writes a 12-hour clock, read once.
 pub fn is_12h() -> bool {
     static IS_12H: OnceLock<bool> = OnceLock::new();
     *IS_12H.get_or_init(|| uses_12h(c"").unwrap_or(false))
@@ -463,8 +448,7 @@ fn uses_12h(name: &CStr) -> Option<bool> {
     }
 }
 
-/// Reread the system time zone. `localtime` keeps the zone it first
-/// loaded; after this it follows /etc/localtime again if that changed.
+/// `localtime` keeps the zone it first loaded; after this it follows a changed /etc/localtime.
 pub fn refresh_zone() {
     // SAFETY: `tzset` takes no arguments and only updates libc's own zone
     // state.
@@ -475,16 +459,14 @@ unsafe extern "C" {
     fn tzset();
 }
 
-/// The first day of the week in the environment's LC_TIME locale, 0 for
-/// Sunday through 6 for Saturday. Sunday when the locale does not load.
+/// 0 for Sunday through 6 for Saturday; Sunday when the LC_TIME locale does not load.
 pub fn first_weekday() -> u32 {
     static FIRST: OnceLock<u32> = OnceLock::new();
     *FIRST.get_or_init(|| locale_first_weekday(c"").unwrap_or(0))
 }
 
-/// glibc's `_NL_TIME_WEEK_1STDAY` and `_NL_TIME_FIRST_WEEKDAY`: the date
-/// (as a number, yyyymmdd) of a day that starts a week, and the first
-/// weekday counted from it, 1-based.
+/// glibc's `_NL_TIME_WEEK_1STDAY` (a day that starts a week, as the number yyyymmdd) and
+/// `_NL_TIME_FIRST_WEEKDAY` (the first weekday counted from it, 1-based).
 const NL_TIME_WEEK_1STDAY: libc::nl_item = 0x20066;
 const NL_TIME_FIRST_WEEKDAY: libc::nl_item = 0x20068;
 
@@ -506,9 +488,8 @@ fn locale_first_weekday(name: &CStr) -> Option<u32> {
     }
 }
 
-/// The weekday (0 Sunday) that `first` (1-based) names, counted from the
-/// week-1 day `week1` (yyyymmdd). glibc locales use 19971130, a Sunday;
-/// 19971201 is the Monday some older ones use.
+/// The weekday (0 Sunday) that the 1-based `first` names, counted from `week1` (yyyymmdd):
+/// 19971130, a Sunday, in glibc, the Monday 19971201 in some older locales.
 fn week_start(week1: usize, first: u8) -> u32 {
     let base = if week1 == 19971201 { 1 } else { 0 };
     (base + u32::from(first.max(1)) - 1) % 7
@@ -535,8 +516,7 @@ mod tests {
         }
     }
 
-    /// The names come from the locale handed in, not the process's: a
-    /// test process never calls setlocale, so its global locale is C.
+    /// A test process never calls setlocale, so its global locale is C.
     #[test]
     fn strftime_names_the_month_in_the_locale_it_is_given() {
         let tm = localtime(mktime(2026, 10, 4, 12, 0, 0));

@@ -65,7 +65,6 @@ pub fn desktop_of_session(record: &str) -> Option<&str> {
     (!desktop.is_empty()).then_some(desktop)
 }
 
-/// `UID=` of logind's record of a session: the user it belongs to.
 pub fn uid_of_session(record: &str) -> Option<u32> {
     let uid = record.lines().find_map(|l| l.strip_prefix("UID="))?;
     uid.parse().ok()
@@ -91,23 +90,19 @@ pub fn opened_of_session(record: &str) -> Option<u64> {
     opened.parse().ok()
 }
 
-/// logind's record of session `id`; empty when there is none.
 pub fn session_record(id: &str) -> String {
     std::fs::read_to_string(format!("/run/systemd/sessions/{id}")).unwrap_or_default()
 }
 
-/// This process's `/proc/self/cgroup` listing; empty when unreadable.
 pub fn own_cgroup() -> String {
     std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default()
 }
 
-/// logind's record of the user running this process; empty when there is none.
 pub fn own_user_record() -> String {
     // SAFETY: getuid cannot fail and touches no memory.
     user_record(unsafe { libc::getuid() })
 }
 
-/// logind's record of user `uid`; empty when there is none.
 pub fn user_record(uid: u32) -> String {
     std::fs::read_to_string(format!("/run/systemd/users/{uid}")).unwrap_or_default()
 }

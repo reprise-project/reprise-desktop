@@ -250,8 +250,7 @@ fn edits_keep_the_rest_of_the_list() {
     assert_eq!(without_default("", "text/plain"), "");
 }
 
-/// A caller that knows the path is a file gets its program without a stat, which a file on a
-/// mount that does not answer would hold: even a folder by that name opens as a file.
+/// A stat would hang on a dead mount: even a folder by that name opens as a file.
 #[test]
 fn open_file_asks_the_file_system_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -1232,8 +1231,6 @@ fn a_symlink_to_a_document_shows_what_opens_its_target() {
     assert_eq!(bare.description.as_deref(), Some("song.rtest"));
 }
 
-/// Open runs an executable script, so its sheet names the script instead of the editor its type
-/// opens in; the same script without the execute bit opens there.
 #[test]
 fn an_executable_script_opens_with_nothing_and_is_described_by_its_name() {
     use std::os::unix::fs::PermissionsExt;
@@ -1324,8 +1321,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
-/// A file in a folder that takes no changes keeps its Hidden box grey, another person's file both
-/// boxes; in a sticky folder only the owner of the file or the folder renames it.
+/// In a sticky folder only the owner of the file or the folder renames it.
 #[test]
 fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     use std::fs;
@@ -1747,8 +1743,7 @@ fn times_name_today_and_carry_seconds() {
     );
 }
 
-/// "Today" stands for the weekday only where the UI words it in the Formats locale's language;
-/// among another language's month names the weekday stays.
+/// Among another language's month names the weekday stays.
 #[test]
 fn today_stands_for_the_weekday_only_in_the_dates_own_language() {
     let now = now_secs();

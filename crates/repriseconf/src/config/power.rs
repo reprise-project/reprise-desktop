@@ -82,8 +82,6 @@ impl Default for PowerConfig {
     }
 }
 
-/// `[lock]`: the paired Bluetooth device whose going away locks the session, and what the lock
-/// shows of the media playing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockConfig {
     /// A Bluetooth address (upper case) or a BlueZ device object path; empty is off.

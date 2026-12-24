@@ -1,10 +1,9 @@
-//! What a picture file says about itself in words, for a copy coded again: the title, creator,
-//! rights, caption, keywords, rating, label and place of its XMP and IPTC.
+//! The words of a picture file for a copy coded again: the title, creator, rights, caption,
+//! keywords, rating, label and place of its XMP and IPTC.
 //!
-//! Both can hold previews of the whole picture, and XMP its orientation and size, so no byte of
-//! either goes along: the properties of [`XMP`] and the datasets of [`IPTC`] are read out as text,
-//! and a copy gets a new packet of them. The file is untrusted: a packet is read up to
-//! [`PACKET_MAX`] bytes and [`NODES_MAX`] nodes, without a DTD, so with no entities but XML's own.
+//! Both can hold previews of the whole picture, so no byte of either goes along: the properties of
+//! [`XMP`] and the datasets of [`IPTC`] are read out as text and written anew. The file is
+//! untrusted, so a packet is read up to [`PACKET_MAX`] and [`NODES_MAX`], without a DTD.
 
 use crate::heif;
 use crate::orient;
@@ -15,12 +14,9 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-/// The most bytes of an XMP packet read.
 const PACKET_MAX: usize = 256 << 10;
-/// The most elements, texts and comments in a packet read; the parser's time and memory grow with
-/// their square when each declares a namespace.
+/// The parser's time and memory grow with their square when each declares a namespace.
 const NODES_MAX: u32 = 8192;
-/// The most bytes of a JPEG's Photoshop segments read.
 const PHOTOSHOP_MAX: usize = 1 << 20;
 
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -230,9 +226,8 @@ pub struct PhotoText {
     xmp: Vec<Property>,
     /// The number of each IPTC dataset and its text, in the file's order.
     iptc: Vec<(u8, String)>,
-    /// The file says something no copy carries: a property that is neither in [`XMP`] nor
-    /// technical, a packet that cannot be read or one that goes on in other segments, or a PNG's
-    /// text that is no comment.
+    /// The file says something no copy carries: a property neither in [`XMP`] nor technical, a
+    /// packet that is unreadable or split over segments, or a PNG's text that is no comment.
     partly_lost: bool,
     /// The file holds a JPEG's or PNG's comment, which no copy carries.
     comment: bool,
@@ -414,7 +409,6 @@ impl PhotoText {
         }
     }
 
-    /// Reads an XMP `packet`; None when it is not one that can be read.
     fn xmp_of(&mut self, packet: &[u8]) -> Option<()> {
         let packet = Some(packet).filter(|p| p.len() <= PACKET_MAX)?;
         let packet = std::str::from_utf8(packet).ok()?;
@@ -459,9 +453,9 @@ impl PhotoText {
         Some(())
     }
 
-    /// Keeps the property `name` of `namespace` with `items`, None for a value that is no text, or
-    /// notes its loss; one of [`TWINS`] goes to `twins`, as what it stands for may follow. Of one
-    /// stated twice the first counts.
+    /// Keeps the property with `items`, None for a value that is no text, or notes its loss. One of
+    /// [`TWINS`] goes to `twins`, as what it stands for may follow. Of one stated twice the first
+    /// counts.
     fn take(
         &mut self,
         namespace: Option<&str>,
@@ -545,13 +539,11 @@ const IPTC_RESOURCE: &[u8] = b"8BIM\x04\x04";
 /// A segment holding a part of the XMP that did not fit the packet, a preview more often than not.
 const XMP_MORE: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 
-/// The place in [`XMP`] of a property.
 fn known(prefix: &str, name: &str) -> Option<usize> {
     XMP.iter().position(|p| p.0 == prefix && p.1 == name)
 }
 
-/// The texts of the property element `p`: its own, or those of the list in it. None for a value
-/// that is no text.
+/// The texts of `p`: its own, or those of the list in it. None for a value that is no text.
 fn items(p: roxmltree::Node) -> Option<Vec<(Option<String>, String)>> {
     let plain = |n: roxmltree::Node| {
         let text = n.children().all(|c| !c.is_element());
@@ -585,7 +577,6 @@ fn items(p: roxmltree::Node) -> Option<Vec<(Option<String>, String)>> {
         .collect()
 }
 
-/// An XMP packet of `properties`; None for none.
 fn packet(properties: &[Property]) -> Option<String> {
     if properties.is_empty() {
         return None;

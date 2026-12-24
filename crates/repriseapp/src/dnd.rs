@@ -1,19 +1,10 @@
-//! The look-neutral half of drag and drop between programs: the actions a
-//! drag can end in, the mime types a drag of files offers and a drop takes,
-//! and their bytes. The host in `lib.rs` wires these to `wl_data_device`.
+//! The look-neutral half of drag and drop between programs; `drag.rs` wires it to `wl_data_device`.
 //!
-//! A drag of files offers, best first, a document portal key
-//! (`application/vnd.portal.filetransfer`, when the portal is there),
-//! `text/uri-list`, `x-special/gnome-copied-files` and
-//! `text/plain;charset=utf-8` (the paths, one per line), then the mark that
-//! its URI list names the files themselves. A drop takes files as
-//! `text/uri-list`, files and web links together as `text/x-moz-url` or a
-//! URI list (`reprisefs::dropdata`), and text as UTF-8 plain text.
-//! A sandboxed program's drag that offers a portal key has its files read
-//! through the portal in place of its URI list, which names paths inside
-//! the sandbox. Its URI list is taken only for documents the portal lends
-//! it ([`held_drop`]), and its files are only ever copied. A drag of
-//! Recycle Bin items offers [`BIN_FILES`] alone, read as a URI list.
+//! A drag of files offers, best first, a document portal key (when the portal is there), the URI
+//! list, the GNOME form and the paths as text. A sandboxed program's drag that offers a portal key
+//! has its files read through the portal: its URI list names paths inside the sandbox, so it is
+//! taken only for documents the portal lends it ([`held_drop`]), and its files are only ever
+//! copied. A drag of Recycle Bin items offers [`BIN_FILES`] alone, read as a URI list.
 
 use crate::URI_LIST;
 use reprisefs::dropdata::Mark;
@@ -22,15 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wayland_client::protocol::wl_data_device_manager::DndAction;
 
-/// `FILE_MIMES` is what a drag of files offers after the portal key;
 /// `TEXT_UTF8` is also the text mime a drop prefers.
 pub use reprisefs::dropdata::{
     BIN_FILES, Dropped as Uri, FILE_MIMES, FILE_TRANSFER, HOST_FILES, MOZ_URL, SANDBOXED, STAGED,
     TEXT_UTF8, encode_files,
 };
 
-/// What a drag of files offers, best first: the portal key and the mark
-/// only when `portal`.
+/// Best first; the portal key and the mark only when `portal`.
 pub fn source_mimes(portal: bool) -> Vec<&'static str> {
     portal
         .then_some(FILE_TRANSFER)
@@ -53,23 +42,21 @@ pub fn drag_mark() -> Option<String> {
     Some(format!("application/x-reprise-drag;id={hex}"))
 }
 
-/// Whether a drag offering `mimes` is this program's own running drag, which offers `mark`
-/// ([`drag_mark`]). A drag the compositor marked a sandboxed program's never is.
+/// A drag the compositor marked a sandboxed program's is never our own.
 pub fn own_drag(mimes: &[String], mark: Option<&str>) -> bool {
     !reprisefs::dropdata::sandboxed(mimes) && mark.is_some_and(|m| mimes.iter().any(|o| o == m))
 }
 
-/// Whether the files of a drag offering `mimes` come through the portal:
-/// never for the program's `own` drag.
+/// Never for the program's `own` drag.
 pub fn through_portal(mimes: &[String], own: bool) -> bool {
     !own && reprisefs::dropdata::through_portal(mimes)
 }
 
-/// The text mimes a drop takes, best first.
+/// Best first.
 const TEXT_MIMES: [&str; 3] = [TEXT_UTF8, "text/plain", "UTF8_STRING"];
 
-/// What a drop does with the data. Wayland has no link action: a shortcut
-/// drag arrives as `Ask`, and the target offers its drop menu.
+/// Wayland has no link action: a shortcut drag arrives as `Ask`, and the target offers its drop
+/// menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragAction {
     Copy,
@@ -86,8 +73,7 @@ impl DragAction {
         }
     }
 
-    /// The action the compositor picked, None for none. A set with several
-    /// bits reads as its first, in the order copy, move, ask.
+    /// A set with several bits reads as its first, in the order copy, move, ask.
     pub fn from_wl(a: DndAction) -> Option<DragAction> {
         if a.contains(DndAction::Copy) {
             Some(DragAction::Copy)
@@ -101,7 +87,7 @@ impl DragAction {
     }
 }
 
-/// A set of actions a drop target takes.
+/// What a drop target takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Actions {
     pub copy: bool,
@@ -156,12 +142,10 @@ impl Actions {
     }
 }
 
-/// Which kind of data a drop takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropKind {
     Files,
-    /// Files and web links; an entry that is neither (`javascript:`,
-    /// another host's file) is skipped.
+    /// An entry that is no file or web link (`javascript:`, another host's file) is skipped.
     Uris,
     /// [`DropKind::Uris`], or the picture beside a browser's link in place of the link
     /// ([`reprisefs::dragpicture`]).
@@ -169,12 +153,11 @@ pub enum DropKind {
     Text,
 }
 
-/// What a drag over a window carries, read from its mime types.
+/// Read from the drag's mime types.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offered {
     pub files: bool,
-    /// A browser's link (`text/x-moz-url`). A URI list is `files` even
-    /// when it holds web addresses: read it as `DropKind::Uris` to keep them.
+    /// A browser's link (`text/x-moz-url`). A URI list is `files` even when it holds web addresses.
     pub link: bool,
     pub text: bool,
 }
@@ -189,7 +172,6 @@ impl Offered {
     }
 }
 
-/// The mime a drop of `kind` receives from an offer of `mimes`, if any.
 pub fn mime_for(mimes: &[String], kind: DropKind) -> Option<&'static str> {
     let want: &[&'static str] = match kind {
         DropKind::Files => &[URI_LIST, BIN_FILES],
@@ -203,9 +185,8 @@ fn has(mimes: &[String], mime: &str) -> bool {
     mimes.iter().any(|m| m == mime)
 }
 
-/// The mime the files of a drag offering `mimes` are read ahead of its
-/// drop in: the portal key when `portal`, else the names of a staged drag's
-/// files, else the URI list. None without files.
+/// What a drag's files are read in ahead of its drop: the portal key when `portal`, else the names
+/// of a staged drag's files, else the URI list.
 pub fn peek_mime(mimes: &[String], portal: bool) -> Option<&'static str> {
     if portal {
         Some(FILE_TRANSFER)
@@ -216,11 +197,9 @@ pub fn peek_mime(mimes: &[String], portal: bool) -> Option<&'static str> {
     }
 }
 
-/// The mime a drop of `kind` is read in, `files` when the files read ahead
-/// of the drop were there. A `DropKind::Uris` drop then reads its URI list
-/// even when a browser's link is offered too; a drag of web links alone is
-/// read as the link, which names the page. With `portal`, the portal key
-/// replaces the URI list.
+/// `files` when the files read ahead of the drop were there: a `DropKind::Uris` drop then reads its
+/// URI list even beside a browser's link; a drag of links alone is read as the link, which names
+/// the page. With `portal`, the portal key replaces the URI list.
 pub fn drop_mime(
     mimes: &[String],
     kind: DropKind,
@@ -238,8 +217,7 @@ pub fn drop_mime(
     }
 }
 
-/// A target's answer to a drag over it: take `kind` with one of `actions`,
-/// `preferred` when the held modifiers pick none (it must be in `actions`).
+/// `preferred` is the action when the held modifiers pick none; it must be in `actions`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accept {
     pub kind: DropKind,
@@ -250,8 +228,7 @@ pub struct Accept {
 }
 
 impl Accept {
-    /// This answer to a drag offering `mimes`: a browser's
-    /// ([`reprisefs::dropdata::from_browser`]) prefers a copy, but not of files `in_place`.
+    /// A browser's drag prefers a copy, but not of files `in_place`.
     pub(crate) fn answering(self, mimes: &[String]) -> Accept {
         let browser = reprisefs::dropdata::from_browser(mimes);
         let copies = self.actions.copy && !self.in_place && browser;
@@ -275,14 +252,13 @@ impl Accept {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dropped {
-    /// The `file://` URIs of a URI list as paths; other URIs are skipped.
+    /// The `file://` URIs of a list; others are skipped.
     Files(Vec<PathBuf>),
-    /// The files, web links and pictures of a `DropKind::Uris` or `Web` drop, in order.
+    /// Of a `DropKind::Uris` or `Web` drop, in order.
     Uris(Vec<Uri>),
     Text(String),
 }
 
-/// A drop of `kind` that brought `paths` through the portal.
 pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
     match kind {
         DropKind::Uris | DropKind::Web => Dropped::Uris(paths.into_iter().map(Uri::File).collect()),
@@ -290,7 +266,7 @@ pub fn portal_drop(paths: Vec<PathBuf>, kind: DropKind) -> Dropped {
     }
 }
 
-/// Decode a drop's bytes, received as `kind` in `mime` (not the portal key).
+/// `mime` is never the portal key.
 pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
     match kind {
         DropKind::Files => Dropped::Files(reprisefs::fileclip::decode(URI_LIST, bytes).paths),
@@ -299,10 +275,9 @@ pub fn decode_drop(bytes: &[u8], kind: DropKind, mime: &str) -> Dropped {
     }
 }
 
-/// The picture `bytes`, read as `mime` beside `link`, None when they are no whole one: the drop is
-/// then the link alone. A sandboxed program's link that [`held_drop`] does not hold below `root` is
-/// left out, so the picture of a file only the program can read still comes. It opens files as
-/// [`held_drop`] does.
+/// None when `bytes` are no whole picture: the drop is then the link alone. A sandboxed program's
+/// link that [`held_drop`] does not hold is left out, so the picture of a file only the program can
+/// read still comes. Opens files, as [`held_drop`] does.
 pub fn picture_drop(
     root: &Path,
     mark: &Mark,
@@ -323,10 +298,9 @@ pub fn picture_drop(
     Some(Dropped::Uris(vec![picture]))
 }
 
-/// A drop read from the list or link of a sandboxed program the document portal knows as `app`,
-/// None when it names neither web addresses alone nor files the portal lends that app below `root`, with no link on their
-/// path: any other path is one inside its sandbox. The check opens each file, so it runs off the
-/// loop.
+/// A sandboxed program's drop, None when it names neither web addresses alone nor files the portal
+/// lends `app` below `root`, with no link on their path: any other path is one inside its sandbox.
+/// Opens each file, so it runs off the loop.
 pub fn held_drop(root: &Path, data: Dropped, app: Option<&str>) -> Option<Dropped> {
     let taken = match &data {
         Dropped::Files(paths) => held_paths(root, app, paths),
@@ -339,14 +313,12 @@ pub fn held_drop(root: &Path, data: Dropped, app: Option<&str>) -> Option<Droppe
     taken.then_some(data)
 }
 
-/// Whether the `paths` of a sandboxed program the document portal knows as `app` are taken: each
-/// one the portal lends it below `root` ([`reprisefs::dropdata::lent_unlinked`]).
+/// Taken when the portal lends the app each one ([`reprisefs::dropdata::lent_unlinked`]).
 pub fn held_paths(root: &Path, app: Option<&str>, paths: &[PathBuf]) -> bool {
     !paths.is_empty() && (paths.iter()).all(|p| reprisefs::dropdata::lent_unlinked(root, app, p))
 }
 
-/// A drag of files a window starts: the paths, the image under the pointer,
-/// and the point of the image the pointer holds.
+/// A drag of files a window starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DragOut {
     pub paths: Vec<PathBuf>,
@@ -360,10 +332,9 @@ pub struct DragOut {
     pub moves_only: bool,
 }
 
-/// Files a drag names before they are written. Each request for them, before the drop or at it
-/// and as often as a target asks, waits with no time limit for [`Staged::done`], then gets the
-/// paths, or its pipe closed empty when they did not come out. The host tells how the drag ended
-/// through [`Staged::end`].
+/// Files a drag names before they are written. Each request for them waits with no time limit for
+/// [`Staged::done`], then gets the paths, or its pipe closed empty when they did not come out. The
+/// host tells how the drag ended through [`Staged::end`].
 #[derive(Clone)]
 pub struct Staged(Arc<StagedShared>);
 
@@ -374,8 +345,7 @@ struct StagedShared {
 
 #[derive(Default)]
 struct StagedState {
-    /// The pipes of the requests waiting, each with the bytes it is sent and whether it asked
-    /// for a file list.
+    /// Each waiting pipe with the bytes it is sent and whether it asked for a file list.
     waiting: Vec<(std::os::fd::OwnedFd, Arc<[u8]>, bool)>,
     out: Option<bool>,
     ended: Option<bool>,
@@ -411,8 +381,8 @@ impl Staged {
         }
     }
 
-    /// A target asks for `bytes` on `fd`, sent once the files are out: the host's part. `files`
-    /// when it asked for a file list, so text asked for alongside cannot crowd it out.
+    /// The host's part. `files` when the target asked for a file list, so text asked for alongside
+    /// cannot crowd it out.
     pub fn send(&self, fd: std::os::fd::OwnedFd, bytes: Arc<[u8]>, files: bool) {
         let mut s = self.state();
         let same = s.waiting.iter().filter(|w| w.2 == files).count();
@@ -424,8 +394,7 @@ impl Staged {
         }
     }
 
-    /// The drag ended, `taken` when a target took the drop: the host's part. A drag nobody took
-    /// closes the requests waiting.
+    /// The host's part, `taken` when a target took the drop. Else the waiting requests are closed.
     pub fn end(&self, taken: bool) {
         {
             let mut s = self.state();
@@ -698,8 +667,7 @@ mod tests {
     fn a_sandboxed_programs_files_come_through_the_portal() {
         let m = mimes(&[FILE_TRANSFER, URI_LIST, TEXT_UTF8]);
         assert!(through_portal(&m, false));
-        // Our own drag, and one marked as naming the files themselves,
-        // are read as their URI list.
+        // Our own drag, and one marked as naming the files themselves.
         assert!(!through_portal(&m, true));
         let host = mimes(&[FILE_TRANSFER, URI_LIST, HOST_FILES]);
         assert!(!through_portal(&host, false));

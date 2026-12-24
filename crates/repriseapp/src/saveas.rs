@@ -1,5 +1,4 @@
-//! Save As for a picture: the types it writes in Files of type's order, the quality row under
-//! the dialog's rows, and the encode on a thread of its own.
+//! Save As for a picture: its file types, the quality row and the encode on a thread.
 
 use crate::{Poster, Waker};
 use repriseconf::config::{ScreenshotConfig, ShotFormat};
@@ -12,18 +11,15 @@ use reprisekit::tr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-/// The JPEG quality Save As starts on.
 pub const DEFAULT_QUALITY: u8 = 90;
 
-/// The quality row's JPEG qualities, top row first.
+/// Top row first.
 const QUALITIES: [u8; 4] = [100, 90, 75, 50];
 const QUALITY: &str = "quality";
 
-/// The height the quality row adds to the dialog.
 pub const QUALITY_ROW_H: i32 = combo::COMBO_H + 8;
 
-/// Save As's types in Files of type's order, JPEG at `quality`. PNG saves at the default level
-/// and JPEG XL at `[screenshot]`'s default JPEG XL settings.
+/// In Files of type's order. JPEG XL takes `[screenshot]`'s default settings.
 pub fn types(quality: u8) -> [Still; 4] {
     let jxl = ScreenshotConfig {
         format: ShotFormat::Jxl,
@@ -37,8 +33,7 @@ pub fn types(quality: u8) -> [Still; 4] {
     ]
 }
 
-/// The type a file named `path` saves as, JPEG at `quality`; None for a type Save As does not
-/// write.
+/// By the extension; None for a type Save As does not write.
 pub fn still_of(path: &Path, quality: u8) -> Option<Still> {
     let at = match StillKind::of_name(path)? {
         StillKind::Png => 0,
@@ -69,12 +64,12 @@ pub fn filter(how: &Still) -> String {
     }
 }
 
-/// Save As's Files of type rows, in [`types`]' order.
+/// In [`types`]' order.
 pub fn filters() -> Vec<String> {
     types(DEFAULT_QUALITY).iter().map(filter).collect()
 }
 
-/// Adds the quality row, on `quality`, under `dlg`'s rows; it greys unless JPEG is picked.
+/// The row is greyed unless JPEG is picked.
 pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
     let names = [
         tr!("quality-best"),
@@ -111,8 +106,7 @@ pub fn add_quality_row(dlg: &mut FileDlg, quality: u8) {
     dlg.set_extra_types(jpeg.into_iter().collect());
 }
 
-/// Starts `dlg` on `path`'s name and type; a type Save As does not write starts on its stem as a
-/// PNG.
+/// A type Save As does not write starts as a PNG named by its stem.
 pub fn start_on(dlg: &mut FileDlg, path: &Path, quality: u8) {
     let types = types(quality);
     let own = still_of(path, quality).and_then(|how| types.iter().position(|t| *t == how));
@@ -126,16 +120,14 @@ pub fn start_on(dlg: &mut FileDlg, path: &Path, quality: u8) {
     dlg.set_filter(own.unwrap_or(0));
 }
 
-/// The JPEG quality `dlg`'s quality row shows.
 pub fn quality(dlg: &FileDlg) -> Option<u8> {
     dlg.extra()
         .and_then(|f| f.combo_selected(QUALITY))
         .and_then(|i| QUALITIES.get(i).copied())
 }
 
-/// The file `dlg` picked as `path` and the type it is written as: the name's own type, else
-/// Files of type's (PNG without a dialog) with its extension added; a quoted name is taken as
-/// typed. JPEG takes the quality row's quality, or `quality` without one.
+/// The path and type to write: the name's own type, else Files of type's with its extension added;
+/// a quoted name is taken as typed. `quality` counts only without a quality row.
 pub fn picked(dlg: Option<&FileDlg>, path: PathBuf, quality: u8) -> (PathBuf, Still) {
     let quality = dlg.and_then(self::quality).unwrap_or(quality);
     let types = types(quality);
@@ -148,12 +140,12 @@ pub fn picked(dlg: Option<&FileDlg>, path: PathBuf, quality: u8) -> (PathBuf, St
     (path, how)
 }
 
-/// An encode, and whatever goes with it, on a thread of its own: a JPEG XL takes seconds. Its
-/// end wakes the loop, which then takes it with [`Worker::ended`].
+/// An encode on its own thread, as a JPEG XL takes seconds. Its end wakes the loop, which takes the
+/// result with [`Worker::ended`].
 pub struct Worker<T>(Receiver<Option<Result<T, String>>>);
 
 impl<T: Send + 'static> Worker<T> {
-    /// Runs `work` on a thread named `name`; a panic in it ends it as a failure.
+    /// A panic in `work` ends it as a failure.
     pub fn spawn(
         name: &str,
         waker: Waker,
@@ -169,7 +161,6 @@ impl<T: Send + 'static> Worker<T> {
         Ok(Worker(answer))
     }
 
-    /// The work's result once it ended; one that panicked fails with a line saying so.
     pub fn ended(&self) -> Option<Result<T, String>> {
         match self.0.try_recv() {
             Ok(Some(done)) => Some(done),

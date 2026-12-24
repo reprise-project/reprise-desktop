@@ -1,6 +1,5 @@
-//! Reprise's Remote Desktop server, `reprise-rdp`, from a program on the session bus: what it
-//! reports, ending its connections, a new certificate, turning its user unit on or off, and why
-//! that unit failed.
+//! Reprise's Remote Desktop server, `reprise-rdp`, and its user unit, as a program on the session
+//! bus reads and controls them.
 
 use crate::{Props, prop};
 use zbus::Connection;
@@ -21,16 +20,12 @@ pub const NAME_HELD: u8 = 75;
 /// The session server's exit when no display answers at start. [`UNIT`]'s
 /// `RestartPreventExitStatus=` fails the unit at once: a retry can wait 30 s for the display.
 pub const NO_DISPLAY: u8 = 76;
-/// systemd's reply for a unit it has not loaded.
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 /// The dynamic loader's exit status when a library does not load.
 const LIBRARY_MISSING: i32 = 127;
-/// The summary of [`tell_failed`]'s notice.
 const FAILED_SUMMARY: &str = "Remote Desktop could not start";
-/// [`Error::NoClient`]'s name.
 pub const NO_CLIENT: &str = "org.reprise.RemoteDesktop.Error.NoClient";
 
-/// The server's own error replies.
 #[derive(Debug, zbus::DBusError)]
 #[zbus(prefix = "org.reprise.RemoteDesktop.Error")]
 pub enum Error {
@@ -43,7 +38,6 @@ pub struct Status {
     /// Where it listens (`0.0.0.0:3389`), or `error: ` and why it cannot.
     pub listening: String,
     pub clients: Vec<Client>,
-    /// The video encoder it runs.
     pub encoder: String,
     /// The `[remote_desktop] encoder` values that work there besides `auto`.
     pub encoders: Vec<String>,
@@ -53,7 +47,6 @@ pub struct Status {
     pub thumbprint: String,
     /// Whether the desktop its clients are shown is locked.
     pub locked: bool,
-    /// The last client it turned away.
     pub last_refused: Option<Refused>,
 }
 
@@ -65,7 +58,6 @@ pub struct Client {
     pub since: u64,
 }
 
-/// A client the server turned away before or at its login.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     /// Its IP address, without the port.
@@ -167,7 +159,6 @@ pub fn from_props(props: &Props) -> Status {
     }
 }
 
-/// How the server's last run ended, as systemd tells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ended {
     /// The service's `Result`: `success`, `exit-code`, `signal`, `start-limit-hit`, ...
@@ -179,7 +170,6 @@ pub struct Ended {
 pub enum Exit {
     Status(i32),
     Signal,
-    /// systemd did not say how it ended.
     Unknown,
 }
 
@@ -275,9 +265,8 @@ pub fn tell_failed() -> i32 {
     }
 }
 
-/// The unique name of the server on `conn`: [`NAME`]'s owner, unless nothing owns it (the server
-/// is off) or the owner is sandboxed ([`crate::peer::sandboxed`]): Flatpak lets an app own it
-/// under its app id, and a snap without AppArmor owns any name.
+/// The unique name of the server on `conn`: [`NAME`]'s owner, unless sandboxed: a Flatpak may own
+/// it under its app id, and a snap without AppArmor owns any name.
 pub async fn server(conn: &Connection) -> Result<String, String> {
     server_under(conn, std::path::Path::new("/proc")).await
 }
@@ -315,7 +304,6 @@ pub async fn read(conn: &Connection) -> Option<Status> {
     }
 }
 
-/// [`read`] on the program's session bus connection, blocking.
 pub fn status() -> Option<Status> {
     let conn = crate::session().ok()?;
     crate::wait(read(&conn))
@@ -370,7 +358,6 @@ async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool 
     false
 }
 
-/// End every client's session.
 pub fn disconnect_all() -> Result<(), String> {
     call("Disconnect")
 }
@@ -399,8 +386,7 @@ async fn power_ending_on(conn: &Connection) -> Result<(), String> {
     }
 }
 
-/// End the session of the client at `address`, as [`Client::address`] gives it; Ok too when the
-/// client left before the call came.
+/// Ends the session of the client at [`Client::address`]; Ok too when it already left.
 pub fn disconnect_client(address: &str) -> Result<(), String> {
     let conn = session()?;
     let server = found("DisconnectClient", &conn)?;
@@ -420,7 +406,6 @@ fn disconnected(reply: zbus::Result<zbus::Message>) -> Result<(), String> {
     }
 }
 
-/// Replace the server's certificate with a new one.
 pub fn regenerate() -> Result<(), String> {
     call("RegenerateCertificate")
 }
@@ -459,9 +444,8 @@ pub fn enabled() -> bool {
     }
 }
 
-/// Enable and start [`UNIT`], or disable and stop it, as `systemctl --user enable --now` and
-/// `disable --now` do. A start first clears the unit's failed state and start count, so turning it
-/// back on is never refused at the start limit.
+/// Enables and starts [`UNIT`], or disables and stops it. A start first clears the unit's failed
+/// state and start count, so the start limit never refuses it.
 pub fn set_enabled(on: bool) -> Result<(), String> {
     let conn = session()?;
     crate::wait(set_enabled_on(&conn, on))

@@ -1,7 +1,6 @@
-//! Terms in a search's text that narrow it beyond the name: `kind:`, `size:` and `modified:`,
-//! each one word, the other words the name to match. Every term must hold. A word that is no term
-//! (an unknown key, or a value its key does not take) stays in the name; a key alone is dropped.
-//! Keys and values are the same in every language, so a typed query works under any locale;
+//! Terms in a search's text: `kind:`, `size:` and `modified:`, one word each. Every term must hold.
+//! A word that is no term (an unknown key or value) stays in the name; a key alone is dropped. Keys
+//! and values are the same in every language, so a typed query works under any locale;
 //! docs/programs.md lists them.
 
 use super::{Filter, Stamp};
@@ -39,7 +38,6 @@ impl Kind {
         Kind::Archive,
     ];
 
-    /// The value a `kind:` term names it by.
     pub fn word(self) -> &'static str {
         match self {
             Kind::Folder => "folder",
@@ -80,8 +78,7 @@ impl Kind {
         }
     }
 
-    /// [`Kind::of`] for the file at `path`, links followed, its type read from its name in
-    /// `globs`. Reads a file with an execute bit's first bytes.
+    /// Follows links. The type comes from the name; an execute bit makes it read the first bytes.
     pub fn at(path: &Path, meta: &std::fs::Metadata, globs: &MimeDb) -> Option<Kind> {
         let mime = (path.file_name()).and_then(|n| globs.mime_of_name(&n.to_string_lossy()));
         let program = !meta.is_dir() && crate::program::is_program(path, meta);
@@ -89,7 +86,6 @@ impl Kind {
     }
 }
 
-/// The sizes `size:` names; folders have none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SizeRange {
     Empty,
@@ -125,7 +121,7 @@ impl SizeRange {
         }
     }
 
-    /// Its bytes, both ends in.
+    /// Both ends in.
     pub fn bytes(self) -> (u64, u64) {
         match self {
             SizeRange::Empty => (0, 0),
@@ -138,7 +134,7 @@ impl SizeRange {
     }
 }
 
-/// The spans `modified:` names, each up to the end of today.
+/// Each but Yesterday runs to the end of today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Period {
     Today,
@@ -169,7 +165,6 @@ impl Period {
     }
 }
 
-/// The local calendar `modified:` reads against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Calendar {
     /// Epoch seconds.
@@ -181,7 +176,6 @@ pub struct Calendar {
 }
 
 impl Calendar {
-    /// The clock and the environment's LC_TIME locale.
     pub fn local() -> Calendar {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -193,7 +187,7 @@ impl Calendar {
         }
     }
 
-    /// The local midnight starting the day `days` after the one holding `now`.
+    /// The start of the day `days` after today.
     fn midnight(&self, days: i32) -> i64 {
         let tm = crate::locale::localtime(self.now);
         crate::locale::mktime(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday + days, 0, 0, 0)
@@ -216,7 +210,7 @@ impl Calendar {
         (from, end)
     }
 
-    /// The day `text` writes, from its first second to its last.
+    /// First and last second of the day.
     fn day(&self, text: &str) -> Option<(i64, i64)> {
         let parts: Vec<&str> = text
             .split(|c: char| !c.is_ascii_digit())
@@ -259,8 +253,7 @@ impl Calendar {
     }
 }
 
-/// A count of bytes with an optional unit (`B`, `KB`, `MB`, `GB`, `TB`, the `B` optional,
-/// 1024 apart); a decimal point or comma.
+/// The unit steps by 1024 and may drop its `B`. The decimal mark is a point or a comma.
 fn bytes(v: &str) -> Option<u64> {
     let at = v
         .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','))
@@ -279,7 +272,7 @@ fn bytes(v: &str) -> Option<u64> {
     (n.is_finite() && n >= 0.0).then(|| n.min(u64::MAX as f64) as u64)
 }
 
-/// A `size:` value: a [`SizeRange`], or `>`, `>=`, `<` or `<=` and [`bytes`].
+/// A [`SizeRange`], or `>`, `>=`, `<` or `<=` and [`bytes`].
 fn size(v: &str) -> Option<(u64, u64)> {
     if let Some(r) = SizeRange::ALL.into_iter().find(|r| r.word() == v) {
         return Some(r.bytes());
@@ -297,17 +290,15 @@ fn size(v: &str) -> Option<(u64, u64)> {
     })
 }
 
-/// A search's text read as a name and terms.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Terms {
-    /// The text with the terms taken out, the other words joined by one space; the whole text,
-    /// trimmed, when it holds no term.
+    /// The words that are no terms, joined by one space. A text without terms keeps its spacing.
     pub name: String,
     /// Kinds an entry must each be: two different ones hold for nothing.
     pub kinds: Vec<Kind>,
     /// Bytes, both ends in; folders fail it.
     pub size: Option<(u64, u64)>,
-    /// Modification time, epoch seconds, both ends in.
+    /// Epoch seconds, both ends in.
     pub modified: Option<(i64, i64)>,
 }
 
@@ -349,13 +340,11 @@ impl Terms {
         t
     }
 
-    /// Whether any term narrows beyond the name.
     pub fn narrows(&self) -> bool {
         !self.kinds.is_empty() || self.size.is_some() || self.modified.is_some()
     }
 
-    /// Whether an entry of `kind` that lists as a `folder`, `size` bytes, modified at `modified`
-    /// holds every term.
+    /// `folder` is how the entry lists, whatever its `kind`.
     pub fn admits(
         &self,
         kind: Option<Kind>,
@@ -372,7 +361,6 @@ impl Terms {
                 .is_none_or(|(from, to)| modified.is_some_and(|t| (from..=to).contains(&t)))
     }
 
-    /// Narrows `filter` by the terms, a kind read through `globs`.
     pub fn narrow(&self, filter: &mut Filter, globs: &Arc<MimeDb>) {
         filter.size = self.size;
         filter.time = self.modified.map(|(a, b)| (Stamp::Modified, a, b));
@@ -383,7 +371,6 @@ impl Terms {
     }
 }
 
-/// The kinds a [`Filter`] asks a hit to be ([`Kind::at`]).
 #[derive(Clone)]
 pub struct KindIs {
     pub kinds: Vec<Kind>,

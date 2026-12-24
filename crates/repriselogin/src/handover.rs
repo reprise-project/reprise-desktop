@@ -8,13 +8,13 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-/// The socket the user manager listens on for hand-overs, inside the user's runtime directory.
+/// The user manager listens on it.
 pub fn intake_path(uid: u32) -> PathBuf {
     PathBuf::from(format!("/run/user/{uid}/reprise-rdp/handover.sock"))
 }
 
-/// One step of the connection sequence the front ran, replayed by the server that takes over.
-/// A `Pdu` can be the Client Info PDU, which carries the password.
+/// Replayed by the server that takes over. A `Pdu` can be the Client Info PDU, which carries the
+/// password.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
@@ -63,8 +63,8 @@ pub enum Cipher {
     Chacha20Poly1305,
 }
 
-/// One direction's record keys. `iv` is the full 12 bytes; `secret` is the TLS 1.3 traffic
-/// secret, which a key update derives the next keys from.
+/// `iv` is the full 12 bytes, `secret` the TLS 1.3 traffic secret a key update derives the next
+/// keys from.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectionKeys {
     pub seq: u64,
@@ -116,11 +116,11 @@ impl fmt::Debug for TlsState {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HandOver {
-    /// The front's number for the connection, unique while the front runs.
+    /// Unique while the front runs.
     pub conn: u64,
     pub user: String,
     pub peer: SocketAddr,
-    /// The negotiated security protocol, as in the X.224 Connection Confirm.
+    /// As in the X.224 Connection Confirm.
     pub security: u32,
     pub steps: Vec<Step>,
     pub tls: TlsState,
@@ -139,8 +139,7 @@ impl fmt::Debug for HandOver {
     }
 }
 
-/// reprise-login to a user's reprise-rdp. `HandOver` always travels with exactly one fd, the
-/// client's socket.
+/// `HandOver` always travels with exactly one fd, the client's socket.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntakeMessage {
@@ -151,7 +150,7 @@ pub enum IntakeMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntakeReport {
-    /// The clients now connected to the session, sent on every change.
+    /// Sent on every change.
     Viewers { count: u32 },
     /// The server's accept loop took hand-over `conn`; a stopping server sends none.
     Took { conn: u64 },

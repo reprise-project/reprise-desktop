@@ -1,5 +1,4 @@
-//! A unit's last journal lines as Scheduled Tasks' View Output and Task Manager's Open Log show
-//! them: each entry as its time in the file lists' form and its message.
+//! A unit's journal lines, as Scheduled Tasks' View Output and Task Manager's Open Log show them.
 
 use serde_json::Value;
 
@@ -31,8 +30,7 @@ fn message(e: &Value) -> Option<String> {
     })
 }
 
-/// The journal's entries, one JSON object a line, as `time message` lines: the time as
-/// [`crate::listing::date_text`] writes one, without the `name[pid]:` the journal puts before a
+/// `journalctl`'s JSON as `time message` lines, without the `name[pid]:` the journal puts before a
 /// message. An entry with no text message is left out.
 pub fn lines(json: &str, is_12h: bool) -> String {
     let line = |l: &str| {

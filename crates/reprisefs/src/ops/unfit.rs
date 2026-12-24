@@ -19,18 +19,15 @@ const STRICT: [u64; 2] = [
     0x2011_bab0, // exFAT
 ];
 
-/// How a drive that takes names that differ in the case of their letters for one takes the
-/// characters of [`unfit`].
+/// How a drive that ignores case in names takes the characters [`unfit`] finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picky {
-    /// It refuses them.
     Strict,
-    /// It may take them, as an NTFS drive and a share do by how they are mounted.
+    /// NTFS drives and shares may take them, by how they are mounted.
     Lenient,
 }
 
-/// How `dir` takes names when it is on FAT, exFAT, NTFS (also through FUSE) or an SMB share, else
-/// None. Asks the drive.
+/// None when `dir` is on none of FAT, exFAT, NTFS (also through FUSE) and SMB. Asks the drive.
 pub fn picky(dir: &Path) -> Option<Picky> {
     let t = super::put::fs_type(dir)?;
     if STRICT.contains(&t) {
@@ -66,8 +63,7 @@ impl Unfit {
     }
 }
 
-/// The characters of `name` that FAT, exFAT and NTFS do not hold, or the space or dot it cannot
-/// end with.
+/// What FAT, exFAT and NTFS do not hold: a character, or a space or dot at the end.
 pub fn unfit(name: &str) -> Option<Unfit> {
     let mut bad: Vec<String> = Vec::new();
     for c in name.chars() {
@@ -86,8 +82,7 @@ pub fn unfit(name: &str) -> Option<Unfit> {
     }
 }
 
-/// `e`, met as an entry took `name` in the folder `dir`, saying what the name holds when that is
-/// why the drive refused it.
+/// `e`, met as `name` was made in `dir`, telling what the name holds when that is why.
 pub(crate) fn met(e: io::Error, name: &OsStr, dir: &Path) -> io::Error {
     // exFAT refuses bytes that are no Unicode text with EILSEQ.
     if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::EILSEQ)) {

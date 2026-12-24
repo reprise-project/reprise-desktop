@@ -63,9 +63,8 @@ pub struct FileMenuEntry {
     /// A default row's id, which `[[startmenu_changes]]` names it by; None for the file's rows.
     #[serde(skip)]
     pub id: Option<String>,
-    /// The Settings pages a `submenu = "settings"` row built from `[[startmenu_changes]]` lists
-    /// among what it fills, the hidden ones left out. None for a `[[startmenu]]` row's, which
-    /// hides none.
+    /// The Settings pages a `submenu = "settings"` row from `[[startmenu_changes]]` lists among
+    /// what it fills; None for a `[[startmenu]]` row, which hides none.
     #[serde(skip)]
     pub fixed: Option<Vec<FileMenuEntry>>,
 }
@@ -208,8 +207,7 @@ pub struct FileOutput {
     pub icc_profile: Option<String>,
     pub wallpaper: Option<String>,
     pub wallpaper_position: Option<String>,
-    /// Retired: the renderer is OpenGL ES and drives no HDR or ICC
-    /// profile. Read only to name it in [`Config::warn_retired`].
+    /// Retired; read only to name it in [`Config::warn_retired`].
     pub color_profile: Option<serde::de::IgnoredAny>,
     pub hdr: Option<serde::de::IgnoredAny>,
 }
@@ -862,8 +860,7 @@ pub struct FileConfig {
     pub idle: Option<FileIdle>,
     pub power: Option<FilePower>,
     pub desktop_icons: Option<bool>,
-    /// Retired: `[folders] hide_extensions` sets the desktop's labels too. Read only so a file
-    /// that still sets it loads.
+    /// Retired: `[folders] hide_extensions` sets the desktop's labels too.
     #[allow(dead_code)]
     pub desktop_extensions: Option<serde::de::IgnoredAny>,
     pub folders: Option<FileFolders>,

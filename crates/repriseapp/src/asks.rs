@@ -1,10 +1,8 @@
-//! Boxes that wait their turn. A window root has one modal slot: the box in it is up, and every
-//! other box raised for that root waits behind it. A raise never takes the place of the box that
-//! is up. A box some owner blocks on (a job held on a failed item, a thread waiting for its answer)
-//! is held: it waits ahead of the plain boxes, behind the box that is up and the held boxes raised
-//! before it. When the box that is up closes, the next comes up in the other of two windows, so
-//! the compositor maps it fresh instead of retitling the window the last one answered in. A box
-//! whose owner is gone leaves through [`Queue::withdraw`], whether it is up or waiting.
+//! Boxes that wait their turn: a window root has one modal slot, and a raise never takes the place
+//! of the box that is up. A box some owner blocks on (a job held on a failed item, a thread waiting
+//! for its answer) is held and waits ahead of the plain ones. Each box comes up in the other of two
+//! windows, so the compositor maps it fresh instead of retitling the window the last one answered
+//! in.
 //!
 //! [`Queue`] is the order alone, for a program whose boxes are its own types; [`Asks`] hosts
 //! [`MsgBox`]es with a payload each on top of it.
@@ -23,7 +21,6 @@ pub struct Queue<B> {
     /// Each box with whether it is held and its number ([`Queue::up_id`]).
     boxes: VecDeque<(B, bool, u64)>,
     turn: bool,
-    /// The number the next box put in takes.
     next: u64,
 }
 
@@ -42,7 +39,6 @@ impl<B> Queue<B> {
         Queue::default()
     }
 
-    /// Up when nothing is, else behind every box waiting.
     pub fn raise(&mut self, b: B) {
         let id = self.number();
         self.boxes.push_back((b, false, id));
@@ -77,8 +73,8 @@ impl<B> Queue<B> {
         self.boxes.front_mut().map(|(b, ..)| b)
     }
 
-    /// The number of the box up. Each box put in takes a new one, a box [`Queue::restore`] puts
-    /// back too, so state kept beside the queue for the box up can tell another box came up.
+    /// Each box put in takes a new number, a restored one too, so state kept beside the queue can
+    /// tell that another box came up.
     pub fn up_id(&self) -> Option<u64> {
         self.boxes.front().map(|&(_, _, id)| id)
     }
@@ -90,7 +86,6 @@ impl<B> Queue<B> {
         Some(b)
     }
 
-    /// [`Queue::close`] when the box up is one `is` picks.
     pub fn close_if(&mut self, is: impl FnOnce(&B) -> bool) -> Option<B> {
         if !is(self.up()?) {
             return None;
@@ -98,8 +93,8 @@ impl<B> Queue<B> {
         self.close()
     }
 
-    /// Puts `b`, the box [`Queue::close`] took, back up in the window it had: for a handler that
-    /// needs the box by value. Boxes raised meanwhile wait behind it.
+    /// Puts the box [`Queue::close`] took back up in the window it had, for a handler that needs
+    /// the box by value.
     pub fn restore(&mut self, b: B) {
         let id = self.number();
         self.boxes.push_front((b, false, id));
@@ -140,7 +135,7 @@ impl<B> Queue<B> {
         self.boxes.len()
     }
 
-    /// Every box, the one up first.
+    /// The one up first.
     pub fn iter(&self) -> impl Iterator<Item = &B> {
         self.boxes.iter().map(|(b, ..)| b)
     }
@@ -149,8 +144,7 @@ impl<B> Queue<B> {
         self.boxes.iter_mut().map(|(b, ..)| b)
     }
 
-    /// Which of two windows, 0 or 1, the box up shows in. It changes each time the box up
-    /// leaves, so the box after it maps a window of its own.
+    /// Which of two windows, 0 or 1, the box up shows in; it changes each time the box up leaves.
     pub fn turn(&self) -> usize {
         self.turn as usize
     }
@@ -169,7 +163,7 @@ pub enum Answer<K> {
 /// Message boxes with a payload `K` each, in one modal child window over [`Asks::over`]'s window.
 /// The program lists [`Asks::child`] in its children and routes the windows [`Asks::owns`] here.
 pub struct Asks<K> {
-    /// Each box with its payload and the window it covers when [`Asks::ask_over`] named one.
+    /// The window is the one [`Asks::ask_over`] named.
     queue: Queue<(MsgBox, K, Option<WinId>)>,
     wins: [WinId; 2],
     parent: WinId,
@@ -183,9 +177,8 @@ impl<K> Default for Asks<K> {
 }
 
 impl<K> Asks<K> {
-    /// Boxes in window `win` and one id derived from it, which they take in turn, over
-    /// [`MAIN`]. A program with several window roots gives each root its own, such as
-    /// `root.named_in("confirm")`.
+    /// Boxes in window `win` and one id derived from it, over [`MAIN`]. A program with several
+    /// window roots gives each its own, such as `root.named_in("confirm")`.
     pub fn new(win: WinId) -> Asks<K> {
         Asks {
             queue: Queue::new(),
@@ -194,25 +187,21 @@ impl<K> Asks<K> {
         }
     }
 
-    /// The boxes cover `parent` instead of [`MAIN`] ([`Asks::parent`]).
     pub fn over(mut self, parent: WinId) -> Asks<K> {
         self.parent = parent;
         self
     }
 
-    /// Raises `b` ([`Queue::raise`]).
     pub fn ask(&mut self, b: MsgBox, k: K) {
         self.queue.raise((b, k, None));
     }
 
-    /// Raises `b` over `parent` in place of the boxes' own parent, such as the sheet it asks
-    /// about. A box whose `parent` closes before it comes up maps alone, so the program
-    /// withdraws it with that window.
+    /// A box whose `parent` closes before it comes up maps alone, so the program withdraws it with
+    /// that window.
     pub fn ask_over(&mut self, parent: WinId, b: MsgBox, k: K) {
         self.queue.raise((b, k, Some(parent)));
     }
 
-    /// [`Asks::ask_over`] ahead of the boxes waiting ([`Queue::raise_first`]).
     pub fn ask_first_over(&mut self, parent: WinId, b: MsgBox, k: K) {
         self.queue.raise_first((b, k, Some(parent)));
     }
@@ -222,18 +211,16 @@ impl<K> Asks<K> {
         self.queue.raise_held((b, k, None));
     }
 
-    /// Whether `win` is one of the boxes' windows, up or left: route its events here.
+    /// One of the boxes' windows, up or left.
     pub fn owns(&self, win: WinId) -> bool {
         self.wins.contains(&win)
     }
 
-    /// The window of the box up.
     pub fn win(&self) -> Option<WinId> {
         (!self.queue.is_empty()).then(|| self.wins[self.queue.turn()])
     }
 
-    /// The window a box window covers, for `Extended::parent`: the one [`Asks::ask_over`] gave
-    /// the box up, else [`Asks::over`]'s; `None` when `win` is not a box window.
+    /// For `Extended::parent`; `None` when `win` is not a box window.
     pub fn parent(&self, win: WinId) -> Option<WinId> {
         let own = self.queue.up().and_then(|(_, _, p)| *p);
         self.owns(win).then_some(own.unwrap_or(self.parent))
@@ -248,7 +235,7 @@ impl<K> Asks<K> {
         self.queue.up_mut().map(|(b, _, _)| b)
     }
 
-    /// Every box, the one up first.
+    /// The one up first.
     pub fn iter(&self) -> impl Iterator<Item = (&MsgBox, &K)> {
         self.queue.iter().map(|(b, k, _)| (b, k))
     }
@@ -265,19 +252,17 @@ impl<K> Asks<K> {
         self.queue.len()
     }
 
-    /// Takes the box up without an answer, and the next is up.
+    /// Takes the box up without an answer.
     pub fn close(&mut self) -> Option<K> {
         self.queue.close().map(|(_, k, _)| k)
     }
 
-    /// The window of the box up.
     pub fn child(&self, text: &TextRenderer, theme: &Theme) -> Option<Child> {
         let (b, _, _) = self.queue.up()?;
         Some(b.child(self.win()?, text, theme))
     }
 
-    /// An event for window `win`. One for a window the box up is not in, the window of a box
-    /// that closed, is dropped.
+    /// An event for the window of a box that closed is dropped.
     pub fn event(
         &mut self,
         win: WinId,
@@ -313,13 +298,12 @@ impl<K> Asks<K> {
         }
     }
 
-    /// Takes the payloads of every box `gone` picks, up or waiting ([`Queue::withdraw`]).
     pub fn withdraw(&mut self, gone: impl Fn(&K) -> bool) -> Vec<K> {
         let out = self.queue.withdraw(|(_, k, _)| gone(k));
         out.into_iter().map(|(_, k, _)| k).collect()
     }
 
-    /// Takes every box's payload, the one up first ([`Queue::drain`]).
+    /// The one up first.
     pub fn drain(&mut self) -> Vec<K> {
         self.queue.drain().into_iter().map(|(_, k, _)| k).collect()
     }

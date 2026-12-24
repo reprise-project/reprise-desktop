@@ -35,8 +35,7 @@ pub enum Account {
     Group(u32),
 }
 
-/// The names read so far, each with its kept bytes as [`Rights::owner`] has them; an account without
-/// one shows its number.
+/// Each with its kept bytes ([`Rights::owner`]); an account without a name shows its number.
 pub type Names = HashMap<Account, (String, usize)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +45,7 @@ enum Who {
     Named(Account),
 }
 
-/// The owner and the permissions of an item, or those several items share: None where they differ.
-/// Without lines, the items are links.
+/// None where several items differ. Without lines, the items are links.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rights {
     owner: Option<u32>,
@@ -140,8 +138,7 @@ impl Rights {
         })
     }
 
-    /// Those `items` share; None when one of them has none to show. Links have no say in the
-    /// permissions.
+    /// What `items` share; None when one has none to show. Links have no say in the permissions.
     pub fn shared<'a>(items: impl IntoIterator<Item = Option<&'a Rights>>) -> Option<Rights> {
         let mut items = items.into_iter();
         let first = items.next()??.clone();
@@ -170,7 +167,6 @@ impl Rights {
         })
     }
 
-    /// The accounts the rows name.
     pub fn accounts(&self) -> Vec<Account> {
         let lines = self.lines.iter().flatten().take(3 + NAMED);
         let mut accounts: Vec<Account> = self.owner.map(Account::User).into_iter().collect();
@@ -198,8 +194,8 @@ impl Rights {
         }
     }
 
-    /// Each line, with its kept bytes as [`Rights::owner`] has them. With [`Rights::choices`], the
-    /// lines at [`CHOICES`] are those choices' labels.
+    /// Each with its kept bytes. With [`Rights::choices`], the lines at [`CHOICES`] are their
+    /// labels.
     pub fn lines(&self, names: &Names) -> Vec<(String, usize)> {
         if self.unkept {
             return vec![(tr!("rights-drive"), 0)];
@@ -339,10 +335,9 @@ impl Lookups {
     }
 }
 
-/// The name of `account`: a user's full name with the login behind it, or the login alone where it
-/// has no other name. The login is kept when the name is cut, as anyone may pick a full name that
-/// reads as another account's. None without a name, once `closed`, and when the accounts' database,
-/// which may be on a server, does not answer `within` that time.
+/// `account`'s full name with the login behind it, or the login alone. The login is kept when the
+/// name is cut, as anyone may pick a full name that reads as another account's. None without a
+/// name, once `closed`, or when the accounts' database, maybe on a server, does not answer in time.
 pub fn name_within(account: Account, within: Duration, closed: &AtomicBool) -> Name {
     static LOOKUPS: Lookups = Lookups(Mutex::new(None));
     if closed.load(Ordering::Relaxed) {

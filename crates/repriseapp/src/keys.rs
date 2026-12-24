@@ -1,6 +1,5 @@
-//! Keyboard state a host keeps that is not a control's (Alt alone activating
-//! the menu bar), and the one reading of a key press every form-driven window
-//! shares.
+//! The one reading of a key press every form-driven window shares, and Alt alone activating the
+//! menu bar.
 
 use reprisekit::controls::form::{self, Form};
 use reprisekit::controls::hotkey;
@@ -10,33 +9,27 @@ use reprisekit::textedit::{EditKey, TextEdit, keysym};
 
 use crate::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, Mods, PointerInput, Reply};
 
-/// Alt-release menu-bar activation: Alt down arms it, Alt up fires it, anything
-/// in between cancels it.
+/// Alt down arms the menu bar, Alt up fires it, anything in between cancels it.
 ///
-/// Hosts call [`AltArm::interrupt`] on a pointer press, any child-window
-/// event, focus loss and any non-Alt key release (a compositor grab like
-/// Alt+Space eats the press but not the release); otherwise a stale arm
-/// opens the menu bar, which then swallows letters.
+/// Hosts call [`AltArm::interrupt`] on a pointer press, any child-window event, focus loss and any
+/// non-Alt key release (a compositor grab like Alt+Space eats the press but not the release);
+/// otherwise a stale arm opens the menu bar, which then swallows letters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AltArm {
     armed: bool,
 }
 
 impl AltArm {
-    /// An Alt key went down with `mods` held. Under Shift or Ctrl it is a chord (Shift+Alt
-    /// switches the layout), which arms nothing.
+    /// Under Shift or Ctrl it is a chord (Shift+Alt switches the layout), which arms nothing.
     pub fn press_alt(&mut self, mods: Mods) {
         self.armed = !mods.shift && !mods.ctrl;
     }
 
-    /// Something else took the keyboard: another key, a click, a popup, a child
-    /// window, focus loss.
     pub fn interrupt(&mut self) {
         self.armed = false;
     }
 
-    /// An Alt key came up. `true` when it is still the bare Alt press this one
-    /// answers, which activates the menu bar.
+    /// `true` activates the menu bar.
     pub fn release_alt(&mut self) -> bool {
         let fire = self.armed;
         self.armed = false;
@@ -44,9 +37,8 @@ impl AltArm {
     }
 }
 
-/// The dialog key a press stands for: Tab and Shift+Tab, Enter, Escape, Up and
-/// Down (Alt+Down or F4 drops a combo), Page Up and Down, otherwise the editing
-/// key. Alt with a printable character is the access key whatever has the focus.
+/// The dialog key a press stands for, otherwise the editing key. Alt with a printable character is
+/// the access key whatever has the focus.
 pub fn dialog_key(k: &KeyInput) -> Option<form::Key> {
     if let Some(special) = form::special_key(k.sym, k.mods.shift, k.mods.alt) {
         return Some(special);
@@ -77,11 +69,9 @@ fn form_key(k: &KeyInput) -> Option<form::Key> {
     })
 }
 
-/// The clipboard half of an event for a window of forms, given its focused edit
-/// field: Ctrl+C and Ctrl+X put the selection on the clipboard (a secret
-/// field's never), read before the key reaches the form so a cut still has it;
-/// Ctrl+V asks for the clipboard text (`Event::Pasted`), which the form puts in the field
-/// Ctrl+V was pressed in ([`Form::paste`]). Empty otherwise.
+/// The clipboard half of an event for a window of forms, given its focused edit field. Read before
+/// the key reaches the form, so a cut still has its selection; a secret field's is never copied.
+/// The text of Ctrl+V comes as `Event::Pasted`, for [`Form::paste`].
 pub fn form_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) -> Reply {
     let Event::Key(KeyInput { edit: Some(k), .. }) = ev else {
         return Reply::none();
@@ -101,9 +91,8 @@ pub fn form_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) -> Reply {
     }
 }
 
-/// Where the clipboard's or primary selection's text goes for a list's rename box: the box that
-/// was open when Ctrl+V or a middle press asked for it. An answer that finds that box closed, or
-/// another opened since, is dropped.
+/// Where pasted text goes for a list's rename box: the box that was open when it was asked for. An
+/// answer that finds that box closed, or another opened since, is dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BoxPaste {
     opened: u32,
@@ -111,14 +100,12 @@ pub struct BoxPaste {
 }
 
 impl BoxPaste {
-    /// A rename box opened.
     pub fn opened(&mut self) {
         self.opened += 1;
         self.asked = None;
     }
 
-    /// The clipboard half of a key in the open box `ed` ([`form_clipboard`]): Ctrl+C and Ctrl+X
-    /// copy its selection, Ctrl+V asks for the clipboard's text.
+    /// [`form_clipboard`] for the open box `ed`.
     pub fn key(&mut self, ed: &TextEdit, k: &KeyInput) -> Reply {
         let clip = form_clipboard(Some(form::FocusedEdit::Line(ed)), &Event::Key(k.clone()));
         if clip.paste {
@@ -127,8 +114,8 @@ impl BoxPaste {
         clip
     }
 
-    /// A middle press at byte `at` of the open box `ed`: the caret moves there and the primary
-    /// selection's text is asked for. False on a read-only box.
+    /// The caret moves to byte `at` and the primary selection's text is asked for. False on a
+    /// read-only box.
     pub fn middle_press(&mut self, ed: &mut TextEdit, at: usize) -> bool {
         if !ed.press_middle(at) {
             return false;
@@ -138,9 +125,9 @@ impl BoxPaste {
         true
     }
 
-    /// The answer's `text` for the box that asked: into `ed`, the box open now, when it is that
-    /// box (its first line, without `banned`). `None` when no open box asked, so the answer is
-    /// another field's; an ask whose box has closed ends here. `Some(true)` when the box changed.
+    /// Puts the answer's first line, without `banned`, in `ed` when it is the box that asked.
+    /// `None` when no open box asked, so the answer is another field's. `Some(true)` when the box
+    /// changed.
     pub fn put(&mut self, ed: Option<&mut TextEdit>, text: &str, banned: &[char]) -> Option<bool> {
         let n = self.asked.take()?;
         let ed = ed?;
@@ -148,24 +135,20 @@ impl BoxPaste {
     }
 }
 
-/// Offers `ed`'s settled pick as the primary selection, for a rename box on the left release or
-/// Shift's key-up.
+/// Offers `ed`'s pick as the primary selection, on the left release or Shift's key-up.
 pub fn note_box_pick(ed: Option<&mut TextEdit>) {
     note_pick(ed.and_then(TextEdit::settle_pick));
 }
 
 thread_local! {
-    /// The clipboard half [`form_input`] and [`sheet_input`] read off the event being handled;
-    /// the runtime adds it to the program's reply ([`take_clipboard`]).
+    /// What the forms read off the event being handled; the runtime adds it to the program's reply
+    /// ([`take_clipboard`]).
     static CLIP: std::cell::RefCell<Reply> = std::cell::RefCell::new(Reply::none());
-    /// A form or sheet fed the event being handled waits to show a label tip
-    /// ([`Form::tip_waiting`]): its window keeps getting blinks.
+    /// A form waits to show a label tip ([`Form::tip_waiting`]): its window keeps getting blinks.
     static TIP_WAITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The pointer's shape a form or sheet fed a motion asks for; the runtime adds it to the
-    /// program's reply ([`take_pointer`]).
+    /// The pointer's shape a form asks for ([`take_pointer`]).
     static POINTER: std::cell::Cell<Shape> = const { std::cell::Cell::new(Shape::Default) };
-    /// The client size a sheet fed the event being handled asks its window for
-    /// ([`PropSheet::fit_bar_room`]).
+    /// The client size a sheet asks its window for ([`PropSheet::fit_bar_room`]).
     static SHEET_SIZE: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
@@ -177,13 +160,12 @@ pub(crate) fn take_pointer() -> Shape {
     POINTER.take()
 }
 
-/// The client size a sheet asked its window for while the program handled an event, taken.
 pub(crate) fn take_sheet_size() -> Option<(i32, i32)> {
     SHEET_SIZE.take()
 }
 
-/// The window being handled waits to show a form's label tip ([`Form::tip_waiting`]), for a
-/// program that feeds its form or sheet without [`form_input`] or [`sheet_input`].
+/// A form's label tip waits to show, for a program that feeds its form without [`form_input`] or
+/// [`sheet_input`].
 pub fn note_tip(waits: bool) {
     TIP_WAITS.set(TIP_WAITS.get() || waits);
 }
@@ -192,7 +174,7 @@ pub(crate) fn take_tip_waits() -> bool {
     TIP_WAITS.take()
 }
 
-/// Notes `ev`'s clipboard half for the focused edit `focused`, read before the key edits it.
+/// Read before the key edits the field.
 fn note_clipboard(focused: Option<form::FocusedEdit>, ev: &Event) {
     let clip = form_clipboard(focused, ev);
     if clip.copy.is_some() || clip.paste {
@@ -224,9 +206,8 @@ pub fn note_paste_primary() {
     });
 }
 
-/// A middle press at (`x`, `y`) on a property sheet, its nav row's fields included: true when a
-/// field took it and the primary selection's text is asked for, which `Event::PastedPrimary`
-/// puts there through [`PropSheet::paste`].
+/// True when a field of the sheet or its nav row took the press: the primary selection's text is
+/// asked for, which [`PropSheet::paste`] puts there.
 pub fn sheet_middle_press(sheet: &mut PropSheet, x: i32, y: i32, ctx: &Ctx, px: u32) -> bool {
     let hit = sheet.hit(x, y, &ctx.text, px);
     if !(sheet.row_middle_press(x, y, &ctx.text, px) || sheet.middle_press(hit)) {
@@ -236,32 +217,21 @@ pub fn sheet_middle_press(sheet: &mut PropSheet, x: i32, y: i32, ctx: &Ctx, px: 
     true
 }
 
-/// The clipboard half the forms read while the program handled an event, taken. The runtime
-/// adds it to the program's reply.
 pub(crate) fn take_clipboard() -> Reply {
     CLIP.take()
 }
 
-/// [`take_clipboard`] for a program's tests, which read what its forms asked of the clipboard.
+/// For a program's tests: what its forms asked of the clipboard.
 #[doc(hidden)]
 pub fn take_clipboard_for_tests() -> Reply {
     take_clipboard()
 }
 
-/// One event fed to a property sheet: a key through [`form_key`] with Ctrl+Tab
-/// and Ctrl+Page Down turning the page ([`propsheet::page_step`]), a left press
-/// hit-tested and clicked, a right press on a field readying it for the edit menu, motion tracked, a release released, Leave clearing
-/// what the pointer lit, a drop on a field ([`crate::fielddrop`]) heard as the
-/// open page's, a tick stepping a held scrollbar arrow, a blink timing the tip of an ellipsized
-/// label ([`Form::tip_tick`]), clipboard keys for the focused field ([`form_clipboard`]) and
-/// `Event::Pasted` for the field Ctrl+V was pressed in. A middle press on a field asks for the
-/// primary selection, which `Event::PastedPrimary` puts in there; a pick in a field settles on the
-/// left release or Shift's and is offered as the primary selection. `None` is an event the host answers
-/// itself. A list sheet's nav row ([`PropSheet::row_pointer`], [`PropSheet::row_key`]) takes its
-/// presses, keys and the mouse's side buttons first. First the sheet fits the window ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a
-/// window cut short or narrow scrolls the page, and one cut narrow wraps the tabs to it. A
-/// window at its program's pick that the compositor cut short grows by the page's scrollbar
-/// ([`PropSheet::fit_bar_room`]). While an arrow is held the host keeps ticking (`Ctx::want_tick`).
+/// One event fed to a property sheet; `None` is an event the host answers itself. The sheet fits
+/// the window first ([`PropSheet::fit`], [`PropSheet::fit_tabs`]): a short or narrow window scrolls
+/// the page, a narrow one wraps the tabs. A window at its program's pick that the compositor cut
+/// short grows by the page's scrollbar ([`PropSheet::fit_bar_room`]). While an arrow is held the
+/// host keeps ticking (`Ctx::want_tick`).
 pub fn sheet_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet::Event> {
     let out = sheet_event(sheet, ev, ctx);
     if sheet.ticking() {
@@ -371,7 +341,6 @@ fn sheet_event(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> Option<propsheet
     })
 }
 
-/// The mouse's side buttons, which go back and forward.
 pub const BTN_SIDE: u32 = 0x113;
 pub const BTN_EXTRA: u32 = 0x114;
 
@@ -383,9 +352,8 @@ fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {
     }
 }
 
-/// A press or release for a focused hot-key field, which reads raw keys ahead
-/// of `dialog_key`; `None` when no field has the focus or it passes the key on.
-/// `logo` is whether Super is held: true for an [`Event::SuperKey`], never for an
+/// For a focused hot-key field, which reads raw keys ahead of `dialog_key`; `None` when no field
+/// has the focus or it passes the key on. `logo` is true for an [`Event::SuperKey`], never for an
 /// [`Event::Key`].
 pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Option<form::Event> {
     let name = repriseconf::keybind::key_name(k.sym).unwrap_or_default();
@@ -398,9 +366,8 @@ pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Op
     form.hotkey_key(k.sym, &name, held, down)
 }
 
-/// A wheel turn or a button press on it for a focused hot-key field, which reads them ahead of
-/// the form ([`hotkey::HotKey::mouse`]); `None` when no field has the focus or it passes the
-/// event on. `logo` is [`Ctx::logo_held`].
+/// A wheel turn or button press for a focused hot-key field ([`hotkey::HotKey::mouse`]); `None`
+/// when no field has the focus or it passes the event on. `logo` is [`Ctx::logo_held`].
 pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::Event> {
     let (input, mods, at) = match ev {
         Event::Pointer(PointerInput::Wheel {
@@ -420,10 +387,9 @@ pub fn hotkey_pointer(form: &mut Form, ev: &Event, logo: bool) -> Option<form::E
     form.hotkey_mouse(input, held, at)
 }
 
-/// Whether `ev`, at `now`, may reach a prompt `arm` holds back: getting the keyboard starts the
-/// wait again, and keys, presses and pastes count only once it has passed ([`form::Arm`]),
-/// except the click that gave it the keyboard ([`Event::FocusClick`]). A drop is a press where
-/// it lands.
+/// Whether `ev` may reach a prompt `arm` holds back: getting the keyboard starts the wait again,
+/// and keys, presses, pastes and drops count only once it has passed ([`form::Arm`]), except the
+/// click that gave it the keyboard ([`Event::FocusClick`]).
 pub fn armed(arm: &mut form::Arm, ev: &Event, now: std::time::Instant) -> bool {
     match ev {
         Event::Focus(true) => {
@@ -458,11 +424,10 @@ pub fn form_holds_back(form: &mut Form, ev: &Event) -> bool {
     form.arm_mut().is_some_and(|a| !armed(a, ev, now))
 }
 
-/// [`sheet_input`] for a one-form window: a dialog. A focused hot-key field gets
-/// the keys, the wheel and the buttons pressed on it but a plain left or right click first ([`hotkey_input`],
-/// [`hotkey_pointer`]) and is the only control a [`Event::SuperKey`] reaches. It is blurred when
-/// the window loses the keyboard or the compositor takes its shortcuts back. Alt+Left presses
-/// its round Back button ([`form::Key::GoBack`]).
+/// [`sheet_input`] for a dialog. A focused hot-key field gets the keys, the wheel and the buttons
+/// on it but a plain left or right click first ([`hotkey_input`], [`hotkey_pointer`]), and is the
+/// only control a [`Event::SuperKey`] reaches. It is blurred when the window loses the keyboard or
+/// the compositor takes its shortcuts back.
 pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
     let out = form_event(form, ev, ctx);
     note_tip(form.tip_waiting());
@@ -615,15 +580,13 @@ mod tests {
         let mut a = AltArm::default();
         a.press_alt(Mods::default());
         assert!(a.release_alt(), "Alt down, Alt up: the bar activates");
-        // The release consumes the arm: a second one fires nothing.
         assert!(!a.release_alt());
 
-        // Alt+D: the letter interrupts, so the Alt release means nothing.
+        // Alt+D: the letter interrupts.
         a.press_alt(Mods::default());
         a.interrupt();
         assert!(!a.release_alt());
 
-        // A release with nothing armed at all.
         assert!(!AltArm::default().release_alt());
     }
 
@@ -646,7 +609,6 @@ mod tests {
         }
     }
 
-    /// A held page arrow asks the host for ticks, and a tick steps it once it repeats.
     #[test]
     fn a_held_page_arrow_keeps_the_window_ticking() {
         use reprisekit::controls::form::Item;
@@ -713,8 +675,7 @@ mod tests {
         assert!(!ctx.want_tick.take(), "the release stops it");
     }
 
-    /// A main window at its pick cut short at 200% asks to grow by the page's scrollbar, and
-    /// back once it is tall enough; a window the user sized asks nothing.
+    /// It asks to go back once it is tall enough; a window the user sized asks nothing.
     #[test]
     fn a_sheet_cut_short_asks_its_window_for_its_bar() {
         use reprisekit::controls::form::Item;
@@ -789,9 +750,7 @@ mod tests {
         );
     }
 
-    /// The window losing the keyboard blurs a focused hot-key field: the
-    /// modifier held when it went is forgotten, since its release goes
-    /// elsewhere, and the next key records without it.
+    /// The modifier held when it went is forgotten, since its release goes elsewhere.
     #[test]
     fn losing_the_keyboard_blurs_a_focused_hot_key_field() {
         use reprisekit::controls::form::{Control, Item};
@@ -830,9 +789,8 @@ mod tests {
         assert_eq!(shown(&form), "Super+T", "no Ctrl left over");
     }
 
-    /// Super+Shift+Escape hands the shortcuts back mid-chord and the
-    /// compositor keeps the Escape: the field forgets Super and Shift, so
-    /// letting them go records nothing.
+    /// The compositor keeps the Escape: the field forgets Super and Shift, so letting them go
+    /// records nothing.
     #[test]
     fn the_shortcuts_going_back_leaves_the_chord_alone() {
         use reprisekit::controls::form::{Control, Item};
@@ -915,8 +873,7 @@ mod tests {
         assert!(armed(&mut arm, &press, again + form::CONSENT_ARM));
     }
 
-    /// Super held before the field took the focus never reaches it as a key: the field records
-    /// it from a Super key and, for a wheel turn, from the seat's modifiers.
+    /// The field records Super from a Super key and, for a wheel turn, from the seat's modifiers.
     #[test]
     fn super_held_before_the_focus_records_in_the_chord() {
         use reprisekit::controls::form::{Control, Item};
@@ -969,9 +926,7 @@ mod tests {
         .with_size((200, 100))
     }
 
-    /// A Blue form window's pointer: a motion over its button lights it,
-    /// the pointer leaving the window clears it, and a held button dragged
-    /// off asks for a redraw. The sheet does the same through its page.
+    /// A held button dragged off asks for a redraw too.
     #[test]
     fn form_and_sheet_input_light_the_control_and_clear_it_on_leave() {
         use reprisekit::controls::form::{Item, Light};
@@ -1063,8 +1018,7 @@ mod tests {
         assert_eq!(dialog_key(&press(0xffe9, "", true)), None);
     }
 
-    /// Ctrl+C and Ctrl+X copy the focused field's selection, a secret
-    /// field's never; Ctrl+V asks for the clipboard only for a field.
+    /// Never from a secret field; Ctrl+V asks only for a field.
     #[test]
     fn form_clipboard_copies_the_selection_and_asks_to_paste() {
         use reprisekit::textedit::TextEdit;
@@ -1100,8 +1054,6 @@ mod tests {
         assert_eq!(form_clipboard(secret, &ctrl(b'c')).copy, None, "a secret");
     }
 
-    /// A dialog that feeds its form through `form_input` alone gets the clipboard: the copy
-    /// and the paste request ride on the program's reply, and the pasted text lands.
     fn test_ctx() -> Ctx {
         Ctx::new(
             reprisekit::theme::Theme::default(),
@@ -1117,8 +1069,7 @@ mod tests {
         .with_size((200, 100))
     }
 
-    /// A double click on a spinner's number selects all of it, so a digit typed then replaces
-    /// it; two presses further apart in time only place the caret.
+    /// Two presses further apart in time only place the caret.
     #[test]
     fn a_double_click_on_a_spinners_number_selects_it() {
         use reprisekit::controls::form::{Control, Item};
@@ -1262,8 +1213,6 @@ mod tests {
         assert_eq!(take_clipboard(), Reply::none(), "taken once");
     }
 
-    /// A double click's word in one field is offered as the primary selection on its release,
-    /// and a middle press at the end of the other asks for that text, which lands there.
     #[test]
     fn a_form_field_offers_its_pick_on_release_and_takes_a_middle_click_paste() {
         use reprisekit::controls::form::Item;
@@ -1304,8 +1253,6 @@ mod tests {
         assert_eq!(form.focus(), Some(1), "the middle press focuses the field");
     }
 
-    /// A list sheet's search field holding the keyboard gets the clipboard keys: Copy and Cut
-    /// read its selection, Ctrl+V asks for the clipboard and the text lands in the field.
     #[test]
     fn sheet_input_copies_cuts_and_pastes_for_the_search_field() {
         use reprisekit::controls::pagelist;
@@ -1360,8 +1307,7 @@ mod tests {
         assert_eq!(sheet.row.search.text(), "mouse");
     }
 
-    /// Ctrl+Home and Ctrl+End take a memo's caret to its first and last
-    /// character, and the next draw scrolls the view there.
+    /// The next draw scrolls the view there.
     #[test]
     fn ctrl_home_and_ctrl_end_scroll_a_memo_to_its_ends() {
         use reprisekit::controls::form::{Control, Item};
@@ -1460,7 +1406,6 @@ mod tests {
             "the keyboard back: Enter is ignored again"
         );
     }
-    /// A motion fed to a form or a sheet asks for the shape its control declares, taken once.
     #[test]
     fn form_and_sheet_motion_ask_for_the_shape_of_the_control_under_the_pointer() {
         use reprisekit::controls::form::Item;

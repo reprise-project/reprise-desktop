@@ -12,8 +12,7 @@ use zbus::zvariant::Type;
 use crate::netshare::{self, Problem, Share};
 use crate::places::Gadget;
 
-/// The monitors gvfs-mtp and gvfs-gphoto2 install. A missing one answers with an error and
-/// lists nothing.
+/// Of gvfs-mtp and gvfs-gphoto2. A missing one answers with an error and lists nothing.
 const MONITORS: [&str; 2] = [
     "org.gtk.vfs.MTPVolumeMonitor",
     "org.gtk.vfs.GPhoto2VolumeMonitor",
@@ -40,8 +39,7 @@ pub struct Device {
 }
 
 impl Device {
-    /// Whether gvfs mounted `share` from this device: its mount spec's backend and host are the
-    /// URI's scheme and host.
+    /// Whether `share`'s backend and host are the URI's scheme and host.
     fn is_mounted_as(&self, share: &Share) -> bool {
         split(&self.uri).is_some_and(|(scheme, host)| share.backend == scheme && share.host == host)
     }
@@ -71,8 +69,7 @@ pub fn dress(shares: &mut [Share], devices: &[Device]) {
     }
 }
 
-/// A portable mount's own name, else its host's words: `Google_Pixel_7_2A0F` as
-/// `Google Pixel 7 2A0F`.
+/// Its own name, else its host's words: `Google_Pixel_7_2A0F` as `Google Pixel 7 2A0F`.
 fn mount_name(s: &Share) -> String {
     match s.name.is_empty() || s.name == s.backend {
         true => s.host.replace('_', " "),
@@ -106,8 +103,7 @@ pub fn with_mounts(devices: &[Device], shares: &[Share]) -> Vec<Device> {
     out
 }
 
-/// The FUSE folder of the phone or camera holding `dir` and its mount's own name, the host's
-/// words; None for a folder of no such mount. Asks no monitor: [`device_name`] does.
+/// The FUSE folder of the phone or camera holding `dir`, and its mount's name. Asks no monitor.
 pub fn mount_holding(dir: &Path) -> Option<(PathBuf, String)> {
     let named = |n: &std::ffi::OsStr| (n.to_str()).is_some_and(|n| folder_spec(n).is_some());
     if !dir.iter().any(named) {
@@ -117,21 +113,18 @@ pub fn mount_holding(dir: &Path) -> Option<(PathBuf, String)> {
     named_in(dir, &root, &[])
 }
 
-/// The name the volume monitors give the phone or camera whose FUSE folder is `folder`, as
-/// [`mount_holding`] gave it; None when no monitor answers for it. Waits on the bus, never on the
-/// mount.
+/// The monitors' name for the device mounted at `folder`; None when none answers for it. Waits on
+/// the bus, never on the mount.
 pub fn device_name(folder: &Path) -> Option<String> {
     listed_name(folder, &plugged())
 }
 
-/// The name of the device among `devices` mounted at `folder`.
 fn listed_name(folder: &Path, devices: &[Device]) -> Option<String> {
     let share = share_holding(folder, folder.parent()?)?;
     (devices.iter().find(|d| d.is_mounted_as(&share))).map(|d| d.name.clone())
 }
 
-/// The FUSE folder of the phone or camera holding `dir` in gvfs's mount at `root`, and its name
-/// among `devices`.
+/// [`mount_holding`] in gvfs's mount at `root`, named after its device in `devices`.
 fn named_in(dir: &Path, root: &Path, devices: &[Device]) -> Option<(PathBuf, String)> {
     let mut share = [share_holding(dir, root)?];
     dress(&mut share, devices);
@@ -139,8 +132,7 @@ fn named_in(dir: &Path, root: &Path, devices: &[Device]) -> Option<(PathBuf, Str
     Some((s.path, s.name))
 }
 
-/// A gvfs FUSE folder name's backend and host, when it is a phone's or camera's:
-/// `gphoto2:host=%5Busb%3A001%2C005%5D` as `gphoto2` and `[usb:001,005]`.
+/// `gphoto2:host=%5Busb%3A001%2C005%5D` as `gphoto2` and `[usb:001,005]`, for a phone or camera.
 fn folder_spec(name: &str) -> Option<(&str, String)> {
     let (backend, spec) = name.split_once(':')?;
     let host = spec.split(',').find_map(|kv| kv.strip_prefix("host="))?;
@@ -148,8 +140,7 @@ fn folder_spec(name: &str) -> Option<(&str, String)> {
     (SCHEMES.contains(&backend)).then(|| (backend, String::from_utf8_lossy(&host).into_owned()))
 }
 
-/// The unnamed share of the phone or camera whose folder of gvfs's FUSE mount at `root` holds
-/// `dir`.
+/// The unnamed share of the phone or camera whose folder in gvfs's mount `root` holds `dir`.
 fn share_holding(dir: &Path, root: &Path) -> Option<Share> {
     let folder = dir.strip_prefix(root).ok()?.iter().next()?;
     let (backend, host) = folder_spec(folder.to_str()?)?;
@@ -265,9 +256,8 @@ fn devices(mut volumes: Vec<Volume>) -> Vec<Device> {
         .collect()
 }
 
-/// The plugged-in devices on a thread of its own: `post` gets the whole list at once and again
-/// after each burst of plugs and unplugs. Asking starts a monitor gvfs installed but has not
-/// run yet.
+/// Posts the plugged-in devices at once and after each burst of plugs and unplugs, from its own
+/// thread. Asking starts a monitor gvfs installed but has not run yet.
 pub fn follow(post: impl FnMut(Vec<Device>) + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("gvfs-devices".into())
@@ -323,8 +313,7 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
     }
 }
 
-/// The cameras plugged in now, as gvfs-gphoto2 lists them; none without a session bus or the
-/// monitor. Waits on the bus.
+/// None without a session bus or gvfs-gphoto2's monitor. Waits on the bus.
 pub fn cameras() -> Vec<Device> {
     let Ok(conn) = reprisebus::session() else {
         return Vec::new();

@@ -6,9 +6,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::ffi;
 
-/// Answers one PAM message, its text cleaned by `repriselogin::clean_prompt` with the lines
-/// joined by `\n`. Info and Error return `None`; `None` for a Visible or Secret prompt ends the
-/// conversation.
+/// `text` went through `repriselogin::clean_prompt`, its lines joined by `\n`. Info and Error
+/// return `None`; `None` for a prompt ends the conversation.
 pub trait Converse {
     fn prompt(&mut self, kind: AuthKind, text: &str) -> Option<Zeroizing<String>>;
 }
@@ -19,8 +18,7 @@ impl<C: Converse + ?Sized> Converse for &mut C {
     }
 }
 
-/// Runs `conv` through the callback libpam calls, over `msgs` (style, text) as one round, and
-/// returns the answers libpam would get or the callback's error code. For tests of a `Converse`.
+/// For tests of a `Converse`: runs `msgs` (style, text) through libpam's callback as one round.
 pub fn run_conversation(
     conv: &mut dyn Converse,
     msgs: &[(c_int, &str)],
@@ -162,7 +160,6 @@ unsafe fn free_answers(resp: *mut ffi::pam_response, i: usize) {
 mod tests {
     use super::*;
 
-    /// Records every message and answers prompts from `answers` in order.
     struct Fake {
         seen: Vec<(AuthKind, String)>,
         answers: Vec<Option<&'static str>>,

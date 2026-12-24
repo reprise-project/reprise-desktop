@@ -1,8 +1,7 @@
-//! The folders that other people with an account on this computer opened for this one: a home
-//! folder this user can open, and the folders directly in it that they can also change. A folder
-//! there that can only be opened is not named apart, as in an open home folder most can.
-//!
-//! No walk: one listing of each home folder of /etc/passwd, and nothing below it.
+//! The folders other people with an account on this computer opened for this one: a home folder
+//! this user can open, and the folders directly in it that this user can also change, as most in
+//! an open home folder can only be opened. One listing of each home folder of /etc/passwd, and
+//! nothing below it.
 
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -49,22 +48,19 @@ impl Late {
         })
     }
 
-    /// Has the host's loop make its list again.
     pub fn tell(&self) {
         self.came.store(true, Ordering::Relaxed);
         (self.wake)();
     }
 
-    /// Whether one came since the last call, so that a list made again has more.
     pub fn take(&self) -> bool {
         self.came.swap(false, Ordering::Relaxed)
     }
 }
 
-/// What is known of a home folder asked before.
 #[derive(Default)]
 struct Asked {
-    /// While its thread has not ended: those to tell when it does.
+    /// Those to tell when its thread ends; None once it has.
     out: Option<Vec<Weak<Late>>>,
     /// Its last answer, which a list shows until the next one comes. None before the first, too.
     last: Home,
@@ -72,8 +68,8 @@ struct Asked {
     came: Option<Instant>,
 }
 
-/// The home folders asked by a thread each, which one on a dead server holds for good: it is not
-/// asked again and no list waits for it twice.
+/// Each home folder is asked by a thread of its own. One on a dead server holds it for good, so it
+/// is not asked again and no list waits for it twice.
 #[derive(Default)]
 struct Homes(Mutex<HashMap<PathBuf, Asked>>);
 
@@ -146,8 +142,8 @@ impl Homes {
     }
 }
 
-/// Those open to this process. Waits [`WAIT`] at most, so not for an event loop: of a home folder
-/// that has not answered by then it has what the last answer said, and `late` is told of a new one.
+/// Waits [`WAIT`] at most, so not for an event loop. A home folder that has not answered by then
+/// gives its last answer, and `late` is told of a new one.
 pub fn by_others(late: &Arc<Late>) -> Vec<Opened> {
     static HOMES: LazyLock<Homes> = LazyLock::new(Homes::default);
     let passwd = crate::ops::read_regular(Path::new("/etc/passwd"), 1 << 20).unwrap_or_default();
@@ -183,8 +179,7 @@ pub(crate) fn people(passwd: &str) -> Vec<Person> {
     passwd.lines().filter_map(person).collect()
 }
 
-/// Those of the people of `passwd` that `me` can open, their home folders as `read` has them. None for
-/// root, who can open all.
+/// What `me` can open of the people in `passwd`; nothing for root, who can open all.
 fn of(passwd: &str, me: u32, read: impl FnOnce(&[PathBuf]) -> Vec<Home>) -> Vec<Opened> {
     if me == 0 {
         return Vec::new();
@@ -248,8 +243,7 @@ fn open_home(home: &Path) -> Home {
     Some((meta.uid(), folders))
 }
 
-/// Whether the kernel lets this process do `what` with `path`, by its effective ids, groups and the
-/// item's ACL.
+/// By its effective ids, groups and the item's ACL.
 fn may(path: &Path, what: libc::c_int) -> bool {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return false;

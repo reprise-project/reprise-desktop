@@ -23,7 +23,6 @@ impl Budget {
         }
     }
 
-    /// Whether a request was refused for the budget.
     pub fn refused(&self) -> bool {
         self.refused.load(Ordering::Relaxed)
     }

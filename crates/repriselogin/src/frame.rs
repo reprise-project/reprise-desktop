@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zeroize::Zeroizing;
 
-/// Largest body a frame may declare, in bytes.
+/// In bytes.
 pub const MAX_FRAME: usize = 65536;
 
 const PREFIX: usize = 4;
@@ -43,8 +43,8 @@ impl From<io::Error> for FrameError {
     }
 }
 
-/// Serializes into one buffer sized for the largest frame, so a secret in
-/// `msg` is never left behind in a buffer that grew.
+/// One buffer sized for the largest frame, so a secret in `msg` is never left behind in a buffer
+/// that grew.
 pub fn encode<T: Serialize>(msg: &T) -> Result<Zeroizing<Vec<u8>>, FrameError> {
     let mut frame = Zeroizing::new(Vec::with_capacity(PREFIX + MAX_FRAME));
     frame.extend_from_slice(&[0; PREFIX]);
@@ -77,8 +77,8 @@ fn json_error(e: &serde_json::Error) -> FrameError {
     ))
 }
 
-/// Refuses a write past `MAX_FRAME` instead of reallocating; `over` is then
-/// the body length the write asked for.
+/// Refuses a write past `MAX_FRAME` instead of reallocating; `over` is the body length it asked
+/// for.
 struct Bounded<'a> {
     frame: &'a mut Vec<u8>,
     over: usize,
@@ -100,8 +100,8 @@ impl Write for Bounded<'_> {
     }
 }
 
-/// Splits a byte stream into frame bodies. Each body is allocated once at
-/// its declared length. After `TooLong` every push fails: drop the peer.
+/// Each body is allocated once at its declared length. After `TooLong` every push fails: drop the
+/// peer.
 #[derive(Default)]
 pub struct FrameReader {
     prefix: [u8; PREFIX],
@@ -204,8 +204,8 @@ pub fn read_msg<T: DeserializeOwned>(r: &mut impl Read) -> Result<T, FrameError>
     decode(&body)
 }
 
-/// Secrets travel as hex text: serde_json borrows it from the frame body, and it decodes into
-/// one buffer of its final size, so no unwiped copy is left on the heap.
+/// serde_json borrows the hex text from the frame body and it decodes into one buffer of its final
+/// size, so no unwiped copy of a secret is left on the heap.
 pub mod hex {
     use std::fmt::{self, Write};
 

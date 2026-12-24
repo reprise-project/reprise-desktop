@@ -18,7 +18,7 @@ pub enum SendTo {
     DesktopShortcut,
     Mail,
     Folder(PathBuf),
-    /// A phone KDE Connect reaches, by its device id.
+    /// A KDE Connect device id.
     Phone(String),
 }
 
@@ -31,8 +31,8 @@ pub struct SendToRow {
     pub enabled: bool,
 }
 
-/// The icon of mailing files, on Mail Recipient and Explorer's task pane. A theme without the
-/// action names often carries `mail-forward` or the mail program's `internet-mail`.
+/// A theme without the action names often carries `mail-forward` or the mail program's
+/// `internet-mail`.
 pub const MAIL_ICONS: &[&str] = &[
     "mail-send",
     "mail-message-new",
@@ -40,8 +40,8 @@ pub const MAIL_ICONS: &[&str] = &[
     "internet-mail",
 ];
 
-/// The rows for a desktop folder that is there or not, the Documents folder and `drives`; this
-/// touches no file, so a folder on a mount that stopped answering cannot hold it.
+/// `desktop`: whether the desktop folder is there. Touches no file, so a folder on a mount that
+/// stopped answering cannot hold it.
 pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Vec<SendToRow> {
     let row = |label: &str, icons: &'static [&'static str], dest: SendTo| SendToRow {
         label: label.to_string(),
@@ -82,8 +82,7 @@ pub fn rows(desktop: bool, documents: Option<PathBuf>, drives: &[PathBuf]) -> Ve
     rows
 }
 
-/// The submenu's own folders as a read off the host's loop found them, since the desktop folder
-/// can sit on a mount that never answers.
+/// Read off the host's loop: the desktop folder can sit on a mount that never answers.
 #[derive(Debug, Default)]
 pub struct Dirs {
     /// None unless it is a folder.
@@ -92,7 +91,7 @@ pub struct Dirs {
 }
 
 impl Dirs {
-    /// Stats `desktop`, which waits for as long as its mount does not answer.
+    /// Blocks for as long as `desktop`'s mount does not answer.
     pub fn read(desktop: Option<PathBuf>, documents: Option<PathBuf>) -> Dirs {
         Dirs {
             desktop: desktop.filter(|d| d.is_dir()),
@@ -100,16 +99,14 @@ impl Dirs {
         }
     }
 
-    /// The desktop folder, a shortcut's destination.
     pub fn desktop(&self) -> Option<&Path> {
         self.desktop.as_deref()
     }
 }
 
-/// The drives the submenu lists, as the last scan found them. The host lists the mount points
-/// ([`places::MountedDrives::listed`]) off its loop, then stats each drive top
-/// ([`places::usable_drive`]) on a thread of its own, since a drive can be a mount that never
-/// answers: one that hangs keeps only its own stat.
+/// The host lists the mount points ([`places::MountedDrives::listed`]) off its loop, then stats
+/// each drive ([`places::usable_drive`]) on a thread of its own, so one whose mount never answers
+/// holds up only its own stat.
 #[derive(Debug)]
 pub struct Drives {
     found: Vec<PathBuf>,
@@ -119,10 +116,9 @@ pub struct Drives {
     again: bool,
     /// The mount points the last scan listed, in order.
     listed: Vec<PathBuf>,
-    /// Each listed drive's last [`places::usable_drive`] answer.
+    /// The last [`places::usable_drive`] answers.
     usable: HashMap<PathBuf, bool>,
-    /// The drives whose stat is out. A drive that never answers keeps its stat, and no second
-    /// one starts.
+    /// Drives with a stat under way; no second one starts.
     stats: HashSet<PathBuf>,
 }
 
@@ -138,20 +134,20 @@ impl Drives {
         }
     }
 
-    /// The listed drives whose last stat found them usable, in mount order.
+    /// The usable ones, in mount order.
     pub fn found(&self) -> &[PathBuf] {
         &self.found
     }
 
-    /// The scanner for a scan, or None while one runs, which then scans again when it lands.
+    /// None while a scan runs; another then follows it.
     pub fn start(&mut self) -> Option<places::MountedDrives> {
         let scanner = self.scanner.take();
         self.again = scanner.is_none();
         scanner
     }
 
-    /// Takes a scan's list: whether another scan was asked for meanwhile, and the drives to stat
-    /// (those listed with no stat out, now counted as out).
+    /// Takes a scan's list. Returns whether to scan again, and the drives to stat, now counted as
+    /// under way.
     pub fn land(
         &mut self,
         scanner: places::MountedDrives,
@@ -168,8 +164,8 @@ impl Drives {
         (std::mem::take(&mut self.again), stat)
     }
 
-    /// The listed drives to stat again (those with no stat out, now counted as out), so a drive
-    /// that stops answering shows as such.
+    /// The drives to stat again, now counted as under way, so one that stops answering shows as
+    /// such.
     pub fn restat(&mut self) -> Vec<PathBuf> {
         (self.listed.iter())
             .filter(|t| self.stats.insert(t.to_path_buf()))
@@ -177,8 +173,8 @@ impl Drives {
             .collect()
     }
 
-    /// For a send to `dir`: None when it is no listed drive (send at once), Some(true) when a stat
-    /// of it starts (send once it answers), Some(false) when its stat is out (send nothing).
+    /// For a send to `dir`. None: no listed drive, send at once. Some(true): its stat starts, send
+    /// once it answers. Some(false): its stat is still under way, send nothing.
     pub fn send_stat(&mut self, dir: &Path) -> Option<bool> {
         self.listed
             .iter()
@@ -186,9 +182,7 @@ impl Drives {
             .then(|| self.stats.insert(dir.to_path_buf()))
     }
 
-    /// The Send To rows for `dirs` and the found drives, one whose stat is out greyed, Mail
-    /// Recipient greyed for a selection holding a `folder`, and Compressed (zipped) Folder greyed
-    /// without `bsdtar`.
+    /// `folder`: the selection holds one.
     pub fn send_to_rows(&self, dirs: &Dirs, folder: bool, bsdtar: bool) -> Vec<SendToRow> {
         let mut rows = self::rows(dirs.desktop.is_some(), dirs.documents.clone(), &self.found);
         for r in &mut rows {
@@ -202,7 +196,7 @@ impl Drives {
         rows
     }
 
-    /// Takes drive `top`'s stat: whether it changed `found`.
+    /// True when [`Drives::found`] changed.
     pub fn land_stat(&mut self, top: PathBuf, usable: bool) -> bool {
         self.stats.remove(&top);
         if !self.listed.contains(&top) {
@@ -222,7 +216,7 @@ impl Drives {
     }
 }
 
-/// The phones [`follow_phones`] last heard of; none in a process that never called it.
+/// Empty in a process that never called [`follow_phones`].
 static PHONES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 static FOLLOWING: Once = Once::new();
 
@@ -231,7 +225,7 @@ pub fn follow_phones() {
     FOLLOWING.call_once(|| kdeconnect::follow(|d| *lock(&PHONES) = d.unwrap_or_default()));
 }
 
-/// A row per reachable device that takes files, after the drives.
+/// Only devices that take files.
 pub fn phone_rows() -> Vec<SendToRow> {
     rows_for_phones(&lock(&PHONES))
 }
@@ -248,8 +242,7 @@ fn rows_for_phones(devices: &[Device]) -> Vec<SendToRow> {
         .collect()
 }
 
-/// The balloon for `urls` (file URIs) handed to KDE Connect for the device called `name`, `taken`
-/// or not: its title and body. KDE Connect never says when they arrived.
+/// Title and body. `taken`: KDE Connect took the files; it never says when they arrived.
 pub fn phone_balloon(name: &str, urls: &[String], taken: bool) -> (String, String) {
     let title = match taken {
         true => tr!("send-phone-title", name = name),
@@ -263,8 +256,7 @@ pub fn phone_balloon(name: &str, urls: &[String], taken: bool) -> (String, Strin
     (title, body)
 }
 
-/// Hands `paths` to KDE Connect for phone `id`, on a thread of its own, and says so in a balloon
-/// ([`phone_balloon`]).
+/// Works on a thread of its own and reports in a balloon.
 pub fn send_to_phone(id: String, paths: &[PathBuf]) {
     let name = (lock(&PHONES).iter())
         .find(|d| d.id == id)
@@ -293,17 +285,16 @@ pub fn send_to_phone(id: String, paths: &[PathBuf]) {
     }
 }
 
-/// The program Mail Recipient runs, from xdg-utils. It attaches files only, so a folder greys the
-/// row.
+/// From xdg-utils. It attaches files only, no folders.
 pub const MAIL_PROGRAM: &str = "xdg-email";
 
-/// The type whose default program writes mail.
+/// Its default program writes mail.
 pub const MAILTO: &str = "x-scheme-handler/mailto";
 
-/// What Mail Recipient does with the files picked; the host words every case but `Spawn`.
+/// The host words every case but `Spawn`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mail {
-    /// Run this command line: [`MAIL_PROGRAM`] attaching the files.
+    /// The command line to run.
     Spawn(Vec<OsString>),
     /// [`MAIL_PROGRAM`] is not on `PATH`.
     NoXdgEmail,
@@ -313,14 +304,13 @@ pub enum Mail {
     WebBrowser(String),
 }
 
-/// Whether `app`, a default for [`MAILTO`], takes files attached: a web browser hands the mail to
-/// web mail, which cannot read a local path.
+/// False for a web browser: it hands the mail to web mail, which cannot read a local path.
 pub fn attaches_files(app: &AppEntry) -> bool {
     !app.categories.iter().any(|c| c == "WebBrowser")
 }
 
-/// Mail Recipient for `paths` with `handler`, the default program for [`MAILTO`]: None while the
-/// host has not read the defaults or the installed programs, when xdg-email runs and picks one.
+/// `handler` is the default program for [`MAILTO`]. None: the host has not read the defaults yet,
+/// so xdg-email picks one.
 pub fn mail(handler: Option<Option<&AppEntry>>, paths: &[PathBuf]) -> Mail {
     mail_if(
         crate::autostart::find_program(MAIL_PROGRAM).is_some(),

@@ -1,9 +1,6 @@
-//! A font a document's text pages are set in: its file read once, the glyphs its pages use
-//! numbered as they first come, and how they embed. A static font embeds as a subset of its
-//! file (the numbers are the subset's), made once when the document is done; a page that adds
-//! glyphs only checks that a subset of the new ones can be made. A variable font or an instance
-//! of one embeds as Type 3 fonts of [`TYPE3_GLYPHS`] glyphs each, every glyph drawn from its
-//! outline at the instance FreeType draws, as no subset of the file tells its instances apart.
+//! A font a document's text pages are set in, its glyphs numbered as they first come. A static
+//! font embeds as a subset of its file, made once at the end. A variable font or an instance of
+//! one embeds as Type 3 fonts drawn from its outlines, as no subset tells its instances apart.
 
 use super::num;
 use reprisekit::text::{EmbedFace, FaceFile, Segment};
@@ -14,18 +11,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use subsetter::GlyphRemapper;
 
-/// The glyphs one Type 3 font holds: its codes are one byte.
+/// Type 3 codes are one byte.
 pub(super) const TYPE3_GLYPHS: usize = 256;
 
 pub(super) struct Font {
     pub face: FaceFile,
     data: Rc<Vec<u8>>,
     embed: EmbedFace,
-    /// Its font objects, numbered as pages first use them: one Type0 font, or a Type 3 font per
-    /// [`TYPE3_GLYPHS`] glyphs.
+    /// Font objects as pages first use them: one Type0 font, or a Type 3 font per [`TYPE3_GLYPHS`].
     pub ids: Vec<usize>,
-    /// Per glyph by its number: the text it reads as (the first it stood for) and its advance in
-    /// thousandths of an em.
+    /// By glyph number: the text it first stood for and its advance in thousandths of an em.
     pub cids: Vec<(String, f64)>,
     pub kind: Kind,
 }
@@ -36,17 +31,15 @@ pub(super) enum Kind {
     },
     Drawn {
         numbers: HashMap<u16, usize>,
-        /// Per glyph by its number: its Type 3 glyph procedure and its ink's box, in thousandths
-        /// of an em.
+        /// By glyph number: its Type 3 procedure and its ink's box, in thousandths of an em.
         procs: Vec<(String, [f64; 4])>,
     },
 }
 
-/// What a page's glyphs add to a font, from [`Font::with`].
 pub(super) enum Grown {
     Nothing,
     Subset(GlyphRemapper),
-    /// The new glyphs, their advances and procedures.
+    /// Glyphs, advances and procedures.
     Drawn(Vec<(u16, f64, (String, [f64; 4]))>),
 }
 
@@ -56,13 +49,13 @@ pub(super) struct Code {
     pub part: usize,
     /// Its code in that object, in hex.
     pub hex: String,
-    /// Its advance in thousandths of an em.
+    /// Thousandths of an em.
     pub width: f64,
     /// Whether its ToUnicode entry reads as the text it stands for here.
     pub read: bool,
 }
 
-/// What a font descriptor says of a font, in font units.
+/// For the font descriptor, in font units.
 pub(super) struct Facts {
     pub name: String,
     pub units_per_em: f64,
@@ -77,8 +70,7 @@ pub(super) struct Facts {
 }
 
 impl Font {
-    /// `face` read from its file; `None` when it cannot be embedded: unreadable, or no subset of
-    /// it can be made.
+    /// `None` when it cannot be embedded: unreadable, or no subset of it can be made.
     pub fn open(face: &FaceFile) -> Option<Font> {
         let data = Rc::new(std::fs::read(&face.0).ok()?);
         let embed = EmbedFace::new(data.clone(), face.1)?;
@@ -107,8 +99,7 @@ impl Font {
         Some(f)
     }
 
-    /// What `gids` add to its glyphs; `Err` when a subset of the new ones cannot be made or a
-    /// glyph has no outline.
+    /// `Err` when a subset of the new glyphs cannot be made or a glyph has no outline.
     pub fn with(&self, gids: &[u16]) -> Result<Grown, ()> {
         match &self.kind {
             Kind::Subset { glyphs } => {
@@ -141,7 +132,7 @@ impl Font {
         }
     }
 
-    /// `grown`, from [`Font::with`], made its glyphs.
+    /// `grown` comes from [`Font::with`].
     pub fn take(&mut self, grown: Grown) {
         match (grown, &mut self.kind) {
             (Grown::Nothing, _) => {}
@@ -195,8 +186,8 @@ impl Font {
         units * 1000.0 / f64::from(self.embed.units_per_em())
     }
 
-    /// Glyph `gid` as a Type 3 glyph procedure `width` wide filling its outline, and its ink's
-    /// box, in thousandths of an em; `None` when it has no outline.
+    /// A Type 3 glyph procedure and its ink's box, in thousandths of an em; `None` without an
+    /// outline.
     fn proc(&self, gid: u16, width: f64) -> Option<(String, [f64; 4])> {
         let k = 1000.0 / f64::from(self.embed.units_per_em());
         let mut path = String::new();
@@ -267,9 +258,8 @@ impl Font {
         Some((head + &path, bbox))
     }
 
-    /// The font program it embeds: the subset of its file holding its glyphs, or that subset's
-    /// `CFF ` table for CFF outlines. `None` for a drawn font, or when the subsetter refuses the
-    /// whole set though each page's glyphs subset.
+    /// The subset, or its `CFF ` table for CFF outlines. `None` for a drawn font, or when the
+    /// subsetter refuses the whole set though each page's glyphs subset.
     pub fn program(&self) -> Option<Vec<u8>> {
         let Kind::Subset { glyphs } = &self.kind else {
             return None;
@@ -281,7 +271,6 @@ impl Font {
         }
     }
 
-    /// Whether its file has CFF outlines.
     pub fn is_cff(&self) -> bool {
         table(&self.data, self.face.1, b"CFF ").is_some()
     }
@@ -333,21 +322,19 @@ impl Font {
     }
 }
 
-/// The `CFF ` table of a subset with CFF outlines.
 fn cff(subset: &[u8]) -> Option<&[u8]> {
     subset.starts_with(b"OTTO").then_some(())?;
     table(subset, 0, b"CFF ")
 }
 
-/// The subset of face `index` of `data` holding `glyphs`; `None` when the subsetter refuses or
-/// panics.
+/// `None` when the subsetter refuses or panics.
 fn subset(data: &[u8], index: u32, glyphs: &GlyphRemapper) -> Option<Vec<u8>> {
     catch_unwind(AssertUnwindSafe(|| subsetter::subset(data, index, glyphs)))
         .ok()?
         .ok()
 }
 
-/// Table `tag` of face `index` of the font file `data`, a collection or a single face.
+/// `data` is a collection or a single face.
 pub(super) fn table<'a>(data: &'a [u8], index: u32, tag: &[u8; 4]) -> Option<&'a [u8]> {
     let at = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
     let short = |at: usize| {

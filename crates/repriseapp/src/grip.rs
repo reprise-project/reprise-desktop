@@ -1,5 +1,5 @@
-//! What a frameless window's own drawing grabs ([`Extended::grip`](crate::Extended::grip)): the
-//! pointer's shape over it and the move or resize a left press there starts.
+//! What a frameless window's own drawing grabs ([`Extended::grip`](crate::Extended::grip)), and the
+//! pointer's shape.
 
 use crate::{BTN_LEFT, Host, PointerInput, WinId};
 use reprisekit::frame::{Edges, Grip};
@@ -11,9 +11,8 @@ use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
 use wayland_client::QueueHandle;
 use wayland_client::protocol::wl_pointer::WlPointer;
 
-/// The pointer's shape over this program's surfaces, set through cursor-shape-v1: a grip's
-/// under it, else the one the program's last reply to motion asked for
-/// ([`Reply::pointer`](crate::Reply::pointer)).
+/// Through cursor-shape-v1: a grip's shape under it, else what the program's last reply to motion
+/// asked for ([`Reply::pointer`](crate::Reply::pointer)).
 pub(crate) struct PointerShape {
     manager: Option<CursorShapeManager>,
     device: Option<Box<dyn ShapeDevice>>,
@@ -66,7 +65,7 @@ impl PointerShape {
         self.show(grip.unwrap_or(self.asked));
     }
 
-    /// The program asked for `shape` in its reply to motion.
+    /// The program's reply to motion.
     pub(crate) fn ask(&mut self, shape: reprisekit::pointer::Shape) {
         self.asked = wire(shape);
         self.show(self.grip.unwrap_or(self.asked));
@@ -99,8 +98,7 @@ impl ShapeDevice for WpCursorShapeDeviceV1 {
 }
 
 impl Host {
-    /// Pointer input `p` on window `win`'s own surface, before the program hears it; true when a
-    /// left press on a grip started its move or resize.
+    /// Before the program hears `p`; true when a left press on a grip started its move or resize.
     pub(crate) fn grip_pointer(&mut self, win: WinId, p: &PointerInput) -> bool {
         let (at, press) = match *p {
             PointerInput::Motion { x, y } => ((x, y), false),
@@ -126,7 +124,6 @@ impl Host {
     }
 }
 
-/// `shape` as cursor-shape-v1 names it.
 pub(crate) fn wire(shape: reprisekit::pointer::Shape) -> Shape {
     use reprisekit::pointer::Shape as S;
     match shape {

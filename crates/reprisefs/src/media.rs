@@ -22,7 +22,6 @@ const PLAYLISTS: &[&str] = &[
     "audio/x-ms-wax",
 ];
 
-/// Whether files of `mime` hold sound, playlists left out.
 pub fn is_audio(mime: &str) -> bool {
     mime.starts_with("audio/") && !PLAYLISTS.contains(&mime)
 }
@@ -31,9 +30,8 @@ pub fn is_video(mime: &str) -> bool {
     mime.starts_with("video/")
 }
 
-/// The default program for `mime` as the entry that adds `files` files to its playlist
-/// ([`enqueues`]). None for several when its command takes one a start, as the starts would race
-/// for the playlist's order.
+/// The default program for `mime`. None for several files when its command takes one a start, as
+/// the starts would race for the playlist's order.
 pub fn enqueuer(
     defaults: &crate::props::Defaults,
     apps: &[crate::apps::AppEntry],
@@ -83,7 +81,6 @@ pub struct Media {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
-    /// The track's number on its album, from 1.
     pub track: Option<u32>,
     /// When a picture was taken, in seconds since the epoch.
     pub taken: Option<i64>,
@@ -100,8 +97,7 @@ impl Media {
     }
 }
 
-/// The [`Media`] of the picture file `path`, without decoding it; None when it states no size, date
-/// taken or camera.
+/// Read without decoding it; None when it states no size, date taken or camera.
 pub fn picture(path: &Path) -> Option<Media> {
     let (head, exif) = crate::exif::opening(path)?;
     let exif = exif.as_deref();
@@ -116,7 +112,6 @@ pub fn picture(path: &Path) -> Option<Media> {
     })
 }
 
-/// What [`probe`] made of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Probe {
     Read(Media),
@@ -131,14 +126,12 @@ pub enum Probe {
     Skipped,
 }
 
-/// The most files one [`probe`] reads.
 pub const BATCH: usize = 16;
 
-/// Each of `files`' [`Media`] (with whether it is sound), up to [`BATCH`] of them, read in one
-/// thumbnailer slot, each file by an `ffprobe` jailed alone, [`side_by_side`] of them at a time.
-/// Blocks for up to [`PROBE_DEADLINE`] waiting for the slot, then about as long for each file.
-/// The answers follow `files`; the rest are [`Probe::Skipped`] when `stop` is set, and after a
-/// file that ran out of time.
+/// Each of `files` (with whether it is sound), up to [`BATCH`], read by an `ffprobe` jailed alone,
+/// [`side_by_side`] at a time in one thumbnailer slot. Blocks up to [`PROBE_DEADLINE`] for the
+/// slot, then about as long for each file. The rest are [`Probe::Skipped`] when `stop` is set, and
+/// after a file that ran out of time.
 pub fn probe(files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
     static RUNNER: LazyLock<Option<Runner>> = LazyLock::new(|| {
         let mut runner = Runner::jailed()?;
@@ -152,10 +145,8 @@ pub fn probe(files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<Probe> {
     }
 }
 
-/// How many files of a batch are read at a time on `processors`: half of them at most, as two
-/// windows can each run a batch, and no more than share [`thumbnailers::MEMORY_MAX`] well.
-///
-/// [`thumbnailers::MEMORY_MAX`]: crate::thumbnailers::MEMORY_MAX
+/// Half the processors at most, as two windows can each run a batch, and no more than share
+/// [`MEMORY_MAX`](crate::thumbnailers::MEMORY_MAX) well.
 fn side_by_side(processors: usize) -> usize {
     (processors / 2).clamp(1, 4)
 }
@@ -197,16 +188,15 @@ fn probe_in(runner: &Runner, files: &[(&Path, bool)], stop: &AtomicBool) -> Vec<
         .collect()
 }
 
-/// `text` as a title, artist or album is kept; None when nothing of it shows.
+/// None when nothing of it shows.
 pub(crate) fn shown_tag(text: &str) -> Option<String> {
     let line = crate::names::shown_line(text, TAG_MAX);
     Some(line.trim().to_string()).filter(|t| !t.is_empty())
 }
 
-/// [`Media`] from `ffprobe -of json` output: the container's duration, and each tag from its
-/// tags, else the first stream's that has it (Ogg keeps them on the stream). Tag names match
-/// in any case, as Vorbis comments keep theirs as written; a track reads as the number before
-/// any `/12`.
+/// `ffprobe -of json` output: each tag from the container, else the first stream that has it (Ogg
+/// keeps them there). Names match in any case, as Vorbis comments keep theirs as written; a track
+/// reads as the number before any `/12`.
 fn parse(json: &str, audio: bool) -> Option<Media> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let format = &v["format"];

@@ -1,10 +1,6 @@
 //! Shm pools whose buffers each fill whole pages of a memfd sealed against shrinking, so the
-//! compositor can wrap a buffer's pages as a dma-buf instead of copying them.
-//!
-//! SCTK's `RawPool` makes the file a sealed memfd. A pool starts at whole pages and each buffer
-//! takes a slot of whole pages, so `SlotPool`'s growth (to the end of the new slot, or double the
-//! pool) keeps every slot offset and the file's length on page boundaries. A buffer costs under
-//! one page more than its pixels.
+//! compositor can wrap a buffer's pages as a dma-buf instead of copying them. Starting at whole
+//! pages, `SlotPool`'s growth keeps every slot offset and the file's length on page boundaries.
 
 use smithay_client_toolkit::{
     globals::ProvidesBoundGlobal,
@@ -15,7 +11,6 @@ use smithay_client_toolkit::{
 };
 use wayland_client::protocol::wl_shm;
 
-/// `bytes` rounded up to whole pages, at least one.
 pub(crate) fn whole_pages(bytes: usize) -> usize {
     let page = page_size();
     bytes.max(1).div_ceil(page) * page
@@ -30,7 +25,6 @@ fn page_size() -> usize {
         .unwrap_or(4096)
 }
 
-/// A pool with room for `bytes`.
 pub(crate) fn new_pool(
     bytes: usize,
     shm: &impl ProvidesBoundGlobal<wl_shm::WlShm, 1>,
@@ -38,7 +32,6 @@ pub(crate) fn new_pool(
     SlotPool::new(whole_pages(bytes), shm)
 }
 
-/// A `bw` x `bh` Argb8888 buffer in `pool`, and its pixels.
 pub(crate) fn create_buffer(
     pool: &mut SlotPool,
     bw: i32,

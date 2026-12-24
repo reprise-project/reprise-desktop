@@ -15,7 +15,6 @@ use reprisekit::theme::{Color, FontConfig};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-/// The keys `[mouse]` and `[touchpad]` share.
 struct PointerKeys {
     speed: Option<f64>,
     acceleration: Option<bool>,
@@ -150,10 +149,9 @@ fn output_wallpaper(
     })
 }
 
-/// `text` read by `build`, with every key that fails on its own left out: a table's
-/// failing keys alone (`taskbar.position`), an array's failing entries alone (`tablets[2]`),
-/// any other top-level key whole. Returns what
-/// `build` made and the dropped keys; Err only when `text` is not TOML.
+/// What `build` makes of `text` without the keys that fail on their own, and those keys: a table's
+/// failing keys (`taskbar.position`), an array's failing entries (`tablets[2]`), any other
+/// top-level key whole. Err only when `text` is not TOML.
 pub fn lenient<T>(
     text: &str,
     build: impl Fn(FileConfig) -> Result<T, String>,
@@ -162,7 +160,6 @@ pub fn lenient<T>(
     Ok((t, dropped.into_iter().map(|d| (d.key, d.error)).collect()))
 }
 
-/// A key a lenient read left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DroppedKey {
     /// `terminal`, `taskbar.position` or `tablets[1]`.
@@ -174,13 +171,11 @@ pub struct DroppedKey {
     pub kept: bool,
 }
 
-/// The keys a lenient read left out.
 pub type Dropped = Vec<DroppedKey>;
 
-/// [`lenient`] with each dropped key taking its value in `base` (the table the running config
-/// was built from), when it has one, instead of its default. A dropped array entry takes back
-/// the running entry [`running_entry`] picks. Also returns the table built, the `base` of the
-/// next read.
+/// [`lenient`], but a dropped key takes its value in `base` (the table the running config was built
+/// from) when it has one, an array entry the one [`running_entry`] picks. Also returns the table
+/// built, the `base` of the next read.
 pub fn lenient_over<T>(
     text: &str,
     base: &toml::Table,
@@ -297,7 +292,6 @@ pub fn lenient_over<T>(
     Ok((from_table(table.clone())?, out, table))
 }
 
-/// A table's `mode`, and its `dark_from` and `dark_to` when it sets either.
 type TableMode = (Option<super::AppearanceMode>, Option<(u32, u32)>);
 
 /// One table's `mode`, and its hours when it sets either time (the other at its default).
@@ -324,9 +318,9 @@ fn read_mode(table: &str, [mode, from, to]: [Option<String>; 3]) -> Result<Table
     Ok((mode, Some(hours)))
 }
 
-/// `[appearance] mode`, `dark_from` and `dark_to`. Under Glass (`glass_applies`) `[glass]`'s
-/// mode stands in where `[appearance]` has none, and its hours where `[appearance]` has none;
-/// every `[glass]` key set then goes into `moved`. `[glass]`'s keys are checked either way.
+/// `[appearance] mode`, `dark_from` and `dark_to`. Under Glass (`glass_applies`) `[glass]`'s mode
+/// stands in for a missing mode and its hours, as a pair, for missing hours; every `[glass]` key
+/// set goes into `moved`. `[glass]`'s keys are checked either way.
 fn mode_config(
     appearance: [Option<String>; 3],
     glass: [Option<String>; 3],
@@ -365,7 +359,6 @@ const PARTNERS: &[(&str, &[&str])] = &[
 /// the first with the second when the second passes alone, and drops only the first.
 const LEANS_ON: &[(&str, &str, &str)] = &[("appearance", "color_scheme", "interface")];
 
-/// Whether key `name` of table `table` is checked against key `other` ([`LEANS_ON`]).
 fn leans_on(table: &str, name: &str, other: &str) -> bool {
     LEANS_ON.contains(&(table, name, other))
 }
@@ -413,12 +406,10 @@ impl Config {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
     }
 
-    /// `text` with every top-level key that fails on its own left at its default; see [`lenient`].
     pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), String> {
         lenient(text, Config::from_file)
     }
 
-    /// The defaults of a file naming `interface` and nothing else.
     pub fn default_for(interface: Interface) -> Config {
         Config::default_for_style(interface, reprisekit::glass::Style::Glass)
     }

@@ -1,5 +1,5 @@
-//! BlueZ's devices on the system bus: the paired ones Settings lists, and whether the one named
-//! in `[lock] away_device` is connected, which the compositor follows.
+//! BlueZ's devices on the system bus, and whether the one named in `[lock] away_device` is
+//! connected.
 
 use std::collections::HashMap;
 
@@ -19,7 +19,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 pub struct Device {
     pub path: String,
     pub address: String,
-    /// `Alias`, which BlueZ fills from the device's own name until the user renames it.
+    /// `Alias`: the device's own name until the user renames it.
     pub name: String,
     pub paired: bool,
     pub connected: bool,
@@ -32,7 +32,7 @@ impl Device {
     }
 }
 
-/// `GetManagedObjects`' answer: each object's interfaces and their properties.
+/// `GetManagedObjects`' answer.
 pub type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
 fn device(path: &str, interfaces: &HashMap<String, Props>) -> Option<Device> {
@@ -48,8 +48,8 @@ fn device(path: &str, interfaces: &HashMap<String, Props>) -> Option<Device> {
     })
 }
 
-/// Every object BlueZ's object manager lists; an error while bluetoothd is not running. The
-/// call never starts bluetoothd, so a service an admin stopped stays stopped.
+/// An error while bluetoothd is not running: the call never starts it, so a service an admin
+/// stopped stays stopped.
 pub async fn objects(conn: &Connection) -> zbus::Result<Objects> {
     let manager = zbus::proxy::Builder::<zbus::Proxy>::new(conn)
         .destination(NAME)
@@ -68,7 +68,6 @@ pub async fn objects(conn: &Connection) -> zbus::Result<Objects> {
     Ok(reply.unwrap_or_default())
 }
 
-/// Every device BlueZ knows, from its object manager.
 pub async fn devices(conn: &Connection) -> zbus::Result<Vec<Device>> {
     Ok(objects(conn)
         .await?
@@ -77,7 +76,7 @@ pub async fn devices(conn: &Connection) -> zbus::Result<Vec<Device>> {
         .collect())
 }
 
-/// The paired devices by name, on a system bus connection of its own; empty without BlueZ.
+/// By name, on a system bus connection of its own; empty without BlueZ.
 pub fn paired() -> Vec<Device> {
     let found = zbus::block_on(async {
         let conn = zbus::connection::Builder::system()
@@ -132,8 +131,7 @@ fn connected_change(m: &Message) -> Option<bool> {
         .flatten()
 }
 
-/// Whether `sig` can make a device listing out of date: anything but a `PropertiesChanged`
-/// that leaves `Connected` alone, as the RSSI updates of a discovery.
+/// Leaves out a `PropertiesChanged` without `Connected`, such as a discovery's RSSI updates.
 fn stales_listing(sig: &Signal) -> bool {
     match sig {
         Signal::Message(m)
@@ -164,10 +162,9 @@ async fn look_up(conn: &Connection, target: &str) -> Option<(Option<String>, boo
     }
 }
 
-/// Calls `seen` with whether `target` (an address or object path) is connected: once BlueZ
-/// first answers, then on every change it broadcasts, the device or BlueZ going away being
-/// `false`. A listing that times out keeps the last report and is asked again. Returns only when
-/// the connection closes; drop the future to stop.
+/// Calls `seen` with whether `target` (an address or object path) is connected, at the start and on
+/// every change; a device or BlueZ going away is `false`. A listing that times out keeps the last
+/// report. Returns only when the connection closes; drop the future to stop.
 pub async fn follow(conn: &Connection, target: &str, mut seen: impl FnMut(bool)) {
     // Subscribed before the first read, so a change in between is not lost.
     let mut signals = crate::signals(conn, NAME, rules()).await;
@@ -370,8 +367,7 @@ mod tests {
         }
     }
 
-    /// An object manager listing the phone, whose next listing sends `burst` `InterfacesAdded`
-    /// ahead of its reply.
+    /// Its next listing sends `burst` `InterfacesAdded` ahead of its reply.
     struct BurstyManager {
         connected: Arc<AtomicBool>,
         burst: Arc<AtomicUsize>,

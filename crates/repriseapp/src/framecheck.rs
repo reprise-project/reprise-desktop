@@ -1,6 +1,5 @@
-//! Drives a program's window in its tests as the host does, and compares each frame that draws
-//! less than the window with the whole window drawn afresh: the canvas, the buffer it is copied
-//! into and what the compositor shows of that buffer's damage.
+//! Drives a program's window in its tests as the host does, and compares each frame that draws less
+//! than the window with the whole window drawn afresh.
 
 use reprisekit::pins::filled_px;
 use reprisekit::raster::{Canvas, Order, Rect, Subpixel, Target, Turn};
@@ -12,7 +11,6 @@ use crate::draw::{
 use crate::motion::{self, Drawn, FrameStart, Moving, Only, Sides, SlotMotion};
 use crate::{App, Ctx, Event, WinId};
 
-/// What an event had the window draw.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
     None,
@@ -50,7 +48,7 @@ impl FrameCheck {
         &self.shown
     }
 
-    /// Has the program take `ev`; the window's next frame shows what its reply asks for.
+    /// The window's next frame shows what the reply asks for.
     pub fn hear(&mut self, app: &mut dyn App, ev: Event, ctx: &mut Ctx) {
         self.changed.heard(crate::deliver::quiet(&ev));
         let reply = app.event(self.win, ev, ctx);
@@ -95,8 +93,7 @@ impl FrameCheck {
         }
     }
 
-    /// Panics when the window shows or told the host other than it does drawn whole; the px a
-    /// whole frame fills.
+    /// Panics when the window differs from one drawn whole. Returns the px a whole frame fills.
     fn compare(&self, app: &mut dyn App, what: &str, ctx: &mut Ctx) -> u64 {
         let target = self.shown.target();
         let mut whole = Canvas::with_target(self.shown.width, self.shown.height, target);
@@ -141,7 +138,7 @@ impl Surface {
     /// Frames in a row that go into one buffer.
     const HELD: usize = 3;
 
-    /// Copies and damages the frame on `canvas`, begun as `start` says, as the host does.
+    /// Copies and damages as the host does.
     fn show(&mut self, canvas: &Canvas, start: &FrameStart) {
         let width = canvas.device_size().0 as usize;
         let k = self.frames / Self::HELD % 2;
@@ -187,9 +184,8 @@ fn draw(app: &mut dyn App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> (Drawn,
     (drawn, Moving::take(c))
 }
 
-/// Blinks the caret of `app`'s window `win`, `ctx.size` large, off and on as the host does, and
-/// panics when a frame differs from the whole window drawn afresh. Returns how many device pixels
-/// a whole frame fills at scale 1, and how many a blink.
+/// Blinks the caret off and on as the host does; panics when a frame differs from the whole window
+/// drawn afresh. Returns the device px a whole frame fills at scale 1, and a blink.
 pub fn check_blink_for_tests(app: &mut dyn App, win: WinId, ctx: &mut Ctx) -> (u64, u64) {
     let mut filled = (0, 0);
     for target in [
@@ -229,9 +225,8 @@ mod tests {
         Rect::new(100, 700, 600, 24),
     ];
 
-    /// Three fields far apart. Pasted text goes into the one with the caret and names it, Down
-    /// takes the caret to the next one and names what `names` makes of both, and the one under
-    /// the pointer lights.
+    /// Three fields far apart. Down takes the caret to the next one and names what `names` makes of
+    /// both, and the one under the pointer lights.
     struct Fields {
         texts: [TextEdit; 3],
         at: usize,

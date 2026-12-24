@@ -1,17 +1,8 @@
-//! A program's nav row, for a window under a look whose frame's glass runs under the client's
-//! top: the kit's [`NavRow`] with the pointer, the keys and the caret wired. The address edits
-//! in the crumbs' own field ([`Breadcrumb::edit`](reprisekit::controls::breadcrumb::Breadcrumb)),
-//! which holds the keyboard exactly while it shows.
-//!
-//! Keys anywhere in the window: Alt+Left and Alt+Right go back and forward, Alt+Up to the crumb
-//! before the last, Alt+D and F4 edit the address, Ctrl+E and Ctrl+F take the search field. In
-//! the address, Enter goes and Esc returns to the crumbs; in the search, Esc empties it, then
-//! hands the keyboard back. Tab walks the address, then the search, then leaves the row.
-//! Ctrl+C, Ctrl+X and Ctrl+V reach the clipboard through [`Nav::clipboard`] and [`Nav::paste`].
-//! A pick in a field is offered as the primary selection when the left button or Shift
-//! ([`Nav::key_up`]) is let go, and a middle press on one asks for the primary selection, which
-//! [`Nav::paste`] puts there.
-//! [`panel`] fills the row for a window that sits under a Settings heading.
+//! A program's nav row, for a look whose frame's glass runs under the client's top: the kit's
+//! [`NavRow`] with the pointer, the keys and the caret wired. The address edits in the crumbs' own
+//! field ([`Breadcrumb::edit`](reprisekit::controls::breadcrumb::Breadcrumb)), which holds the
+//! keyboard exactly while it shows. [`panel`] fills the row for a window that sits under a Settings
+//! heading.
 
 pub mod panel;
 
@@ -39,9 +30,9 @@ pub const ERROR_ICON_PX: i32 = 32;
 pub enum Menu {
     /// The places behind and ahead.
     Recent,
-    /// The chevron after crumb `i`: the places under it.
+    /// The places under crumb `i`.
     Chevron(usize),
-    /// «: the crumbs folded into it, [`Nav::folded`].
+    /// «: [`Nav::folded`].
     Folded,
 }
 
@@ -59,28 +50,27 @@ pub enum Out {
     Search,
     /// The menu opens under this box; [`Nav::menu_closed`] once it is gone.
     Menu(Menu, Rect),
-    /// The row handed the keyboard back: the program's next part takes it.
+    /// The program's next part takes the keyboard.
     Leave,
 }
 
-/// A window's place icon in its crumbs, fetched at the crumbs' icon size for their text size.
+/// A window's place icon in its crumbs.
 #[derive(Clone, Debug, Default)]
 pub struct PlaceIcon {
     /// The size (logical px) and scale it was fetched at.
     at: Option<(i32, i32)>,
-    /// The names it was fetched by.
     names: Vec<String>,
     icon: Option<Canvas>,
 }
 
 impl PlaceIcon {
-    /// Fetches the first of `names` the theme has, for crumbs at text `u`, when that size,
-    /// `icons`' scale or `names` moved since the last fetch; true when it fetched.
+    /// Fetches the first of `names` the theme has when `u`, `icons`' scale or `names` changed; true
+    /// when it fetched.
     pub fn follow(&mut self, names: &[&str], u: TextUnits, icons: &mut IconCache) -> bool {
         self.follow_px(names, addressbar::field_icon_px(u), icons)
     }
 
-    /// [`PlaceIcon::follow`] at `px` (logical) whatever the text size.
+    /// At `px` (logical) whatever the text size.
     pub fn follow_px(&mut self, names: &[&str], px: i32, icons: &mut IconCache) -> bool {
         let at = (px, icons.scale());
         if self.at == Some(at) && self.names.iter().eq(names) {
@@ -100,7 +90,6 @@ impl PlaceIcon {
 #[derive(Clone, Debug, Default)]
 pub struct Nav {
     pub row: NavRow,
-    /// The row's part with the keyboard.
     focus: Option<Focus>,
     /// The window has the keyboard, for the caret.
     keyboard: bool,
@@ -112,8 +101,7 @@ pub struct Nav {
 }
 
 impl Nav {
-    /// The place's icon follows the row's text size and the scale ([`PlaceIcon::follow`]), the
-    /// error icon the scale. A program calls it on its events and before each draw
+    /// A program calls it on its events and before each draw
     /// ([`Extended::follow_scale`](crate::Extended::follow_scale)).
     pub fn follow(&mut self, names: &[&str], ctx: &mut Ctx) {
         if self.icon.follow(names, ctx.theme.text, &mut ctx.icons) {
@@ -127,15 +115,13 @@ impl Nav {
         self.error_icon.icon().cloned()
     }
 
-    /// The address edits `typed` again, selected, so typing replaces it: the program answered it
-    /// with a box.
+    /// The program answered `typed` with a box: the address edits it again, selected.
     pub fn retype(&mut self, typed: &str) {
         self.set_focus(Some(Focus::Address));
         self.row.crumbs.retype(typed);
     }
 
-    /// A new place: its crumbs, the text the address edits from and the place the search cue
-    /// names. The crumbs wear the place's icon ([`Nav::follow`]).
+    /// `text` is what the address edits from, `cue` the place the search cue names.
     pub fn set_place(&mut self, crumbs: Vec<Crumb>, text: &str, cue: &str) {
         let icon = self.icon.icon().cloned();
         self.row.crumbs.set_place(crumbs, icon, text);
@@ -174,12 +160,10 @@ impl Nav {
         self.keyboard = on;
     }
 
-    /// A part of the row has the caret, which blinks.
     pub fn blinks(&self) -> bool {
         self.focus.is_some()
     }
 
-    /// The menu the row asked for closed.
     pub fn menu_closed(&mut self) {
         self.row.menu_closed();
     }
@@ -246,8 +230,7 @@ impl Nav {
         }
     }
 
-    /// A middle press on the address field or the search field takes the keyboard there and
-    /// asks for the primary selection's text at the press.
+    /// Takes the keyboard to the field and asks for the primary selection's text at the press.
     fn middle_press(&mut self, hit: Hit, x: i32, l: &Layout, ctx: &Ctx) -> Option<Out> {
         let (text, px, cm) = (&ctx.text, ctx.theme.fonts.size_px, ctx.theme.controls());
         // Focusing the search selects all it holds, so it comes before the press places the caret.
@@ -351,7 +334,7 @@ impl Nav {
         self.row.crumbs_layout(l, &ctx.text, px, &cm)
     }
 
-    /// The «'s rows: the folded crumbs, nearest first, each with its target.
+    /// Nearest first, each with its target.
     pub fn folded(&self, l: &Layout, ctx: &Ctx) -> Vec<(MenuItem, Option<String>)> {
         let n = self.crumbs_layout(l, ctx).folded;
         (self.row.crumbs.crumbs[..n].iter().rev())
@@ -359,9 +342,8 @@ impl Nav {
             .collect()
     }
 
-    /// A key in the window: the row's keys anywhere, and the address's and the search's own
-    /// while one has the keyboard. None for the keys it leaves to the program, Tab out of the
-    /// row among them.
+    /// The row's keys work anywhere in the window. None for the keys it leaves to the program, Tab
+    /// out of the row among them.
     pub fn key(&mut self, k: &KeyInput) -> Option<Out> {
         let drop = form::special_key(k.sym, k.mods.shift, k.mods.alt) == Some(form::Key::Drop);
         if drop && !k.mods.ctrl && self.focus == Some(Focus::Address) {
@@ -418,7 +400,7 @@ impl Nav {
         Out::Redraw
     }
 
-    /// Tab within the row: true while the keyboard stays in it.
+    /// True while the keyboard stays in the row.
     pub fn tab(&mut self, back: bool) -> bool {
         let next = match (self.focus, back) {
             (None, false) => Some(Focus::Address),
@@ -480,7 +462,6 @@ impl Nav {
         }
     }
 
-    /// The field with the keyboard: the address's edit while it shows, else the search's.
     pub fn focused_edit(&self) -> Option<&TextEdit> {
         match self.focus? {
             Focus::Address => self.field()?.combo.edit.as_ref(),
@@ -488,9 +469,8 @@ impl Nav {
         }
     }
 
-    /// The clipboard half of `k`, read before [`Nav::key`] edits the field with the keyboard:
-    /// Ctrl+C and Ctrl+X put its selection on the clipboard, Ctrl+V asks for the clipboard's
-    /// text, which comes back through [`Nav::paste`].
+    /// Read before [`Nav::key`] edits the field. The text of a Ctrl+V comes back through
+    /// [`Nav::paste`].
     pub fn clipboard(&mut self, k: &KeyInput) -> Reply {
         let field = self.focused_edit().map(form::FocusedEdit::Line);
         let clip = crate::keys::form_clipboard(field, &Event::Key(k.clone()));
@@ -500,8 +480,8 @@ impl Nav {
         clip
     }
 
-    /// The clipboard's text into the field its Ctrl+V or middle press asked for, while that
-    /// field still has the keyboard: its first line, without control characters. None when it went nowhere.
+    /// Goes into the field that asked, while it still has the keyboard: the first line, without
+    /// control characters. None when it went nowhere.
     pub fn paste(&mut self, text: &str) -> Option<Out> {
         let to = self.paste_to.take()?;
         if self.focus != Some(to) {
@@ -548,7 +528,7 @@ impl Nav {
         addressbar::draw_list(c, &ctx.text, &p, edit, &al, ctx.theme.fonts.size_px);
     }
 
-    /// The row's nodes under `parent`, and the one with the keyboard while the row has it.
+    /// Returns the node with the keyboard while the row has it.
     pub fn access(&self, l: &Layout, tree: &mut Tree, parent: NodeId, ctx: &Ctx) -> Option<NodeId> {
         let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
         let field = self.field();

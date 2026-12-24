@@ -1,9 +1,5 @@
-//! What a program prints, cut into pages away from its event loop: a text wrapped between the
-//! margins, a picture placed between them as Page Setup's scaling says, a document's pages,
-//! each drawn by the program at the size its place asks, or picture files, one to a sheet. A
-//! text prints as glyphs in the fonts it is drawn in. Other pages are drawn one at a time and
-//! deflated before the next is drawn, so a long document holds one raw page at once, and a
-//! picture larger than it prints is shrunk as it is laid out, so the job does not keep it whole.
+//! What a program prints, cut into pages away from its event loop. Text prints as glyphs; other
+//! pages are drawn and deflated one at a time, so a long document holds one raw page at once.
 
 use super::{DPI, pdf};
 use crate::decode::{Budget, Decoders};
@@ -20,14 +16,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The largest text size printed, in points.
+/// In points.
 const MAX_PT: u32 = 1000;
 
-/// The most pages one [`PageCopier`] call is asked for, so each answers within a page's time
-/// and its objects stay small; a shared font is copied again in each.
+/// The most pages one [`PageCopier`] call is asked for, so each answers within a page's time.
 const COPY_BATCH: u32 = 50;
 
-/// The face a text prints in: `family` empty is the fixed-pitch face plain text is set in.
+/// An empty `family` is the fixed-pitch face plain text is set in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextFont {
     pub family: String,
@@ -41,7 +36,7 @@ impl TextFont {
         self.pt.clamp(1, MAX_PT) * DPI as u32 / 72
     }
 
-    /// The face at [`DPI`]; a renderer cannot cross threads, so each thread loads its own.
+    /// A renderer cannot cross threads, so each thread loads its own.
     fn load(&self) -> TextRenderer {
         match self.family.is_empty() {
             true => TextRenderer::monospace(self.px()),
@@ -54,7 +49,6 @@ impl TextFont {
         }
     }
 
-    /// Rows as tall as `face`'s line at the size printed.
     fn metrics(&self, face: &TextRenderer) -> Metrics {
         Metrics {
             bold: self.bold,
@@ -63,41 +57,36 @@ impl TextFont {
     }
 }
 
-/// What a program hands over to print.
 pub enum Doc {
     Text {
         font: TextFont,
         lines: Vec<String>,
     },
-    /// A picture turned `turns` quarter turns clockwise, made at `dpi` dots per inch. A program
-    /// hands over its own pixels at full size; laying it out shrinks it. A job holds `jpeg`, the
-    /// file `picture` was decoded from, as it is instead when it still holds the picture.
+    /// A picture turned `turns` quarter turns clockwise, made at `dpi` dots per inch. Hand over
+    /// the full size; laying out shrinks it. A job holds the file `jpeg` instead of `picture`
+    /// while it still holds the picture.
     Picture {
         picture: Arc<Canvas>,
         turns: u8,
         dpi: u32,
         jpeg: Option<JpegFile>,
     },
-    /// A document's pages, page `i` `sizes[i]` points, each on a sheet of its own placed as Page
-    /// Setup's scaling says. `copy` copies the pages a job prints into it as they are, so their
-    /// text stays text; a page it does not copy, and every page Print Preview shows, `draw`
-    /// draws into a picture of the px asked. A page neither gives prints blank. `protected`: the
-    /// document opened with a password, which a PDF of it does not have.
+    /// A document's pages, `sizes` in points, each on its own sheet. `copy` copies pages into a
+    /// job as they are, so their text stays text; `draw` draws the others, and all of Print
+    /// Preview's. A page neither gives prints blank. A `protected` one loses its password in a PDF.
     Pages {
         sizes: Vec<(f32, f32)>,
         draw: PageDrawer,
         copy: Option<PageCopier>,
         protected: bool,
     },
-    /// Picture files, each read as its sheet prints and turned upright as its Exif says. A job
-    /// turns each sheet of Page Setup's paper to its picture's shape and fills the margins with
-    /// the picture, a JPEG as its file is. A file that does not read or decode is left out.
-    /// Print Preview shows none of them.
+    /// Picture files, each read as its sheet prints and turned upright. A sheet is turned to its
+    /// picture's shape. A file that does not decode is left out. Print Preview shows none.
     Files(Vec<PathBuf>),
 }
 
-/// The file a [`Doc::Picture`] was decoded from, read as a job is written: the job holds it as it
-/// is when it is a [`pdf::Jpeg`] of the picture's size and `same` says it still holds the picture.
+/// The file a [`Doc::Picture`] was decoded from, used when it is a [`pdf::Jpeg`] of the picture's
+/// size and `same` accepts its bytes.
 #[derive(Clone)]
 pub struct JpegFile {
     pub path: PathBuf,
@@ -117,24 +106,22 @@ impl JpegFile {
     }
 }
 
-/// Draws page `i` of a [`Doc::Pages`] at `(width, height)` px, called on the print thread.
+/// Page and `(width, height)` in px. Called on the print thread.
 pub type PageDrawer = Arc<dyn Fn(u32, (u32, u32)) -> Option<Canvas> + Send + Sync>;
 
-/// Copies the pages (from 0) of a [`Doc::Pages`] in the range given into a job's PDF, their
-/// objects numbered from the id given, called on the print thread.
+/// Pages (from 0) of a [`Doc::Pages`] and the first object id to use. Called on the print thread.
 pub type PageCopier = Arc<dyn Fn(std::ops::Range<u32>, usize) -> Option<pdf::Copied> + Send + Sync>;
 
-/// The pages [`Laid::copy`] copied into a job, by page (from 0).
+/// By page, from 0.
 pub type Copies = BTreeMap<u32, pdf::Form>;
 
-/// What a job did not print as asked.
 #[derive(Debug, Default, PartialEq)]
 pub struct Missed {
-    /// A document's pages (from 0) its drawer could not draw, handed over blank.
+    /// Pages (from 0) the drawer could not draw, handed over blank.
     pub blank: Vec<u32>,
-    /// The names of the picture files that did not read or decode, left out of the job.
+    /// Names of the picture files that did not decode.
     pub left_out: Vec<String>,
-    /// No page was handed over, so there is nothing to send or save.
+    /// No page was handed over.
     pub nothing: bool,
 }
 
@@ -142,18 +129,17 @@ pub struct Missed {
 pub struct Laid {
     doc: Doc,
     setup: PageSetup,
-    /// What a text's header and footer call the file.
+    /// For a text's header and footer.
     title: String,
     /// A text's rows, page by page; a picture is one page.
     rows: Vec<Vec<Row>>,
-    /// Where a picture goes on its page, hundredths of a millimetre.
+    /// Hundredths of a millimetre.
     picture_at: Rect,
-    /// A picture's size before it was shrunk, which its JPEG file must have.
+    /// Before it was shrunk; its JPEG file must have the same.
     picture_size: (u32, u32),
 }
 
 impl Laid {
-    /// `doc`, titled `title`, cut into pages of `setup`.
     pub fn new(doc: Doc, setup: PageSetup, title: &str) -> Laid {
         let (mut picture_at, mut picture_size) = (Rect::default(), (0, 0));
         let (doc, rows) = match doc {
@@ -219,7 +205,7 @@ impl Laid {
         self.rows.len() as u32
     }
 
-    /// Whether the document has a password, which a PDF of it does not.
+    /// A PDF of it loses the password.
     pub fn protected(&self) -> bool {
         matches!(
             self.doc,
@@ -234,9 +220,8 @@ impl Laid {
         &self.setup
     }
 
-    /// The pages of a [`Doc::Pages`] in `range` its copier copied into `pdf`, asked
-    /// [`COPY_BATCH`] at a time until one ask copies nothing or `pdf` fails; none for any other
-    /// document.
+    /// Empty for any document but a [`Doc::Pages`]. Stops when an ask of [`COPY_BATCH`] pages
+    /// copies nothing or `pdf` fails.
     pub fn copy<W: Write>(&self, range: Range, pdf: &mut pdf::Writer<W>) -> Copies {
         let Doc::Pages {
             copy: Some(copy), ..
@@ -260,11 +245,9 @@ impl Laid {
         copies
     }
 
-    /// The pages `range` covers, each handed to `out`: a text page as its glyphs, a page in
-    /// `copies` as its form, a picture with its JPEG as that, else drawn and deflated one after
-    /// the other. A text page with a glyph drawn from a bitmap (a colour emoji), or a page `out`
-    /// refuses (returns `false` for) as its fonts do not embed, is handed over again drawn. No
-    /// further page is drawn once `go` is false. Returns what was handed over blank or left out.
+    /// Hands each page of `range` to `out`. A text page with a glyph drawn from a bitmap (a colour
+    /// emoji), or a page `out` refuses (returns `false` for) as its fonts do not embed, is handed
+    /// over again drawn. No further page is drawn once `go` is false.
     pub fn render(
         &self,
         range: Range,
@@ -363,10 +346,9 @@ impl Laid {
         Missed::default()
     }
 
-    /// The pages `range` covers, drawn one after the other at [`DPI`]: each page's number from
-    /// 0, its drawing and where that goes on the page (hundredths of a millimetre) handed to
-    /// `out`, then dropped. Print Preview draws its pages here. Returns the pages (from 0) of a
-    /// [`Doc::Pages`] its drawer could not draw, handed over blank. A [`Doc::Files`] draws none.
+    /// Hands each page of `range`, drawn at [`DPI`], to `out`: its number from 0, its drawing and
+    /// where that goes (hundredths of a millimetre). Returns the pages that came out blank. A
+    /// [`Doc::Files`] draws none.
     pub fn draw(&self, range: Range, out: impl FnMut(u32, &Canvas, Rect)) -> Vec<u32> {
         self.draw_while(range, &|| true, out)
     }
@@ -412,8 +394,7 @@ impl Laid {
         blank
     }
 
-    /// The sheet the picture file at `path` prints on: its JPEG as it is, else its picture
-    /// decoded and shrunk to the px it prints at.
+    /// The JPEG as it is, else the picture decoded and shrunk to the px it prints at.
     fn file_page(&self, path: &Path) -> Option<pdf::Page> {
         let bytes = Arc::new(reprisefs::ops::read_regular(path, Budget::viewer().file).ok()?);
         if let Some(jpeg) = pdf::Jpeg::of(bytes.clone()) {
@@ -431,8 +412,7 @@ impl Laid {
         Some(page(&sheet, &raw.0, at))
     }
 
-    /// The picture in `bytes` upright and shrunk to the px it prints at, the sheet it goes on,
-    /// turned to its shape, and where it goes there.
+    /// The picture upright and shrunk, with the sheet turned to its shape.
     fn decoded_file(&self, bytes: &[u8]) -> Option<(PageSetup, Raw, Rect)> {
         let (w, h) = body_px(&self.setup);
         let long = w.max(h).max(1) as u32;
@@ -447,8 +427,8 @@ impl Laid {
         Some((sheet, Raw::new(picture), at))
     }
 
-    /// Page `i` of a [`Doc::Pages`] drawn, and where it goes on the page (hundredths of a
-    /// millimetre). A page `draw` cannot draw is a blank one, its number pushed to `blank`.
+    /// The drawing and where it goes (hundredths of a millimetre). A page `draw` cannot draw is
+    /// blank and pushed to `blank`.
     fn drawn_page(
         &self,
         sizes: &[(f32, f32)],
@@ -468,7 +448,7 @@ impl Laid {
         Some((raw, at))
     }
 
-    /// The date and time a header's `&d` and `&t` print, when the page has a header or footer.
+    /// The `&d` and `&t` of a header or footer; empty without one.
     fn stamp(&self) -> (String, String) {
         let s = &self.setup;
         match s.header.is_empty() && s.footer.is_empty() {
@@ -477,8 +457,8 @@ impl Laid {
         }
     }
 
-    /// Text page `i`'s runs, the px of the canvas they are set on and where that canvas goes on
-    /// the page (hundredths of a millimetre).
+    /// The runs, the px of the canvas they are set on and where it goes (hundredths of a
+    /// millimetre).
     fn text_sheet(
         &self,
         face: &TextRenderer,
@@ -508,8 +488,7 @@ impl Laid {
     }
 }
 
-/// `runs`, set on a canvas `size` px placed at `at`, as glyphs on the page; `None` when a glyph
-/// draws from a bitmap.
+/// `None` when a glyph draws from a bitmap.
 fn outlines(
     face: &TextRenderer,
     m: &Metrics,
@@ -558,14 +537,14 @@ fn face_of<'a>(face: &'a TextRenderer, font: &TextFont) -> &'a TextRenderer {
     }
 }
 
-/// The part of `s`'s page inside the margins, device px at [`DPI`].
+/// Inside the margins, device px at [`DPI`].
 fn body_px(s: &PageSetup) -> (i32, i32) {
     let b = s.body();
     (pagesetup::px(b.width, DPI), pagesetup::px(b.height, DPI))
 }
 
-/// The strip of `s`'s page between the left and right margins, top to bottom, device px at
-/// [`DPI`]: the text's rows start below the top margin, as [`body_px`] has them.
+/// From the left to the right margin over the page's whole height, device px at [`DPI`]; rows
+/// start below the top margin.
 fn frame_px(s: &PageSetup) -> Frame {
     let (width, body_h) = body_px(s);
     let height = pagesetup::px(s.size().1, DPI);
@@ -578,7 +557,7 @@ fn frame_px(s: &PageSetup) -> Frame {
     }
 }
 
-/// The date and time a header's `&d` and `&t` print, in the user's LC_TIME locale.
+/// For `&d` and `&t`, in the user's LC_TIME locale.
 fn now_stamp() -> (String, String) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -590,8 +569,7 @@ fn now_stamp() -> (String, String) {
     )
 }
 
-/// A picture `size` px drawn into `at` (hundredths of a millimetre): its size at [`DPI`] there,
-/// never more than its own.
+/// The px of a picture in `at` (hundredths of a millimetre) at [`DPI`], never more than its own.
 fn fitted(size: (u32, u32), at: Rect) -> (u32, u32) {
     let w = pagesetup::px(at.width, DPI).max(1) as u32;
     let h = pagesetup::px(at.height, DPI).max(1) as u32;
@@ -601,15 +579,14 @@ fn fitted(size: (u32, u32), at: Rect) -> (u32, u32) {
     }
 }
 
-/// Where a picture `size` px at `dpi`, turned `turns`, goes on a page of `s`.
 fn picture_place(s: &PageSetup, size: (u32, u32), turns: u8, dpi: u32) -> Rect {
     let shown = imageview::turned(size, turns);
     printpage::place(shown, dpi, s.body(), s.scaling)
 }
 
-/// Where a page `size` points goes on a sheet of `s`, and the quarter turns clockwise it takes
-/// there. A landscape page on a portrait sheet turns counter-clockwise, its top at the sheet's
-/// left edge; a portrait page on a landscape sheet turns clockwise. A square page or body stays.
+/// Where a page of `(w, h)` points goes and its quarter turns clockwise. A landscape page on a
+/// portrait sheet turns counter-clockwise, its top at the sheet's left edge; a portrait page on a
+/// landscape sheet turns clockwise.
 fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
     let pt = |v: f32| v.max(1.0).ceil() as u32;
     let size = (pt(w), pt(h));
@@ -625,8 +602,7 @@ fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
     (printpage::place(shown, 72, room, s.scaling), turns)
 }
 
-/// A picture file's sheet of `s`'s paper, turned to the picture's `size` when it is not square,
-/// and where the picture goes on it, filling the margins.
+/// A sheet turned to the picture's shape, and where the picture goes, filling the margins.
 fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
     let mut sheet = PageSetup {
         scaling: pagesetup::Scaling::Fit,
@@ -639,7 +615,6 @@ fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
     (sheet, at)
 }
 
-/// The name a box shows for the file at `path`.
 fn file_name(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())
@@ -654,7 +629,7 @@ fn white() -> Canvas {
     c
 }
 
-/// `c` turned `turns` quarter turns clockwise.
+/// Quarter turns clockwise.
 fn turned_page(c: Canvas, turns: u8) -> Canvas {
     if turns.is_multiple_of(4) {
         return c;
@@ -671,7 +646,7 @@ fn turned_page(c: Canvas, turns: u8) -> Canvas {
     out
 }
 
-/// `picture` shrunk to the size it prints at in `at` when it is larger, unturned.
+/// To the size it prints at in `at`; unturned.
 fn shrunk(picture: Arc<Canvas>, turns: u8, at: Rect) -> Arc<Canvas> {
     let size = (picture.width, picture.height);
     let shown = imageview::turned(size, turns);
@@ -686,7 +661,7 @@ fn shrunk(picture: Arc<Canvas>, turns: u8, at: Rect) -> Arc<Canvas> {
     }))
 }
 
-/// The paper of `s`, in points.
+/// In points.
 fn paper(s: &PageSetup) -> (f64, f64) {
     let (w, h) = s.size();
     (points(w), points(h))

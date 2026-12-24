@@ -1,17 +1,14 @@
-//! Handing a command line to the terminal program `terminal` names. Each terminal Reprise knows
-//! reads the command after an option of its own, either as the arguments that follow or as one
-//! string it splits with GLib's shell rules (`g_shell_parse_argv`); [`in_terminal`] writes it so
-//! the program receives exactly the arguments given. xterm runs a lone argument it can't exec as
-//! `$SHELL -c <argument>`, and konsole splits a lone argument it finds no program for with shell
-//! rules, so those get a lone command after `/usr/bin/env --`. ghostty execs whatever follows `-e`
-//! as the argument vector, a lone one included, with no shell.
+//! Handing a command line to the terminal `terminal` names. Each known one takes it after an option
+//! of its own, as arguments or as one string it splits with `g_shell_parse_argv`'s rules. xterm
+//! runs a lone argument it can't exec as `$SHELL -c <argument>`, and konsole splits one it finds no
+//! program for with shell rules, so those get a lone command after `/usr/bin/env --`. ghostty execs
+//! whatever follows `-e`, a lone argument included.
 
 use std::ffi::OsString;
 use std::path::Path;
 
 use super::Refusal;
 
-/// How a terminal takes the command it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandForm {
     /// The arguments after this option, each as it is.
@@ -23,7 +20,6 @@ pub enum CommandForm {
     ShellString(&'static str),
 }
 
-/// The terminals whose command form is known, by program file name.
 const KNOWN: &[(&str, CommandForm)] = &[
     ("reprise-terminal", CommandForm::Argv("-e")),
     ("xterm", CommandForm::ArgvNotLone("-e")),
@@ -41,12 +37,10 @@ const KNOWN: &[(&str, CommandForm)] = &[
     ("lxterminal", CommandForm::ShellString("-e")),
 ];
 
-/// What a lone command runs through under [`CommandForm::ArgvNotLone`]: it execs its arguments
-/// with no shell.
+/// It execs its arguments with no shell.
 const ENV: &str = "/usr/bin/env";
 
-/// How the program of the `terminal` command line takes a command, None for one Reprise doesn't
-/// know.
+/// None for a terminal Reprise doesn't know.
 pub fn command_form(terminal: &str) -> Option<CommandForm> {
     let argv = terminal_argv(terminal);
     let name = Path::new(argv.first()?).file_name()?;
@@ -56,8 +50,7 @@ pub fn command_form(terminal: &str) -> Option<CommandForm> {
         .map(|&(_, form)| form)
 }
 
-/// `argv` run in the `terminal` command line, in the form its program takes ([`command_form`]);
-/// a terminal Reprise doesn't know gets the arguments after `-e`. Refused where `env` would read
+/// A terminal Reprise doesn't know gets the arguments after `-e`. Refused where `env` would read
 /// the program as an assignment ([`reads_as_assignment`]).
 pub fn in_terminal(terminal: &str, argv: Vec<OsString>) -> Result<Vec<OsString>, Refusal> {
     let form = command_form(terminal).unwrap_or(CommandForm::Argv("-e"));
@@ -67,14 +60,12 @@ pub fn in_terminal(terminal: &str, argv: Vec<OsString>) -> Result<Vec<OsString>,
     Ok(wrap_in(terminal_argv(terminal), form, argv))
 }
 
-/// Whether `argv` under `form` is a lone program holding `=` that goes after [`ENV`], which takes
-/// it for a variable to set and runs nothing.
+/// A lone program holding `=` after [`ENV`] is taken for a variable to set, and nothing runs.
 pub(crate) fn reads_as_assignment(form: CommandForm, argv: &[OsString]) -> bool {
     matches!(form, CommandForm::ArgvNotLone(_))
         && matches!(argv, [lone] if lone.as_encoded_bytes().contains(&b'='))
 }
 
-/// `argv` after `terminal`, a terminal's own arguments, in the command `form` it takes.
 pub(crate) fn wrap_in(
     mut terminal: Vec<OsString>,
     form: CommandForm,
@@ -100,14 +91,12 @@ pub(crate) fn wrap_in(
     terminal
 }
 
-/// The `terminal` command line on its own, which opens a shell in the working directory it is
-/// started in.
+/// On its own this opens a shell in the working directory it is started in.
 pub fn terminal_argv(terminal: &str) -> Vec<OsString> {
     super::split_exec(terminal, |_| Vec::new())
 }
 
-/// `argv` as one string `g_shell_parse_argv` splits back into it: each argument in single quotes,
-/// a quote inside one written `'\''`.
+/// For `g_shell_parse_argv`: each argument in single quotes, a quote inside one as `'\''`.
 fn shell_quoted(argv: &[OsString]) -> OsString {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let mut out = Vec::new();

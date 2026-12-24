@@ -65,7 +65,6 @@ pub fn homes(
         .collect()
 }
 
-/// What a plan asks of one display.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Want {
     pub enabled: bool,
@@ -84,7 +83,6 @@ impl Screen {
             .or_else(|| (!self.modes.is_empty()).then_some(0))
     }
 
-    /// Its layout size at mode `i` and `scale`.
     fn logical(&self, i: usize, scale: f64) -> (i32, i32) {
         let Some(m) = self.modes.get(i) else {
             return (0, 0);
@@ -160,10 +158,9 @@ pub fn current(screens: &[Screen]) -> Projection {
     }
 }
 
-/// The mode each display runs while copying, by index in its `modes`; None when they list no size
-/// in common. The size is the largest they all list that fits inside the mode each runs on its
-/// own, else the smallest they all list: copying never enlarges a display past its own mode while
-/// a size within it exists. At that size each takes a refresh they all list (to the hertz), the
+/// The mode each display runs while copying, by index in its `modes`; None when they share no size.
+/// The size is the largest shared one that fits inside every display's own mode, so copying never
+/// enlarges one, else the smallest shared. Each takes a refresh they all list (to the hertz), the
 /// one most of their preferred modes run, then the highest; else its preferred one, else its
 /// fastest.
 pub fn common_mode(screens: &[Screen]) -> Option<Vec<usize>> {
@@ -206,7 +203,6 @@ pub fn common_mode(screens: &[Screen]) -> Option<Vec<usize>> {
     screens.iter().map(pick).collect()
 }
 
-/// Whether any two of `wants`' boxes overlap, `screens` alike.
 fn overlap(screens: &[Screen], wants: &[Want]) -> bool {
     let rect = |i: usize| {
         let w = &wants[i];

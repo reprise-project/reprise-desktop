@@ -16,7 +16,6 @@ use std::time::Instant;
 
 pub const JOB: WinId = WinId::named("job progress");
 
-/// How a job a [`JobBox`] ran ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ended {
     Done,
@@ -25,11 +24,9 @@ pub enum Ended {
     Cancelled,
 }
 
-/// What [`JobBox::wake`] saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Woke {
     Nothing,
-    /// The box came up.
     Shown,
     Ended(Ended),
 }
@@ -37,11 +34,10 @@ pub enum Woke {
 #[derive(Default)]
 pub struct JobBox(Option<Running>);
 
-/// How long a program quitting mid-job waits for the job to stop and remove its temp files.
+/// For the job to stop and remove its temp files.
 const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Dropped with its program, after the windows are gone: a running job is cancelled and waited
-/// for up to [`QUIT_WAIT`].
+/// A running job is cancelled and waited for up to [`QUIT_WAIT`].
 impl Drop for JobBox {
     fn drop(&mut self) {
         if let Some(r) = &mut self.0 {
@@ -61,8 +57,7 @@ struct Running {
     landed: bool,
 }
 
-/// Whether `ev` is input a program's windows ignore while it waits on its [`JobBox`]: keys, the
-/// pointer, pastes, drops and close boxes.
+/// What a program's windows ignore while it waits on its [`JobBox`].
 pub fn is_input(ev: &Event) -> bool {
     matches!(
         ev,
@@ -84,8 +79,7 @@ pub fn is_input(ev: &Event) -> bool {
     )
 }
 
-/// A job's counts as its progress dialog shows them, with `waiting` jobs queued behind it, its
-/// times counted from `started`.
+/// `waiting` is the jobs queued behind this one.
 pub fn status(s: Snapshot, waiting: usize, started: Instant) -> Status {
     Status {
         phase: match s.phase {
@@ -111,8 +105,7 @@ pub fn status(s: Snapshot, waiting: usize, started: Instant) -> Status {
 }
 
 impl JobBox {
-    /// Waits on `job`, a `kind` job from `from` to `to`; `wake` brings its box up on time.
-    /// Refused, the job let go, while another runs.
+    /// `wake` brings the box up on time. Refused, the job let go, while another runs.
     pub fn start(
         &mut self,
         job: ArchiveJob,
@@ -156,7 +149,7 @@ impl JobBox {
         win == JOB
     }
 
-    /// The box's window once it is up, sized in `forms`.
+    /// Sized in `forms`.
     pub fn child(&self, forms: &Theme) -> Option<Child> {
         let cp = self.0.as_ref()?.shown.as_ref()?;
         Some(Child {
@@ -168,8 +161,7 @@ impl JobBox {
         })
     }
 
-    /// On `Event::Wake`: takes the job's events, and brings the box up once the job has run
-    /// [`SHOW_AFTER`].
+    /// On `Event::Wake`; brings the box up once the job has run [`SHOW_AFTER`].
     pub fn wake(&mut self) -> Woke {
         let Some(r) = &mut self.0 else {
             return Woke::Nothing;
@@ -204,7 +196,6 @@ impl JobBox {
         })
     }
 
-    /// An event on the box's window: Pause, Cancel, the details, and its ticks.
     pub fn event(&mut self, ev: &Event, ctx: &mut Ctx) -> Reply {
         let Some(r) = &mut self.0 else {
             return Reply::none();
@@ -284,7 +275,7 @@ impl JobBox {
         }
     }
 
-    /// The running job's meter, for a test to cancel or wait on.
+    /// For a test to cancel or wait on.
     pub fn meter(&self) -> Option<&std::sync::Arc<reprisefs::progress::Meter>> {
         self.0.as_ref().map(|r| r.job.meter())
     }

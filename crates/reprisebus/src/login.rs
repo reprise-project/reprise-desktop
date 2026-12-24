@@ -18,7 +18,7 @@ pub async fn manager_active(system: &zbus::Connection) -> bool {
     }
 }
 
-/// [`manager_active`] on the program's [`crate::system`] connection, blocking.
+/// [`manager_active`], blocking.
 pub fn manager_runs() -> bool {
     match crate::system() {
         Ok(system) => crate::wait(manager_active(&system)),
@@ -51,7 +51,6 @@ async fn active_state(system: &zbus::Connection) -> zbus::Result<String> {
     unit.get_property("ActiveState").await
 }
 
-/// Whether reprise-login is on this computer and running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manager {
     Missing,
@@ -59,8 +58,7 @@ pub enum Manager {
     Running,
 }
 
-/// [`Manager`] for [`UNIT`] through the program's [`crate::system`] connection, blocking; a bus
-/// that fails reads as stopped.
+/// [`Manager`] for [`UNIT`], blocking; a bus that fails reads as stopped.
 pub fn manager() -> Manager {
     let read = async {
         let system = crate::system()?;

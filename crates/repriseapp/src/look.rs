@@ -12,14 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 thread_local! {
-    /// The host's theme and the main window's output width, for [`caption_fit`].
+    /// The host's theme and the main window's output width.
     pub(crate) static CAPTION_FIT: RefCell<(Option<Theme>, Option<i32>)> =
         const { RefCell::new((None, None)) };
 }
 
-/// The narrowest client width at which a child window's caption shows `title` whole under the
-/// host's theme (an owned child wears the dialog caption), no wider than the main window's
-/// output allows. 0 before the host has a theme.
+/// The narrowest client width at which a child window's caption shows `title` whole, no wider than
+/// the main window's output allows. 0 before the host has a theme.
 pub fn caption_fit(title: &str) -> i32 {
     CAPTION_FIT.with_borrow(|(theme, _)| {
         let Some(theme) = theme else {
@@ -50,21 +49,19 @@ thread_local! {
     static BOX_ROOM: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
-/// The tallest client height every fixed child window up leaves inside its own work area, for
-/// `msgbox::Fields::max_h`. 0 before the compositor told one its bounds, which it does before
-/// the window shows.
+/// For `msgbox::Fields::max_h`: what every fixed child window up leaves inside its work area. 0
+/// before the compositor told one its bounds, which it does before the window shows.
 pub fn dialog_max_h() -> i32 {
     BOX_ROOM.get().map_or(0, |(_, h)| h)
 }
 
-/// Sets the client size [`dialog_max_w`] and [`dialog_max_h`] keep boxes in, None or a side of 0
-/// for no limit; true when that changed. The host sets it from the bounds its windows hear, a
-/// program's tests for a screen.
+/// What [`dialog_max_w`] and [`dialog_max_h`] keep boxes in, None or a side of 0 for no limit; true
+/// when that changed. The host sets it from its windows' bounds, a program's tests for a screen.
 pub fn set_dialog_room(room: Option<(i32, i32)>) -> bool {
     BOX_ROOM.replace(room) != room
 }
 
-/// `theme` at `text_size` for an [`Extended::text_sized`] program, else as it is.
+/// Grown only for an [`Extended::text_sized`] program.
 pub(crate) fn sized(theme: Theme, app: &dyn App, text_size: u32) -> Theme {
     if app.text_sized() {
         theme.with_text_size(text_size)
@@ -73,7 +70,7 @@ pub(crate) fn sized(theme: Theme, app: &dyn App, text_size: u32) -> Theme {
     }
 }
 
-/// The theme the host last published, None before it has one.
+/// None before the host has one.
 pub(crate) fn published_theme() -> Option<Theme> {
     CAPTION_FIT.with_borrow(|(theme, _)| theme.clone())
 }
@@ -86,9 +83,8 @@ thread_local! {
     static SESSION_DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether the session's look is dark now: the mode in force, which the compositor resolves from
-/// a "night" or "hours" schedule, followed live. Read the first time from
-/// [`reprisekit::interface::MODE_ENV`].
+/// The mode in force, which the compositor resolves from a "night" or "hours" schedule, followed
+/// live. Read the first time from [`reprisekit::interface::MODE_ENV`].
 pub fn session_dark() -> bool {
     SESSION_DARK.get().unwrap_or_else(|| {
         let dark = std::env::var(reprisekit::interface::MODE_ENV)
@@ -99,7 +95,7 @@ pub fn session_dark() -> bool {
     })
 }
 
-/// Set what [`session_dark`] says: the host on each mode change, a program's tests for a session.
+/// The host calls it on each mode change, a program's tests for a session.
 pub fn set_session_dark(dark: bool) {
     SESSION_DARK.set(Some(dark));
 }
@@ -108,13 +104,8 @@ fn mode_dark(mode: &str) -> bool {
     reprisekit::glass::Mode::parse(mode) == Some(reprisekit::glass::Mode::Dark)
 }
 
-/// The theme a program builds from the compositor's environment: the
-/// interface named by [`reprisekit::interface::ENV`], light or dark per
-/// [`reprisekit::interface::MODE_ENV`] (Blue variant from [`reprisekit::blue::ENV`], Glass
-/// material, style and opaque maximized frames from [`reprisekit::glass::MATERIAL_ENV`],
-/// [`reprisekit::glass::STYLE_ENV`] and [`reprisekit::glass::OPAQUE_MAX_ENV`], colour,
-/// intensity and High Contrast scheme from `glass`), else [`Theme::default`]; then a
-/// [`reprisekit::theme::COLORS_ENV`] scheme is laid over it.
+/// The theme the compositor's environment asks for, else [`Theme::default`]; a
+/// [`reprisekit::theme::COLORS_ENV`] scheme (`colors`) is laid over it.
 pub(crate) fn theme_from_env(
     interface: Option<&str>,
     variant: Option<&str>,
@@ -172,7 +163,7 @@ pub(crate) struct GlassKeys<'a> {
     pub opaque_max: Option<&'a str>,
     pub color: Option<&'a str>,
     pub intensity: Option<&'a str>,
-    /// A High Contrast scheme's name, else none.
+    /// A High Contrast scheme's name.
     pub contrast: Option<&'a str>,
 }
 
@@ -192,25 +183,22 @@ pub(crate) struct Look {
     glass_contrast: Option<String>,
     colors: Option<String>,
     icon_theme: String,
-    /// `[fonts] shell_dlg`, read from `config.toml` at the start and
-    /// followed through the portal after: the second dialog font every
-    /// renderer loads beside the UI font.
+    /// `[fonts] shell_dlg`, every renderer's second dialog font. This and the keys below are read
+    /// from `config.toml` at the start and followed through the portal after.
     shell_dlg: Option<String>,
-    /// `[fonts] family`, read and followed as `shell_dlg` is; `None` keeps the interface's own.
+    /// `[fonts] family`; `None` keeps the interface's own.
     font_family: Option<Vec<String>>,
-    /// `[fonts] antialias`, read and followed as `shell_dlg` is; `None` keeps the interface's own.
+    /// `[fonts] antialias`; `None` keeps the interface's own.
     antialias: Option<bool>,
-    /// `[accessibility] text_size` in percent, read and followed as
-    /// `shell_dlg` is, for [`Ctx::text_size`](crate::Ctx::text_size).
+    /// `[accessibility] text_size`, in percent.
     pub(crate) text_size: u32,
-    /// `[metrics] double_click_ms`, read and followed as `shell_dlg` is; `None` keeps the
-    /// interface's own.
+    /// `[metrics] double_click_ms`; `None` keeps the interface's own.
     double_click_ms: Option<i32>,
-    /// `[effects] reduce_motion`, read and followed as `shell_dlg` is.
+    /// `[effects] reduce_motion`.
     pub(crate) reduce_motion: bool,
-    /// `[fonts] subpixel`, read and followed as `shell_dlg` is.
+    /// `[fonts] subpixel`.
     pub(crate) subpixel: reprisekit::raster::Subpixel,
-    /// `[fonts] contrast`, read and followed as `shell_dlg` is.
+    /// `[fonts] contrast`.
     pub(crate) text_contrast: reprisekit::text::Contrast,
 }
 
@@ -270,8 +258,7 @@ impl Look {
         theme
     }
 
-    /// What every form's layout follows: the text size and the interface. A change to it resizes
-    /// each window.
+    /// What every form's layout follows. A change to it resizes each window.
     pub(crate) fn form_layout(&self) -> (u32, reprisekit::interface::Interface) {
         (
             self.text_size,
@@ -366,22 +353,20 @@ impl Look {
     }
 }
 
-/// The host's look and whether the program's theme grows with the text, for [`dark_theme`],
-/// [`light_theme`] and [`start_theme`], and the first two themes once built.
+/// The host's look and whether the program's theme grows with the text, then [`dark_theme`] and
+/// [`light_theme`] once built.
 type Twins = (Option<(Look, bool)>, Option<Theme>, Option<Theme>);
 
 thread_local! {
     static TWINS: RefCell<Twins> = const { RefCell::new((None, None, None)) };
 }
 
-/// Hand [`dark_theme`], [`light_theme`] and [`start_theme`] the host's look: at the start and on
-/// each change.
+/// Called at the start and on each change, for [`dark_theme`], [`light_theme`] and [`start_theme`].
 pub(crate) fn publish_look(look: &Look, text_sized: bool) {
     TWINS.set((Some((look.clone(), text_sized)), None, None));
 }
 
-/// The host's look in its dark mode, at the program's text size: what a program draws a part
-/// with that sits on a dark ground of its own, such as a console's scrollbar. Classic has no
+/// For a part that sits on a dark ground of its own, such as a console's scrollbar. Classic has no
 /// dark mode and gives its own theme; `None` before the host has a look.
 pub fn dark_theme() -> Option<Theme> {
     TWINS.with_borrow_mut(|(look, built, _)| {
@@ -392,10 +377,9 @@ pub fn dark_theme() -> Option<Theme> {
     })
 }
 
-/// The host's look in its light mode and own colours, at the program's text size, when the host
-/// is Blue or Glass in its dark mode: what a program draws a part with that sits on a pale ground
-/// of its own, such as a sticky note's scrollbar. `None` otherwise, Classic included, so its
-/// scheme (a High Contrast one too) stays the program's own.
+/// For a part that sits on a pale ground of its own, such as a sticky note's scrollbar, while the
+/// host is Blue or Glass in its dark mode. `None` otherwise, Classic included, so its scheme (a
+/// High Contrast one too) stays the program's own.
 pub fn light_theme() -> Option<Theme> {
     TWINS.with_borrow_mut(|(look, _, built)| {
         let host = look.as_ref()?;
@@ -447,8 +431,7 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// A renderer for `fonts`, the one loaded last when the fonts are the same and no font read under
-/// home landed since.
+/// The renderer loaded last while the fonts are the same and none read under home landed since.
 pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer> {
     let landed = reprisekit::text::fonts_landed();
     TEXT.with_borrow_mut(|held| match held {
@@ -461,12 +444,11 @@ pub(crate) fn text_for(fonts: &reprisekit::theme::FontConfig) -> Rc<TextRenderer
     })
 }
 
-/// The landing count `run` starts the host at. Zero rather than the count at `run`: a font read
-/// that landed while `main` built the program and its own renderers reaches
-/// [`Extended::fonts_landed`](crate::Extended::fonts_landed) on the first turn.
+/// Zero rather than the count at `run`: a font read that landed while `main` built the program
+/// reaches [`Extended::fonts_landed`](crate::Extended::fonts_landed) on the first turn.
 pub(crate) const LANDED_AT_START: u64 = 0;
 
-/// Whether fonts landed since `seen` (`now` differs), moving `seen` to `now`.
+/// `now` differs from `seen`, which moves to it.
 fn take_landing(seen: &mut u64, now: u64) -> bool {
     std::mem::replace(seen, now) != now
 }
@@ -493,8 +475,7 @@ pub fn start_text() -> Rc<TextRenderer> {
     text_for(&start_theme().fonts)
 }
 
-/// [`Ctx::base_px`](crate::Ctx::base_px) for [`start_theme`]: the interface's text px at 100%,
-/// which a program's dialogs are laid out for.
+/// [`Ctx::base_px`](crate::Ctx::base_px) for [`start_theme`].
 pub fn start_px() -> u32 {
     let t = start_theme();
     t.text.base_px(t.fonts.size_px)
@@ -512,9 +493,8 @@ pub fn start_forms() -> Theme {
 }
 
 impl Host {
-    /// Warms the icon theme off the loop, then reloads it once a directory it reads changes, so
-    /// an icon installed or removed while the program runs shows, or once home answers for a
-    /// theme read without it.
+    /// Warms the icon theme off the loop, then reloads it once a directory it reads changes, or
+    /// once home answers for a theme read without it.
     pub(crate) fn watch_icons(&mut self) {
         self.icons_deferred = false;
         self.icon_watch = None;
@@ -624,9 +604,8 @@ impl Host {
                 self.send(id, Event::Resized);
             }
         }
-        // Forms and the windows that hold them grow with the text size and change layout with the
-        // interface: each window hears it as a resize and answers with its new size, then grows
-        // to what its program asks now.
+        // Forms grow with the text size and change layout with the interface: each window hears it
+        // as a resize and answers with its new size, then grows to what its program asks now.
         if self.look.form_layout() != layout {
             let ids: Vec<WinId> = self.slots.iter().map(|s| s.id).collect();
             for &id in &ids {
@@ -640,8 +619,7 @@ impl Host {
     }
 }
 
-/// How long the icon directories stay quiet before a change reloads the theme: one package
-/// install is one reload.
+/// Quiet time before a change reloads the theme: one package install is one reload.
 const ICONS_SETTLE: Duration = Duration::from_millis(500);
 
 #[cfg(test)]

@@ -1,7 +1,5 @@
 //! The XDG base directories. An empty or relative `*_HOME` counts as unset, and a `*_DIRS` list
-//! keeps its absolute entries, falling back to the spec's default when none is left. [`worker`]
-//! reads and writes the files under them off a program's loop, and [`keyfile`] reads the specs'
-//! key files.
+//! keeps its absolute entries, falling back to the spec's default when none is left.
 
 pub mod keyfile;
 pub mod worker;
@@ -42,8 +40,7 @@ pub fn config_dirs() -> Vec<PathBuf> {
     dirs_from(std::env::var_os("XDG_CONFIG_DIRS"), &["/etc/xdg"])
 }
 
-/// Whether `path` lies under `$HOME` or an XDG home folder, which may sit on a network mount that
-/// stopped answering.
+/// A home may sit on a network mount that stopped answering.
 pub fn under_home(path: &std::path::Path) -> bool {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     (home.into_iter())

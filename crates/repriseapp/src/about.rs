@@ -1,4 +1,5 @@
-//! The strings every Reprise About box shows and the `/proc` and `/sys` reads behind them; parsing is split from IO so it can be tested on fixture text. The small box goes through [`fields`] ([`AboutBox`] opens it from [`help_menu`]), reprise-about shows the system view from [`SystemFacts`].
+//! The strings of the About boxes and the `/proc` and `/sys` reads behind them. Programs use
+//! [`AboutBox`] and [`help_menu`]; reprise-about shows [`SystemFacts`].
 
 use crate::heads::Head;
 use crate::oneshot::{self, Shown, Step};
@@ -14,7 +15,7 @@ use reprisekit::text::{TextRenderer, escape_mnemonic};
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 
-/// The build id a package compiles in (its PKGBUILD exports `REPRISE_BUILD`); unset in a plain cargo build. The binary reads the variable and hands it over ([`set_build`]), so a new id recompiles the binary crate alone.
+/// Set by the binary ([`set_build`]), so a new build id recompiles the binary crate alone.
 static BUILD: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// A binary's `main` calls this first, with `option_env!("REPRISE_BUILD")`.
@@ -24,7 +25,7 @@ pub fn set_build(id: Option<&'static str>) {
     }
 }
 
-/// Every string an About box shows for `product` (the row under the banner) wearing `icon` (32x32; `None` leaves the slot empty).
+/// `icon` is 32x32.
 pub fn fields(product: &str, icon: Option<Canvas>) -> Fields {
     Machine::read().fields(product, icon)
 }
@@ -32,7 +33,6 @@ pub fn fields(product: &str, icon: Option<Canvas>) -> Fields {
 /// The row of [`help_menu`] that opens the About box.
 pub const HELP_ABOUT: usize = 2;
 
-/// A program's Help menu: Help Topics, greyed, then `about` at [`HELP_ABOUT`].
 pub fn help_menu(about: &str) -> (String, Vec<MenuItem>) {
     let rows = vec![
         MenuItem::item(&tr!("menu-help-topics")).enabled(false),
@@ -42,8 +42,6 @@ pub fn help_menu(about: &str) -> (String, Vec<MenuItem>) {
     (tr!("menu-help"), rows)
 }
 
-/// An About box's form for `fields`, laid out at 100% with the banner drawn at `theme`'s text
-/// size.
 pub fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
     let u = theme.text;
     let px = u.base_px(theme.fonts.size_px);
@@ -53,11 +51,10 @@ pub fn form(fields: &Fields, text: &TextRenderer, theme: &Theme) -> Form {
     f
 }
 
-/// The window an [`AboutBox`] opens.
 pub const ABOUT: WinId = WinId::named("about");
 
-/// A program's About box, opened from Help > About. The program lists [`AboutBox::child`] and
-/// routes the window [`AboutBox::owns`] here, as for a [`NoticeBox`](crate::oneshot::NoticeBox).
+/// The program lists [`AboutBox::child`] and routes the window [`AboutBox::owns`] here, as for a
+/// [`NoticeBox`](crate::oneshot::NoticeBox).
 #[derive(Default)]
 pub struct AboutBox(Option<Open>);
 
@@ -68,8 +65,6 @@ struct Open {
 }
 
 impl AboutBox {
-    /// Opens the box titled `title`, naming `product` under the banner beside `icon`; the
-    /// machine's rows are read now.
     pub fn open(&mut self, title: String, product: &str, icon: Option<Canvas>) {
         self.0 = Some(Open {
             title,
@@ -82,7 +77,6 @@ impl AboutBox {
         self.0.is_some()
     }
 
-    /// What the open box shows.
     pub fn fields(&self) -> Option<&Fields> {
         self.0.as_ref().map(|o| &o.fields)
     }
@@ -91,7 +85,6 @@ impl AboutBox {
         win == ABOUT
     }
 
-    /// The box's window while it is open, sized for `theme`'s text.
     pub fn child(&self, theme: &Theme) -> Option<Child> {
         let open = self.0.as_ref()?;
         Some(Child {
@@ -103,7 +96,6 @@ impl AboutBox {
         })
     }
 
-    /// An event for the box's window; OK, Esc and closing take it down.
     pub fn event(&mut self, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {
         let Some(open) = &self.0 else {
             return Reply::none();
@@ -136,7 +128,7 @@ impl AboutBox {
     }
 }
 
-/// The machine's rows of an About box, read once. A fact that cannot be read is left empty, which blanks its row without moving the layout.
+/// An unreadable fact is empty, which blanks its row without moving the layout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Machine {
     pub version: String,
@@ -145,7 +137,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Read `/proc`, `/sys` and the free space on `/`. Anything read is escaped: the label control parses `&` as a mnemonic marker.
+    /// What is read is escaped: the label control parses `&` as a mnemonic marker.
     pub fn read() -> Self {
         let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
         let kernel = escape_mnemonic(read("/proc/sys/kernel/osrelease").trim());
@@ -181,14 +173,15 @@ impl Machine {
     }
 }
 
-/// What About Reprise's system view says about the machine, read once ([`SystemFacts::read`]) except the displays, which come from the compositor. An unreadable fact is `None` or empty and its line is left out. Strings are as read; [`SystemFacts::groups`] escapes them.
+/// An unreadable fact is `None` or empty and its line is left out. Strings are as read;
+/// [`SystemFacts::groups`] escapes them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SystemFacts {
     pub version: String,
     pub build: Option<String>,
     pub interface: String,
     pub renderer: Option<String>,
-    /// The software rasteriser the compositor draws with, when it draws on the CPU.
+    /// The software rasteriser's name, when the compositor draws on the CPU.
     pub software: Option<String>,
     pub os: String,
     pub logo: Option<String>,
@@ -212,7 +205,7 @@ pub struct SystemFacts {
 }
 
 impl SystemFacts {
-    /// Read os-release, `/proc`, `/sys`, the space on `/` and the renderer from the environment. The caller fills in the interface and displays: the program hears them later.
+    /// The caller fills in the interface and displays, which the program hears later.
     pub fn read() -> SystemFacts {
         use reprisefs::sysinfo as si;
         let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
@@ -264,7 +257,7 @@ impl SystemFacts {
         }
     }
 
-    /// The table as label and lines per group, unescaped: what Copy puts on the clipboard and, escaped, what the view shows.
+    /// Unescaped: Copy puts it on the clipboard.
     pub fn table(&self) -> Vec<(String, Vec<String>)> {
         let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
         let reprise = [
@@ -407,7 +400,8 @@ impl SystemFacts {
     }
 }
 
-/// The name of the interface `theme` draws in. The theme follows a switch made while the program runs, which the startup environment does not.
+/// From the theme, which follows a switch made while the program runs; the startup environment
+/// does not.
 pub fn interface_name(theme: &reprisekit::theme::Theme) -> &'static str {
     match reprisekit::interfaces::interface_of(theme) {
         Interface::Classic => "Classic",
@@ -426,7 +420,7 @@ pub fn renderer_name(kind: &str) -> Option<String> {
     }
 }
 
-/// The Mesa software rasteriser a `GL_RENDERER` string names, or `None` for a GPU (virgl draws on the host's).
+/// `None` for a GPU, virgl too: it draws on the host's.
 pub fn software_rasteriser(gl_renderer: &str) -> Option<&'static str> {
     let r = gl_renderer.to_ascii_lowercase();
     if r.contains("software rasterizer") {
@@ -509,18 +503,18 @@ pub fn drm_driver(uevent: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Memory in whole kilobytes with the UI language's digit grouping: "16,384,000 KB".
+/// Whole kilobytes: "16,384,000 KB".
 pub fn format_kb(bytes: u64) -> String {
     tr!("size-kb", kb = bytes / 1024)
 }
 
-/// Gigabytes to one decimal, cut not rounded.
+/// One decimal, cut not rounded.
 pub fn format_gb(bytes: u64) -> String {
     let tenths = u128::from(bytes) * 10 / (1 << 30);
     tr!("size-gb", gb = tenths as f64 / 10.0)
 }
 
-/// The version line. The parenthetical is a build identifier and, after a colon, a second element; with no build id the whole parenthetical goes.
+/// With no build id the whole parenthetical goes.
 pub fn version_line(pkg: &str, build: Option<&str>, kernel: &str) -> String {
     match build {
         Some(b) => tr!(
@@ -537,7 +531,8 @@ fn first_driver_in(uevents: &[&str]) -> Option<String> {
     uevents.iter().find_map(|uevent| drm_driver(uevent))
 }
 
-/// The driver bound to the parent device of the first card node that names one: on a PCI card the bus driver (`virtio-pci`, not `virtio_gpu`). Connector directories (`card1-DP-1`) are skipped, and the card is not always `card0`.
+/// From the parent device of the first card node that names one, so on a PCI card the bus driver
+/// (`virtio-pci`, not `virtio_gpu`). The card is not always `card0`.
 pub fn video_driver() -> Option<String> {
     let mut entries: Vec<_> = std::fs::read_dir("/sys/class/drm")
         .ok()?
@@ -562,7 +557,6 @@ pub fn video_driver() -> Option<String> {
 mod tests {
     use super::*;
 
-    /// A card's uevent carries DRIVER=; a connector's does not, so the caller skips files that return None.
     #[test]
     fn reads_the_drm_driver() {
         let card = "DRIVER=amdgpu\nPCI_ID=1002:0001\nPCI_SLOT_NAME=0000:03:00.0\n";

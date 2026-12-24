@@ -1,21 +1,14 @@
 //! Clean Up: what the Recycle Bin, the thumbnail cache, the user's cache folder, crash dumps,
 //! unused Flatpak runtimes, the package cache and old system logs take, and removing them.
 //!
-//! A folder part is emptied only from inside itself. The cache folder must be an absolute path,
-//! is opened without following a link and must be the user's own; the thumbnail cache is opened
-//! the same way inside it. Either is refused without a home folder, or when it is the home folder
-//! or above it, a drive's root other than `~/.cache` itself, or holds the config, data or state
-//! folder or one of the user's folders (Documents, Pictures...), as written or where its links
-//! lead. Under them no link is followed and no drive mounted inside is entered.
+//! A folder part is emptied only from inside itself: opened without following a link, the user's
+//! own, and with no link followed or mounted drive entered below it. [`Places::refuse_kept`] says
+//! which folders are refused.
 //!
-//! The Recycle Bin loses what its count listed ([`Counted::erase`]). Flatpak decides which runtimes are unused;
-//! a removal asks it again and removes only the confirmed runtimes it still calls unused. Crash
-//! dumps are only counted: the system owns their files.
-//!
-//! The package cache and old system logs go through the system's own tools, run as root by pkexec:
-//! `paccache` or `apt-get clean`, and `journalctl --vacuum-time`. Their command lines are
-//! constants, every program is named by its path under `/usr/bin`, and nothing counted here
-//! reaches them: the tool decides again what goes.
+//! Flatpak decides which runtimes are unused: a removal asks it again and removes only the
+//! confirmed ones it still calls unused. Crash dumps are only counted, as the system owns their
+//! files. The package cache and old logs go through the system's own tools, run as root by pkexec
+//! with constant command lines: nothing counted here reaches them.
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_all_at};
@@ -66,13 +59,11 @@ impl Part {
     }
 }
 
-/// What a part holds now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
     /// Bytes on disk.
     pub size: u64,
-    /// Whether [`Places::clean`] can remove it: false for crash dumps, for a folder that is
-    /// refused (see the module header), and for what is `held`.
+    /// False for crash dumps, a folder [`Places::refuse_kept`] refuses, and what is `held`.
     pub removable: bool,
     /// The packages are those of an update that installs at the next restart.
     pub held: bool,
@@ -142,7 +133,6 @@ fn caches(mut entries: Vec<(OsString, u64)>) -> Vec<Cache> {
     caches
 }
 
-/// One runtime Flatpak calls unused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Runtime {
     pub id: String,
@@ -153,13 +143,11 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// Flatpak's full ref, `runtime/ID/ARCH/BRANCH`.
     pub fn full_ref(&self) -> String {
         format!("runtime/{}/{}/{}", self.id, self.arch, self.branch)
     }
 }
 
-/// The thumbnail cache's folder in the cache folder ([`crate::thumbnails::Thumbnails::default_dir`]).
 const THUMBNAILS: &CStr = c"thumbnails";
 
 /// What Program caches leaves in the cache folder, neither counted nor removed: the thumbnails, a
@@ -222,16 +210,14 @@ fn caches_kept(cache: &Path) -> Vec<PathBuf> {
 }
 
 const PKEXEC: &str = "/usr/bin/pkexec";
-/// pkexec's exit status when its prompt was dismissed, and when it was not authorized or could not
-/// ask.
+/// pkexec's exit status when its prompt was dismissed, and when it was refused or could not ask.
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_FAILED: i32 = 127;
 
 /// The package cache, by the tool that empties it.
 #[derive(Clone, Debug)]
 pub enum Packages {
-    /// pacman's, by pacman-contrib's `paccache`, which keeps the two newest versions of each
-    /// package.
+    /// pacman's, by pacman-contrib's `paccache`.
     Pacman { paccache: PathBuf },
     /// apt's, by `apt-get clean`, which keeps no package, not even those of the offline update
     /// PackageKit prepared there: `prepared` tells of one, and while it does nothing is removed.
@@ -300,8 +286,7 @@ impl Packages {
 /// PackageKit's mark of a prepared offline update.
 const PREPARED_UPDATE: &str = "/var/lib/PackageKit/prepared-update";
 
-/// Whether PackageKit has an offline update prepared; its mark on disk tells when it does not
-/// answer.
+/// Falls back to PackageKit's mark on disk when it does not answer.
 fn update_prepared() -> bool {
     let status = reprisebus::system()
         .ok()
@@ -357,9 +342,9 @@ impl Journals {
     }
 }
 
-/// When the first entry of the archived journal file `name` was written, in the form journald
-/// names them, `system@SOURCE-SEQNUM-TIME.journal`, or `system@TIME-RANDOM.journal~` for one it
-/// found damaged. None for a file in use and for other files.
+/// When the file's first entry was written, as journald puts it in the name:
+/// `system@SOURCE-SEQNUM-TIME.journal`, or `system@TIME-RANDOM.journal~` for a damaged file. None
+/// for a file in use and for other files.
 fn archived_since(name: &str) -> Option<SystemTime> {
     let (stem, damaged) = match name.strip_suffix(".journal~") {
         Some(stem) => (stem, true),
@@ -415,8 +400,7 @@ pub struct Places {
     pub cache: Option<PathBuf>,
     pub bins: Option<Bins>,
     pub flatpak: Option<PathBuf>,
-    /// Flatpak's user installation, asked about only while it exists: `flatpak --user` creates
-    /// one where it is missing.
+    /// Asked about only while it exists: `flatpak --user` creates a missing one.
     pub flatpak_user: Option<PathBuf>,
     pub coredumpctl: Option<PathBuf>,
     /// Runs the tools behind the next two; without it neither is offered.
@@ -470,8 +454,7 @@ impl Places {
         Part::ALL.into_iter().filter(|p| has(*p)).collect()
     }
 
-    /// What `part` holds; a part this system lacks holds nothing. A long count gives up, with
-    /// what it has, once `stop` is set.
+    /// A long count gives up, with what it has, once `stop` is set.
     pub fn measure(&self, part: Part, stop: &AtomicBool) -> Found {
         match part {
             Part::RecycleBin => match &self.bins {
@@ -512,9 +495,9 @@ impl Places {
         }
     }
 
-    /// Removes what `part` holds; for the Recycle Bin only `confirmed`'s items, for Flatpak only its
-    /// runtimes, and for the cache folder only its entries. [`io::ErrorKind::ResourceBusy`] when a prepared update holds the
-    /// packages. One item that fails does not stop the rest; the error is the first failure.
+    /// For the Recycle Bin, Flatpak and the cache folder only what `confirmed` lists goes.
+    /// [`io::ErrorKind::ResourceBusy`] when a prepared update holds the packages. One item that
+    /// fails does not stop the rest; the error is the first failure.
     pub fn clean(&self, part: Part, confirmed: &Found) -> io::Result<()> {
         match part {
             Part::RecycleBin => confirmed.bin.erase().map(|_| ()),
@@ -547,8 +530,7 @@ impl Places {
         }
     }
 
-    /// `program ARGS` as root through pkexec, whose prompt shows that command line.
-    /// [`io::ErrorKind::PermissionDenied`] when no administrator allowed it.
+    /// pkexec's prompt shows the command line. `PermissionDenied` when no administrator allowed it.
     fn as_root(&self, program: &Path, args: &[&str]) -> io::Result<()> {
         let pkexec = self.pkexec.as_deref().ok_or(io::ErrorKind::NotFound)?;
         let program = program.to_str().ok_or(io::ErrorKind::InvalidInput)?;
@@ -691,9 +673,9 @@ fn own_folder(uid: u32, at: BorrowedFd, name: &CStr) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-/// The bytes on disk each entry of folder `root` takes, what [`empty_folder`] leaves for `keep`
-/// left out, a file with several links counted once. Links are not followed and drives mounted
-/// inside are not counted. Stops with what it has once `stop` is set.
+/// What [`empty_folder`] leaves for `keep` is left out, a file with several links counts once,
+/// links are not followed and mounted drives not counted. Stops with what it has once `stop` is
+/// set.
 fn entry_sizes(root: &Path, keep: &[PathBuf], stop: &AtomicBool) -> Vec<(OsString, u64)> {
     let keep: Vec<PathBuf> = keep.iter().map(|k| root.join(k)).collect();
     let mut sizes: Vec<(OsString, u64)> = Vec::new();
@@ -741,10 +723,9 @@ fn entry_sizes(root: &Path, keep: &[PathBuf], stop: &AtomicBool) -> Vec<(OsStrin
     sizes
 }
 
-/// Removes every entry `takes` picks by name of the folder open as `dir` (at `path`) but the paths
-/// `keep` in it and the folders above them, through [`erase_all_at`]: links go as links, mounted drives are
-/// refused, and a failure at any depth does not stop the rest. A link or a mounted drive where a
-/// folder above a kept path would be is left alone. Each entry that keeps something is logged
+/// Removes every entry `takes` picks by name of the folder open as `dir` (at `path`), through
+/// [`erase_all_at`], but the paths `keep` in it and the folders above them. A link or a mounted
+/// drive where such a folder would be is left alone. Each entry that keeps something is logged
 /// once; the error is the first failure.
 fn empty_folder(
     dir: BorrowedFd,
@@ -792,8 +773,7 @@ fn empty_folder(
     first.map_or(Ok(()), Err)
 }
 
-/// `program ARGS` with nothing on its standard input, so a question it asks is answered no; in
-/// the C locale when its output is read.
+/// Nothing on stdin, so a question is answered no; the C locale when its output is read.
 fn run(program: &Path, args: &[&str], within: Duration, read: bool) -> io::Result<subprocess::Ran> {
     let mut cmd = command(program, args);
     if read {
@@ -822,7 +802,6 @@ fn failure(ran: &subprocess::Ran) -> io::Error {
     io::Error::other(last.map_or_else(|| ran.status.to_string(), str::to_string))
 }
 
-/// The bytes the crash dumps of `uid` that are still on disk take, from `coredumpctl`.
 fn coredumps(coredumpctl: &Path, uid: u32) -> u64 {
     let args = ["list", "--json=short", "--no-pager", "--quiet"];
     match run(coredumpctl, &args, LIST_DEADLINE, true) {
@@ -878,8 +857,7 @@ fn unused_rows(table: &str, arch: &str, system: bool) -> Vec<Runtime> {
         .collect()
 }
 
-/// What `flatpak uninstall --unused` would remove from installation `option`. It is asked with
-/// nothing on its input, so it lists the changes and declines them.
+/// With nothing on its input `flatpak uninstall --unused` lists the changes and declines them.
 fn unused_in(flatpak: &Path, option: &str, system: bool) -> io::Result<Vec<Runtime>> {
     let arch = run(flatpak, &["--default-arch"], LIST_DEADLINE, true)?;
     let arch = arch.stdout.trim();
@@ -914,7 +892,6 @@ pub fn unused_runtimes_now() -> Found {
     unused_runtimes(&flatpak, installations, &AtomicBool::new(false))
 }
 
-/// Each installation's unused runtimes, with the sizes `flatpak info` gives.
 fn unused_runtimes(
     flatpak: &Path,
     installations: impl Iterator<Item = (&'static str, bool)>,
@@ -946,8 +923,7 @@ fn unused_runtimes(
     found
 }
 
-/// Removes, per installation, the runtimes of `confirmed` Flatpak still calls unused, by full
-/// ref. An installation left with none is not asked to remove anything.
+/// Only those Flatpak still calls unused go, by full ref.
 fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
     let mut first = None;
     for (option, system) in INSTALLATIONS {

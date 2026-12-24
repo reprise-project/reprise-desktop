@@ -1,6 +1,5 @@
-//! Theme icons and icon files [`IconCache::get_unread`] lacked, decoded on threads so the loop
-//! draws no SVG. Each batch lands on the loop and wakes it: `Event::Wake` and the file dialogs
-//! take what landed.
+//! What [`IconCache::get_unread`] lacked, decoded on threads so the loop draws no SVG. Each batch
+//! wakes the loop: `Event::Wake` and the file dialogs take what landed.
 
 use crate::Host;
 use crate::listjob::{MAX_ALL_THREADS, MAX_THREADS, STUCK};
@@ -10,15 +9,15 @@ use reprisekit::raster::Canvas;
 use std::collections::HashSet;
 use std::path::Path;
 
-/// Theme names one thread loads: a cold folder's icons land in a few batches.
+/// Theme names one thread loads.
 const THEME_JOB: usize = 16;
 
-/// Icon file decodes, bounded as folder listings are: a file on a mount that never answers
-/// holds its thread, and past the bounds later files wait for one to come back.
+/// Bounded as folder listings are: a file on a mount that never answers holds its thread, and past
+/// the bounds later files wait.
 pub(crate) static FILES: Pool = Pool::new("icon file", MAX_THREADS, MAX_ALL_THREADS, STUCK);
 
-/// Icon files (and px) decoding or waiting for a thread: one on a mount that never answers holds
-/// one thread however often it is asked for.
+/// Files (and px) decoding or waiting: one on a dead mount holds one thread however often it is
+/// asked for.
 #[derive(Default)]
 pub(crate) struct IconJobs {
     files: HashSet<(String, i32)>,
@@ -26,15 +25,13 @@ pub(crate) struct IconJobs {
 
 type Art = Vec<(String, i32, Option<Canvas>)>;
 
-/// The icons a surface wears blank stand-ins for while they decode off the loop. The surface
-/// fetches through [`IconWaits::get`] and, once [`IconWaits::landed`], wears them all again
-/// through a fresh `IconWaits`.
+/// The icons a surface wears blank stand-ins for. Once [`IconWaits::landed`], the surface wears
+/// them all again through a fresh `IconWaits`.
 #[derive(Debug, Default)]
 pub struct IconWaits(Vec<(String, i32)>);
 
 impl IconWaits {
-    /// `name` at `px` as [`IconCache::get_unread`] reads it: Err with a blank stand-in, `name`
-    /// noted, while it decodes.
+    /// Err with a blank stand-in, `name` noted, while the icon decodes.
     pub fn get(
         &mut self,
         icons: &mut IconCache,
@@ -69,14 +66,13 @@ impl IconWaits {
         self.0.is_empty()
     }
 
-    /// Whether a name waited on has landed in `icons`.
+    /// A name waited on has landed.
     pub fn landed(&self, icons: &mut IconCache) -> bool {
         (self.0.iter()).any(|(name, px)| icons.get_unread(name, *px).is_some())
     }
 }
 
-/// `load` for each of `wanted`; a load that panics comes back as one that failed, so its name
-/// moves on instead of waiting for good.
+/// A load that panics counts as failed, so its name moves on instead of waiting for good.
 fn load_all(wanted: Vec<(String, i32)>, load: impl Fn(&str, i32) -> Option<Canvas>) -> Art {
     (wanted.into_iter())
         .map(|(name, px)| {
@@ -90,8 +86,7 @@ fn load_all(wanted: Vec<(String, i32)>, load: impl Fn(&str, i32) -> Option<Canva
         .collect()
 }
 
-/// Loads what `icons` wanted ([`IconCache::take_wanted`]) here and puts it in: for a program's
-/// tests, which run no loop. True when something was wanted.
+/// For a program's tests, which run no loop. True when something was wanted.
 pub fn decode_now(icons: &mut IconCache) -> bool {
     let wanted = icons.take_wanted();
     if wanted.is_empty() {
@@ -108,8 +103,7 @@ pub fn decode_now(icons: &mut IconCache) -> bool {
 }
 
 impl Host {
-    /// Starts decoding what [`IconCache::get_unread`] lacked since the last call. Runs before
-    /// each turn, so what a draw or event asked for decodes while the loop waits.
+    /// Runs before each turn, so what a draw or event asked for decodes while the loop waits.
     pub(crate) fn decode_wanted_icons(&mut self) {
         let wanted = self.ctx.icons.take_wanted();
         if wanted.is_empty() {
@@ -158,8 +152,8 @@ impl Host {
 }
 
 impl IconJobs {
-    /// Runs `job` on `pool` unless `key` is decoding or waiting already. A key in hand kicks the
-    /// pool instead, so a decode whose thread failed to spawn starts once threads free up.
+    /// A key already in hand kicks the pool instead, so a decode whose thread failed to spawn
+    /// starts once threads free up.
     fn ask(&mut self, pool: &'static Pool, key: (String, i32), job: impl FnOnce() -> Task) {
         if self.files.insert(key) {
             pool.run(job());

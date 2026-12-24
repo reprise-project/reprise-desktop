@@ -27,11 +27,9 @@ pub struct Stop {
     _writer: OwnedFd,
 }
 
-/// What a [`wait`] polls besides its directories: the read end of its [`Stop`]'s pipe, which
-/// hangs up when the `Stop` drops.
+/// The read end of a [`Stop`]'s pipe, which hangs up when the `Stop` drops.
 pub struct Stopped(OwnedFd);
 
-/// A [`Stop`] and the [`Stopped`] to hand the [`wait`] it ends.
 pub fn stop() -> io::Result<(Stop, Stopped)> {
     let mut fds = [0; 2];
     // SAFETY: `fds` has room for the two fds pipe2 writes.
@@ -81,9 +79,8 @@ impl Watches {
         true
     }
 
-    /// Watches the closest directory above `path` for the next component on the way down.
-    /// Some(true) once `path` is there, Some(false) while it is awaited, None when nothing
-    /// above it could be watched.
+    /// Watches the closest directory above `path` for the next component. True once `path` is
+    /// there, false while it is awaited, None when nothing above it could be watched.
     fn await_path(&mut self, path: &Path) -> Option<bool> {
         loop {
             if path.is_dir() {
@@ -153,10 +150,9 @@ pub fn wait(dirs: &[PathBuf], settle: Duration, stopped: &Stopped) -> io::Result
     }
 }
 
-/// [`wait`] while a read runs elsewhere, given as the [`Stopped`] whose [`Stop`] drops when the
-/// read ends and whether it found anything: one that did ends the wait as
-/// [`Woke::Changed`], and after one that found nothing the wait goes on for `dirs` alone, with a
-/// change already settling kept. While the read runs, nothing to watch is no error.
+/// [`wait`] while a read runs elsewhere: `read` holds a [`Stopped`] that ends with it, and whether
+/// it found anything. A read that did ends the wait as [`Woke::Changed`], else the wait goes on for
+/// `dirs` alone. While the read runs, nothing to watch is no error.
 pub fn wait_or_read(
     dirs: &[PathBuf],
     settle: Duration,

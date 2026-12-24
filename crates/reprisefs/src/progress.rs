@@ -28,11 +28,8 @@ pub enum Phase {
 pub enum Decision {
     /// Not answered yet; the job holds as in a pause.
     Pending = 1,
-    /// Go on with the next item.
     Skip,
-    /// Run the same item again.
     Retry,
-    /// End the job here.
     Abort,
 }
 
@@ -80,9 +77,8 @@ impl Cause {
         }
     }
 
-    /// [`Cause::of`] for `src` failing to go into, or out of, `dir`, which was on `drive` when the
-    /// job began, None when it was not there: a folder that takes no change is read-only, and one
-    /// whose drive was unmounted is gone.
+    /// [`Cause::of`] for `src` failing to go into or out of `dir`, on `drive` when the job began: a
+    /// folder that takes no change is read-only, one whose drive was unmounted is gone.
     pub(crate) fn at(e: &std::io::Error, src: &Path, dir: &Path, drive: Option<u64>) -> Cause {
         use std::io::ErrorKind as K;
         let away = |p: &Path| std::fs::symlink_metadata(p).is_err();
@@ -127,7 +123,6 @@ impl Asked {
         self.answer(Decision::Skip);
     }
 
-    /// Whether it is the question of the job `meter` measures.
     pub fn is_for(&self, meter: &Arc<Meter>) -> bool {
         self.0.as_ref().is_some_and(|m| Arc::ptr_eq(m, meter))
     }
@@ -168,8 +163,7 @@ pub struct Resumed {
 
 #[derive(Debug, Default)]
 pub struct Meter {
-    /// Read by the job's calls; set only through [`Meter::cancel`] and [`Meter::cut`], which wake a
-    /// parked job.
+    /// Set only through [`Meter::cancel`] and [`Meter::cut`], which wake a parked job.
     pub(crate) cancel: AtomicBool,
     /// Whether a cancel waits for the job ([`Meter::put_off_cancel`]), and whether one does.
     put_off: AtomicBool,
@@ -263,8 +257,7 @@ impl Meter {
         self.cancel.load(Ordering::Acquire) || self.waiting.load(Ordering::Relaxed)
     }
 
-    /// Stop the job at its next file. A paused job's pause ends with it, in one step, so the job
-    /// never sees the pause gone before the cancel and goes on to another file.
+    /// Ends a pause in the same step, so the job never goes on to another file in between.
     pub fn cancel(&self) {
         self.wake(|| {
             let stop = match self.put_off.load(Ordering::Relaxed) {
@@ -300,9 +293,8 @@ impl Meter {
         });
     }
 
-    /// Whether the job's thread sleeps in a pause or a wait for a [`Decision`], no store having
-    /// woken it since. Read before a [`Meter::snapshot`], true means that snapshot stands until
-    /// the next pause, answer or cancel.
+    /// Whether the job's thread sleeps in a pause or a wait for a [`Decision`]. Read before a
+    /// [`Meter::snapshot`], true means that snapshot stands until the next pause, answer or cancel.
     pub fn parked(&self) -> bool {
         *self.parked.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -339,7 +331,6 @@ impl Meter {
         self.unpark.notify_all();
     }
 
-    /// Count one more file or link removed.
     pub(crate) fn removed(&self) {
         self.items.fetch_add(1, Ordering::Relaxed);
     }
@@ -349,41 +340,35 @@ impl Meter {
         self.stir.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Have a failed item wait for the host's [`Decision`] ([`Meter::decide`]) instead of
-    /// ending the job.
+    /// Has a failed item wait for the host's [`Decision`] instead of ending the job.
     pub fn ask_on_failure(&self) {
         self.asks.store(true, Ordering::Relaxed);
     }
 
-    /// Whether a failed item waits for the host's [`Decision`] ([`Meter::ask_on_failure`]).
     pub(crate) fn asks(&self) -> bool {
         self.asks.load(Ordering::Relaxed)
     }
 
-    /// Whether an earlier Skip All covers the failure the job holds on: the host answers Skip
-    /// without asking its user, and names the item at the end. A full or read-only drive and one
-    /// that is gone ask again until Skip All is picked at that failure too.
+    /// Whether an earlier Skip All covers the failure the job holds on, so the host answers Skip
+    /// without asking. A full, read-only or gone drive asks again until Skip All is picked at it
+    /// too.
     pub fn skips_all(&self) -> bool {
         self.skip_all.load(Ordering::Relaxed) & self.failing.load(Ordering::Relaxed) != 0
     }
 
-    /// Whether Skip All covers a failure of `cause`.
     pub(crate) fn skips(&self, cause: Cause) -> bool {
         self.skip_all.load(Ordering::Relaxed) & cause as u8 != 0
     }
 
-    /// Answer the failed item the job holds on.
     pub fn decide(&self, d: Decision) {
         self.wake(|| self.decision.store(d as u8, Ordering::Relaxed));
     }
 
-    /// Whether a failed item waits for the host's [`Decision`].
     pub fn asking(&self) -> bool {
         self.decision.load(Ordering::Relaxed) == Decision::Pending as u8
     }
 
-    /// Mark the item that just failed of `cause` as waiting for a [`Decision`], before the host
-    /// hears of it.
+    /// Marks the item that failed of `cause` as waiting, before the host hears of it.
     pub(crate) fn ask(&self, cause: Cause) {
         self.failing.store(cause as u8, Ordering::Relaxed);
         if self.asks.load(Ordering::Relaxed) {
@@ -391,8 +376,7 @@ impl Meter {
         }
     }
 
-    /// The host's [`Decision`] on the item [`Meter::ask`] marked, held for like a pause:
-    /// [`Decision::Abort`] when the job does not ask or is cancelled.
+    /// Holds for the host's answer; [`Decision::Abort`] when the job does not ask or is cancelled.
     pub(crate) fn decision(&self) -> Decision {
         if !self.asks.load(Ordering::Relaxed) {
             return Decision::Abort;
@@ -466,8 +450,7 @@ impl Meter {
         self.total_items.fetch_add(t.items, Ordering::Relaxed);
     }
 
-    /// The counts once a put's item `done` has landed, whatever its copy counted on the way:
-    /// the walk's totals stay the one measure of the bar.
+    /// The walk's totals stay the bar's one measure, whatever the copy counted on the way.
     pub(crate) fn settle(&self, done: Totals) {
         self.stir();
         self.bytes.store(done.bytes, Ordering::Relaxed);
@@ -481,8 +464,7 @@ impl Meter {
         }
     }
 
-    /// Count `n` more bytes written, then hold while paused. Fails with `Interrupted` once
-    /// cancelled.
+    /// Counts `n` more bytes, then holds while paused. `Interrupted` once cancelled.
     pub(crate) fn wrote(&self, n: u64) -> std::io::Result<()> {
         self.bytes.fetch_add(n, Ordering::Relaxed);
         self.hold()
@@ -556,7 +538,6 @@ impl Meter {
         }
     }
 
-    /// Wait for background flush `h` and keep its result ([`Meter::flushed`]).
     fn join(&self, h: std::thread::JoinHandle<std::io::Result<()>>) {
         if let Ok(r) = self.flush_wait(|| h.join()) {
             self.flushed(r);
@@ -606,10 +587,9 @@ pub(crate) enum Rest {
     Flushing,
 }
 
-/// A wait on one flush gives up after this many deadlines (5 min at
-/// [`crate::deadline::ACTION_DEADLINE`]). A job keeps only a few MB unflushed, but a drive's flush
-/// also writes what other programs left dirty: a 10 MB/s stick flushes 3 GB in that time. A soft
-/// NFS mount fails its call within it; a hard one, or a pulled stick, never answers.
+/// In deadlines: 5 min at [`crate::deadline::ACTION_DEADLINE`]. A drive's flush also writes what
+/// other programs left dirty: a 10 MB/s stick flushes 3 GB in that time. A soft NFS mount fails its
+/// call within it; a hard one, or a pulled stick, never answers.
 const FLUSH_ALLOWANCE: u32 = 20;
 
 /// Where [`watch`] reads the time.
@@ -643,11 +623,10 @@ impl Clock {
     }
 }
 
-/// Cancels the job and runs `give_up` (which reports it as not responding) once `meter` stands
-/// still for `deadline` of `clock` outside a pause, or one flush lasts [`FLUSH_ALLOWANCE`]
-/// deadlines. `ended` is set by whichever ends the job first, the job or the watch, so only one of
-/// them reports its end. While the job's thread is parked the watch sleeps, and its deadline starts
-/// at the wake.
+/// Cancels the job and runs `give_up` once `meter` stands still for `deadline` outside a pause, or
+/// one flush lasts [`FLUSH_ALLOWANCE`] deadlines. Whichever ends the job first, it or the watch,
+/// sets `ended`, so only one reports. While the job is parked the watch sleeps, and its deadline
+/// starts at the wake.
 pub(crate) fn watch(
     meter: &Arc<Meter>,
     ended: &Arc<AtomicBool>,
@@ -687,8 +666,7 @@ pub(crate) fn watch(
     }
 }
 
-/// The path a test holds [`watch`] at with `dead::hold("give up", ..)`: after it claimed the
-/// job's end, before it cancels the job.
+/// Where a test holds [`watch`]: after it claimed the job's end, before it cancels the job.
 #[cfg(test)]
 pub(crate) fn give_up_key(m: &Arc<Meter>) -> PathBuf {
     PathBuf::from(format!("meter-{:p}", Arc::as_ptr(m)))
@@ -710,8 +688,7 @@ impl Headway {
         }
     }
 
-    /// Whether `stirring` ([`Meter::stirring`]) read at `now` has stood still for `deadline`, or
-    /// one flush has lasted `flush_deadline`.
+    /// Whether the job stood still for `deadline`, or one flush lasted `flush_deadline`.
     fn stalled(
         &mut self,
         (stir, rest): (u64, Rest),
@@ -753,10 +730,9 @@ impl std::ops::Add for Totals {
     }
 }
 
-/// The bytes and files under `src` a copy writes: a link is one item of no bytes, a top-level one
-/// read through with `follow`, as a program's launcher is copied, and what is neither file, folder
-/// nor link is left out as the copy leaves it out. `None` once `m` is cancelled. A tree with no
-/// folder on another device than its parent's is noted on `m` ([`Meter::walked_clear`]).
+/// The bytes and files under `src` a copy writes: a link is one item of no bytes, but a top-level
+/// one is read through with `follow`; devices and sockets are left out. None once cancelled. A tree
+/// on one device is noted on `m` ([`Meter::walked_clear`]).
 pub(crate) fn walk(src: &Path, follow: bool, m: &Meter) -> Option<Totals> {
     let mut mount = false;
     let t = walk_in(src, follow, None, m, &mut mount)?;
@@ -808,8 +784,7 @@ fn walk_in(
     Some(sum)
 }
 
-// The copy routines under a put (a folder copy, a move to another drive through
-// `trash::move_to_free`) find the meter here rather than through every caller's arguments.
+// Found here by the copy routines under a put, not through every caller's arguments.
 thread_local! {
     static METER: RefCell<Option<Arc<Meter>>> = const { RefCell::new(None) };
 }
@@ -822,7 +797,6 @@ pub(crate) fn metered<T>(meter: &Arc<Meter>, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// The meter this thread's put counts into, if it runs under one.
 pub(crate) fn current() -> Option<Arc<Meter>> {
     METER.with(|m| m.borrow().clone())
 }
@@ -1007,8 +981,7 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// Flush the file system holding `file` (`syncfs`). It fails with a write error the file system
-/// met since `file` was opened, whoever wrote.
+/// Fails with a write error the file system met since `file` was opened, whoever wrote.
 pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     #[cfg(test)]
@@ -1023,7 +996,6 @@ pub(crate) fn sync_fs(file: &std::fs::File) -> std::io::Result<()> {
     os_result(unsafe { libc::syncfs(file.as_raw_fd()) })
 }
 
-/// A libc call's return value as a result, its error read from `errno`.
 fn os_result(r: libc::c_int) -> std::io::Result<()> {
     match r {
         0 => Ok(()),
@@ -1212,7 +1184,6 @@ mod tests {
         (Path::new("/proc").join(task), done)
     }
 
-    /// The context switches the thread of `task` has made.
     fn switches(task: &Path) -> u64 {
         std::fs::read_to_string(task.join("status"))
             .expect("the thread's status")
@@ -1263,7 +1234,6 @@ mod tests {
         );
     }
 
-    /// Spins until the job on `m` parks.
     fn parks(m: &Meter) {
         while !m.parked() {
             std::thread::yield_now();

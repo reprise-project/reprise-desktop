@@ -3,9 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The first mainline kernel with every udmabuf fix the copies rely on: pinning through
-/// `memfd_pin_folios` (6.11), and the race-free seal check and the `F_SEAL_FUTURE_WRITE` check
-/// (6.13).
+/// The first mainline kernel with the udmabuf fixes the copies rely on: `memfd_pin_folios` (6.11),
+/// the race-free seal check and the `F_SEAL_FUTURE_WRITE` check (6.13).
 pub const MIN_KERNEL: (u32, u32) = (6, 13);
 
 pub const DEVICE: &str = "/dev/udmabuf";
@@ -15,14 +14,12 @@ pub const DEVICE: &str = "/dev/udmabuf";
 pub enum Blocker {
     /// The GPU that draws is not an Intel integrated one.
     NotIntel,
-    /// The kernel is older than [`MIN_KERNEL`].
     OldKernel,
     /// This user may not open [`DEVICE`] for reading and writing.
     NoDevice,
 }
 
-/// The answer from its facts: the drawing GPU's kernel driver and PCI slot, the kernel release
-/// (`uname -r`) and whether [`DEVICE`] may be opened.
+/// `driver` and `slot` are the drawing GPU's, `release` is `uname -r`.
 pub fn check(driver: &str, slot: &str, release: &str, device: bool) -> Result<(), Blocker> {
     if !integrated_intel(driver, slot) {
         Err(Blocker::NotIntel)
@@ -35,8 +32,7 @@ pub fn check(driver: &str, slot: &str, release: &str, device: bool) -> Result<()
     }
 }
 
-/// Whether the GPU with this kernel driver at this PCI slot is an Intel integrated one: those
-/// always sit at slot 00:02.0.
+/// An Intel integrated GPU always sits at slot 00:02.0.
 pub fn integrated_intel(driver: &str, slot: &str) -> bool {
     matches!(driver, "i915" | "xe") && slot.ends_with(":00:02.0")
 }
@@ -52,8 +48,7 @@ pub fn kernel_at_least(release: &str, min: (u32, u32)) -> bool {
     }
 }
 
-/// The kernel driver and PCI slot of the GPU behind DRM node `node` (a `/dev/dri` file or a link
-/// to one); empty strings for what can't be read.
+/// The kernel driver and PCI slot behind DRM node `node`; empty for what can't be read.
 pub fn gpu_of(node: &Path) -> (String, String) {
     let node = std::fs::canonicalize(node).unwrap_or_else(|_| node.to_path_buf());
     let Some(name) = node.file_name() else {
@@ -71,8 +66,7 @@ pub fn gpu_of(node: &Path) -> (String, String) {
     )
 }
 
-/// The GPU Reprise draws on: `configured` (`[display] gpu`), else the card the firmware booted
-/// on, else the first card.
+/// `configured` (`[display] gpu`), else the card the firmware booted on, else the first card.
 pub fn drawing_gpu(configured: Option<&Path>) -> Option<PathBuf> {
     if let Some(gpu) = configured {
         return Some(gpu.to_path_buf());

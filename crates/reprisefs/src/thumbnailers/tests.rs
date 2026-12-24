@@ -23,8 +23,7 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
-/// The deadline of a run that is to finish: at idle priority on a busy machine a short script can
-/// take seconds. A run that hangs gets its own through [`Runner::short`].
+/// For a run that is to finish: at idle priority on a busy machine a short script can take seconds.
 pub(crate) const PLENTY: Duration = Duration::from_secs(60);
 
 fn runner(dir: &Path, deadline: Duration) -> Runner {
@@ -210,8 +209,8 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
     );
     let t =
         Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), "hang").unwrap();
-    // At idle priority on a busy machine the script may not reach its sleep within the
-    // deadline; each run that ends before the pid is written doubles it.
+    // On a busy machine the script may not reach its sleep in time; each such run doubles the
+    // deadline.
     let mut deadline = Duration::from_millis(300);
     let pid: i32 = loop {
         assert!(deadline < DEADLINE, "the script never started its sleep");
@@ -278,8 +277,7 @@ fn with_every_slot_taken_nothing_runs() {
     assert!(ran.exists(), "it runs once a slot frees");
 }
 
-/// A runner in `dir` confined as thumbnailers run in a session; None where bubblewrap or a
-/// systemd user manager cannot run.
+/// Confined as in a session. None where bubblewrap or a systemd user manager cannot run.
 fn jailed(dir: &Path, deadline: Duration) -> Option<Runner> {
     let jail = Jail::find(std::env::var_os("PATH").as_deref())?;
     let Jail::Bwrap { bwrap, systemd_run } = &jail else {
@@ -765,8 +763,7 @@ fn a_batch_starts_one_scope_described_by_its_program() {
     );
 }
 
-/// The bubblewrap jail with its scope left out, as a test session has no user bus; None where
-/// bubblewrap does not run.
+/// Without the scope, as a test session has no user bus. None where bubblewrap does not run.
 pub(crate) fn bwrap_jail(dir: &Path) -> Option<Jail> {
     let Some(Jail::Bwrap { bwrap, .. }) = Jail::find(std::env::var_os("PATH").as_deref()) else {
         return None;
@@ -884,8 +881,7 @@ fn a_thumbnailer_in_its_scope_gets_its_arguments_as_written() {
     }
 }
 
-/// A scratch folder of a process that is not running (past the kernel's highest pid), with a file
-/// in it.
+/// Its pid is past the kernel's highest, so no process has it.
 fn dead_scratch(parent: &Path, n: u32) -> PathBuf {
     let dir = parent.join(format!("{SCRATCH_PREFIX}{}-{n}", u32::MAX - 1));
     std::fs::create_dir(&dir).unwrap();
@@ -957,8 +953,7 @@ fn the_sweeps_limit_counts_the_folders_removed_and_not_the_ones_that_stay() {
     }
 }
 
-/// Fills the scratch folder `dir` as a run may: 200 folders deep, and `a/b` and `dir` closed to
-/// their owner.
+/// As a run may: 200 folders deep, with `a/b` and `dir` closed to their owner.
 fn fill(dir: &Path) {
     let inner = dir.join("a/b");
     std::fs::create_dir_all(&inner).unwrap();

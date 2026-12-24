@@ -127,12 +127,10 @@ pub fn refuse(errno: i32) -> libc::sock_filter {
 // The blocks below expect the call's number loaded and leave it loaded for the next block when
 // the call is another; a call they match is decided inside them.
 
-/// Lets `call` through.
 pub fn allow(call: u32) -> [libc::sock_filter; 2] {
     [jump(libc::BPF_JEQ, call, 0, 1), ret_allow()]
 }
 
-/// Fails `call` with `errno`.
 pub fn refuse_call(call: u32, errno: i32) -> [libc::sock_filter; 2] {
     [jump(libc::BPF_JEQ, call, 0, 1), refuse(errno)]
 }
@@ -233,11 +231,10 @@ pub fn allow_without(call: u32, n: u32, bits: u32) -> [libc::sock_filter; 5] {
     ]
 }
 
-/// The start of a pipe helper's filter in process `pid`, which kills on any other arch: read on
-/// stdin, write on stdout and stderr, memory without new code, futex waits and wakes, handlers
-/// for SIGSEGV, SIGBUS and `handled` and their return, signals to itself (so `abort()` dies of
-/// SIGABRT), exit, and every open failing. The helper adds its own calls and ends the filter
-/// with [`kill`].
+/// The start of a pipe helper's filter in process `pid`, which kills on any other arch: stdin,
+/// stdout and stderr, memory without new code, futexes, handlers for SIGSEGV, SIGBUS and `handled`,
+/// signals to itself (so `abort()` dies of SIGABRT), exit, and every open failing. The helper adds
+/// its own calls and ends the filter with [`kill`].
 pub fn pipe_helper(pid: u32, handled: &[u32]) -> Vec<libc::sock_filter> {
     let mut f = native(kill());
     f.extend(allow_first_in(nr(libc::SYS_read), &[0]));

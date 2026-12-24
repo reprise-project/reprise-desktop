@@ -1,21 +1,19 @@
-//! Wine where its package brings no desktop entry, as Debian's and Ubuntu's does not: an entry of
-//! Reprise's own, kept in the index of the desktop and Explorer, which ask before they open a
-//! program in it. It is never a file, as `xdg-open`, GIO and other desktops would start it
-//! without a question.
+//! An entry of Reprise's own for a Wine whose package brings none, as Debian's and Ubuntu's. It is
+//! kept in the index of the desktop and Explorer, which ask before they open a program in it. It is
+//! never a file, as `xdg-open`, GIO and other desktops would start it without a question.
 
 use crate::apps::{self, AppEntry};
 use crate::rights::only_ours;
 use std::path::{Path, PathBuf};
 
-/// The entry's desktop-file id, which no file has.
+/// No file has this id.
 pub(crate) const ID: &str = "reprise-wine.desktop";
 
-/// Whether `app` is the entry [`entry`] makes.
 pub fn is_own_entry(app: &AppEntry) -> bool {
     app.id == ID
 }
 
-/// The program's name in those packages, then its common one.
+/// The name in those packages, then the common one.
 pub const NAMES: [&str; 2] = ["wine-stable", "wine"];
 
 const EXE_TYPES: [&str; 4] = [
@@ -31,7 +29,7 @@ const OTHER_TYPES: [&str; 3] = [
     "application/x-bat",
 ];
 
-/// The entry for the Wine on `PATH`, None without one. Stats the folders of `PATH`.
+/// None without a Wine on `PATH`, whose folders this stats.
 pub fn entry() -> Option<AppEntry> {
     entry_on(|program| crate::autostart::find_program(program).is_some())
 }
@@ -46,25 +44,23 @@ fn entry_on(installed: impl Fn(&str) -> bool) -> Option<AppEntry> {
     apps::parse_desktop_any(&text, &ID.parse().ok()?)
 }
 
-/// Whether Wine's menu builder wrote the user's own menu entry in `file`, as it does for each
-/// program installed under Wine.
+/// Wine's menu builder writes one for each program installed under Wine.
 pub fn wrote_entry(file: &apps::EntryFile) -> bool {
     apps::is_below(file, "applications/wine")
 }
 
-/// The shortcut in a Wine prefix that an entry of the menu builder's starts.
+/// The `.lnk` in a Wine prefix that a menu builder's entry starts.
 struct Shortcut {
     prefix: PathBuf,
-    /// The drive's name below the prefix's `dosdevices`, as `c:`.
+    /// Its name in the prefix's `dosdevices`, as `c:`.
     drive: String,
     /// The folders from the drive's root down, then the `.lnk`.
     steps: Vec<String>,
 }
 
 impl Shortcut {
-    /// The one `entry` starts by `env WINEPREFIX=PREFIX wine C:\FOLDER\NAME.lnk`. None for any
-    /// other command, and for a path Wine reads as another name than it spells, as a short one with
-    /// a `~`.
+    /// Reads `env WINEPREFIX=PREFIX wine C:\FOLDER\NAME.lnk`. None for any other command, and for a
+    /// path Wine may read as another name, as a short one with a `~`.
     fn of(entry: &AppEntry) -> Option<Shortcut> {
         let argv = apps::exec_argv(&entry.exec_line);
         let [env, prefix, wine, link] = argv.as_slice() else {
@@ -94,8 +90,8 @@ impl Shortcut {
         })
     }
 
-    /// Whether it is not there. False when that can't be told: a folder on the way can't be read or
-    /// is a link to nothing, or its drive may be away. An empty drive counts as away.
+    /// False when that cannot be told: a folder on the way cannot be read or is a link to nothing,
+    /// or the drive may be away. An empty drive counts as away.
     fn is_gone(&self) -> bool {
         let drive = self.prefix.join("dosdevices").join(&self.drive);
         absent(&drive, &self.steps)
@@ -104,8 +100,7 @@ impl Shortcut {
     }
 }
 
-/// Whether nothing below `dir` goes by the path `steps`, compared without case as Wine does. False
-/// when a folder on the way can't be read.
+/// Compares without case, as Wine does. False when a folder on the way cannot be read.
 fn absent(dir: &Path, steps: &[String]) -> bool {
     let [step, rest @ ..] = steps else {
         return false;
@@ -124,9 +119,9 @@ fn absent(dir: &Path, steps: &[String]) -> bool {
     })
 }
 
-/// Whether the shortcut that `entry`, one of Wine's menu builder's or a copy of it, starts is gone
-/// from its prefix, as its program's uninstaller takes it. False for any other entry and when this
-/// can't tell. Reads the prefix, so off the event loop.
+/// Whether the shortcut that `entry` starts is gone from its prefix, as its program's uninstaller
+/// takes it. False for an entry not of the menu builder's and when this cannot tell. Reads the
+/// prefix, so call it off the event loop.
 pub fn lacks_shortcut(entry: &AppEntry) -> bool {
     Shortcut::of(entry).is_some_and(|s| s.is_gone())
 }
@@ -165,8 +160,8 @@ fn real_drive_c_in(dir: &Path, home: &Path, ours: impl Fn(&Path) -> bool) -> Opt
     holds.then(|| prefix.join("drive_c").join(below).components().collect())
 }
 
-/// The folder right below `Programs` that holds the entry the menu builder wrote in `file`. None for
-/// an entry in `Programs` itself, which programs share.
+/// The folder right below `Programs` that holds `file`. None for an entry in `Programs` itself,
+/// which programs share.
 pub fn program_folder(file: &apps::EntryFile) -> Option<PathBuf> {
     let programs = reprisexdg::data_home()?.join("applications/wine/Programs");
     let below = file.path.strip_prefix(&programs).ok()?;
@@ -175,15 +170,15 @@ pub fn program_folder(file: &apps::EntryFile) -> Option<PathBuf> {
     wrote_entry(file).then(|| programs.join(folder))
 }
 
-/// A Start menu entry of a program that is gone from its Wine prefix.
+/// A menu entry whose program is gone from its Wine prefix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leftover {
     pub name: String,
     pub file: PathBuf,
 }
 
-/// The entries among `beside`, those in the [`program_folder`] of `entry`, whose own shortcut is
-/// gone too ([`lacks_shortcut`]) from the same prefix.
+/// Those of `beside`, the entries in `entry`'s [`program_folder`], that also [`lacks_shortcut`]
+/// from the same prefix.
 pub fn leftovers(entry: &AppEntry, beside: Vec<(AppEntry, PathBuf)>) -> Vec<Leftover> {
     let Some(asked) = Shortcut::of(entry) else {
         return Vec::new();
@@ -199,7 +194,7 @@ pub fn leftovers(entry: &AppEntry, beside: Vec<(AppEntry, PathBuf)>) -> Vec<Left
         .collect()
 }
 
-/// Whether the entry in `file` still [`lacks_shortcut`], read anew.
+/// Reads the entry anew.
 pub fn is_left(file: &Path) -> bool {
     let entry = || {
         let id = apps::DesktopId::from_file_name(file.file_name()?.to_str()?)?;
@@ -208,16 +203,15 @@ pub fn is_left(file: &Path) -> bool {
     entry().is_some_and(|e| lacks_shortcut(&e))
 }
 
-/// Whether a double-click runs a file of type `mime` in `wine` ([`entry`]) where no other program
-/// opens it.
+/// Whether a double-click opens a file of type `mime` in `wine` when no other program opens it.
 pub fn runs(wine: &AppEntry, mime: &str) -> bool {
     let tree = crate::mimetree::MimeTree::shared();
     crate::props::default_in_lists(&[], &tree, mime, std::slice::from_ref(wine)).is_some()
 }
 
-/// The folders of `PATH` a package puts a Wine in, each once: one of [`NAMES`] coming or going there
-/// changes [`entry`] with no change to an applications folder. One outside `/usr` and `/opt`, as a
-/// folder under home on a mount that may not answer, is left out.
+/// The folders of `PATH` where a package puts a Wine: one coming or going there changes [`entry`]
+/// with no change to an applications folder. Only system folders: one under home may be on a mount
+/// that does not answer.
 pub fn watched_folders() -> Vec<std::path::PathBuf> {
     folders_on(&std::env::var_os("PATH").unwrap_or_default())
 }
@@ -239,8 +233,7 @@ fn folders_on(path_var: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Adds `wine` ([`entry`]) to the index `apps`, last, for the types no entry there names; not at
-/// all when one opens an `.exe`.
+/// Goes last, for the types no other entry names; not at all when another opens an `.exe`.
 pub fn add(apps: &mut Vec<AppEntry>, wine: Option<AppEntry>) {
     let Some(mut wine) = wine else {
         return;
@@ -300,7 +293,7 @@ mod tests {
         }
     }
 
-    /// An entry as the menu builder writes it for `link` in `prefix`.
+    /// As the menu builder writes it.
     fn started(prefix: &Path, link: &str) -> AppEntry {
         let link = link.replace('\\', r"\\\\").replace(' ', r"\\ ");
         let prefix = prefix.display();
@@ -310,7 +303,7 @@ mod tests {
         apps::parse_desktop(&text, &"t.desktop".parse().unwrap()).unwrap()
     }
 
-    /// A prefix whose drive C has `folder`.
+    /// Its drive C has `folder`.
     fn prefix(folder: &str) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let menu = dir.path().join("drive_c").join(folder);
@@ -370,7 +363,7 @@ mod tests {
         let (dir, menu) = prefix("users/u");
         let mode = |m| std::fs::set_permissions(&menu, std::fs::Permissions::from_mode(m)).unwrap();
         mode(0o000);
-        // Root reads it all the same.
+        // Root can read it.
         let readable = std::fs::read_dir(&menu).is_ok();
         let gone = lacks_shortcut(&started(dir.path(), r"C:\users\u\x.lnk"));
         mode(0o700);

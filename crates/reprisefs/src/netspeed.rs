@@ -70,7 +70,7 @@ pub fn read(root: &Path) -> Vec<(String, Counters)> {
     out
 }
 
-/// The counters of interface `name` under `root`, whether it [`counts`] or not.
+/// For an interface [`counts`] leaves out too.
 pub fn read_iface(root: &Path, name: &str) -> Option<Counters> {
     stats(&root.join("sys/class/net").join(name))
 }
@@ -111,16 +111,14 @@ fn default_routes(root: &Path) -> Vec<String> {
     out
 }
 
-/// The last sample, from which the next one makes a [`Rate`].
 #[derive(Debug, Default)]
 pub struct Meter {
     last: Option<(Instant, HashMap<String, Counters>)>,
 }
 
 impl Meter {
-    /// Take `now`'s counters; the rate since the previous sample, None on the first. An
-    /// interface new since then adds nothing, and one whose counter went down (the interface was
-    /// recreated, or a 32-bit counter wrapped) adds nothing that way until the next sample.
+    /// The rate since the previous sample, None on the first. An interface new since then adds
+    /// nothing, nor does a counter that went down (interface recreated, or a 32-bit wrap).
     pub fn sample(&mut self, now: Instant, counters: &[(String, Counters)]) -> Option<Rate> {
         let (secs, moved) = self.moved(now, counters)?;
         let (down, up) = (moved.iter()).fold((0, 0), |(d, u), (_, m)| (d + m.rx, u + m.tx));
@@ -130,8 +128,7 @@ impl Meter {
         })
     }
 
-    /// [`Meter::sample`] for each interface on its own, in `counters`' order; one new since the
-    /// previous sample is left out.
+    /// In `counters`' order; an interface new since the previous sample is left out.
     pub fn sample_each(
         &mut self,
         now: Instant,
@@ -186,8 +183,7 @@ fn per_sec(bytes: u64, secs: f64) -> u64 {
     (bytes as f64 / secs).round() as u64
 }
 
-/// `bps` in SI units: "0 B/s", "999 B/s", "2.4 KB/s", "120 KB/s", "1.0 MB/s", "12 GB/s". One
-/// decimal below 10, none above, so a reading is at most three digits and the unit.
+/// In SI units, one decimal below 10 and none above: "999 B/s", "2.4 KB/s", "120 KB/s".
 pub fn format(bps: u64) -> String {
     const UNITS: [&str; 4] = ["b", "kb", "mb", "gb"];
     let mut v = bps as f64;
@@ -204,7 +200,7 @@ pub fn format(bps: u64) -> String {
     tr!("rate", n = v, places = places, unit = UNITS[unit])
 }
 
-/// The two readings with their arrows: "↓ 2.4 MB/s", "↑ 120 KB/s".
+/// "↓ 2.4 MB/s", "↑ 120 KB/s".
 pub fn lines(r: Rate) -> [String; 2] {
     [
         format!("\u{2193} {}", format(r.down)),
@@ -212,7 +208,7 @@ pub fn lines(r: Rate) -> [String; 2] {
     ]
 }
 
-/// Both readings on one line: "↓ 2.4 MB/s ↑ 120 KB/s".
+/// "↓ 2.4 MB/s ↑ 120 KB/s".
 pub fn line(r: Rate) -> String {
     let [d, u] = lines(r);
     format!("{d} {u}")

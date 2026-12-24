@@ -19,7 +19,6 @@ pub const RADIO_FLAGS_KEY: &str = "RadioFlags";
 const WLAN_AVAILABLE: u32 = 1;
 const WWAN_AVAILABLE: u32 = 2;
 
-/// Which radios are switched on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Radios {
     pub wifi: bool,
@@ -76,22 +75,19 @@ impl Radios {
     }
 }
 
-/// Airplane mode as the radios have it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Off,
     On,
-    /// Every radio is held off by a hardware switch: no turn of airplane mode changes anything.
+    /// A hardware switch holds every radio off: airplane mode changes nothing.
     Killed,
 }
 
 impl Mode {
-    /// Whether the check box reads checked: every radio is off.
     pub fn on(self) -> bool {
         self != Mode::Off
     }
 
-    /// The turn a click asks for: on while off, off while on, none under a hardware kill.
     pub fn flipped(self) -> Option<bool> {
         match self {
             Mode::Off => Some(true),
@@ -101,8 +97,7 @@ impl Mode {
     }
 }
 
-/// Airplane mode from NetworkManager's `WirelessEnabled`, `WwanEnabled` and `RadioFlags` and the
-/// rfkill switches; None on a machine with no radio switch, or none of a radio there is.
+/// None on a machine with no radio switch, or none of a radio there is.
 pub fn mode(
     wifi: bool,
     wwan: bool,
@@ -120,7 +115,7 @@ pub fn mode(
 
 const KINDS: [Kind; 3] = [Kind::Wlan, Kind::Wwan, Kind::Bluetooth];
 
-/// NetworkManager's two switches and `RadioFlags` and the rfkill switches, read together.
+/// NetworkManager's and the rfkill switches, read together.
 struct Now {
     wifi: bool,
     wwan: bool,
@@ -156,8 +151,7 @@ impl Now {
         self.switches.iter().filter(move |s| s.kind == kind)
     }
 
-    /// Whether `kind` has a radio: Wi-Fi and mobile broadband as `RadioFlags` says (a modem
-    /// may have no switch), else where a switch of that kind is.
+    /// By `RadioFlags` for Wi-Fi and mobile broadband, as a modem may have no switch.
     fn has(&self, kind: Kind) -> bool {
         let bit = match kind {
             Kind::Wlan => WLAN_AVAILABLE,
@@ -170,14 +164,14 @@ impl Now {
         }
     }
 
-    /// Whether a hardware switch holds a radio of `kind` off.
+    /// By a hardware switch.
     fn held(&self, kind: Kind) -> bool {
         self.of_kind(kind).any(|s| s.hard)
     }
 
-    /// Whether `kind` is soft-unblocked, hard blocks aside: what airplane mode turns off, so a
-    /// radio held off in hardware stays off once that lifts. NetworkManager reports Wi-Fi and
-    /// mobile broadband off under any hard block, so there the switches' soft bits tell.
+    /// Whether `kind` is soft-unblocked: what airplane mode turns off, so a radio held off in
+    /// hardware stays off once that lifts. NetworkManager reports a radio off under any hard block,
+    /// so there the switches' soft bits tell.
     fn soft_on(&self, kind: Kind) -> bool {
         let nm = match kind {
             Kind::Wlan => Some(self.wifi),
@@ -191,8 +185,7 @@ impl Now {
             }
     }
 
-    /// Wi-Fi as the Wi-Fi key turns it: NetworkManager's switch, or the soft block while a
-    /// hardware switch holds it.
+    /// NetworkManager's switch, or the soft block while a hardware switch holds Wi-Fi.
     fn wifi_on(&self) -> bool {
         if self.held(Kind::Wlan) {
             self.soft_on(Kind::Wlan)
@@ -209,7 +202,7 @@ impl Now {
         }
     }
 
-    /// Every radio there is has switches, and every one of them is hard-blocked.
+    /// Every radio there is has switches, all hard-blocked.
     fn killed(&self) -> bool {
         let mut kinds = KINDS.into_iter().filter(|&k| self.has(k)).peekable();
         kinds.peek().is_some()
@@ -236,8 +229,8 @@ pub async fn read(conn: &Connection) -> Option<Mode> {
     observe(&memory_path(), Now::read(conn)).await
 }
 
-/// The mode `now` reads, forgetting the kept radios it has on unless a turn holds the lock: a
-/// reading taken mid-turn has some radios turned and some not yet.
+/// Forgets kept radios only when no turn holds the lock, as mid-turn some radios are turned and
+/// some not yet.
 async fn observe(memory: &Path, now: impl Future<Output = Now>) -> Option<Mode> {
     let lock = Lock::try_take(memory);
     let now = now.await;
@@ -248,8 +241,7 @@ async fn observe(memory: &Path, now: impl Future<Output = Now>) -> Option<Mode> 
     mode
 }
 
-/// Turn airplane mode on or off; Err with what failed. Nothing changes under a hardware kill, nor
-/// when it already is on or off.
+/// Err with what failed. Changes nothing under a hardware kill, or when it already is as asked.
 pub async fn set(conn: &Connection, on: bool) -> Result<(), String> {
     settle(&memory_path(), Now::read(conn), asked(on), |c| {
         exec(conn, c)
@@ -258,13 +250,13 @@ pub async fn set(conn: &Connection, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The turn [`set`] takes from `now`: none under a hardware kill or when airplane mode already is
-/// `on`, so a turn off queued behind another finds the radios back and turns none on.
+/// None when airplane mode already is `on`, so a turn off queued behind another finds the radios
+/// back and turns none on.
 fn asked(on: bool) -> impl FnOnce(&Now) -> Option<bool> {
     move |now| (!now.killed() && now.soft().any_on() == on).then_some(on)
 }
 
-/// Toggle airplane mode; the mode it is in afterwards.
+/// The mode afterwards.
 pub async fn toggle(conn: &Connection) -> Result<Mode, String> {
     let pick = |now: &Now| (!now.killed()).then(|| now.soft().any_on());
     Ok(
@@ -276,8 +268,7 @@ pub async fn toggle(conn: &Connection) -> Result<Mode, String> {
     )
 }
 
-/// The changes turning airplane mode on or off makes from `now`, keeping or recalling the radios
-/// in `memory`.
+/// Keeps or recalls the radios in `memory`.
 fn turn(now: &Now, on: bool, memory: &Path) -> Vec<Change> {
     if now.killed() {
         return Vec::new();
@@ -294,8 +285,7 @@ fn turn(now: &Now, on: bool, memory: &Path) -> Vec<Change> {
         .collect()
 }
 
-/// Turning one radio kind on or off: Bluetooth by its soft block, Wi-Fi and mobile broadband by
-/// NetworkManager's switch, after their soft block while a hardware switch holds them.
+/// Under a hardware switch NetworkManager's switch turns after the soft block.
 fn radio(now: &Now, kind: Kind, on: bool) -> Vec<Change> {
     match kind {
         Kind::Bluetooth => vec![Change::Rfkill(kind, on)],
@@ -304,9 +294,8 @@ fn radio(now: &Now, kind: Kind, on: bool) -> Vec<Change> {
     }
 }
 
-/// Under the kept radios' lock, read `now` and take the turn `pick` asks of it (on, off, or none)
-/// through `exec`; the turn taken, or Err with what failed. A radio stays kept until it came back
-/// on, so a turn cut short forgets none.
+/// Reads `now` and takes the turn `pick` asks (on, off, or none) under the lock. A radio stays kept
+/// until it came back on, so a turn cut short forgets none.
 async fn settle<F>(
     memory: &Path,
     now: impl Future<Output = Now>,
@@ -336,7 +325,6 @@ where
     failures(failed).map(|()| Some(on))
 }
 
-/// What the Wi-Fi key turned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WifiTurn {
     pub on: bool,
@@ -344,7 +332,6 @@ pub struct WifiTurn {
     pub held: bool,
 }
 
-/// Turn Wi-Fi off while it is on and on while it is off.
 pub async fn toggle_wifi(conn: &Connection) -> Result<WifiTurn, String> {
     let now = Now::read(conn).await;
     let on = !now.wifi_on();
@@ -355,15 +342,14 @@ pub async fn toggle_wifi(conn: &Connection) -> Result<WifiTurn, String> {
     })
 }
 
-/// A radio kind switched on or off through NetworkManager or the rfkill soft block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
     Nm(Kind, bool),
     Rfkill(Kind, bool),
 }
 
-/// What turns `now` into `want`. Turning airplane mode on only turns radios off and turning it
-/// off only turns them on, so a radio switched by hand in between keeps its state.
+/// Turning airplane mode on only turns radios off, and turning it off only turns them on, so a
+/// radio switched by hand in between keeps its state.
 fn changes(now: Radios, want: Radios, on: bool) -> Vec<(Kind, bool)> {
     [
         (now.wifi, want.wifi, Kind::Wlan),
@@ -384,9 +370,8 @@ fn radio_name(kind: Kind) -> &'static str {
     }
 }
 
-/// Run `changes` through `exec`; the kinds that failed, with why. Once a change of a kind
-/// fails, the kind's later changes are skipped, so its soft block and NetworkManager's switch
-/// never disagree.
+/// The kinds that failed, with why. After a failure the kind's later changes are skipped, so its
+/// soft block and NetworkManager's switch never disagree.
 async fn run<F>(changes: Vec<Change>, mut exec: impl FnMut(Change) -> F) -> Vec<(Kind, String)>
 where
     F: Future<Output = Result<(), String>>,
@@ -469,18 +454,17 @@ fn memory_path() -> PathBuf {
         .join("reprise/airplane-mode")
 }
 
-/// An exclusive `flock` on the `.lock` file beside the kept radios, held until it drops. A turn
-/// holds it from reading the radios to keeping those that failed to come back.
+/// An exclusive `flock` beside the kept radios, held from reading the radios to keeping those that
+/// failed to come back.
 struct Lock {
     _file: File,
 }
 
-/// How often a turn tries a lock another turn holds; callers share their executor, so it never
-/// blocks in `flock`.
+/// Tries instead of blocking in `flock`, as callers share their executor.
 const LOCK_RETRY: Duration = Duration::from_millis(20);
-/// How long a turn waits for another program's turn before it gives up.
+/// For another program's turn.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
-/// What a turn reports when another one held the lock past [`LOCK_WAIT`].
+/// When another turn held the lock past [`LOCK_WAIT`].
 pub const BUSY: &str = "Another airplane mode change is still running.";
 
 impl Lock {
@@ -493,15 +477,15 @@ impl Lock {
         .open(memory.with_extension("lock"))
     }
 
-    /// The lock when no turn holds it; None while one does, or with no state directory yet.
+    /// None while a turn holds the lock, or with no state directory yet.
     fn try_take(memory: &Path) -> Option<Lock> {
         let file = Lock::open(memory).ok()?;
         file.try_lock().ok()?;
         Some(Lock { _file: file })
     }
 
-    /// The lock once no other turn holds it; None, logged, when it cannot be had, and the turn
-    /// goes ahead without it; Err([`BUSY`]) when another turn holds it past `wait`.
+    /// None, logged, when the lock cannot be had, and the turn goes ahead without it; Err([`BUSY`])
+    /// when another turn holds it past `wait`.
     async fn take(memory: &Path, wait: Duration) -> Result<Option<Lock>, String> {
         let until = std::time::Instant::now() + wait;
         let opened = memory
@@ -539,7 +523,7 @@ fn kept(path: &Path) -> Option<Radios> {
         .map(|t| Radios::parse(&t))
 }
 
-/// Keep exactly `radios`, written whole through a rename so a reader never sees a part.
+/// Written whole through a rename, so a reader never sees a part.
 fn store(path: &Path, radios: Radios) {
     let write = || {
         if !radios.any_on() {
@@ -554,8 +538,8 @@ fn store(path: &Path, radios: Radios) {
         let new = path.with_extension("new");
         let mut file = File::create(&new)?;
         std::io::Write::write_all(&mut file, radios.names().as_bytes())?;
-        // Synced before the rename, so a power loss leaves the old list or the new one, never
-        // an empty file that `recall` would read as every radio.
+        // Synced before the rename, or a power loss could leave an empty file, which `recall` would
+        // read as every radio.
         file.sync_all()?;
         std::fs::rename(&new, path)
     };
@@ -564,8 +548,7 @@ fn store(path: &Path, radios: Radios) {
     }
 }
 
-/// Airplane mode goes on with `now` on: keep them for turning off, beside those an earlier turn
-/// on kept that no turn off has brought back yet.
+/// Adds to what an earlier turn on kept and no turn off has brought back yet.
 fn keep(path: &Path, now: Radios) {
     store(path, now.with(kept(path).unwrap_or_default()));
 }
@@ -581,7 +564,7 @@ fn brought_back(path: &Path, now: Radios) {
     }
 }
 
-/// The radios to turn back on; every radio when none was kept.
+/// Every radio when none was kept.
 fn recall(path: &Path) -> Radios {
     kept(path).filter(|r| r.any_on()).unwrap_or(Radios::ALL)
 }
@@ -607,8 +590,7 @@ mod tests {
     }
 
     impl Machine {
-        /// `WirelessEnabled` or `WwanEnabled`: the user's switch while no switch of `kind` is
-        /// blocked either way.
+        /// The user's switch while no switch of `kind` is blocked either way.
         fn reports(&self, kind: Kind, user: bool) -> bool {
             user && (self.switches.iter())
                 .filter(|s| s.kind == kind)
@@ -847,7 +829,7 @@ mod tests {
         assert!(m.now().wifi);
     }
 
-    /// Runs each change on `m`, failing the Wi-Fi soft block as a missing `/dev/rfkill` would.
+    /// Fails the Wi-Fi soft block as a missing `/dev/rfkill` would.
     fn without_wifi_rfkill(
         m: &mut Machine,
     ) -> impl FnMut(Change) -> std::future::Ready<Result<(), String>> + '_ {
@@ -1041,7 +1023,6 @@ mod tests {
         assert_eq!(recall(&path), wifi.with(bt), "Wi-Fi never came back");
     }
 
-    /// Wi-Fi, a modem and Bluetooth, all on.
     fn three_radios() -> Machine {
         let mut m = machine(vec![
             switch(Kind::Wlan, false, false),

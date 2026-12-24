@@ -3,17 +3,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Whether a directory on device `dev`, inside a directory on
-/// `parent_dev`, is the root of another file system: a mount point, or a
-/// btrfs subvolume. A move off its device copies it, empties it, then
-/// fails to remove the root itself, so none may be a move's source.
+/// Whether a folder is the root of another file system than its parent's: a mount point or a btrfs
+/// subvolume. A move off its device would empty it and then fail to remove the root itself.
 pub fn mount_root(dev: u64, parent_dev: u64) -> bool {
     dev != parent_dev
 }
 
-/// [`mount_root`] for `path` against its lexical parent. `/` is one; a
-/// symlink never is (it lives in its parent's file system). A path that
-/// cannot be read is not: the operation on it fails on its own.
+/// Against the lexical parent. `/` is one; a symlink never is. A path that cannot be read is not:
+/// the operation on it fails on its own.
 pub fn is_mount_point(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(meta) = std::fs::symlink_metadata(path) else {
@@ -30,9 +27,8 @@ pub fn is_mount_point(path: &Path) -> bool {
     std::fs::metadata(parent).is_ok_and(|p| mount_root(meta.dev(), p.dev()))
 }
 
-/// `Err` when `path` [is a mount point](is_mount_point) or is one in the mount table (a bind
-/// mount on its own drive): the check every move, trash and erase makes before it touches the
-/// source.
+/// The check every move, trash and erase makes before it touches the source: a mount point, or one
+/// in the mount table (a bind mount on its own drive).
 pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
     if is_mount_point(path) || mount_points().contains(&lexical_canonical(path)) {
         return Err(mount_root_error(path));
@@ -49,10 +45,9 @@ pub(crate) fn mount_root_error(path: &Path) -> io::Error {
     )
 }
 
-/// `Err` when a folder anywhere under `root` is a [`mount_root`] or a mount point in the mount
-/// table: the check before a tree is copied then removed, erased or trashed, since each would
-/// empty the drive mounted there. Links are not followed. A file or a link as `root` holds
-/// nothing. Under a job whose totals walk already found no other device below `root`
+/// `Err` when a folder under `root` is a [`mount_root`] or in the mount table: the check before a
+/// tree is removed, erased or trashed, which would empty the drive mounted there. Links are not
+/// followed. Under a job whose totals walk already found no other device below `root`
 /// ([`crate::progress::walk`]), only the table is read.
 pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
@@ -117,9 +112,8 @@ fn mount_of(path: &Path) -> io::Result<(u64, Option<u64>)> {
     Ok((dev, id))
 }
 
-/// The device number of the file system holding `path`, one for all the subvolumes of a btrfs, and
-/// where the mount `path` is reached through sits. None where the kernel or the mount table does
-/// not say.
+/// The device number, one for all the subvolumes of a btrfs, and the mount point `path` is reached
+/// through. None where the kernel or the mount table does not say.
 pub fn file_system_of(path: &Path) -> Option<(u64, PathBuf)> {
     let (_, id) = mount_of(&std::fs::canonicalize(path).ok()?).ok()?;
     let mountinfo = std::fs::read("/proc/self/mountinfo").ok()?;
@@ -136,12 +130,11 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// The drive the folder `path` is on.
     pub fn of(path: &Path) -> io::Result<Drive> {
         Self::holding(&std::fs::File::open(path)?)
     }
 
-    /// The drive of the open folder `dir`. Opening it mounted what an automount point stands for.
+    /// Opening `dir` mounted what an automount point stands for.
     fn holding(dir: &std::fs::File) -> io::Result<Drive> {
         use std::os::fd::AsRawFd;
         let unknown = || io::Error::other("the mount table does not list it");
@@ -159,8 +152,7 @@ impl Drive {
         Ok(Drive { at, id })
     }
 
-    /// Opens the folder `path`, no part of which may be a link; None when it is on another drive
-    /// than this one.
+    /// No part of `path` may be a link; None when it is on another drive than this one.
     pub fn open(&self, path: &Path) -> io::Result<Option<std::fs::File>> {
         let dir = super::at::open_resolved(
             super::at::cwd(),
@@ -176,10 +168,9 @@ impl Drive {
 /// The device of a path, not followed through a link.
 pub(super) type DevOf<'a> = &'a dyn Fn(&Path) -> io::Result<u64>;
 
-/// The first entry of `mounts` that is `root` or lies under it, else the first folder under
-/// `root` whose device, per `dev_of`, differs from the folder holding it (`None` skips that
-/// walk). A folder below `root` that cannot be listed or looked at is skipped: the copy and the
-/// remove cannot reach into it either, and fail there on their own.
+/// The first of `mounts` at or under `root`, else the first folder under it on another device than
+/// the folder holding it (`dev_of`; `None` skips that walk). A folder that cannot be listed is
+/// skipped: the copy and the remove cannot reach into it either, and fail there on their own.
 pub(super) fn mount_under(
     root: &Path,
     dev_of: Option<DevOf>,

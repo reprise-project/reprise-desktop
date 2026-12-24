@@ -1,8 +1,4 @@
-//! IPP/1.1 messages (RFC 8010) as cupsd speaks them: a request built from
-//! attribute groups and encoded to bytes, and a response parsed back into
-//! its status and groups. Only what a print manager reads and writes:
-//! integers, booleans, enums, the string types, ranges, resolutions,
-//! dates and collections. The HTTP around them is [`super::http`]'s.
+//! IPP messages (RFC 8010), as far as a print manager reads and writes them.
 
 pub const OPERATION: u8 = 0x01;
 pub const JOB: u8 = 0x02;
@@ -10,7 +6,7 @@ const END: u8 = 0x03;
 pub const PRINTER: u8 = 0x04;
 pub const SUBSCRIPTION: u8 = 0x06;
 
-/// The out-of-band value that removes an attribute.
+/// Out-of-band: removes the attribute.
 pub const DELETE_ATTR: u8 = 0x16;
 const INTEGER: u8 = 0x21;
 const BOOLEAN: u8 = 0x22;
@@ -32,8 +28,7 @@ const LANGUAGE: u8 = 0x48;
 pub const MIME: u8 = 0x49;
 const MEMBER: u8 = 0x4A;
 
-/// One value of an attribute. The string types keep their tag, so a
-/// keyword and a name encode back as what they were.
+/// The string types keep their tag, so a keyword and a name encode back as what they were.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i32),
@@ -42,7 +37,7 @@ pub enum Value {
     Str(u8, String),
     Range(i32, i32),
     Resolution(i32, i32, i8),
-    /// RFC 2579 DateAndTime, the 11 bytes as they came.
+    /// RFC 2579 DateAndTime, 11 bytes.
     Date(Vec<u8>),
     Collection(Vec<Attr>),
     Octets(Vec<u8>),
@@ -82,7 +77,7 @@ impl Value {
     }
 }
 
-/// A named attribute and its values (a 1setOf has several).
+/// A 1setOf has several values.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attr {
     pub name: String,
@@ -132,8 +127,7 @@ impl Group {
     }
 }
 
-/// A request: the operation, its groups in order, and the document that
-/// follows the attributes (a test page, a PPD file).
+/// `data` follows the attributes, such as a test page or a PPD file.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub op: u16,
@@ -162,8 +156,7 @@ impl Request {
         }
     }
 
-    /// Add `name` to the group tagged `tag`, opening that group after the
-    /// others when it is not there yet.
+    /// Opens the group tagged `tag` after the others when it is not there yet.
     pub fn add(mut self, tag: u8, name: &str, values: Vec<Value>) -> Request {
         let attr = Attr {
             name: name.into(),
@@ -200,15 +193,13 @@ impl Request {
         self
     }
 
-    /// The message: [`Request::encode_head`], then the document.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = self.encode_head();
         out.extend_from_slice(&self.data);
         out
     }
 
-    /// Version 2.0, request id 1, the groups and the end-of-attributes tag: the message up to
-    /// the document.
+    /// The message up to the document.
     pub fn encode_head(&self) -> Vec<u8> {
         let mut out = vec![2, 0];
         out.extend_from_slice(&self.op.to_be_bytes());
@@ -281,8 +272,7 @@ fn encode_value(out: &mut Vec<u8>, name: &[u8], v: &Value) {
     put_str(out, &body);
 }
 
-/// A parsed response: the status code and the groups in order. The
-/// document after the attributes (if any) is left out.
+/// Leaves out a document after the attributes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Response {
     pub status: u16,
@@ -302,8 +292,7 @@ impl Response {
         self.groups(tag).next()
     }
 
-    /// The operation group's status-message, which cupsd fills with why a
-    /// request failed.
+    /// status-message, which cupsd fills with why a request failed.
     pub fn message(&self) -> Option<&str> {
         self.first(OPERATION)?.str("status-message")
     }
@@ -315,11 +304,11 @@ pub struct ParseError(pub &'static str);
 struct Reader<'a> {
     b: &'a [u8],
     at: usize,
-    /// Collections open around the value being read.
+    /// Of nested collections.
     depth: u8,
 }
 
-/// The deepest collection nesting read; IPP's own go two or three deep.
+/// IPP's own collections nest two or three deep.
 const MAX_DEPTH: u8 = 8;
 
 impl<'a> Reader<'a> {
@@ -355,8 +344,7 @@ fn utf8(s: &[u8]) -> String {
     String::from_utf8_lossy(s).into_owned()
 }
 
-/// One value of tag `tag` from its bytes. A collection reads its members
-/// from `r`, up to its end tag.
+/// A collection reads its members from `r`, up to its end tag.
 fn decode_value(tag: u8, body: &[u8], r: &mut Reader) -> Result<Value, ParseError> {
     Ok(match tag {
         INTEGER => Value::Int(i32_of(body)?),

@@ -78,8 +78,7 @@ impl Gate {
     }
 }
 
-/// The give-up's error text for an action that `changes` files; `changing` when the work had
-/// passed [`Gate::change`].
+/// `changing` when the work had passed [`Gate::change`].
 pub fn not_responding(changes: bool, changing: bool) -> String {
     match (changes, changing) {
         (false, _) => tr!("not-responding"),

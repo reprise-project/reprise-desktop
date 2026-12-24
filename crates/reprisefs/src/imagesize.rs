@@ -1,20 +1,16 @@
-//! An image's width and height from a file's first bytes, without decoding it:
-//! PNG, JPEG, GIF, BMP, WebP, TIFF, JPEG XL and HEIF stills (AVIF among them). Also whether
-//! those bytes start a JPEG XL or an AVIF, the formats only reprise-decode reads.
+//! An image's width and height from a file's first bytes, without decoding it, and whether those
+//! bytes start a JPEG XL, an AVIF or a HEIC.
 //!
-//! The size is the picture shown upright, as the decoders turn it: a JPEG's or a PNG's Exif
-//! orientation (read before its image data), a TIFF's and a JPEG XL's orientation and a HEIF's `irot`. A
-//! WebP's Exif chunk follows its image data and is not read.
+//! The size is the picture shown upright, as the decoders turn it. A WebP's Exif chunk follows its
+//! image data and is not read.
 
 use std::io::{Read, Seek, SeekFrom};
 
-/// How much of a file [`dimensions`] may need. Most formats state
-/// their size in the first 30 bytes; a JPEG's frame header follows APPn segments
-/// (up to 64 KiB each), and 256 KiB covers four. Beyond that: `None`. [`head_of`] reads them.
+/// How much of a file [`dimensions`] may need: a JPEG's frame header follows APPn segments of up to
+/// 64 KiB each.
 pub const HEAD_BYTES: usize = 256 << 10;
 
-/// The width and height `head` (a file's first bytes) states, `None` for
-/// a format this does not read, a header cut short, or a zero side.
+/// `None` for a format this does not read, a header cut short, or a zero side.
 pub fn dimensions(head: &[u8]) -> Option<(u32, u32)> {
     let dims = if head.starts_with(b"\x89PNG\r\n\x1a\n") {
         png(head)
@@ -62,9 +58,7 @@ fn png(head: &[u8]) -> Option<(u32, u32)> {
     Some(upright(size, turned))
 }
 
-/// Walk the segments from SOI to the first SOFn frame header, which
-/// holds the height, then the width. Scan data (SOS) or EOI before it
-/// means there is none.
+/// The size in the first SOFn frame header; none when scan data (SOS) or EOI comes first.
 fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
     let mut at = 2;
     let mut turned = false;
@@ -106,8 +100,7 @@ fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-/// Whether Exif `tiff` (from its byte-order mark) tags the picture with an orientation that
-/// swaps its sides (5 to 8): the first IFD0 entry for tag 0x112 that is one SHORT.
+/// Whether Exif `tiff` (from its byte-order mark) has an orientation that swaps the sides.
 fn exif_turned(tiff: &[u8]) -> bool {
     matches!(ifd0_value(tiff, 0x112, &[SHORT]), Some(5..=8))
 }
@@ -115,7 +108,7 @@ fn exif_turned(tiff: &[u8]) -> bool {
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
 
-/// The byte order a TIFF header states: whether it is big-endian.
+/// True for big-endian, None without a TIFF header.
 pub(crate) fn tiff_order(tiff: &[u8]) -> Option<bool> {
     match tiff.get(..4)? {
         b"II*\0" => Some(false),
@@ -137,7 +130,6 @@ fn ifd0_entry(tiff: &[u8], is: impl Fn(u16, usize) -> bool) -> Option<usize> {
     None
 }
 
-/// Whether `file` is a TIFF whose IFD0 has an ICC profile.
 pub(crate) fn tiff_states_profile(file: &[u8]) -> bool {
     ifd0_entry(file, |tag, _| tag == 0x8773).is_some()
 }
@@ -193,14 +185,12 @@ pub(crate) fn head_of(file: &mut (impl Read + Seek)) -> std::io::Result<Vec<u8>>
     Ok(head)
 }
 
-/// `size` with its sides swapped when the picture is shown `turned` a quarter.
 fn upright((w, h): (u32, u32), turned: bool) -> (u32, u32) {
     if turned { (h, w) } else { (w, h) }
 }
 
-/// The DIB header after the 14-byte file header: the old 12-byte core
-/// header has 16-bit sides, every later one signed 32-bit sides, a
-/// negative height marking a top-down bitmap.
+/// The old 12-byte core header has 16-bit sides, every later one signed 32-bit sides, a negative
+/// height marking a top-down bitmap.
 fn bmp(head: &[u8]) -> Option<(u32, u32)> {
     if u32_le(head, 14)? == 12 {
         return Some((u16_le(head, 18)?.into(), u16_le(head, 20)?.into()));
@@ -210,9 +200,8 @@ fn bmp(head: &[u8]) -> Option<(u32, u32)> {
     Some((u32::try_from(w).ok()?, h.unsigned_abs()))
 }
 
-/// The first chunk after the RIFF header: a lossy key frame (`VP8 `), a
-/// lossless bitstream (`VP8L`) or the extended header (`VP8X`) that
-/// states the canvas.
+/// The first chunk after the RIFF header: lossy (`VP8 `), lossless (`VP8L`) or extended (`VP8X`),
+/// which states the canvas.
 fn webp(head: &[u8]) -> Option<(u32, u32)> {
     let data = head.get(20..)?;
     match head.get(12..16)? {
@@ -251,7 +240,6 @@ fn webp(head: &[u8]) -> Option<(u32, u32)> {
 /// The signature box a JPEG XL container starts with.
 pub const JXL_CONTAINER: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n";
 
-/// Whether `bytes` start as a JPEG XL codestream or container.
 pub fn is_jxl(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xff, 0x0a]) || bytes.starts_with(JXL_CONTAINER)
 }
@@ -262,7 +250,6 @@ pub fn is_avif(bytes: &[u8]) -> bool {
     is_heif(bytes, &[b"avif", b"avis"], b"av1C")
 }
 
-/// [`is_avif`] for a HEIC, whose pictures are HEVC.
 pub fn is_heic(bytes: &[u8]) -> bool {
     is_heif(bytes, &[b"heic", b"heix", b"heim", b"heis"], b"hvcC") && !is_avif(bytes)
 }
@@ -609,8 +596,7 @@ mod tests {
         v
     }
 
-    /// SOI, an APP0 and an APP1 of `app1` bytes, then a baseline or
-    /// progressive frame header.
+    /// SOI, an APP0, an APP1 of `app1` bytes, then the `sof` frame header.
     fn jpeg_head(sof: u8, app1: usize, w: u16, h: u16) -> Vec<u8> {
         let mut v = vec![0xff, 0xd8];
         v.extend([0xff, 0xe0, 0x00, 0x10]);
@@ -644,7 +630,6 @@ mod tests {
         v
     }
 
-    /// A JPEG whose APP1 holds Exif `tiff`.
     fn jpeg_exif(tiff: Vec<u8>, w: u16, h: u16) -> Vec<u8> {
         let mut app1 = b"Exif\0\0".to_vec();
         app1.extend(tiff);
@@ -655,7 +640,6 @@ mod tests {
         v
     }
 
-    /// An 800x600 PNG with an `eXIf` chunk of `tiff` before its IDAT.
     fn png_exif(tiff: &[u8]) -> Vec<u8> {
         let mut v = png_head(800, 600);
         v.extend([0; 4]);
@@ -732,10 +716,9 @@ mod tests {
         jxl_oriented(w, h, ratio, 1)
     }
 
-    /// A codestream signature, its SizeHeader and its ImageMetadata up to `orientation`, bits
-    /// least significant first: the small form (sides in eighths up to 256) when both sides allow
-    /// it, else the 9-, 13-, 18- or 30-bit form with an explicit width (`ratio` 0) or a width
-    /// from `ratio`.
+    /// A codestream up to `orientation`, bits least significant first: the small form (sides in
+    /// eighths up to 256) when both sides allow it, else the 9-, 13-, 18- or 30-bit form, with the
+    /// width explicit (`ratio` 0) or from `ratio`.
     fn jxl_oriented(w: u32, h: u32, ratio: u32, orientation: u32) -> Vec<u8> {
         let mut bits: Vec<bool> = Vec::new();
         let mut put = |v: u32, n: u32| bits.extend((0..n).map(|i| v >> i & 1 == 1));

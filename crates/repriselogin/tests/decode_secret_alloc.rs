@@ -20,7 +20,6 @@ const SECRET_BYTE: u8 = 0xA7;
 /// `§` is C2 A7; the quote and backslash need escapes in JSON text.
 const PASSWORD: &str = "§§§§\"§§§§\\§§§§";
 
-/// The secrets as raw bytes, as UTF-8 text and as hex in either case.
 const NEEDLES: [&[u8]; 6] = [
     &[SECRET_BYTE; 4],
     "§§".as_bytes(),
@@ -75,7 +74,6 @@ unsafe impl GlobalAlloc for Scanning {
 #[global_allocator]
 static GLOBAL: Scanning = Scanning;
 
-/// The blocks holding a secret that `f` frees.
 fn copies_freed_by(f: impl FnOnce()) -> usize {
     COPIES.set(0);
     ARMED.set(true);
@@ -84,7 +82,6 @@ fn copies_freed_by(f: impl FnOnce()) -> usize {
     COPIES.get()
 }
 
-/// The copies freed while `sent` is encoded, decoded and the decoded message dropped.
 fn copies_left<T: Serialize + DeserializeOwned + PartialEq + Debug>(sent: &T) -> usize {
     let mut same = false;
     let copies = copies_freed_by(|| {

@@ -1,5 +1,4 @@
-//! A Details list's header menu, on a right click on a column title or divider: a ticked row per
-//! column, Size Column to Fit, Size All Columns to Fit and More....
+//! A Details list's header menu, on a right click on a column title or divider.
 
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
@@ -16,15 +15,15 @@ pub struct HeaderRow<C> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderAct<C> {
     Toggle(C),
-    /// Size Column to Fit on the shown column at this index.
+    /// The shown column at this index.
     Fit(usize),
     FitAll,
     /// More...: the list's column picker.
     More,
 }
 
-/// The menu for a right click on shown column `col`: `rows`, then the sizing rows, then More...,
-/// live with `more`. A row's act is None where it greys or is a separator.
+/// For a right click on shown column `col`; More... is live with `more`. A row's act is None where
+/// it greys or is a separator.
 pub fn header_menu<C: Copy>(
     rows: &[HeaderRow<C>],
     col: usize,

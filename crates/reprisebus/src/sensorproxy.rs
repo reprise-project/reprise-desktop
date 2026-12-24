@@ -33,7 +33,6 @@ impl Orientation {
     }
 }
 
-/// What a `PropertiesChanged` from the proxy says about the accelerometer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Change {
     pub has_accelerometer: Option<bool>,
@@ -41,7 +40,6 @@ pub struct Change {
     pub orientation: Option<Option<Orientation>>,
 }
 
-/// The rule for the proxy's `PropertiesChanged`, for [`crate::signals`].
 pub fn rules() -> Vec<OwnedMatchRule> {
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)

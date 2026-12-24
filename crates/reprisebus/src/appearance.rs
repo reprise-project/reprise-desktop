@@ -1,25 +1,22 @@
-//! The look a running program follows, read through the Settings portal under Reprise's
-//! own namespace. A program starts with the look the compositor put in its environment;
-//! these keys carry every change after that.
+//! The look a running program follows, through the Settings portal. A program starts with the look
+//! in its environment; these keys carry every change after that.
 
 use zbus::OwnedVariant;
 use zbus::Proxy;
 use zbus::proxy::{Builder, CacheProperties};
 
-/// The namespace the compositor's Settings backend serves the look in.
 pub const NAMESPACE: &str = "org.reprise.appearance";
 /// `classic`, `blue` or `glass`, as `REPRISE_INTERFACE`.
 pub const INTERFACE: &str = "interface";
-/// Blue's colour scheme, `blue`, `olive` or `silver`, as
-/// `REPRISE_BLUE_VARIANT`.
+/// `blue`, `olive` or `silver`, as `REPRISE_BLUE_VARIANT`.
 pub const BLUE_VARIANT: &str = "blue-variant";
-/// The effective colour scheme, as `REPRISE_COLORS`.
+/// As `REPRISE_COLORS`.
 pub const COLORS: &str = "colors";
-/// The icon theme's name, as `REPRISE_ICONS`.
+/// As `REPRISE_ICONS`.
 pub const ICON_THEME: &str = "icon-theme";
 /// `[fonts] shell_dlg`, a family or a font file's path; empty when unset.
 pub const SHELL_DLG: &str = "shell-dlg";
-/// `[fonts] family`, the families in order joined by commas ([`families`] splits them).
+/// `[fonts] family`, joined by commas ([`families`] splits them).
 pub const FONT_FAMILY: &str = "font-family";
 /// `[fonts] antialias`, `true` or `false`.
 pub const FONT_ANTIALIAS: &str = "font-antialias";
@@ -28,8 +25,7 @@ pub const FONT_SUBPIXEL: &str = "font-subpixel";
 /// `[fonts] contrast`, `off`, `mild` or `strong`.
 pub const FONT_CONTRAST: &str = "font-contrast";
 
-/// The look's mode in force, `light` or `dark`, as `REPRISE_MODE`: `[appearance] mode`, or under
-/// its schedule the compositor's pick.
+/// `light` or `dark`, as `REPRISE_MODE`: the mode in force, also under a schedule.
 pub const MODE: &str = "mode";
 
 /// `[glass] material`, `frosted`, `smoked` or `molten`, as `REPRISE_GLASS_MATERIAL`.
@@ -47,8 +43,8 @@ pub const GLASS_COLOR: &str = "glass-color";
 /// `[glass] intensity`, 0 to 100 ("42"); a program starts with `config.toml`'s.
 pub const GLASS_INTENSITY: &str = "glass-intensity";
 
-/// The High Contrast scheme Glass wears (`[appearance] color_scheme` under Glass), by name;
-/// empty for none. A program starts with `config.toml`'s.
+/// Glass's High Contrast scheme (`[appearance] color_scheme`) by name, empty for none; a program
+/// starts with `config.toml`'s.
 pub const GLASS_CONTRAST: &str = "glass-contrast";
 
 /// `[accessibility] text_size`, in percent ("150").
@@ -82,7 +78,6 @@ const KEYS: [&str; 19] = [
     REDUCE_MOTION,
 ];
 
-/// The families a [`FONT_FAMILY`] value names, in order; none when it is empty.
 pub fn families(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -92,9 +87,8 @@ pub fn families(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Call `changed(key, value)` from a thread of its own for each key of
-/// [`NAMESPACE`]: once with the current value when the watch starts, then
-/// on every `SettingChanged`. A session with no portal gets no calls.
+/// Calls `changed(key, value)` from its own thread for each key of [`NAMESPACE`], first with the
+/// current value, then on every change. Without a portal there are no calls.
 pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
     let run = move || {
         if let Err(e) = follow(&mut changed) {

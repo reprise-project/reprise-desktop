@@ -265,8 +265,7 @@ pub fn text(vars: &[(&str, String)]) -> String {
     out
 }
 
-/// Write `vars` to `path`, readable by its owner only since a proxy URL may carry a password, or
-/// remove the file when there are none.
+/// Readable by its owner only, as a proxy URL may carry a password; no `vars` removes the file.
 pub fn write(path: &Path, vars: &[(&str, String)]) -> io::Result<()> {
     if vars.is_empty() {
         return match std::fs::remove_file(path) {
@@ -277,8 +276,7 @@ pub fn write(path: &Path, vars: &[(&str, String)]) -> io::Result<()> {
     crate::ops::write_private(path, text(vars).as_bytes())
 }
 
-/// What the user manager's environment changes by: `KEY=VALUE` assignments set and names unset.
-/// No `Debug`, so its values never reach a log by accident.
+/// What the user manager's environment changes by. No `Debug`, so its values never reach a log.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Change {
     pub set: Vec<String>,
@@ -300,8 +298,7 @@ impl Change {
     }
 }
 
-/// The change that takes the user manager from `old` (the file as it was) to `new`: set what
-/// `new` sets, unset what only `old` set.
+/// From `old` to `new`: sets what `new` sets, unsets what only `old` set.
 pub fn change(old: &[(String, String)], new: &[(&str, String)]) -> Change {
     Change {
         set: new.iter().map(|(k, v)| format!("{k}={v}")).collect(),

@@ -1,6 +1,6 @@
 //! What a drag from another program carries: the mime type to ask for, the files and web links
 //! decoded from its bytes, and the `Type=Link` file a dropped link becomes. Plain text is refused.
-//! A document portal key ([`FILE_TRANSFER`]) is read and traded by `reprisebus::filetransfer`, so [`decode`] has no files for it.
+//! `reprisebus::filetransfer` trades a document portal key ([`FILE_TRANSFER`]).
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -56,18 +56,15 @@ pub const FILE_TYPES: [&str; 7] = [
     crate::fileclip::KDE_CUT,
 ];
 
-/// Whether `mime` is one of the [`FILE_TYPES`].
 pub fn is_file_type(mime: &str) -> bool {
     FILE_TYPES.contains(&mime)
 }
 
-/// Whether an offer of `offered` carries files, links or the cut marker ([`FILE_TYPES`]).
 pub fn names_files<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| is_file_type(m.as_ref()))
 }
 
-/// The schemes a dropped link may have: the rest (`javascript:`,
-/// `about:`, a program's own scheme) makes no link file.
+/// `javascript:`, `about:` or a program's own scheme makes no link file.
 const LINK_SCHEMES: [&str; 3] = ["http", "https", "ftp"];
 
 pub const LINK_NAME_MAX: usize = 200;
@@ -85,17 +82,15 @@ pub enum Dropped {
         url: String,
         title: Option<String>,
     },
-    /// The picture beside a web page's link, whole, under a clean file name
-    /// ([`crate::dragpicture`]).
+    /// Whole, under a clean file name ([`crate::dragpicture`]).
     Picture {
         name: String,
         bytes: std::sync::Arc<[u8]>,
     },
 }
 
-/// Whether a drag offering `offered` has its files read through the
-/// portal key: it offers one, and is not marked [`HOST_FILES`]. A
-/// sandboxed program's URI list names paths inside its sandbox.
+/// It offers the portal key and is not marked [`HOST_FILES`]: a sandboxed program's URI list names
+/// paths inside its sandbox.
 pub fn through_portal<S: AsRef<str>>(offered: &[S]) -> bool {
     let has = |mime| offered.iter().any(|m| m.as_ref() == mime);
     has(FILE_TRANSFER) && !has(HOST_FILES)
@@ -103,21 +98,18 @@ pub fn through_portal<S: AsRef<str>>(offered: &[S]) -> bool {
 
 pub const HTML: &str = "text/html";
 
-/// Whether a drag or selection offering `offered` comes from a sandboxed program ([`SANDBOXED`]).
 pub fn sandboxed<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == SANDBOXED)
 }
 
-/// Whether a web browser, or a program built on one, made a drag offering `offered`, by the types
-/// it offers beside the files. It still lists a download dragged out of it, so a target copies
-/// the files unless the person asks for a move. [`MOZ_URL`] says nothing: Qt offers it too.
+/// By the types a browser offers beside the files. It still lists a download dragged out of it, so
+/// a target copies unless asked to move. [`MOZ_URL`] says nothing: Qt offers it too.
 pub fn from_browser<S: AsRef<str>>(offered: &[S]) -> bool {
     let own = ["application/x-moz-", "chromium/"];
     let browsers = |m: &S| own.iter().any(|o| m.as_ref().starts_with(o));
     offered.iter().any(browsers)
 }
 
-/// Whether a drag offering `offered` writes its files after it starts ([`STAGED`]).
 pub fn staged<S: AsRef<str>>(offered: &[S]) -> bool {
     offered.iter().any(|m| m.as_ref() == STAGED)
 }
@@ -127,13 +119,11 @@ pub fn staged<S: AsRef<str>>(offered: &[S]) -> bool {
 pub enum Mark {
     #[default]
     Host,
-    /// A sandboxed program ([`SANDBOXED`]), with the app id the document portal lends it
-    /// documents under ([`SANDBOXED_APP`]) when known.
+    /// With the app id the document portal lends it documents under, when known.
     Sandboxed(Option<String>),
 }
 
 impl Mark {
-    /// The mark on a drag or selection offering `offered`.
     pub fn of<S: AsRef<str>>(offered: &[S]) -> Mark {
         if !sandboxed(offered) {
             return Mark::Host;
@@ -148,7 +138,6 @@ impl Mark {
         matches!(self, Mark::Sandboxed(_))
     }
 
-    /// The document portal app id of a sandboxed program's mark.
     pub fn app(&self) -> Option<&str> {
         match self {
             Mark::Sandboxed(app) => app.as_deref(),
@@ -156,8 +145,7 @@ impl Mark {
         }
     }
 
-    /// The types it adds to what a drag or selection offers; an app id the document portal could
-    /// not name is left out.
+    /// An app id the document portal could not name is left out.
     pub fn types(&self) -> Vec<String> {
         let Mark::Sandboxed(app) = self else {
             return Vec::new();
@@ -169,7 +157,6 @@ impl Mark {
     }
 }
 
-/// Whether `mime` is one of the compositor's marks ([`SANDBOXED`], [`SANDBOXED_APP`]).
 pub fn is_mark(mime: &str) -> bool {
     mime == SANDBOXED || mime.starts_with(SANDBOXED_APP)
 }
@@ -234,8 +221,7 @@ fn exported_below(root: &Path, path: &Path) -> bool {
         && rel.components().next() != Some(Component::Normal(OsStr::new("by-app")))
 }
 
-/// Whether `path` is [`portal_exported`] below `root` (the [`document_root`]) and opens beneath it
-/// with no link on the way ([`open_unlinked_below`]). The open can wait on the portal's mount.
+/// [`portal_exported`], and opens with no link on the way. The open can wait on the mount.
 fn exported_unlinked(root: &Path, path: &Path) -> bool {
     exported_below(root, path) && open_unlinked_below(root, path, libc::O_PATH).is_ok()
 }
@@ -254,9 +240,8 @@ pub fn lent_unlinked(root: &Path, app: Option<&str>, path: &Path) -> bool {
     exported_unlinked(root, path) && open_unlinked_below(root, &view, libc::O_PATH).is_ok()
 }
 
-/// Opens `path` with `flags`. Below `root` (the [`document_root`]) it opens beneath that root and
-/// follows no link on the way, the last step included: a sandboxed program lays out what is
-/// there. Anywhere else it is a plain open.
+/// Below `root` (the [`document_root`]) it follows no link, the last step included, as a sandboxed
+/// program lays out what is there. Anywhere else it is a plain open.
 pub fn open_unlinked_below(
     root: &Path,
     path: &Path,
@@ -272,14 +257,12 @@ pub fn open_unlinked_below(
     open_resolved(held.as_fd(), &c_path(rel)?, flags, resolve)
 }
 
-/// Whether the `items` a sandboxed program's link names are taken: it names no file, as the
-/// document portal lends none by a link.
+/// Whether no file is named, as the document portal lends none by a link.
 pub fn web_only(items: &[Dropped]) -> bool {
     !(items.iter()).any(|d| matches!(d, Dropped::File(_)))
 }
 
-/// What putting the `links` and pictures of a drop into a folder does, for its failure's words: a
-/// picture is copied there, a link becomes a shortcut.
+/// For a failure's words: a picture is copied, a link becomes a shortcut.
 pub fn made_by(links: &[Dropped]) -> crate::ops::DropOp {
     match links.iter().any(|d| matches!(d, Dropped::Picture { .. })) {
         true => crate::ops::DropOp::Copy,
@@ -287,22 +270,17 @@ pub fn made_by(links: &[Dropped]) -> crate::ops::DropOp {
     }
 }
 
-/// Whether the `items` of a sandboxed program the document portal knows as `app` are taken: files
-/// only, each [`lent_unlinked`] to it below `root`.
+/// Files only, each [`lent_unlinked`] to `app` below `root`.
 pub fn all_lent(root: &Path, app: Option<&str>, items: &[Dropped]) -> bool {
     !items.is_empty()
         && (items.iter()).all(|d| matches!(d, Dropped::File(p) if lent_unlinked(root, app, p)))
 }
 
-/// The mime type to read a drag offering `offered` as, best first: a
-/// browser's link (it names the page), then files through the portal
-/// ([`through_portal`]), then a URI list. None when the drag carries none,
-/// which refuses it.
-///
-/// it goes by the types alone. Qt on X11 offers [`MOZ_URL`] beside every
-/// URI list, a file manager's file drag included, so [`MOZ_URL`] makes a
-/// link only when the drag offers no URI list or also carries [`HTML`],
-/// as every browser's link drag does.
+/// The mime type to read a drag as, best first: a browser's link, which names the page, files
+/// through the portal ([`through_portal`]), then a URI list. None refuses the drag. Qt on X11
+/// offers [`MOZ_URL`] beside every URI list, a file manager's drag included, so [`MOZ_URL`] makes a
+/// link only when the drag offers no URI list or also carries [`HTML`], as every browser's link
+/// drag does.
 pub fn pick_mime<S: AsRef<str>>(offered: &[S]) -> Option<&'static str> {
     let has = |mime| offered.iter().any(|m| m.as_ref() == mime);
     if has(MOZ_URL) && (!has(URI_LIST) || has(HTML)) {
@@ -345,11 +323,9 @@ pub fn decode(mime: &str, bytes: &[u8]) -> Vec<Dropped> {
     }
 }
 
-/// The bytes a drag of `paths` sends as `mime`, None for a mime it does not
-/// offer ([`FILE_MIMES`]). The `copy`/`cut` form says `copy`: a target that moves
-/// the files does the move itself. The text form leaves out a path that is
-/// not UTF-8 or holds a line break, which one path per line cannot carry,
-/// and is not offered when no path is left.
+/// None for a mime a drag of files does not offer ([`FILE_MIMES`]). The `copy`/`cut` form says
+/// `copy`: a target that moves the files does the move itself. The text form leaves out a path that
+/// is not UTF-8 or holds a line break, and is not offered when none is left.
 pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
     let uris = || {
         paths
@@ -377,8 +353,7 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The path a `file:///p`, `file://localhost/p` or `file:/p` URI names; None for another scheme or
-/// host.
+/// From a `file:///p`, `file://localhost/p` or `file:/p` URI; None for another scheme or host.
 pub fn file_uri_path(uri: &str) -> Option<PathBuf> {
     let (host, path) = file_uri_parts(uri)?;
     if other_host(host) || path.is_empty() {
@@ -423,9 +398,8 @@ fn entry(uri: &str, title: Option<String>) -> Option<Dropped> {
     })
 }
 
-/// `bytes` as text: UTF-16LE when it starts with its byte order mark or
-/// every second byte of the first pair is zero (ASCII in UTF-16), else
-/// UTF-8. A trailing NUL goes.
+/// UTF-16LE when it starts with its byte order mark or its second byte is zero (ASCII in UTF-16),
+/// else UTF-8. A trailing NUL goes.
 fn utf16_or_utf8(bytes: &[u8]) -> String {
     let bom = bytes.starts_with(&[0xFF, 0xFE]);
     let text = if bom || (bytes.len() >= 2 && bytes[1] == 0 && bytes[0] != 0) {
@@ -464,10 +438,9 @@ pub fn link_name(url: &str, title: Option<&str>) -> String {
     }
 }
 
-/// `raw`, a name from another program, as part of one file name: without slashes, control and
-/// unseen characters, and dots, dashes and spaces it starts with. Empty when nothing is left. Cut
-/// to [`LINK_NAME_MAX`] bytes on a character boundary so " (N).desktop" fits the 255-byte file
-/// name limit.
+/// `raw`, a name from another program, without slashes, control and unseen characters, and dots,
+/// dashes and spaces at its start. Empty when nothing is left. Cut to [`LINK_NAME_MAX`] bytes so "
+/// (N).desktop" fits the 255-byte file name limit.
 pub fn clean_name(raw: &str) -> String {
     let mut clean = String::new();
     let seen = |c: &char| !crate::newshortcut::hidden(*c) && *c != '/';

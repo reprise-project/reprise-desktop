@@ -1,7 +1,6 @@
-//! Connecting to a server: a mount whose password requests and questions are posted as
-//! [`Step`]s, answered on a thread of its own. A password kept in the Secret Service is tried
-//! before asking. The mount itself is the caller's [`Start`], so only the program that connects
-//! links GIO.
+//! Connecting to a server: a mount on a thread of its own whose password requests and questions are
+//! posted as [`Step`]s. A password kept in the Secret Service is tried before asking. The mount
+//! itself is the caller's [`Start`], so only the program that connects links GIO.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -16,12 +15,10 @@ use zeroize::Zeroizing;
 
 use super::{Address, Problem};
 
-/// Starts mounting `uri`, posting its requests and then [`Event::Done`] to `post`. Fails with
-/// the system's words when it cannot start.
+/// Posts the requests and then [`Event::Done`]; fails with the system's words when it cannot start.
 pub type Start =
     fn(uri: &str, post: Box<dyn Fn(Event) + Send>) -> Result<Arc<dyn Operation>, String>;
 
-/// A mount under way.
 pub trait Operation: Send + Sync {
     /// Answers the open request; ignored when none is open.
     fn reply(&self, r: Reply);
@@ -55,11 +52,10 @@ pub enum Reply {
     Guest,
     /// The index into the question's choices.
     Choice(usize),
-    /// Turns the open request down, which ends the mount.
+    /// Ends the mount.
     Abort,
 }
 
-/// What a failed mount's error code says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Code {
     Cancelled,
@@ -81,7 +77,7 @@ pub struct Failure {
     pub message: String,
 }
 
-/// The schemes whose servers may let a guest in: gvfs logs in anonymously first when asked to.
+/// gvfs logs in anonymously first when asked to.
 const GUEST_SCHEMES: &[&str] = &["smb", "ftp", "ftps", "dav", "davs"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Login {
@@ -149,7 +145,6 @@ struct Slot {
     cancelled: bool,
 }
 
-/// What the connection's thread waits on: the person's answers and the mount's requests.
 enum In {
     Answer(Answer),
     Mount(Event),
@@ -178,8 +173,7 @@ impl Drop for Connecting {
     }
 }
 
-/// Mounts `addr` through `start` on a thread of its own; `post` gets each prompt and then the
-/// outcome. A Cancel that comes after the mount went through unmounts it again.
+/// Posts each prompt and then the outcome. A Cancel after the mount went through unmounts it again.
 pub fn connect(addr: Address, start: Start, post: impl FnMut(Step) + Send + 'static) -> Connecting {
     let (tx, rx) = std::sync::mpsc::channel();
     let slot = Arc::new(Mutex::new(Slot::default()));
@@ -305,8 +299,7 @@ impl Talk<'_> {
         outcome(done, || reach(self.addr))
     }
 
-    /// The mounted folder, looked up after the mount went through. A Cancel that came by then
-    /// unmounts it again.
+    /// A Cancel that came while the mounted folder was looked up unmounts it again.
     fn finish(
         &mut self,
         went_through: Result<(), Failed>,
@@ -379,8 +372,7 @@ impl Talk<'_> {
         }
     }
 
-    /// The answer to a password request when it needs no one: a guest login the first time,
-    /// else the stored password once. Otherwise posts the request to the person.
+    /// A guest login the first time, else the stored password once; None once the person is asked.
     fn credentials(&mut self, ask: Ask, post: &mut impl FnMut(Step)) -> Option<Reply> {
         if std::mem::take(&mut self.guest) && ask.guest {
             return Some(Reply::Guest);
@@ -458,8 +450,7 @@ const CONNECT_WAIT: Duration = Duration::from_secs(3);
 /// The most address and port pairs tried.
 const MOST_TRIED: usize = 8;
 
-/// Whether `addr`'s server takes a connection on its port, or else its scheme's usual ones, at
-/// any address its name resolves to.
+/// On its port, or else its scheme's usual ones, at any address its name resolves to.
 fn reach(addr: &Address) -> Reach {
     let ports: &[u16] = match (addr.port, addr.scheme.as_str()) {
         (Some(p), _) => &[p],
@@ -531,8 +522,7 @@ fn connects(targets: impl Iterator<Item = SocketAddr>) -> Reach {
     }
 }
 
-/// `ask`'s answer, run on a thread of its own, or None when it takes longer than `wait`. The
-/// thread runs on past `wait` until `ask` returns.
+/// None when `ask` takes longer than `wait`; its thread runs on until it returns.
 fn answers_within<T: Send + 'static>(
     wait: Duration,
     ask: impl FnOnce() -> T + Send + 'static,
@@ -554,7 +544,7 @@ fn in_address(addr: &Address) -> Option<Credentials> {
     })
 }
 
-/// The password the Secret Service keeps for `addr`'s server; `stop` ends an unlock prompt.
+/// `stop` ends an unlock prompt.
 fn stored(
     secrets: &Secrets,
     addr: &Address,

@@ -57,8 +57,7 @@ fn client(
     stream
 }
 
-/// Accepts one connection, runs the handshake through `Cork`, hands its keys to the kernel and
-/// tells the client through `installed`. It also gives the state as installed.
+/// Accepts one connection through `Cork`, hands its keys to the kernel and tells `installed`.
 async fn accept(listener: &TcpListener, installed: mpsc::Sender<()>) -> (KtlsStream, TlsState) {
     accept_with(listener, installed, |_| {}).await
 }
@@ -107,7 +106,6 @@ fn client_rx(stream: StreamOwned<ClientConnection, TcpStream>) -> DirectionKeys 
         .1
 }
 
-/// The keys the server sends under after one key update.
 fn updated_tx(tls: &TlsState) -> (Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>) {
     let next = ktls::next_traffic_secret(tls.cipher, tls.tx.secret.as_ref().unwrap());
     ktls::traffic_keys(tls.cipher, &next)

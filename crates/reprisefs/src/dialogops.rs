@@ -1,6 +1,5 @@
-//! What an Open or Save As dialog does to the folder it shows besides listing it: New Folder,
-//! a rename, Delete and Shift+Delete. Each blocks for as long as the file system does, so a host runs it off
-//! its loop.
+//! What an Open or Save As dialog does to the folder it shows besides listing it. Each call blocks
+//! for as long as the file system does, so a host runs it off its loop.
 
 use crate::netshare::{Address, shown_path};
 use crate::{bincap, hidden, names, places, trash};
@@ -10,8 +9,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Makes a folder in `dir` named `base`, numbered past the names in `taken` and past any on disk
-/// that `taken` missed (a file the dialog's filter hides). Returns its name.
+/// Numbered past `taken` and past a name on disk it missed (a file the filter hides).
 pub fn new_folder(dir: &Path, base: &str, taken: &[String]) -> io::Result<String> {
     let mut taken = taken.to_vec();
     loop {
@@ -25,9 +23,8 @@ pub fn new_folder(dir: &Path, base: &str, taken: &[String]) -> io::Result<String
     }
 }
 
-/// Renames the entry `old` at `from` to `typed`, trimmed. `taken` is the folder's other names as
-/// listed; one on disk the listing missed is refused at the rename itself, never overwritten.
-/// Returns the new name, or why it was refused, worded for the user.
+/// `taken` is the folder's other names as listed; one on disk the listing missed is refused at the
+/// rename, never overwritten. Err is worded for the user.
 pub fn rename(from: &Path, old: &str, typed: &str, taken: &[String]) -> Result<String, String> {
     match names::verdict(old, typed, taken) {
         names::Verdict::Cancel => Ok(old.to_string()),
@@ -41,8 +38,7 @@ pub fn rename(from: &Path, old: &str, typed: &str, taken: &[String]) -> Result<S
     }
 }
 
-/// How Delete (or Shift+Delete, `shift`) treats `paths` ([`bincap::delete_mode`]): it stats
-/// each item and its mount, so a host runs it off its loop.
+/// Stats each item and its mount, so a host runs it off its loop.
 pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
     mode_in(trash::Bins::system().as_ref(), paths, shift)
 }
@@ -55,14 +51,12 @@ fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap
     bincap::delete_mode(confirm, &fates, shift)
 }
 
-/// Delete on `paths`, erasing each one `erase` marks ([`bincap::DeleteMode::erase`]) and
-/// measuring the rest against their bin's cap, which walks a folder, so a host runs it off its
-/// loop. The asker holds the items too big for their bin.
+/// Plans a Delete of `paths`, measuring each one `erase` does not mark against its bin's cap. That
+/// walks a folder, so a host runs it off its loop.
 pub fn measure(paths: Vec<PathBuf>, erase: &[bool]) -> bincap::TooBig {
     measure_in(trash::Bins::system().as_ref(), paths, erase)
 }
 
-/// [`measure`] against `bins`.
 pub fn measure_in(
     bins: Option<&trash::Bins>,
     paths: Vec<PathBuf>,
@@ -77,8 +71,7 @@ pub fn measure_in(
     bincap::TooBig::new(paths, plans)
 }
 
-/// Deletes each item as `plan` says, to its Recycle Bin or for good, stopping at the first
-/// failure, which it returns.
+/// Stops at the first failure, which it returns.
 pub fn delete(plan: Vec<(PathBuf, bincap::Plan)>) -> Result<(), (PathBuf, io::Error)> {
     let mut trashing = trash::Trashing::begin();
     for (path, how) in plan {
@@ -89,7 +82,6 @@ pub fn delete(plan: Vec<(PathBuf, bincap::Plan)>) -> Result<(), (PathBuf, io::Er
     Ok(())
 }
 
-/// The error box's text for `path`, which a delete could not take.
 pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
     let name = bincap::label(path);
     tr!(
@@ -99,10 +91,9 @@ pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
     )
 }
 
-/// Where `name`, typed into File name, points from `base`, the folder shown: `~` and `~/` from
-/// `home`, a listed name or a search result's path through `aliases` ([`alias`]), else from
-/// `base`. Lexical, so `..` climbs.
-/// Err with the text to show for a relative name with no folder shown, or one My Recent
+/// Where `name`, typed into File name, points from `base`, the folder shown: `~` is `home`, and a
+/// listed name or a search result's path goes through `aliases` ([`alias`]). Lexical, so `..`
+/// climbs. Err, with the text to show, for a relative name with no folder shown, or one My Recent
 /// Documents does not list.
 pub fn typed_path(
     base: Option<&Path>,
@@ -119,8 +110,7 @@ pub fn typed_path(
     Ok(crate::ops::lexical(&raw))
 }
 
-/// Where `name`, a file name nobody typed, points from `base`, as [`typed_path`] has a relative
-/// one: a `~` in it is the name's own.
+/// [`typed_path`] of a relative name nobody typed: a `~` in it is the name's own.
 pub fn named_path(
     base: Option<&Path>,
     name: &str,
@@ -155,12 +145,10 @@ pub fn alias(dir: &Path, path: &Path) -> Option<OsString> {
     (!plain).then(|| raw.to_os_string())
 }
 
-/// The error box's text for a typed name whose folder `dir` is not there.
 pub fn no_folder_text(dir: &Path) -> String {
     tr!("folder-missing", path = shown_path(dir))
 }
 
-/// The error box's text for a typed server address on no connected share.
 pub fn not_connected_text(address: &Address) -> String {
     tr!("server-not-connected", address = address.uri())
 }
@@ -168,20 +156,17 @@ pub fn not_connected_text(address: &Address) -> String {
 /// The most bytes one file or folder name may have (Linux's `NAME_MAX`).
 pub const NAME_MAX: usize = 255;
 
-/// The error box's text for a file to save at `path` when one of its names is longer than
-/// [`NAME_MAX`] bytes; none when each fits.
+/// None when each of `path`'s names fits in [`NAME_MAX`] bytes.
 pub fn too_long_text(path: &Path) -> Option<String> {
     use std::os::unix::ffi::OsStrExt;
     let long = (path.components()).any(|c| c.as_os_str().as_bytes().len() > NAME_MAX);
     long.then(|| tr!("file-name-too-long"))
 }
 
-/// The error box's text for a typed file to open, `path`, that is not there.
 pub fn not_found_text(path: &Path) -> String {
     tr!("file-not-found", path = shown_path(path))
 }
 
-/// The error box's text for a folder at `path` that could not be listed.
 pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
     tr!(
         "folder-unreadable",
@@ -190,7 +175,6 @@ pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
     )
 }
 
-/// The error box's text for a typed name whose folder `path` did not answer in time.
 pub fn not_responding_text(path: &Path) -> String {
     tr!("path-not-responding", path = shown_path(path))
 }

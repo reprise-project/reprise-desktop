@@ -1,5 +1,4 @@
-//! Threads for work a mount that stopped answering can hang: a bounded number at once, later work
-//! waiting in a queue for one to come back.
+//! A bounded number of threads for work that a dead mount can hang; later work queues.
 
 use reprisebus::mutex::lock;
 use std::collections::VecDeque;
@@ -8,10 +7,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) type Task = Box<dyn FnOnce() + Send>;
 
-/// At most `fresh` threads whose task began under `stuck` ago and `most` threads in all. A
-/// thread whose task returns takes the next waiting one while there is room.
+/// At most `fresh` threads whose task began under `stuck` ago, and `most` in all.
 pub(crate) struct Pool {
-    /// Names the threads and the log lines.
     name: &'static str,
     fresh: usize,
     most: usize,
@@ -23,9 +20,9 @@ struct PoolState {
     /// When the task on each thread began; `None` is a free slot.
     started: Vec<Option<Instant>>,
     waiting: VecDeque<Task>,
-    /// The wait was logged; cleared once nothing waits.
+    /// Cleared once nothing waits.
     warned: bool,
-    /// A timer thread starts waiting tasks as busy ones turn stuck.
+    /// A timer thread runs ([`Pool::tick`]).
     ticking: bool,
 }
 
@@ -60,7 +57,6 @@ impl Pool {
         lock(&self.state)
     }
 
-    /// Another task may start now.
     fn room(&self, st: &PoolState, now: Instant) -> bool {
         let fresh = st
             .started
@@ -71,21 +67,18 @@ impl Pool {
         fresh < self.fresh && st.threads() < self.most
     }
 
-    /// Runs `task` on a thread of the pool, or queues it until one has room.
     pub(crate) fn run(&'static self, task: Task) {
         self.lock().waiting.push_back(task);
         self.kick();
     }
 
-    /// Starts waiting tasks while there is room, as `run` does: retries one a failed spawn left
-    /// queued.
+    /// Retries a task that a failed spawn left queued.
     pub(crate) fn kick(&'static self) {
         let mut st = self.lock();
         self.start_waiting(&mut st);
         self.hold(&mut st);
     }
 
-    /// Logs tasks left waiting and keeps a timer to start them as busy tasks turn stuck.
     fn hold(&'static self, st: &mut PoolState) {
         if st.waiting.is_empty() {
             return;
@@ -107,9 +100,7 @@ impl Pool {
         }
     }
 
-    /// Starts waiting tasks on new threads while there is room. A task whose thread fails to
-    /// spawn goes back to the head of the queue for the next thread that comes back, `run` or
-    /// `kick`.
+    /// A task whose thread fails to spawn goes back to the head of the queue.
     fn start_waiting(&'static self, st: &mut PoolState) {
         let now = Instant::now();
         while !st.waiting.is_empty() && self.room(st, now) {
@@ -145,8 +136,7 @@ impl Pool {
         }
     }
 
-    /// Wakes as each fresh task turns stuck and starts waiting tasks, until none waits or no
-    /// thread may be added.
+    /// Wakes as each fresh task turns stuck, until none waits or no thread may be added.
     fn tick(&'static self) {
         loop {
             let mut st = self.lock();
@@ -169,7 +159,6 @@ impl Pool {
         }
     }
 
-    /// Runs `task`, then each waiting one while there is room, on the thread in `slot`.
     fn work(&'static self, slot: usize, mut task: Task) {
         /// Gives the slot back if a task panics.
         struct Leave<'a>(&'a Pool, usize);
@@ -206,7 +195,6 @@ impl Pool {
 
 #[cfg(test)]
 thread_local! {
-    /// Fails every pool spawn on this thread, as a process at its thread limit does.
     pub(crate) static FAIL_SPAWNS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

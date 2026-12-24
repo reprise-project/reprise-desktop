@@ -1,7 +1,5 @@
-//! App scopes: a program started from a desktop entry runs in `app-reprise-<id>-<n>.scope`, where
-//! xdg-desktop-portal reads a host app's id. The compositor and the programs both launch this way;
-//! a launch that must report its own exec error is [`hold`]en before the exec instead. A launch
-//! from a session other than the user's display session stays in its session ([`session_kept`]).
+//! App scopes: a program started from a desktop entry runs in `app-reprise-<id>-<suffix>.scope`,
+//! where xdg-desktop-portal reads a host app's id.
 
 use crate::apps::AppId;
 use std::ffi::{OsStr, OsString};
@@ -11,7 +9,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::time::Duration;
 
-/// Every app scope [`in_scope`] names, as a `systemctl` pattern.
+/// A `systemctl` pattern for every app scope.
 pub const PATTERN: &str = "app-reprise-*.scope";
 
 /// The app scopes launched from logind session `session`, as a `systemctl` pattern.
@@ -19,15 +17,13 @@ pub fn session_pattern(session: &str) -> String {
     format!("app-reprise-*-s{session}x*.scope")
 }
 
-/// The logind session a process was launched from, when its `/proc/<pid>/cgroup` listing puts it
-/// in an app scope [`in_scope`] named with that session ([`session_pattern`]).
+/// None for a process outside an app scope, or in one that names no session.
 pub fn launch_session_of_cgroup(cgroup: &str) -> Option<&str> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
     path.split('/').find_map(launch_session_of_scope)
 }
 
-/// The logind session an app scope `unit` [`in_scope`] named was launched from; [`unit_escape`]
-/// leaves no dash in the app id, so the suffix follows the last one.
+/// [`unit_escape`] leaves no dash in the app id, so the suffix follows the last one.
 pub fn launch_session_of_scope(unit: &str) -> Option<&str> {
     let named = unit.strip_prefix("app-reprise-")?.strip_suffix(".scope")?;
     let (_, suffix) = named.rsplit_once('-')?;
@@ -35,8 +31,7 @@ pub fn launch_session_of_scope(unit: &str) -> Option<&str> {
     launch_session_of(Some(session))
 }
 
-/// The logind session that launches from this process name in their scopes: its
-/// `XDG_SESSION_ID`, which programs inherit from the compositor.
+/// Programs inherit `XDG_SESSION_ID` from the compositor.
 pub fn launch_session() -> Option<String> {
     let v = std::env::var("XDG_SESSION_ID").ok();
     launch_session_of(v.as_deref()).map(String::from)
@@ -47,8 +42,7 @@ fn launch_session_of(v: Option<&str>) -> Option<&str> {
     v.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() && b != b'x'))
 }
 
-/// `argv` behind the [`scope_argv`] prefix of `app`, or alone without an app, a user manager,
-/// a [`session_kept`] scope or a [`scope_unit`] name systemd takes.
+/// `argv` behind a `systemd-run` prefix for `app`, or alone where no scope can be used.
 pub fn in_scope<S: AsRef<OsStr>>(argv: &[S], app: Option<&AppId>) -> Vec<OsString> {
     let scope = app.filter(|_| user_manager_running() && session_kept());
     let prefix = scope.and_then(|app| scope_argv(app, &unit_suffix()));
@@ -67,17 +61,14 @@ pub fn program<S: AsRef<OsStr>>(argv: &[S]) -> Option<&OsStr> {
     argv.get(skip).map(AsRef::as_ref)
 }
 
-/// How long a held child waits for its scope before it runs unscoped.
 const HOLD_LIMIT: Duration = Duration::from_secs(5);
 
-/// Makes `c`'s child wait between fork and exec until it is in an app scope of its own named by
-/// `app`, as `systemd-run --scope` does, so the program and whatever it forks run there from their
-/// first instruction and the spawn still returns the exec's own error. The spawn then blocks on
-/// the session bus. Without a user manager, a [`session_kept`] scope or a [`scope_unit`] name
-/// systemd takes, the child runs unscoped.
-/// Before it waits, the child closes every close-on-exec fd above 2, so a `pre_exec` that hands
-/// it one must clear its flag in a hook added before `hold`. A spawn on another thread meanwhile
-/// still returns only once this child execs: its exec-error socket stays open here till then.
+/// Holds `c`'s child between fork and exec until it is in its own app scope, so its first
+/// instruction runs there and the spawn still returns the exec's own error. Blocks on the session
+/// bus. Where no scope can be used the child runs unscoped.
+/// The child first closes every close-on-exec fd above 2: a `pre_exec` that hands it one must
+/// clear the flag in a hook added before `hold`. A spawn on another thread meanwhile returns only
+/// once this child execs, as its exec-error socket stays open here till then.
 pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
     if !user_manager_running() || !session_kept() {
         return Ok(());
@@ -92,8 +83,7 @@ pub fn hold(c: &mut std::process::Command, app: &AppId) -> std::io::Result<()> {
     })
 }
 
-/// [`hold`] running `settle` with the held child's pid, the child going on to its exec once
-/// `settle` returns or after `limit`.
+/// The held child goes on to its exec once `settle` returns, or after `limit`.
 fn hold_with(
     c: &mut std::process::Command,
     limit: Duration,
@@ -209,8 +199,7 @@ fn fd_named(name: &[u8]) -> Option<RawFd> {
     })
 }
 
-/// Whether an exec closes `fd`, not counting std's exec-error channel, which it closes too but
-/// which must stay open till then.
+/// False for std's exec-error channel, which must stay open until the exec.
 fn exec_closes(fd: RawFd) -> bool {
     let sockopt = |opt| {
         let mut v: libc::c_int = 0;
@@ -241,7 +230,6 @@ fn close_range(lo: RawFd, hi: RawFd) -> bool {
     }
 }
 
-/// A close-on-exec pipe, read end first.
 fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
     let mut fds = [0; 2];
     // SAFETY: `fds` is the two-fd out-param pipe2 fills.
@@ -252,8 +240,7 @@ fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
     Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }
 
-/// Moves process `pid` into a new app scope `unit` ([`scope_unit`]) and waits for the scope's
-/// start job, as `systemd-run --scope` does before its exec. Blocks on the session bus.
+/// Returns once the scope's start job is done, as `systemd-run --scope` does. Blocks on the bus.
 fn adopt(pid: u32, unit: &str) -> zbus::Result<()> {
     const MANAGER: &str = "org.freedesktop.systemd1.Manager";
     let conn = reprisebus::session()?;
@@ -294,8 +281,7 @@ fn adopt(pid: u32, unit: &str) -> zbus::Result<()> {
     Ok(())
 }
 
-/// `StartTransientUnit`'s properties for [`adopt`]: the slice [`scope_argv`] gives, with `pid`
-/// moved in.
+/// Must give the same slice and collect mode as [`scope_argv`].
 fn scope_properties(pid: u32) -> Vec<(&'static str, zbus::Variant<'static>)> {
     vec![
         ("PIDs", vec![pid].into()),
@@ -304,33 +290,29 @@ fn scope_properties(pid: u32) -> Vec<(&'static str, zbus::Variant<'static>)> {
     ]
 }
 
-/// systemd refuses a unit name longer than this.
+/// systemd's limit.
 const UNIT_NAME_MAX: usize = 255;
 
-/// The `.scope` unit an app scope of `app` is, or None when its name passes [`UNIT_NAME_MAX`]
-/// ([`unit_escape`] writes each byte outside a few ASCII ones as four).
+/// None when the name passes [`UNIT_NAME_MAX`]: [`unit_escape`] can make four bytes of one.
 fn scope_unit(app: &AppId, suffix: &str) -> Option<String> {
     let unit = format!("{}.scope", unit_name(app, suffix));
     (unit.len() <= UNIT_NAME_MAX).then_some(unit)
 }
 
-/// Whether `unit` is one of `app`'s scopes, whatever its suffix.
 pub fn is_app_scope(unit: &str, app: &AppId) -> bool {
     unit.strip_prefix(&unit_name(app, ""))
         .and_then(|rest| rest.strip_suffix(".scope"))
         .is_some_and(|suffix| !suffix.is_empty())
 }
 
-/// `app-reprise-<app>-<suffix>`; the id is unit-escaped so its dashes stay apart from the
-/// launcher and suffix (systemd's app naming).
+/// The id is escaped so its dashes stay apart from the suffix, as systemd names app units.
 fn unit_name(app: &AppId, suffix: &str) -> String {
     format!("app-reprise-{}-{suffix}", unit_escape(app.as_str()))
 }
 
-/// Prefix that execs a command, same pid, in the [`unit_name`] scope; None without a
-/// [`scope_unit`]. systemd logs a scope's description, by default its whole command line, which may
-/// hold a password typed into Run. It also expands `$` in the command's own arguments unless told
-/// not to.
+/// `systemd-run` execs the command in the same pid. The description is set because systemd logs it
+/// and defaults it to the command line, which may hold a password typed into Run. Without
+/// `--expand-environment=no` it would expand `$` in the command's arguments.
 fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
     let unit = scope_unit(app, suffix)?;
     Some(vec![
@@ -360,8 +342,7 @@ fn unit_escape(s: &str) -> String {
     out
 }
 
-/// Two instances of one app need two scopes, also when two processes launch it and when a
-/// process re-execs itself, keeping its pid and starting its count over.
+/// Unique also across processes, and across a re-exec that keeps the pid and restarts the count.
 fn unit_suffix() -> String {
     static START: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     static SESSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -384,15 +365,13 @@ fn monotonic_us() -> u64 {
     (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
 }
 
-/// Launch `n` of process `pid` in the run that started at `start`, from logind session `session`
-/// ([`session_pattern`]); each `x` keeps the fields apart, so pid 0x1a's launch 0x23 is not pid
-/// 0x1a2's 0x3.
+/// Each `x` keeps the fields apart, so pid 0x1a's launch 0x23 is not pid 0x1a2's 0x3.
 fn suffix(session: Option<&str>, pid: u32, start: u64, n: u32) -> String {
     let session = session.map_or_else(String::new, |s| format!("s{s}x"));
     format!("{session}{pid:x}x{start:x}x{n:x}")
 }
 
-/// Without a user manager `systemd-run --user` fails, so the command runs unscoped.
+/// `systemd-run --user` fails without one.
 fn user_manager_running() -> bool {
     static UP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *UP.get_or_init(|| {
@@ -401,9 +380,9 @@ fn user_manager_running() -> bool {
     })
 }
 
-/// Whether polkit judges a child in an app scope by the session it would have unscoped. A scope
-/// leaves logind's session, and polkitd then takes the user's display session
-/// (`sd_uid_get_display`), whose agent asks the child's passwords.
+/// Whether a child in an app scope keeps its session for polkit. A scope leaves logind's session,
+/// and polkitd then takes the user's display session (`sd_uid_get_display`), whose agent asks the
+/// child's passwords.
 fn session_kept() -> bool {
     use reprisebus::logind;
     let (own, user) = (logind::own_cgroup(), logind::own_user_record());

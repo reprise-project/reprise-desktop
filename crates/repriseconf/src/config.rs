@@ -43,12 +43,8 @@ pub struct Config {
     pub theme: Theme,
     pub startmenu_banner: String,
     pub startmenu_style: StartMenuStyle,
-    /// The places the Glass and Blue Start menus' right column shows, besides the home folder,
-    /// Recent Items and Help and Support.
     pub startmenu_places: Vec<StartPlace>,
     pub startmenu_power: reprisekit::startpanel::PowerButton,
-    /// How many frequent programs the Glass and Blue Start menus list, 0 to
-    /// [`STARTMENU_PROGRAMS_MAX`].
     pub startmenu_programs: u32,
     pub keyboard: KeyboardConfig,
     pub mouse: PointerConfig,
@@ -62,29 +58,15 @@ pub struct Config {
     pub desktop_icons: bool,
     pub folders: FoldersConfig,
     pub start_icon: bool,
-    /// The desktop's system icons, in order: `documents`, `computer`, `home`,
-    /// `recycle-bin`. Old `my-documents`/`my-computer` read as the new names.
     pub system_icons: Vec<String>,
-    /// The widgets standing on the desktop, each once, in the order listed.
     pub desktop_widgets: Vec<reprisekit::controls::deskwidget::Kind>,
     pub wallpaper: WallpaperConfig,
     pub screensaver: ScreensaverConfig,
-    /// `[display] gpu`: the DRM device whose connectors are driven, read once at startup.
     pub gpu: Option<std::path::PathBuf>,
-    /// `[display] all_gpus`: open every GPU of the seat, not only the one that draws; read once
-    /// at startup.
     pub all_gpus: bool,
-    /// `[display] auto_rotate`: the built-in screen turns with the machine while an accelerometer
-    /// reports which way up it is held; off is the rotation lock.
     pub auto_rotate: bool,
-    /// `[display] overlay_planes`: an opaque client buffer may go to an overlay plane instead of
-    /// being drawn into the frame, except while a window is dragged or resized.
     pub overlay_planes: bool,
-    /// `[display] shm_gpu_copy`: on an Intel integrated GPU with `/dev/udmabuf` access, a
-    /// shared-memory window's pixels are copied into its texture by the GPU instead of the CPU.
     pub shm_gpu_copy: bool,
-    /// `[display] xwayland_native_scale`: X11 programs draw at the largest output's whole scale
-    /// instead of scale 1, and are told it through `Xft.dpi`.
     pub xwayland_native_scale: bool,
     pub outputs: Vec<OutputConfig>,
     pub adaptive_sync: VrrPolicy,
@@ -104,29 +86,20 @@ pub struct Config {
     pub capture_border: bool,
     /// `[remote_desktop]`: reprise-rdp's settings; the compositor reads its `capture_border`.
     pub remote_desktop: crate::remote::RemoteDesktop,
-    /// `[recording]`: reprise-record's settings.
     pub recording: crate::recording::Recording,
-    /// `[updates] restart_notice`: Software Updates says when the running system needs a restart.
     pub restart_notice: bool,
-    /// `[drives] on_insert`: what reprise-drives does with a plugged-in drive.
     pub drives_on_insert: String,
     /// `[storage] low_space_percent`, clamped to 0..=[`crate::LOW_SPACE_MAX`].
     pub low_space_percent: u8,
     pub bluetooth: BluetoothConfig,
     pub thumbnail_cache: crate::ThumbnailCache,
-    /// `[time_zone] automatic`: the compositor sets the time zone from the location.
     pub auto_time_zone: bool,
     pub debug: DebugConfig,
     pub shortcut_overlay: ShortcutOverlay,
     pub launcher_files: bool,
-    /// `[launcher] contents`: file search also asks localsearch for files by their contents.
     pub launcher_contents: bool,
-    /// `[launcher] windows`: the launcher finds open windows.
     pub launcher_windows: bool,
-    /// `[launcher] providers`: programs' search providers by desktop id, in the order their
-    /// sections show ([`reprisefs::searchproviders::arrange`]).
     pub launcher_providers: Vec<String>,
-    /// `[launcher] providers_off`: the providers never asked.
     pub launcher_providers_off: Vec<String>,
     pub night_light: NightLightConfig,
     pub workspaces: usize,
@@ -134,7 +107,6 @@ pub struct Config {
     pub workspace_names: Vec<String>,
     pub workspace_animation: SwitchAnimation,
     pub pager_mark: reprisekit::taskbar::PagerMark,
-    /// `[workspaces] wheel_on_desktop`: the wheel over the desktop steps desktops as over the pager.
     pub wheel_on_desktop: bool,
     pub effects: EffectsConfig,
     pub accessibility: AccessibilityConfig,
@@ -152,16 +124,13 @@ pub struct Config {
     pub icons: IconsConfig,
     pub cursor: CursorConfig,
     pub toolkits: ToolkitsConfig,
-    /// `[fonts] subpixel`.
     pub subpixel: reprisekit::raster::Subpixel,
-    /// `[fonts] contrast`.
     pub text_contrast: reprisekit::text::Contrast,
     pub interface: Interface,
     pub color_scheme: Option<String>,
     pub blue_variant: reprisekit::blue::Variant,
     /// `glass.mode` follows `dark`.
     pub glass: reprisekit::glass::Settings,
-    /// `[appearance] mode`, `dark_from` and `dark_to`.
     pub mode: ModeConfig,
     /// Whether the look in force is dark: `mode` "dark", or under a schedule the compositor's
     /// pick (`darkmode`). Every interface's theme is built for it.
@@ -289,9 +258,8 @@ impl Config {
     }
 
     /// Whether the look in force is dark: dark mode, or under Classic a dark colour scheme worn in
-    /// light mode. Blue and Glass draw their chrome from the mode, so a dark `[colors]` there
-    /// leaves them light, but a High Contrast scheme is as dark as the scheme in either mode.
-    /// The portal, `REPRISE_MODE` and the look's `mode` key all say this.
+    /// light mode. Blue and Glass draw their chrome from the mode, so a dark `[colors]` leaves them
+    /// light, but a High Contrast scheme is as dark as the scheme in either mode.
     pub fn looks_dark(&self) -> bool {
         match self.glass.contrast {
             Some(c) => c.colors().is_dark(),
@@ -311,7 +279,6 @@ impl Config {
                 .is_some()
     }
 
-    /// [`Config::looks_dark`] as a light or dark mode.
     pub fn look_mode(&self) -> reprisekit::glass::Mode {
         if self.looks_dark() {
             reprisekit::glass::Mode::Dark

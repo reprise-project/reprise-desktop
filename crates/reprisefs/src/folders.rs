@@ -1,8 +1,5 @@
-//! The handle table a file dialog host resolves folder ids through.
-//! `reprisekit::controls::filedlg` only carries an opaque `u64` for a
-//! folder, so this table is the whole file-system boundary: the host
-//! mints an id per path it lists and resolves the ids the dialog hands
-//! back.
+//! The folders a file dialog host lists, by the opaque id `reprisekit::controls::filedlg` carries
+//! for each: the dialog's whole file-system boundary.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

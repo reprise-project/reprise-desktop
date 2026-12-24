@@ -23,9 +23,8 @@ const QUERY: &str = "SELECT ?url WHERE { \
      FILTER (STRSTARTS(?url, \"file:///\")) \
      } ORDER BY DESC(fts:rank(?ie)) LIMIT ";
 
-/// The full-text match for `query`: every word required, the last one as typed so far (a
-/// prefix; the index takes a prefix on the last word only). Lower case, so a word never reads as
-/// an operator. None when `query` holds no letter or digit.
+/// The full-text match for `query`: every word required, the last as a prefix (the index takes one
+/// there only), lower case so no word reads as an operator. None without a letter or digit.
 pub fn fts_match(query: &str) -> Option<String> {
     let words: Vec<String> = (query.split(|c: char| !c.is_alphanumeric()))
         .filter(|w| !w.is_empty())
@@ -34,13 +33,11 @@ pub fn fts_match(query: &str) -> Option<String> {
     (!words.is_empty()).then(|| format!("{}*", words.join(" ")))
 }
 
-/// How often a search in flight looks at its cancel flag.
 const CANCEL_CHECK: Duration = Duration::from_millis(100);
 
-/// The `file://` URLs of at most `max` files whose text or metadata matches `query`
-/// ([`fts_match`]), best first. Fails when the indexer is not installed, answers an error, or has
-/// not answered and sent every row by `timeout` after the call, and soon after `cancel` is set;
-/// blocks the calling thread meanwhile.
+/// The `file://` URLs of at most `max` files matching `query` ([`fts_match`]), best first. Blocks;
+/// fails when the indexer is missing, answers an error, has not sent every row by `timeout`, or
+/// soon after `cancel` is set.
 pub fn search(
     conn: &Connection,
     query: &str,
@@ -224,7 +221,6 @@ mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
 
-    /// One cursor row as the endpoint writes it, each value with an optional language tag.
     fn row(values: &[(&str, Option<&str>)]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend((values.len() as i32).to_ne_bytes());
@@ -384,7 +380,6 @@ mod tests {
         );
     }
 
-    /// An endpoint whose Query never returns.
     struct Stuck;
 
     #[zbus::interface(name = "org.freedesktop.Tracker3.Endpoint")]

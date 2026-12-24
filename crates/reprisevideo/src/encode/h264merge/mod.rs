@@ -7,7 +7,7 @@ mod syntax;
 use bits::nal_units;
 use syntax::{Picture, Pps, Slice, Sps};
 
-/// Why an access unit was not merged. The merged stream then waits for a main IDR.
+/// After one, the merged stream waits for a main IDR.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// A stream feature the rewrite does not handle, such as POC type 0 or CAVLC.
@@ -55,13 +55,12 @@ pub struct Merge {
     sent_idr: Option<u16>,
     /// `idr_pic_id` if the current frame so far ends on a main IDR.
     frame_idr: Option<u16>,
-    /// Whether the current frame had an `Err`, so it is not sent.
+    /// The current frame had an `Err`, so it is not sent.
     frame_failed: bool,
 }
 
 impl Merge {
-    /// The main view's next access unit (Annex B), as the merged stream codes it. Its
-    /// parameter sets may change only on an IDR.
+    /// The next access unit (Annex B). Its parameter sets may change only on an IDR.
     pub fn main(&mut self, au: &[u8]) -> Result<Vec<u8>, Error> {
         if !self.frame_failed {
             self.sent_idr = self.frame_idr;
@@ -71,8 +70,7 @@ impl Merge {
         self.restart_on_error(merged)
     }
 
-    /// The aux view's next access unit; its IDR becomes an I picture. The first aux after a
-    /// main IDR must be an IDR.
+    /// An IDR becomes an I picture. The first aux after a main IDR must be one.
     pub fn aux(&mut self, au: &[u8]) -> Result<Vec<u8>, Error> {
         let merged = self.merge_aux(au);
         self.restart_on_error(merged)
@@ -207,13 +205,11 @@ fn parse(nals: &[&[u8]], sps: &Sps, pps: &Pps) -> Result<Vec<Slice>, Error> {
 const SPS: u8 = 7;
 const PPS: u8 = 8;
 
-/// Whether `new`, a parameter set an access unit carries, differs from `old`.
 fn changed<T>(new: &Option<(Vec<u8>, T)>, old: &Option<(Vec<u8>, T)>) -> bool {
     (new.as_ref()).is_some_and(|(new, _)| old.as_ref().is_none_or(|(old, _)| old != new))
 }
 
-/// `nal` if it is a slice; None for SEI and access unit delimiters, which the merged stream
-/// leaves out.
+/// `None` for SEI and access unit delimiters, which the merged stream leaves out.
 fn slice_nal(nal: &[u8]) -> Result<Option<&[u8]>, Error> {
     match nal[0] & 0x1f {
         1 | 5 => Ok(Some(nal)),
@@ -224,7 +220,6 @@ fn slice_nal(nal: &[u8]) -> Result<Option<&[u8]>, Error> {
     }
 }
 
-/// `nal` after a four-byte start code.
 fn put(out: &mut Vec<u8>, nal: &[u8]) {
     out.extend_from_slice(&[0, 0, 0, 1]);
     out.extend_from_slice(nal);
@@ -310,7 +305,6 @@ mod tests {
         aus
     }
 
-    /// An access unit of `nals`.
     fn au<'a>(nals: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
         let mut au = Vec::new();
         nals.into_iter().for_each(|nal| put(&mut au, nal));

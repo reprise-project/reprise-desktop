@@ -103,7 +103,6 @@ pub fn client_config(suite: SupportedCipherSuite) -> Arc<ClientConfig> {
     any_cert_client(provider, &[suite.version()])
 }
 
-/// A client of `provider` speaking `versions` that accepts any certificate.
 pub fn any_cert_client(
     provider: CryptoProvider,
     versions: &[&'static SupportedProtocolVersion],

@@ -1,6 +1,4 @@
-//! A document window that opens a file dropped anywhere on it. A file manager's drag is taken as a
-//! copy, `Ask` answered as one; web addresses, other data and a drag while a modal box is up are
-//! refused. Of several files the first opens.
+//! A document window that opens a file dropped anywhere on it: always a copy, the first of several.
 
 use std::path::PathBuf;
 
@@ -19,8 +17,8 @@ fn accept() -> Accept {
     }
 }
 
-/// The answer to drag event `ev`, and the file to open when `ev` drops one; None for any other
-/// event. `modal` says whether a modal box is up, asked only of an entering drag or a drop.
+/// The answer to a drag event and the file a drop opens; None for any other event. `modal` says
+/// whether a modal box is up.
 pub fn event(ev: &Event, modal: impl FnOnce() -> bool) -> Option<(Reply, Option<PathBuf>)> {
     let reply = match ev {
         Event::DragEnter { offered, .. } => {

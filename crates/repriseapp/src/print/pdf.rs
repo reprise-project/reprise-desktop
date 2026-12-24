@@ -1,7 +1,5 @@
-//! A print job's PDF. A text page is its glyphs set in the font files they are drawn from,
-//! embedded subset to the glyphs used (a variable font's as Type 3 glyphs drawn from its
-//! outlines), with a ToUnicode map so the text copies and searches. Any other page is one picture
-//! placed on it: a JPEG file as it is, else its pixels deflated.
+//! A print job's PDF. A text page is its glyphs in embedded fonts, with a ToUnicode map so the text
+//! copies and searches. Any other page is one picture: a JPEG file as it is, else deflated pixels.
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
@@ -16,7 +14,7 @@ mod font;
 mod jpeg;
 pub use jpeg::Jpeg;
 
-/// A picture's 8-bit samples, deflated: a byte per pixel when every pixel is grey, else three.
+/// 8-bit samples, deflated: a byte per pixel when every pixel is grey, else three.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub width: u32,
@@ -57,28 +55,26 @@ impl Image {
     }
 }
 
-/// A page `size` points (1/72 inch) wide and tall.
+/// `size` is in points.
 pub struct Page {
     pub size: (f64, f64),
     pub content: Content,
 }
 
 pub enum Content {
-    /// `image` drawn into `at`: x and y from the page's top left, width and height, in points.
+    /// `at` is x and y from the page's top left, width and height, in points.
     Picture {
         image: Image,
         at: [f64; 4],
     },
-    /// `jpeg` facing as its file says, then turned `turns` quarter turns clockwise, drawn into
-    /// `at` (as [`Content::Picture`]'s).
+    /// Faces as its file says, then turns `turns` quarter turns clockwise.
     Jpeg {
         jpeg: Jpeg,
         at: [f64; 4],
         turns: u8,
     },
     Text(Vec<TextRun>),
-    /// A page [`Writer::copy`] copied, turned `turns` quarter turns clockwise and drawn into
-    /// `at` (as [`Content::Picture`]'s).
+    /// A page [`Writer::copy`] copied, turned `turns` quarter turns clockwise.
     Form {
         form: Form,
         at: [f64; 4],
@@ -86,9 +82,8 @@ pub enum Content {
     },
 }
 
-/// Pages of another PDF copied as form objects, numbered from the id [`Writer::copy`] gives:
-/// `bytes` holds the objects back to back, object `first + k` at `offsets[k]`. `forms` holds,
-/// for each page asked, its form, or none when the page did not copy.
+/// Pages of another PDF as form objects, numbered from the id [`Writer::copy`] gives: object
+/// `first + k` is at `offsets[k]` in `bytes`. `forms` has an entry for each page asked.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Copied {
     pub bytes: Vec<u8>,
@@ -97,8 +92,7 @@ pub struct Copied {
 }
 
 impl Copied {
-    /// Whether the objects are numbered from `first` in the order they sit, each at its offset,
-    /// and every form is one of them with a size to draw.
+    /// Whether each object sits at its offset, numbered from `first`, and each form is one of them.
     fn holds(&self, first: usize) -> bool {
         let objects = first..first + self.offsets.len();
         let ascending = self.offsets.windows(2).all(|w| w[0] < w[1]);
@@ -118,15 +112,14 @@ impl Copied {
     }
 }
 
-/// A copied page: its form object, drawing over `size` points from its origin.
+/// A form object drawing over `size` points from its origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Form {
     pub id: usize,
     pub size: (f64, f64),
 }
 
-/// Glyphs on one baseline at one size, their ink cut at `clip` (x and y from the page's top
-/// left, width and height). Lengths are points, y from the page's top.
+/// Glyphs on one baseline, cut at `clip` (x, y, width and height). Points from the page's top left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextRun {
     pub clip: [f64; 4],
@@ -148,22 +141,20 @@ pub struct Glyph {
     pub text: String,
 }
 
-/// The document written to `out` as its pages come: the catalog first, then a page, its content
-/// and its picture per [`Writer::page`], and at [`Writer::finish`] the fonts, the page tree and
-/// the cross-reference table that finds them. Only each object's offset is kept, not its bytes.
+/// Writes the document as its pages come and keeps only each object's offset. The fonts, page tree
+/// and cross-reference table follow at [`Writer::finish`].
 pub struct Writer<W: Write = Vec<u8>> {
     out: W,
-    /// Bytes written to `out`.
     at: usize,
     /// The first write that failed; nothing is written after it.
     failed: Option<std::io::Error>,
-    /// Each object's offset, by number from 1; 0 while reserved.
+    /// By object number from 1; 0 while reserved.
     offsets: Vec<usize>,
     pages: Vec<usize>,
     fonts: Vec<Font>,
     /// Faces that cannot be embedded.
     refused: Vec<FaceFile>,
-    /// The form objects [`Writer::copy`] wrote.
+    /// Written by [`Writer::copy`].
     forms: BTreeSet<usize>,
 }
 
@@ -203,7 +194,7 @@ impl<W: Write> Writer<W> {
         w
     }
 
-    /// Whether a write has failed, after which pages add nothing.
+    /// After a failure pages add nothing.
     pub fn failed(&self) -> bool {
         self.failed.is_some()
     }
@@ -240,9 +231,8 @@ impl<W: Write> Writer<W> {
         self.put(b"\nendobj\n");
     }
 
-    /// The objects `make` copies, numbered from the id it is given, written whole; their forms,
-    /// one for each page `make` was asked for, or none when it copied nothing or its objects do
-    /// not sit where it says.
+    /// `make` numbers its objects from the id it is given. One entry per page asked for; empty
+    /// when it copied nothing or its objects do not sit where it says.
     pub fn copy(&mut self, make: impl FnOnce(usize) -> Option<Copied>) -> Vec<Option<Form>> {
         let first = self.offsets.len() + 1;
         let Some(copied) = make(first) else {
@@ -260,9 +250,8 @@ impl<W: Write> Writer<W> {
         copied.forms
     }
 
-    /// `p` added as the next page; `false`, adding nothing, for a text page whose glyphs a font
-    /// cannot embed or a form this writer did not copy, which the caller then sends as a
-    /// picture.
+    /// `false`, adding nothing, for a text page whose glyphs a font cannot embed or a form this
+    /// writer did not copy; the caller then sends the page as a picture.
     pub fn page(&mut self, p: &Page) -> bool {
         match &p.content {
             Content::Text(runs) if !self.admit(runs) => return false,
@@ -336,8 +325,6 @@ impl<W: Write> Writer<W> {
         true
     }
 
-    /// A picture object of `width` x `height` 8-bit samples, grey or RGB, coded as `filter`
-    /// says in `data`.
     fn image(
         &mut self,
         (width, height, gray): (u32, u32, bool),
@@ -355,9 +342,7 @@ impl<W: Write> Writer<W> {
         id
     }
 
-    /// Whether every glyph of `runs` embeds: each font they use opens and embeds them with the
-    /// glyphs it holds so far (a subset of its file holding them all, or each drawn from its
-    /// outline). When all do, those glyphs join their fonts.
+    /// Whether every glyph of `runs` embeds with those its font holds; they then join the font.
     fn admit(&mut self, runs: &[TextRun]) -> bool {
         let mut wanted: Vec<(usize, Vec<u16>)> = Vec::new();
         for g in runs.iter().flat_map(|r| &r.glyphs) {
@@ -386,7 +371,7 @@ impl<W: Write> Writer<W> {
         true
     }
 
-    /// The content stream drawing `runs` on a page `h` points tall, and the fonts it uses.
+    /// The content stream on a page `h` points tall, and the fonts it uses.
     fn text(&mut self, runs: &[TextRun], h: f64) -> (String, BTreeSet<(usize, usize)>) {
         let mut used = BTreeSet::new();
         let mut out = String::new();
@@ -449,7 +434,7 @@ impl<W: Write> Writer<W> {
         (out, used)
     }
 
-    /// The font set in `face`, opened at first use; `None` when it cannot be embedded.
+    /// Opened at first use; `None` when it cannot be embedded.
     fn font(&mut self, face: &FaceFile) -> Option<usize> {
         if let Some(i) = self.fonts.iter().position(|f| f.face == *face) {
             return Some(i);
@@ -470,8 +455,7 @@ impl<W: Write> Writer<W> {
         }
     }
 
-    /// Font object `part` of font `f`, numbered at its first page with any part before it that
-    /// has no number yet.
+    /// Numbered at first use, with any earlier part that has no number yet.
     fn font_id(&mut self, f: usize, part: usize) -> usize {
         while self.fonts[f].ids.len() <= part {
             let id = self.reserve();
@@ -480,7 +464,7 @@ impl<W: Write> Writer<W> {
         self.fonts[f].ids[part]
     }
 
-    /// The document ended in `out`; the first write to it that failed, if any did.
+    /// Reports the first write that failed.
     pub fn finish(mut self) -> std::io::Result<W> {
         for f in std::mem::take(&mut self.fonts) {
             match &f.kind {
@@ -523,10 +507,9 @@ impl<W: Write> Writer<W> {
         }
     }
 
-    /// `f` as Type0 font object `id` with Identity-H: its CID font, descriptor, font `program`
-    /// and ToUnicode map. A TrueType subset is a FontFile2; a CFF subset's `CFF ` table,
-    /// CID-keyed by the subsetter, is a FontFile3 of subtype CIDFontType0C. With no program the
-    /// font goes by its own name, and a TrueType one maps each CID to its glyph in the file.
+    /// A Type0 font with Identity-H. A TrueType subset is a FontFile2; a CFF one, CID-keyed by the
+    /// subsetter, a FontFile3 of subtype CIDFontType0C. With no program the font goes by its own
+    /// name.
     fn embed(&mut self, id: usize, f: &Font, program: Option<&[u8]>) {
         let facts = f.facts();
         let name = match program {
@@ -594,8 +577,7 @@ impl<W: Write> Writer<W> {
         );
     }
 
-    /// Drawn font `f` as Type 3 fonts, one per object number it took, each with its glyph
-    /// procedures and ToUnicode map. Its glyphs are in thousandths of an em, named by code.
+    /// Type 3 fonts, one per object number `f` took. Glyphs are in thousandths of an em.
     fn embed_drawn(&mut self, f: &Font) {
         let Kind::Drawn { procs, .. } = &f.kind else {
             return;
@@ -640,7 +622,7 @@ impl<W: Write> Writer<W> {
     }
 }
 
-/// The resource name of font object `part` of font `f`.
+/// The resource name.
 fn name(f: usize, part: usize) -> String {
     match part {
         0 => format!("F{f}"),
@@ -648,7 +630,7 @@ fn name(f: usize, part: usize) -> String {
     }
 }
 
-/// `tj`, a TJ array's insides, ended into `out` and emptied.
+/// Ends `tj`, a TJ array's insides, into `out`.
 fn flush(out: &mut String, tj: &mut String) {
     if !tj.is_empty() {
         let _ = writeln!(out, "[{tj}] TJ");
@@ -660,8 +642,7 @@ fn utf16_hex(text: &str) -> String {
     text.encode_utf16().map(|u| format!("{u:04X}")).collect()
 }
 
-/// A ToUnicode CMap mapping each glyph of a font (by its code, `bytes` long) to the text in
-/// `cids`.
+/// A ToUnicode CMap; a glyph's code is its index in `cids`, `bytes` long.
 fn to_unicode(cids: &[(String, f64)], bytes: usize) -> String {
     let mapped: Vec<(usize, &str)> = (cids.iter().enumerate())
         .filter(|(_, (text, _))| !text.is_empty())
@@ -694,8 +675,8 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     z.finish().expect("writing to a Vec cannot fail")
 }
 
-/// The matrix that draws a form over `size` points from its origin, turned `turns` quarter
-/// turns clockwise, onto `at`: x and y of its bottom left, width and height, in points.
+/// The matrix that draws a form of that size from its origin, turned `turns` quarter turns
+/// clockwise, onto x, y (bottom left), width and height, in points.
 fn placed((fw, fh): (f64, f64), [x, y, w, h]: [f64; 4], turns: u8) -> [f64; 6] {
     match turns % 4 {
         0 => [w / fw, 0.0, 0.0, h / fh, x, y],
@@ -705,8 +686,8 @@ fn placed((fw, fh): (f64, f64), [x, y, w, h]: [f64; 4], turns: u8) -> [f64; 6] {
     }
 }
 
-/// The matrix that draws a picture, which fills the unit square, onto `at` (as [`placed`]'s)
-/// mirrored left to right when `mirror`, then turned `turns` quarter turns clockwise.
+/// The matrix that draws a picture, which fills the unit square, onto `at` as [`placed`] does,
+/// mirrored left to right before it turns.
 fn faced(mirror: bool, at: [f64; 4], turns: u8) -> [f64; 6] {
     let [a, b, c, d, e, f] = placed((1.0, 1.0), at, turns);
     match mirror {
@@ -716,7 +697,7 @@ fn faced(mirror: bool, at: [f64; 4], turns: u8) -> [f64; 6] {
     }
 }
 
-/// The document of `pages` in one go; every page must be taken.
+/// Every page must be taken.
 #[cfg(test)]
 pub fn write(pages: &[Page]) -> Vec<u8> {
     let mut w = Writer::new();
@@ -739,12 +720,10 @@ fn stream_head(dict: &str, len: usize) -> Vec<u8> {
 
 const STREAM_END: &[u8] = b"\nendstream";
 
-/// `v` with at most two decimals, as PDF numbers are written.
 fn num(v: f64) -> String {
     decimals(v, 2)
 }
 
-/// `v` with at most `places` decimals.
 fn decimals(v: f64, places: usize) -> String {
     let s = format!("{v:.places$}");
     let s = s.trim_end_matches('0').trim_end_matches('.');

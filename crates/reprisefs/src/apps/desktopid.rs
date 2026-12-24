@@ -1,5 +1,4 @@
-//! Desktop file ids, kept apart from the app ids programs state: Telegram's app id is
-//! "org.telegram.desktop" and its desktop id "org.telegram.desktop.desktop".
+//! Desktop file ids, kept apart from the app ids programs state ([`AppId`]).
 
 use super::AppId;
 
@@ -13,8 +12,7 @@ const MAX_LEN: usize = 255;
 pub struct DesktopId(String);
 
 impl DesktopId {
-    /// `name` when a desktop file can have it: a stem before `.desktop` that is an app id, at most
-    /// 255 bytes, no `/` and no leading `.`.
+    /// None unless `name` is an app id and `.desktop`, at most 255 bytes, no `/`, no leading `.`.
     pub fn from_file_name(name: &str) -> Option<DesktopId> {
         let ok = name.len() <= MAX_LEN
             && !name.contains('/')
@@ -25,14 +23,12 @@ impl DesktopId {
         ok.then(|| DesktopId(name.to_string()))
     }
 
-    /// Whether `name` ends in `.desktop`, whether or not [`from_file_name`](Self::from_file_name)
-    /// takes it.
+    /// Also true for a name [`from_file_name`](Self::from_file_name) refuses.
     pub(crate) fn has_suffix(name: &str) -> bool {
         name.ends_with(SUFFIX)
     }
 
-    /// The file `name` names the way `gtk-launch` and the portals read it: `name` itself when it
-    /// ends in `.desktop`, else `name` with `.desktop` added.
+    /// `name`, `.desktop` added when it lacks it, as `gtk-launch` and the portals read it.
     pub fn named(name: &str) -> Option<DesktopId> {
         Self::from_file_name(name).or_else(|| Self::from_file_name(&format!("{name}{SUFFIX}")))
     }
@@ -41,23 +37,19 @@ impl DesktopId {
         &self.0
     }
 
-    /// This id behind a `/`, which no file name has, for an entry kept in place of a program
-    /// that is gone, so that no lookup by id finds it.
+    /// This id behind a `/`, which no file name has, so that no lookup by id finds it.
     pub fn withdrawn(&self) -> DesktopId {
         DesktopId(format!("/{}", self.0))
     }
 
-    /// The id without its `.desktop`, which a program with this file goes by.
     pub fn stem(&self) -> &str {
         &self.0[..self.0.len() - SUFFIX.len()]
     }
 
-    /// The [`stem`](Self::stem) as the app id it is.
     pub fn app_id(&self) -> AppId {
         AppId::new(self.stem()).expect("from_file_name checks the stem is an app id")
     }
 
-    /// Whether this is the file of the program going by `app_id`: `app_id` is exactly the stem.
     pub fn matches_app_id(&self, app_id: &AppId) -> bool {
         self.stem() == app_id.as_str()
     }
@@ -69,7 +61,6 @@ impl std::fmt::Display for DesktopId {
     }
 }
 
-/// A name [`DesktopId::from_file_name`] refuses.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NotDesktopId;
 

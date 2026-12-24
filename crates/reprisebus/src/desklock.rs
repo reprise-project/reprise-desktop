@@ -1,5 +1,5 @@
-//! Whether the session's desktop is locked, as its compositor reports it on
-//! `org.freedesktop.ScreenSaver`: this computer's lock in show mode, the remote side's in lock mode.
+//! Whether the session's desktop is locked, as its compositor reports on
+//! `org.freedesktop.ScreenSaver`.
 
 use crate::Signal;
 use futures_util::StreamExt;
@@ -10,14 +10,14 @@ use zbus::Connection;
 
 const NAME: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
-/// How soon a check that failed on this side, not on the owner's, is tried again.
+/// After a check that failed on this side, not on the owner's.
 pub const RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Lock {
     Locked,
     Unlocked,
-    /// Why the lock cannot be told.
+    /// Why.
     Unknown(String),
 }
 
@@ -27,8 +27,8 @@ impl Lock {
     }
 }
 
-/// Follows the lock on `conn` until the connection ends and returns why. `report` hears every
-/// change; the name's owner counts only once its process is `compositor`'s, until then Unknown.
+/// Returns why the connection ended. `report` hears every change; the name's owner counts only
+/// once its process is `compositor`'s, until then Unknown.
 pub async fn follow<F: Future<Output = ()>>(
     conn: &Connection,
     mut compositor: impl FnMut() -> Result<u32, String>,
@@ -97,8 +97,7 @@ pub async fn follow<F: Future<Output = ()>>(
     }
 }
 
-/// Why [`read`] could not tell; `again` when trying later may succeed without the name changing
-/// hands.
+/// `again` when trying later may succeed without the name changing hands.
 struct Unread {
     why: String,
     again: bool,
@@ -140,8 +139,7 @@ async fn read(
     }
 }
 
-/// Whether `e` says the owner has no `GetActive`, as a compositor from before it doesn't; the
-/// owner can't grow one without the name changing hands.
+/// An older compositor has no `GetActive` and cannot grow one without the name changing hands.
 fn lacks_get_active(e: &zbus::Error) -> bool {
     matches!(
         crate::error::name(e).as_deref(),
@@ -174,7 +172,6 @@ mod tests {
         async fn active_changed(emitter: &SignalEmitter<'_>, active: bool) -> zbus::Result<()>;
     }
 
-    /// A connection to `bus` owning the name, answering `active`.
     fn owner(bus: &str, active: bool) -> Connection {
         let saver = Saver(Arc::new(AtomicBool::new(active)));
         zbus::block_on(
@@ -195,7 +192,6 @@ mod tests {
 
     type Reports = Arc<Mutex<Vec<Lock>>>;
 
-    /// What [`follow`] reports on `bus`, from a thread of its own.
     fn follow_on(
         bus: &str,
         compositor: impl FnMut() -> Result<u32, String> + Send + 'static,

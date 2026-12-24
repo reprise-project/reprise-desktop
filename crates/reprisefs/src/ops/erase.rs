@@ -9,8 +9,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
-/// Remove `path` for good: a folder with everything under it, a file or
-/// a link on its own. A mount point, or a folder holding one, is refused
+/// A folder goes with everything under it. A mount point, or a folder holding one, is refused
 /// before anything goes.
 pub fn erase(path: &Path) -> io::Result<()> {
     refuse_mount_point(path)?;
@@ -22,23 +21,20 @@ pub fn erase(path: &Path) -> io::Result<()> {
     }
 }
 
-/// [`erase`] one file at a time into `meter`: each file or link removed counts as an item, a pause
-/// holds before the next, and a cancel stops with `Interrupted`, keeping what is left. Folders are
-/// opened without following links, so one swapped for a link on the way is never walked into.
+/// [`erase`] one file at a time into `meter`; a cancel stops with `Interrupted`, keeping what is
+/// left. Folders are opened without following links, so one swapped for a link is never walked
+/// into.
 pub(crate) fn erase_counted(path: &Path, meter: &Meter) -> io::Result<()> {
     meter.hold()?;
     erase_tree(path, Some(meter))
 }
 
-/// Remove from folder `path` only what a copy of it made, the original of a move: an entry the copy
-/// skipped or left, one added since its listing, and one no longer as the copy read it (resaved,
-/// appended to, swapped for a link) stays, and so do the folders holding it. An entry it cannot
-/// remove stays too, and the walk goes on; one already gone counts as removed.
-/// Each entry is a step of this thread's job ([`crate::progress::step`]), not counted on its bar.
-/// Returns the entries changed or stuck, and what of `path` stayed: [`Stayed::Whole`] for a `path`
-/// that is no longer the folder the copy listed. A walk that stops part way (`path` unreadable, or
-/// a folder more than [`OPEN_LEVELS`] down replaced on the way) names `path` itself as stuck too.
-/// An error is a refusal before the walk.
+/// Removes from folder `path`, the original of a move, only what a copy of it made: an entry
+/// skipped, added since the listing or no longer as the copy read it stays, and so do the folders
+/// holding it. One it cannot remove stays too, and the walk goes on. Returns the entries changed or
+/// stuck, and what of `path` stayed: [`Stayed::Whole`] when it is no longer the folder the copy
+/// listed. A walk that stops part way names `path` itself as stuck too. An error is a refusal
+/// before the walk.
 pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     refuse_mount_point(path)?;
     let meta = match std::fs::symlink_metadata(path) {
@@ -115,10 +111,9 @@ impl Failures {
     }
 }
 
-/// [`erase_at`] that goes on past an entry it cannot remove at any depth, counting it in
-/// `failed`: a folder it cannot write keeps its entries, and an entry that stays keeps the
-/// folders above it. An entry already gone is no failure. The error is `name` itself failing, or
-/// what stops the walk part way, as a folder replaced on the way.
+/// [`erase_at`] that goes on past an entry it cannot remove, counting it in `failed`; such an entry
+/// keeps the folders above it. The error is `name` itself failing, or what stops the walk part way,
+/// as a folder replaced on the way.
 pub(crate) fn erase_all_at(
     dir: BorrowedFd,
     name: &CStr,
@@ -128,9 +123,8 @@ pub(crate) fn erase_all_at(
     erase_entry_at(dir, name, path, None, Some(failed))
 }
 
-/// Erases `name` in the folder open as `dir`, which no one is to see again, as far as it goes:
-/// folders its owner cannot write are opened up first, and mounted drives stay. The error is the
-/// first of what stays.
+/// Erases `name`, which no one is to see again, as far as it goes: folders its owner cannot write
+/// are opened up first, and mounted drives stay. The error is the first of what stays.
 pub(crate) fn erase_wholly_at(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
     let mut failed = Failures::default();
     let done = match is_dir_at(dir, name) {
@@ -185,7 +179,6 @@ fn is_dir_at(dir: BorrowedFd, name: &CStr) -> io::Result<bool> {
     Ok(mode & libc::S_IFMT == libc::S_IFDIR)
 }
 
-/// `unlinkat(dir, name, flags)`.
 pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
     // SAFETY: `name` is NUL-terminated and outlives the call; `dir` is an open folder.
     if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) } != 0 {
@@ -194,8 +187,7 @@ pub(crate) fn unlink_at(dir: BorrowedFd, name: &CStr, flags: libc::c_int) -> io:
     Ok(())
 }
 
-/// Remove `path` one entry at a time, each file counted on `meter` (an item, a pause and cancel
-/// between two) or, without one, only stepping this thread's job.
+/// Counted on `meter` (an item, a pause and cancel between two) or only stepping this thread's job.
 pub(super) fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     refuse_mount_point(path)?;
     let meta = std::fs::symlink_metadata(path)?;
@@ -211,8 +203,7 @@ pub(super) fn erase_tree(path: &Path, meter: Option<&Meter>) -> io::Result<()> {
     remove_tree_at(parent.as_fd(), &name, meter, None, None, Tree::Theirs).map(drop)
 }
 
-/// Remove `path`, a tree a copy built ([`Tree::Built`] with `id`): a file or link on its own, or a
-/// folder with everything under it.
+/// `path` is a tree a copy built ([`Tree::Built`] with `id`), a lone file or link too.
 pub(crate) fn remove_built(path: &Path, id: Option<FileId>) -> io::Result<()> {
     let (parent, name) = parent_and_name(path)?;
     let st = stat_at(parent.as_fd(), &name)?;
@@ -225,7 +216,6 @@ pub(crate) fn remove_built(path: &Path, id: Option<FileId>) -> io::Result<()> {
     unlink_at(parent.as_fd(), &name, 0)
 }
 
-/// Whose tree [`remove_tree_at`] removes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tree {
     /// The user's: a folder its owner cannot write stops the walk, or with `failed` stays.
@@ -262,7 +252,6 @@ pub(crate) fn parent_and_name(path: &Path) -> io::Result<(std::fs::File, CString
 /// opened again as the `..` of the folder below it when the walk climbs back to it.
 pub(crate) const OPEN_LEVELS: usize = 64;
 
-/// One folder on [`remove_tree_at`]'s way down.
 struct Level<'m> {
     name: CString,
     fd: Option<OwnedFd>,
@@ -277,12 +266,10 @@ struct Level<'m> {
     changed: Option<Vec<CString>>,
 }
 
-/// Remove folder `name` in the folder open at `parent` with everything under it, children first,
-/// without following a link or entering another file system. Iterative, so depth costs no stack,
-/// and each folder is opened again at most once for each of its folders.
-/// An entry that fails is named by its path under `name` ([`in_tree`]) and stops the walk, or
-/// with `failed` joins it ([`settle`]). With `made`, only the entries it holds go ([`erase_made`]),
-/// and with `failed` too the changed ones are named in its `left`. Returns whether `name` stayed.
+/// Children first, without following a link or entering another file system. Iterative, so depth
+/// costs no stack. An entry that fails is named by its path under `name` ([`in_tree`]) and stops
+/// the walk, or with `failed` joins it ([`settle`]). With `made`, only the entries it holds go
+/// ([`erase_made`]). Returns whether `name` stayed.
 pub(super) fn remove_tree_at(
     parent: BorrowedFd,
     name: &CStr,
@@ -384,9 +371,8 @@ fn note_changed(levels: &mut [Level<'_>], failed: &mut Option<&mut Failures>) {
     }
 }
 
-/// An entry [`remove_tree_at`] could not remove, at `path` under the top: without `failed` the walk
-/// stops with `e`; with it `e` is counted in `failed` and the entry stays (true), unless it is
-/// already gone.
+/// Without `failed` the walk stops with `e`; with it the entry is counted and stays (true), unless
+/// it is already gone.
 fn settle(failed: &mut Option<&mut Failures>, path: PathBuf, e: io::Error) -> io::Result<bool> {
     let Some(failures) = failed else {
         return Err(in_tree(&path, e));
@@ -398,8 +384,8 @@ fn settle(failed: &mut Option<&mut Failures>, path: PathBuf, e: io::Error) -> io
     Ok(true)
 }
 
-/// The error of a walk that stops part way. One that goes on past failures never stops as
-/// NotFound, which its caller reads as the entry already gone.
+/// A walk that goes on past failures never stops as NotFound, which reads as the entry already
+/// gone.
 fn stopped(e: io::Error, keep_going: bool) -> io::Error {
     match keep_going && e.kind() == io::ErrorKind::NotFound {
         true => io::Error::other(e),
@@ -407,8 +393,7 @@ fn stopped(e: io::Error, keep_going: bool) -> io::Error {
     }
 }
 
-/// The path of `name`, in the last of `levels`, under the first; empty with no levels, `name`
-/// being the first itself.
+/// The path of `name`, in the last of `levels`, under the first; empty for the first itself.
 fn under(levels: &[Level<'_>], name: &CStr) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     let Some((_, below)) = levels.split_first() else {
@@ -435,7 +420,6 @@ impl Mount {
         Ok(Mount::with(fd, &stat_fd(fd)?))
     }
 
-    /// The mount of `fd`, whose `stat` is `st`.
     pub(crate) fn with(fd: BorrowedFd, st: &libc::stat) -> Mount {
         let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();
         // SAFETY: the empty path is NUL-terminated, `fd` is open and `stx` is a writable statx
@@ -538,13 +522,11 @@ fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io
     open_at(held.as_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY)
 }
 
-/// Whether entry `name` in `dir` is no longer `id`, as the copy read it.
 fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
     differs(stat_at(dir, name), id)
 }
 
-/// Whether an entry stat'ed as `now` is no longer `id`. One whose stat failed counts as changed,
-/// so nothing unverified is removed, unless it is gone.
+/// One whose stat failed counts as changed, so nothing unverified is removed, unless it is gone.
 fn differs(now: io::Result<libc::stat>, id: &Ident) -> bool {
     match now {
         Ok(st) => !id.matches(&Ident::of_stat(&st)),
@@ -575,9 +557,8 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// The open folder of `stack`'s last level. One [`remove_tree_at`] closed on its way down is
-/// opened again as the `..` of `below`, the folder it is climbing out of, and fails when that is
-/// no longer the folder it listed.
+/// The open folder of `stack`'s last level. One closed on the way down is opened again as the `..`
+/// of `below`, and fails when that is no longer the folder it listed.
 fn reopen<'a>(
     stack: &'a mut [Level<'_>],
     below: Option<&OwnedFd>,

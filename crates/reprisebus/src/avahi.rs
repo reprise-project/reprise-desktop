@@ -1,5 +1,4 @@
-//! Printers announced over DNS-SD, as avahi-daemon browses and resolves them: the services, their
-//! TXT keys, and the `dnssd://` URI cupsd prints to one through.
+//! Printers announced over DNS-SD, as avahi-daemon browses and resolves them.
 
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
@@ -20,10 +19,10 @@ const BROWSER: &str = "org.freedesktop.Avahi.ServiceBrowser";
 pub const UNSPEC: i32 = -1;
 /// `AVAHI_PROTO_INET`.
 pub const IPV4: i32 = 0;
-/// `AVAHI_LOOKUP_RESULT_LOCAL`: the service is published by this computer.
+/// `AVAHI_LOOKUP_RESULT_LOCAL`: published by this computer.
 pub const LOCAL: u32 = 8;
 
-/// The service types of printers that take IPP, the secure one first.
+/// The secure one first.
 pub const IPP_TYPES: [&str; 2] = ["_ipps._tcp", "_ipp._tcp"];
 
 /// The service types CUPS's dnssd backend reports printers for, the IPP ones first, as in
@@ -38,15 +37,13 @@ pub const PRINTER_TYPES: [&str; 4] = [
 /// A service as ItemNew and ItemRemove name it: interface, protocol, name, type, domain.
 pub type Key = (i32, i32, String, String, String);
 
-/// A resolved service. TXT keys are lower-cased; a value may be empty.
+/// TXT keys are lower-cased; a value may be empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Service {
     pub name: String,
     pub kind: String,
     pub domain: String,
-    /// The host it runs on, as avahi resolved it.
     pub host: String,
-    /// The address and port it resolved to.
     pub address: String,
     pub port: u16,
     pub txt: Vec<(String, String)>,
@@ -81,7 +78,7 @@ impl Service {
         }
     }
 
-    /// The value of TXT key `k` (lower case), when it has one.
+    /// `k` is a lower-case TXT key.
     pub fn get(&self, k: &str) -> Option<&str> {
         self.txt
             .iter()
@@ -117,7 +114,7 @@ impl Service {
     }
 }
 
-/// TXT records as `key=value` pairs, keys lower-cased; an entry without `=` is left out.
+/// Keys lower-cased; an entry without `=` is left out.
 pub fn txt_pairs(txt: &[Vec<u8>]) -> Vec<(String, String)> {
     txt.iter()
         .filter_map(|e| {
@@ -184,19 +181,18 @@ pub fn server(conn: &Connection) -> zbus::Result<Proxy<'static>> {
     crate::wait(Proxy::new(conn, DEST, "/", SERVER))
 }
 
-/// The unique name avahi-daemon has on `conn`'s bus. Its browsers' signals come from it alone:
-/// any peer may send a signal to ours.
+/// avahi-daemon's unique name. Take browser signals from it alone, as any peer may send one.
 pub fn owner(conn: &Connection) -> Option<String> {
     crate::wait(crate::name_owner(conn, DEST))
 }
 
-/// Whether `msg` came from avahi-daemon, `owner` as [`owner`] gives it.
+/// `owner` comes from [`owner`].
 pub fn from_avahi(msg: &Message, owner: Option<&str>) -> bool {
     crate::sent_by(msg.header().sender().map(|s| s.as_str()), owner)
 }
 
-/// Ask avahi-daemon for a browser per type in `types`: the browsers' signals, and their paths.
-/// An error means no avahi-daemon (or no system bus).
+/// Makes a browser per type; returns their signals and paths. An error means no avahi-daemon or no
+/// system bus.
 pub fn start(
     conn: &Connection,
     types: &[&str],
@@ -255,8 +251,7 @@ type Resolved = (
     u32,
 );
 
-/// The service `key` names, resolved by avahi-daemon to an address of `aproto`; `None` when it
-/// does not resolve.
+/// To an address of `aproto`; `None` when it does not resolve.
 async fn resolve(server: &Proxy<'_>, key: &Key, aproto: i32) -> Option<Service> {
     let (iface, proto, name, kind, domain) = key;
     let r: zbus::Result<Resolved> = server
@@ -283,7 +278,7 @@ async fn resolve(server: &Proxy<'_>, key: &Key, aproto: i32) -> Option<Service> 
     }
 }
 
-/// How long one resolve may take on a [`with_system_bus`] connection.
+/// For one resolve on a [`with_system_bus`] connection.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
 /// The most resolves of one [`browse_on`] or [`follow`] that hold a place ([`Places`]).
 const MOST: usize = 64;
@@ -292,20 +287,18 @@ const MOST: usize = 64;
 const HOLD: Duration = Duration::from_millis(500);
 /// The most services one [`browse_on`] or [`follow`] keeps. A name counts once per type.
 const KEPT: usize = 512;
-/// How long [`follow`] waits for every browser's first answer before it reports
-/// [`Change::Listed`] anyway.
+/// How long [`follow`] waits for every browser's first answer before [`Change::Listed`].
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 
-/// [`browse_on`] a system bus connection, with the deadline `budget` after the connection is
-/// made. Empty without avahi-daemon.
+/// [`browse_on`] a new system bus connection, for at most `budget`. Empty without avahi-daemon.
 pub fn browse(types: &[&str], proto: i32, budget: Duration) -> Vec<Service> {
     with_system_bus(budget, async |conn, deadline| {
         browse_on(conn, types, proto, deadline).await
     })
 }
 
-/// `browse` run on a system bus connection made for browsing, with the deadline `budget` after
-/// the connection is made; `T::default()` without a system bus.
+/// `browse` gets the connection and the deadline `budget` from now; `T::default()` without a system
+/// bus.
 pub fn with_system_bus<T: Default>(
     budget: Duration,
     browse: impl AsyncFnOnce(&Connection, Instant) -> T,
@@ -324,7 +317,7 @@ pub fn with_system_bus<T: Default>(
     found
 }
 
-/// `fut`'s output, or None once `deadline` has passed.
+/// None once `deadline` has passed.
 async fn by<T>(deadline: Instant, fut: impl Future<Output = T>) -> Option<T> {
     async { Some(fut.await) }
         .or(async {
@@ -437,7 +430,7 @@ pub async fn browse_on(
     seen.services()
 }
 
-/// [`resolve`] for [`Seen::start`]'s `key` and `ticket`, which come back with the result.
+/// [`resolve`], with `key` and `ticket` ([`Seen::start`]) in the result.
 async fn resolve_for(
     server: &Proxy<'_>,
     key: Key,
@@ -448,7 +441,6 @@ async fn resolve_for(
     (key, ticket, s)
 }
 
-/// What [`follow`] reports.
 #[derive(Debug)]
 pub enum Change {
     /// A service resolved, once for each interface and protocol that announces it.
@@ -597,7 +589,7 @@ async fn follow_on(
     }
 }
 
-/// A service by name, type and domain.
+/// Name, type and domain.
 type Id = (String, String, String);
 
 fn id(key: &Key) -> Id {
@@ -691,8 +683,7 @@ impl Seen {
         Some(a)
     }
 
-    /// Gone from one interface or protocol; the service goes with the last. True when the
-    /// service had resolved, so the key was reported.
+    /// The service goes with its last key. True when it had resolved, so the key was reported.
     fn remove(&mut self, key: &Key) -> bool {
         let id = id(key);
         let Some(a) = self.all.get_mut(&id) else {
@@ -722,12 +713,12 @@ impl Seen {
         self.all.values().filter(|a| a.waits()).count()
     }
 
-    /// The entry the resolve `ticket` through `key` is for, while it waits for that resolve.
+    /// The service, while it waits for the resolve `ticket`.
     fn waiting(&mut self, key: &Key, ticket: u64) -> Option<&mut Announced> {
         (self.all.get_mut(&id(key))).filter(|a| a.resolving == Some(ticket))
     }
 
-    /// The resolve `ticket` through `key` gave `s`: the keys that announce the service.
+    /// The keys that announce the service.
     fn resolved(&mut self, key: &Key, ticket: u64, s: &Service) -> Vec<Key> {
         let Some(a) = self.waiting(key, ticket) else {
             return Vec::new();
@@ -753,7 +744,6 @@ impl Seen {
         }
     }
 
-    /// The services resolved so far.
     fn services(&self) -> Vec<Service> {
         self.all
             .values()

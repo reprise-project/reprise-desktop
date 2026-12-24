@@ -45,8 +45,7 @@ const FORMATS: [u32; 4] = [XRGB8888, ARGB8888, XBGR8888, ABGR8888];
 pub const TEST_SIDE: u32 = 256;
 const TEST_RATE: u32 = 60;
 
-/// An FFmpeg encoder family and how frames reach it; [`Backend::encoder`] names the encoder per
-/// codec.
+/// An FFmpeg encoder family and how frames reach it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
     /// Low power is Intel's fixed-function encoder, which leaves the shader cores to the
@@ -60,7 +59,7 @@ pub enum Backend {
 }
 
 impl Backend {
-    /// Every backend, in the order they are tried.
+    /// In the order they are tried.
     pub const ALL: [Backend; 5] = [
         Backend::Vaapi { low_power: true },
         Backend::Vaapi { low_power: false },
@@ -73,7 +72,6 @@ impl Backend {
         self.choice().label(codec).unwrap_or_default()
     }
 
-    /// The FFmpeg encoder's name.
     pub fn encoder(self, codec: Codec) -> &'static str {
         use Codec::*;
         match (self, codec) {
@@ -92,7 +90,7 @@ impl Backend {
         }
     }
 
-    /// The GPU API dma-bufs reach it through. None for the CPU.
+    /// How dma-bufs reach it; `None` for the CPU.
     pub fn gpu(self) -> Option<Gpu> {
         match self {
             Backend::Vaapi { .. } => Some(Gpu::Vaapi),
@@ -102,7 +100,7 @@ impl Backend {
         }
     }
 
-    /// Whether it codes AVC444: the views are drawn for VA-API, CUDA and on the CPU.
+    /// The views are drawn for VA-API, CUDA and on the CPU.
     pub fn codes_avc444(self) -> bool {
         matches!(
             self,
@@ -110,7 +108,7 @@ impl Backend {
         )
     }
 
-    /// Its name in a [`Found`]'s text: the [`choice`](Backend::choice)'s, low-power VA-API apart.
+    /// In a [`Found`]'s text: the [`choice`](Backend::choice)'s, low-power VA-API apart.
     fn name(self) -> &'static str {
         match self {
             Backend::Vaapi { low_power: true } => "vaapi-low-power",
@@ -129,17 +127,15 @@ impl Backend {
     }
 }
 
-/// How long a backend may take to code its test frame in one codec and check its modifiers
-/// before it is left out.
+/// For the test frame of one codec and the modifier checks; past it the backend is left out.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A group's find for one codec: None until it answers, then the backend that works, if any.
 type Answer<T> = Option<Option<(Backend, T)>>;
 
-/// The working backends for each of `codecs`, codec by codec in their order and then in
-/// [`Backend::ALL`]'s, with what `works` found. Each choice tries the codecs in turn on its own
-/// thread and is left out of the codec it has not answered within `timeout` and of those after
-/// it; low-power VA-API skips full.
+/// Codec by codec in the order of `codecs`, then in [`Backend::ALL`]'s, with what `works` found.
+/// Each choice tries the codecs in turn on its own thread and is left out from the first it has not
+/// answered within `timeout`; low-power VA-API skips full.
 pub fn working<T: Send + 'static>(
     codecs: &[Codec],
     works: impl Fn(Codec, Backend) -> Option<T> + Send + Sync + 'static,
@@ -148,7 +144,7 @@ pub fn working<T: Send + 'static>(
     working_by(codecs, works, |_, _| timeout)
 }
 
-/// [`working`] with a group's timeout for a codec as `timeout(codec, its first backend)`.
+/// `timeout` takes the codec and the group's first backend.
 fn working_by<T: Send + 'static>(
     codecs: &[Codec],
     works: impl Fn(Codec, Backend) -> Option<T> + Send + Sync + 'static,
@@ -247,7 +243,7 @@ fn working_by<T: Send + 'static>(
 /// Desktop, [`file_test`] for recordings.
 pub type Test = fn(Codec, Backend, &Path) -> Result<(), EncodeError>;
 
-/// The render node the screen's buffers come from, as the compositor on `conn` names it.
+/// As the compositor on `conn` names it.
 pub fn device(conn: Option<&wl::Connection>) -> PathBuf {
     render_node(conn.and_then(session_device), |dev| {
         DrmNode::from_dev_id(dev)
@@ -267,8 +263,7 @@ pub fn probe(
     (device, found)
 }
 
-/// The backends that pass `test` for each of `codecs` on `device` with the modifiers each maps, as
-/// [`working`] lists them.
+/// As [`working`] lists them, with the modifiers each maps.
 fn probe_on(device: &Path, codecs: &[Codec], test: Test) -> Vec<(Codec, Backend, Vec<u64>)> {
     let on = device.to_path_buf();
     quietly(|| {
@@ -286,16 +281,15 @@ fn probe_on(device: &Path, codecs: &[Codec], test: Test) -> Vec<(Codec, Backend,
     })
 }
 
-/// What codes H.264 for Remote Desktop on a render node. [`Found::to_text`] and [`Found::parse`]
-/// carry it from the process that probed to the server.
+/// For H.264 in Remote Desktop. [`Found::to_text`] and [`Found::parse`] carry it from the process
+/// that probed to the server.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
-    /// The backends that coded the test frame, best first, each with the modifiers it maps.
+    /// Best first, each with the modifiers it maps.
     pub working: Vec<(Backend, Vec<u64>)>,
     /// [`cpu_modifiers`].
     pub cpu: Vec<u64>,
-    /// How long until another probe may find more: a Vulkan colour check could not run, or is
-    /// still running and its wait ends then. None: the find does not rest on such a check.
+    /// Until another probe may find more, as a Vulkan colour check could not run or still runs.
     pub retry: Option<Duration>,
 }
 
@@ -327,8 +321,7 @@ impl Found {
         format!("\n{lines}{END}\n")
     }
 
-    /// What [`Found::to_text`] wrote, None until all of it is there; a line it does not know is
-    /// skipped, as a driver may print.
+    /// `None` until all of it is there. Skips a line it does not know, as a driver may print.
     pub fn parse(text: &str) -> Option<Found> {
         let modifiers = |words: &[&str]| -> Option<Vec<u64>> {
             (words.iter())
@@ -357,8 +350,8 @@ impl Found {
     }
 }
 
-/// `f` with FFmpeg's log silenced, as backends that are not there report errors. Calls may
-/// overlap across threads, a probe thread outliving the call that started it.
+/// Backends that are not there report errors. Calls may overlap across threads, a probe thread
+/// outliving the call that started it.
 pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
     use ffmpeg::util::log;
     struct Leave;
@@ -451,7 +444,7 @@ pub fn file_test(codec: Codec, backend: Backend, device: &Path) -> Result<(), En
     }
 }
 
-/// The test frame `backend` takes: a dma-buf painted on `device` for a GPU, else shared memory.
+/// A dma-buf painted on `device` for a GPU, else shared memory.
 fn test_picture(backend: Backend, device: &Path) -> Result<Frame, EncodeError> {
     match backend.gpu() {
         Some(_) => {
@@ -482,8 +475,7 @@ fn render_node(
         .unwrap_or_else(|| PathBuf::from(RENDER_NODE))
 }
 
-/// The compositor's main dma-buf device (linux-dmabuf default feedback), which the portal
-/// allocates the screen's buffers on.
+/// Of linux-dmabuf's default feedback; the portal allocates the screen's buffers on it.
 fn session_device(conn: &wl::Connection) -> Option<libc::dev_t> {
     let (globals, mut queue) = registry_queue_init::<Feedback>(conn).ok()?;
     let qh = queue.handle();
@@ -504,7 +496,7 @@ struct Feedback {
     done: bool,
 }
 
-/// A `dev_t` as the protocol sends it, in native byte order.
+/// As the protocol sends it, in native byte order.
 fn dev_from_bytes(bytes: &[u8]) -> Option<libc::dev_t> {
     Some(libc::dev_t::from_ne_bytes(bytes.try_into().ok()?))
 }
@@ -552,9 +544,8 @@ impl wl::Dispatch<ZwpLinuxDmabufFeedbackV1, ()> for Feedback {
     }
 }
 
-/// For a GPU, LINEAR, then each modifier the device's planes or GBM name that every stream
-/// format maps into `backend`'s GPU in and converts correctly from; for the CPU,
-/// [`cpu_modifiers`].
+/// For a GPU, LINEAR, then each modifier the device's planes or GBM name that converts correctly in
+/// every stream format; for the CPU, [`cpu_modifiers`].
 pub fn modifiers(backend: Backend, device: &Path) -> Vec<u64> {
     let linear = vec![DRM_FORMAT_MOD_LINEAR];
     let Some(gpu) = backend.gpu() else {
@@ -581,9 +572,9 @@ pub fn modifiers(backend: Backend, device: &Path) -> Vec<u64> {
     })
 }
 
-/// The modifiers the CPU reads `device`'s dma-bufs in: LINEAR when a LINEAR buffer the GPU
-/// painted reads back through its mapping, else none, and the stream stays on shared memory.
-/// virtio-gpu's virgl maps a buffer's guest copy, which the host's rendering never reaches.
+/// LINEAR when a LINEAR buffer the GPU painted reads back through its mapping, else none, and the
+/// stream stays on shared memory: virtio-gpu's virgl maps a guest copy the host's rendering never
+/// reaches.
 pub fn cpu_modifiers(device: &Path) -> Vec<u64> {
     match cpu_reads_painted(device) {
         Ok(()) => vec![DRM_FORMAT_MOD_LINEAR],
@@ -652,8 +643,7 @@ fn gbm_device(device: &Path) -> Result<gbm::Device<File>, EncodeError> {
     gbm::Device::new(file).map_err(err)
 }
 
-/// A dma-buf of `format` in one of `modifiers` (none: the driver's choice) holding [`pattern`],
-/// as a stream frame.
+/// [`pattern`] in one of `modifiers` (none: the driver's choice).
 fn test_buffer(
     gbm: &gbm::Device<File>,
     painter: &mut Painter,
@@ -672,8 +662,7 @@ fn test_buffer(
     Ok(frame)
 }
 
-/// A [`pattern`] dma-buf of `format` on `node` in one of `modifiers` (none: the driver's
-/// choice), as a stream frame.
+/// [`pattern`] in one of `modifiers` (none: the driver's choice).
 pub(super) fn test_frame(
     node: &Path,
     format: u32,
@@ -687,8 +676,8 @@ pub(super) fn test_frame(
     )
 }
 
-/// The tiled modifiers `node`'s planes take, for a buffer in the driver's own layout. A buffer
-/// GBM allocates with no modifier list may report a modifier that is not its layout.
+/// From the planes: a buffer GBM allocates with no modifier list may report one that is not its
+/// layout.
 pub(super) fn driver_modifiers(node: &Path) -> Vec<u64> {
     let invalid: u64 = gbm::Modifier::Invalid.into();
     let mut found = plane_modifiers(node);
@@ -698,7 +687,7 @@ pub(super) fn driver_modifiers(node: &Path) -> Vec<u64> {
     found
 }
 
-/// An empty test-sized buffer of `format` in one of `modifiers` (none: the driver's choice).
+/// Empty, in one of `modifiers` (none: the driver's choice).
 fn test_bo(
     gbm: &gbm::Device<File>,
     format: u32,
@@ -719,7 +708,6 @@ fn test_bo(
     .map_err(|e| EncodeError(e.to_string()))
 }
 
-/// `bo` of `format` as a stream frame.
 fn frame_of(bo: &gbm::BufferObject<()>, format: u32) -> Result<Frame, EncodeError> {
     let planes = (0..bo.plane_count() as i32)
         .map(|p| Plane {
@@ -740,8 +728,7 @@ fn frame_of(bo: &gbm::BufferObject<()>, format: u32) -> Result<Frame, EncodeErro
     ))
 }
 
-/// Draws [`pattern`] into test buffers the CPU cannot map, as NVIDIA's tiled ones are; the GL
-/// context is made for the first.
+/// Draws [`pattern`] into test buffers the CPU cannot map, as NVIDIA's tiled ones are.
 struct Painter<'a> {
     node: &'a Path,
     gl: Option<(Gl, glow::Program)>,
@@ -823,8 +810,7 @@ impl<'a> Painter<'a> {
     }
 }
 
-/// The test picture in `format`, rows of `stride` bytes: red rises to the right, green
-/// downwards, blue stays at 128.
+/// Red rises to the right, green downwards, blue stays at 128.
 fn pattern(format: u32, stride: u32) -> Vec<u8> {
     let mut out = vec![0u8; (stride * TEST_SIDE) as usize];
     for y in 0..TEST_SIDE {
@@ -841,7 +827,6 @@ fn pattern(format: u32, stride: u32) -> Vec<u8> {
     out
 }
 
-/// The luma of [`pattern`] at (`x`, `y`).
 fn pattern_luma(x: u32, y: u32) -> f64 {
     colour::luma(f64::from(x), f64::from(y), 128.0)
 }
@@ -864,8 +849,8 @@ fn luma_at(picture: &ffmpeg::frame::Video, x: u32, y: u32) -> Result<f64, Encode
     }
 }
 
-/// Map a [`pattern`] dma-buf of `format` and `modifier`, convert it on the GPU and check its
-/// luma: an import that ignores the modifier reads the pixels in the wrong places.
+/// Checks the converted luma: an import that ignores the modifier reads the pixels in the wrong
+/// places.
 fn converts(
     devices: &Devices,
     gbm: &gbm::Device<File>,
@@ -900,10 +885,9 @@ pub(super) fn off_pattern(
     Ok(None)
 }
 
-/// Whether `picture`, a converted [`pattern`] off its luma, has the luma of the pattern (or of
-/// the pattern with red and blue traded) at another gain and offset: fitted over
-/// [`off_pattern`]'s grid, with a gain of 0.75 to 1.33, it is at most 3 levels RMS off. A
-/// picture read in another layout, blank or partly written is further off.
+/// Whether the luma is the pattern's, traded or not, at another gain and offset: fitted over
+/// [`off_pattern`]'s grid with a gain of 0.75 to 1.33, it is at most 3 levels RMS off. A picture in
+/// another layout, blank or partly written is further off.
 pub(super) fn at_other_levels(picture: &ffmpeg::frame::Video) -> Result<bool, EncodeError> {
     let got = grid()
         .map(|(x, y)| luma_at(picture, x, y))
@@ -923,7 +907,7 @@ fn grid() -> impl Iterator<Item = (u32, u32)> {
         .flat_map(|y| (8..TEST_SIDE).step_by(16).map(move |x| (x, y)))
 }
 
-/// The luma of [`pattern`] at (`x`, `y`), with red and blue traded when `traded`.
+/// `traded` swaps red and blue.
 pub(super) fn pattern_luma_of(x: u32, y: u32, traded: bool) -> f64 {
     match traded {
         false => pattern_luma(x, y),
@@ -931,8 +915,8 @@ pub(super) fn pattern_luma_of(x: u32, y: u32, traded: bool) -> f64 {
     }
 }
 
-/// The least-squares fit of `got` as `gain * want + offset`: its gain and RMS residual. None
-/// when `want` is flat.
+/// Least squares of `got` as `gain * want + offset`: the gain and RMS residual; `None` for a flat
+/// `want`.
 fn affine_fit(want: &[f64], got: &[f64]) -> Option<(f64, f64)> {
     let n = want.len() as f64;
     let (mean_w, mean_g) = (want.iter().sum::<f64>() / n, got.iter().sum::<f64>() / n);
@@ -1042,7 +1026,6 @@ mod tests {
     const CCS: u64 = 0x0100_0000_0000_0006;
     const CCS_CC: u64 = 0x0100_0000_0000_0008;
 
-    /// The backends `works` takes, probed with a timeout no test reaches.
     fn found(works: impl Fn(Backend) -> bool + Send + Sync + 'static) -> Vec<Backend> {
         let found = working(
             &[Codec::H264],

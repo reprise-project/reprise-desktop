@@ -48,8 +48,7 @@ fn is_copy(name: &std::ffi::OsStr) -> bool {
     (name.to_str()).is_some_and(|s| hex(s, 32) || half(s) == Some(true))
 }
 
-/// Remove the copies in `dir` of all but `pictures`, every one `config.toml` names. Any other file
-/// there stays. Blocking.
+/// Removes the copies in `dir` of all but `pictures`; other files stay. Blocking.
 pub fn remove_others(dir: &Path, pictures: &[PathBuf]) {
     let copies: Vec<PathBuf> = pictures.iter().map(|p| copy_of(dir, p)).collect();
     for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {

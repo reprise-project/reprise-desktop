@@ -62,19 +62,17 @@ fn time(rest: &str) -> Option<[i32; 3]> {
     matches!(digits(rest), 0 | 3).then_some(time)
 }
 
-/// How many digits `text` starts with.
 fn digits(text: &str) -> usize {
     text.bytes().take_while(u8::is_ascii_digit).count()
 }
 
-/// The half of the day a 12-hour clock names.
 #[derive(Clone, Copy)]
 enum Half {
     Am,
     Pm,
 }
 
-/// The half `rest` starts with in lower case, with or without a space before it.
+/// With or without a space before it.
 fn half(rest: &str) -> Option<Half> {
     let rest = rest
         .strip_prefix([' ', '\u{a0}', '\u{202f}'])
@@ -87,7 +85,6 @@ fn half(rest: &str) -> Option<Half> {
     (!rest.starts_with(char::is_alphanumeric)).then_some(half)
 }
 
-/// The 24-hour time of `hour`, minute and second on a 12-hour clock.
 fn by_halves([hour, minute, second]: [i32; 3], half: Half) -> Option<[i32; 3]> {
     let after = match half {
         Half::Am => 0,

@@ -1,6 +1,5 @@
-//! logind's sessions over the system bus: [`list`] reads them, [`follow`] tells when they
-//! change, and [`terminate_session`], [`terminate_user`] and [`lock_session`] act on them,
-//! letting polkit ask for an administrator's password, as [`stop_lingering`] does on a user.
+//! logind's sessions over the system bus. A call that acts on one lets polkit ask for an
+//! administrator's password and blocks until logind answers.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -23,12 +22,10 @@ pub const MANAGE: &str = "org.freedesktop.login1.manage";
 /// polkit's action for locking another user's sessions.
 pub const LOCK: &str = "org.freedesktop.login1.lock-sessions";
 
-/// One logind session, as its object's properties have it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
     pub id: String,
     pub uid: u32,
-    /// The user's login name.
     pub user: String,
     /// "" for a session on no seat.
     pub seat: String,
@@ -122,15 +119,13 @@ pub async fn list(conn: &Connection) -> zbus::Result<Vec<Session>> {
     Ok(out)
 }
 
-/// [`list`] on the system bus, blocking.
 pub fn read() -> zbus::Result<Vec<Session>> {
     let conn = crate::system()?;
     crate::wait(list(&conn))
 }
 
-/// Whether polkit may let this user take `action` ([`MANAGE`], [`LOCK`]) on other users'
-/// sessions, at once or after a password. True when polkit does not answer, so logind itself
-/// says no.
+/// Whether polkit may let this user take `action` on others' sessions, at once or after a password.
+/// True when polkit does not answer, so logind itself says no.
 pub fn may(action: &str) -> bool {
     match crate::system() {
         Ok(conn) => {
@@ -162,8 +157,7 @@ pub fn follow(mut changed: impl FnMut() -> bool) {
     }
 }
 
-/// [`follow`] on `conn` until logind leaves or the stream ends; true once `changed` returned
-/// false.
+/// [`follow`] on `conn` until logind leaves; true once `changed` returned false.
 async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool {
     use futures_util::StreamExt as _;
     let manager = ["SessionNew", "SessionRemoved"].map(|member| {
@@ -201,7 +195,6 @@ async fn changes(conn: &Connection, changed: &mut impl FnMut() -> bool) -> bool 
     false
 }
 
-/// How long [`terminate_user`] waits for logind to drop the user after it answered.
 const USER_GONE: Duration = Duration::from_secs(5);
 /// logind's answer to `TerminateUser` for a user with nothing left to end.
 const NO_SUCH_USER: &str = "org.freedesktop.login1.NoSuchUser";
@@ -228,7 +221,6 @@ fn told(method: &str, ran: zbus::Result<()>) -> Result<(), Option<Told>> {
     })
 }
 
-/// [`interactive`] on the system bus, blocking until logind answers.
 fn act(
     method: &str,
     body: &(impl serde::Serialize + zbus::DynamicType),
@@ -237,7 +229,6 @@ fn act(
     told(method, ran)
 }
 
-/// Ends session `id`: logind stops its processes. Blocks until logind answers.
 pub fn terminate_session(id: &str) -> Result<(), Option<Told>> {
     act("TerminateSession", &(id,))
 }
@@ -287,7 +278,6 @@ pub fn terminate_user(uid: u32) -> Result<(), Option<Told>> {
     told("TerminateUser", ran)
 }
 
-/// Locks session `id`: its desktop shows its lock. Blocks until logind answers.
 pub fn lock_session(id: &str) -> Result<(), Option<Told>> {
     act("LockSession", &(id,))
 }
@@ -301,7 +291,6 @@ pub fn stop_lingering(uid: u32, login: &str) -> Result<bool, Option<Told>> {
     act("SetUserLinger", &(uid, false, true)).map(|()| true)
 }
 
-/// Turns lingering back on for user `uid`, which [`stop_lingering`] turned off.
 pub fn resume_lingering(uid: u32) -> Result<(), Option<Told>> {
     act("SetUserLinger", &(uid, true, true))
 }

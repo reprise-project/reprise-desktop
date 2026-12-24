@@ -17,8 +17,7 @@ const CREATED: &[u8] = b"com.apple.quicktime.creationdate";
 pub struct Film {
     /// By an iPhone's own clock.
     pub created: Option<Taken>,
-    /// In the computer's time zone, as the film gives it in UTC. Some cameras write their own time
-    /// there.
+    /// In the computer's time zone; written in UTC, though some cameras write their own time there.
     pub taken: Option<Taken>,
     /// Rounded up; 0 for a film written in parts, which leaves its length out.
     pub seconds: Option<u64>,

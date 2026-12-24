@@ -1,5 +1,4 @@
-//! The Recycle Bin's settings (`[recycle_bin]` in `config.toml`): per-drive trash or
-//! remove-immediately, and the trash size cap.
+//! `[recycle_bin]` in `config.toml`: per-drive trash or remove-immediately, and the size cap.
 
 use crate::bindir::BinDir;
 use crate::flock::Locked;
@@ -18,7 +17,6 @@ pub const DEFAULT_PERCENT: u8 = 10;
 
 pub const HOME: &str = "home";
 
-/// The most `older_than_days` takes.
 pub const MAX_DAYS: u16 = 3650;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,16 +43,13 @@ impl Rule {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Policy {
     pub confirm: bool,
-    /// "Configure drives independently": each drive follows its entry in
-    /// `drives` (the global rule where it has none) rather than `global`.
+    /// Each drive follows its entry in `drives`, or `global` where it has none.
     pub independent: bool,
     pub global: Rule,
-    /// Each drive's own rule, by [`drive_key`]; [`HOME`] for the home
-    /// trash's drive. Kept while `independent` is off, so turning it on
-    /// again brings them back.
+    /// By [`drive_key`], [`HOME`] for the home trash's drive. Kept while `independent` is off, so
+    /// turning it on again brings them back.
     pub drives: BTreeMap<String, Rule>,
-    /// Items deleted longer ago than this many days are erased ([`crate::binage`]); 0 keeps
-    /// them.
+    /// Items deleted longer ago are erased ([`crate::binage`]); 0 keeps them.
     pub older_than_days: u16,
 }
 
@@ -170,11 +165,9 @@ fn uuid_in(dir: &Path, device: &str) -> Option<String> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
 }
 
-/// The bytes `path` takes: a file's or a link's length, a folder's the
-/// sum over everything in it, links not followed and other drives
-/// mounted inside left out. Counting stops once it passes `limit`, so a
-/// caller asking only whether something fits never walks all of a huge
-/// folder. Entries below `path` that cannot be read count as nothing.
+/// A folder's is the sum over everything in it, links not followed and other drives mounted inside
+/// left out. Counting stops once it passes `limit`, so asking only whether something fits never
+/// walks all of a huge folder. What can't be read below `path` counts as nothing.
 pub fn item_size(path: &Path, limit: u64) -> io::Result<u64> {
     use std::os::unix::fs::MetadataExt;
     let top = std::fs::symlink_metadata(path)?;
@@ -208,8 +201,7 @@ pub fn item_size(path: &Path, limit: u64) -> io::Result<u64> {
     Ok(total)
 }
 
-/// What tells a measured item changed since: its inode and change time.
-/// A folder's change time moves when an entry is added, removed or
+/// An item's inode and change time. A folder's change time moves when an entry is added, removed or
 /// renamed directly in it, not when something deeper changes.
 type ItemStamp = (u64, u64, i64, i64);
 
@@ -219,11 +211,9 @@ fn item_stamp(path: &Path) -> Option<ItemStamp> {
     Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
 }
 
-/// An item's size against its Recycle Bin's cap, as a Delete measures it
-/// before asking about items too big for the bin
-/// ([`crate::trash::Bins::measure`]). Trashing reuses the size while the
-/// item's stamp holds and the count was complete, so a big folder is
-/// walked once.
+/// An item's size against its bin's cap, measured before a Delete asks about items too big for the
+/// bin ([`crate::trash::Bins::measure`]). Trashing reuses it while the item's stamp holds and the
+/// count was complete, so a big folder is walked once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Measured {
     /// Bytes counted; past `cap` the count stopped early.
@@ -321,8 +311,7 @@ fn info_mtime(root: &Path, name: &OsStr) -> i64 {
     std::fs::metadata(root.join("info").join(info)).map_or(0, |m| m.mtime())
 }
 
-/// Which file a `files/` entry was: device, inode and change time, so a name another program
-/// reused reads as a different item.
+/// Device, inode and change time, so a name another program reused reads as a different item.
 pub(crate) type Id = (libc::dev_t, libc::ino_t, libc::time_t, libc::c_long);
 
 pub(crate) fn id(st: &libc::stat) -> Id {
@@ -336,7 +325,6 @@ struct Held {
     size: u64,
 }
 
-/// Every item in the trash at `root`, with its size.
 fn held(root: &Path) -> Vec<Held> {
     let mut out = Vec::new();
     let Ok(bin) = BinDir::open(root) else {
@@ -376,8 +364,7 @@ fn held(root: &Path) -> Vec<Held> {
     out
 }
 
-/// The folders in the trash at `root` whose `directorysizes` line is current, with their bytes,
-/// by `files/` name. Nothing is walked or written: a trash operation fills the cache.
+/// By `files/` name, from `directorysizes` lines still current. Nothing is walked or written.
 pub fn cached_sizes(root: &Path) -> HashMap<OsString, u64> {
     let Ok(bin) = BinDir::open(root) else {
         return HashMap::new();
@@ -437,8 +424,7 @@ static TOTALS: std::sync::Mutex<Option<HashMap<PathBuf, Kept>>> = std::sync::Mut
 /// the last batch's drop frees them.
 static BATCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Held by a run of items into the bins, such as a Delete job: purges keep their oldest-first
-/// list for the next item, and the last batch to drop frees every list.
+/// Held by a run of items into the bins: purges keep their list until the last batch drops.
 pub(crate) struct Batch(());
 
 pub(crate) fn batch() -> Batch {
@@ -512,8 +498,7 @@ fn remember(root: &Path, total: u64, dated: Option<VecDeque<Dated>>) -> Option<S
     Some(now)
 }
 
-/// Counts `t`, of `size` bytes, as moved into the trash at `root` since `before`. The dated list
-/// is kept only when nothing else changed `files/` in between.
+/// The dated list is kept only when nothing else changed `files/` since `before`.
 pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: Before) {
     let name = t.files.file_name();
     let bin = BinDir::open(root).ok();
@@ -573,8 +558,7 @@ pub(crate) fn gone(files: &Path) {
     }
 }
 
-/// The trashes that a thread of this process clears. On a drive that stopped answering that thread
-/// hangs, in the open already, and no other is to join it.
+/// On a drive that stopped answering the clearing thread hangs, and no other is to join it.
 static CLEARED: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
 
 /// A trash's place in [`CLEARED`] until dropped.
@@ -604,8 +588,8 @@ pub(crate) struct Clearing {
 }
 
 impl Clearing {
-    /// Starts one of the trash at `root`, which has to be one of `bins` ([`Bins::is_root`]), with
-    /// what others left aside ([`BinDir::set_aside`]); `WouldBlock` while another runs.
+    /// Erases what others left aside ([`BinDir::set_aside`]) first.
+    /// `WouldBlock` while another runs.
     pub(crate) fn start(bins: &Bins, root: &Path) -> io::Result<Clearing> {
         if !bins.is_root(root) {
             return Err(io::Error::new(
@@ -632,10 +616,9 @@ impl Clearing {
         })
     }
 
-    /// Erase the oldest items but `keep`, never through a link, until the trash holds at most
-    /// `cap`; returns each one's `files/` path. Each `look` takes some out of the bin
-    /// ([`Room::take`]), and their erase follows. The last one is the look that returns false, or
-    /// the one with an item that is not erased to the end.
+    /// Erases the oldest items but `keep` until the trash holds at most `cap`; returns their
+    /// `files/` paths. Each `look` takes some out ([`Room::take`]), then they are erased; it ends
+    /// when `look` returns false or an erase fails.
     pub(crate) fn make_room(
         &self,
         cap: u64,
@@ -750,9 +733,8 @@ impl Room<'_> {
                 self.at += 1;
                 continue;
             }
-            // `files/` can change under a kept list without its stamp moving (another program
-            // within the same timestamp tick): a name that is now another file lists the trash
-            // again.
+            // `files/` can change without its stamp moving, within one timestamp tick: a name that
+            // is now another file lists the trash again.
             if self.bin.stat(&h.name).map(|st| id(&st)) == Some(h.id) {
                 return Some(self.root.join("files").join(&h.name));
             }
@@ -803,14 +785,12 @@ pub fn too_big_text(name: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TooBigStep<'a> {
     Ask(&'a Path),
-    /// Every question is answered: each item kept in the batch, with
-    /// what happens to it. An item answered No is left out, and stays
-    /// where it is.
+    /// Each item kept in the batch, with what happens to it. An item answered No is left out, and
+    /// stays where it is.
     Done(Vec<(PathBuf, Plan)>),
     Cancelled,
 }
 
-/// An answer about an item too big for its bin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Yes,
@@ -829,9 +809,7 @@ pub struct TooBig {
 }
 
 impl TooBig {
-    /// A Delete of `paths`, each planned: erased, or trashed with its
-    /// measure (`None`: not measured). A trashed item too big for its bin
-    /// is asked about.
+    /// A trashed item too big for its bin is asked about.
     pub fn new(paths: Vec<PathBuf>, plans: Vec<Plan>) -> TooBig {
         let answers = vec![None; paths.len()];
         TooBig {
@@ -907,8 +885,8 @@ pub enum Fate {
 pub enum BinLack {
     /// Nothing: every item is recycled, or every one is erased as asked or as its drive is set.
     None,
-    /// `kept` items are recycled and the rest erased: `lacking` because they cannot go to a
-    /// Recycle Bin, `in_bin` because they are already in one.
+    /// `kept` items are recycled and the rest erased: `lacking` for want of a Recycle Bin, `in_bin`
+    /// as already in one.
     Some {
         lacking: usize,
         in_bin: usize,
@@ -927,22 +905,18 @@ pub struct DeleteMode {
 }
 
 impl DeleteMode {
-    /// Whether every item is erased.
     pub fn erases_all(&self) -> bool {
         self.erase.iter().all(|e| *e)
     }
 
-    /// Whether the box is about erasing: any item is erased.
     pub fn erases(&self) -> bool {
         self.erase.iter().any(|e| *e)
     }
 }
 
-/// How Delete (or Shift+Delete, `shift`) treats items whose fates are
-/// `fates`, with the confirmation `confirm` on or off. Shift+Delete
-/// erases, asking unless the prompt is off. Delete recycles each item that
-/// can be and erases the rest; it asks unless the prompt is off, and
-/// always when an item has no Recycle Bin or is already in one.
+/// Shift+Delete (`shift`) erases, asking unless the prompt (`confirm`) is off. Delete recycles each
+/// item that can be and erases the rest; it asks unless the prompt is off, and always when an item
+/// has no Recycle Bin or is already in one.
 pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
     if shift {
         return DeleteMode {
@@ -992,7 +966,6 @@ impl ConfirmKind {
     }
 }
 
-/// How a delete prompt's question words what Yes does.
 #[derive(Clone, Copy)]
 enum Wording {
     Recycle,
@@ -1002,7 +975,6 @@ enum Wording {
     ForGood,
 }
 
-/// A delete prompt's caption over items of `kind`.
 fn delete_title(kind: ConfirmKind) -> String {
     match kind {
         ConfirmKind::File => tr!("delete-file-title"),
@@ -1011,7 +983,6 @@ fn delete_title(kind: ConfirmKind) -> String {
     }
 }
 
-/// A delete prompt's question over `count` items of `kind`, `name` being the lone item's.
 fn delete_question(kind: ConfirmKind, name: &str, count: usize, wording: Wording) -> String {
     match (kind, wording) {
         (ConfirmKind::File, Wording::Recycle) => tr!("delete-file-recycle", name = name),
@@ -1032,10 +1003,9 @@ fn delete_question(kind: ConfirmKind, name: &str, count: usize, wording: Wording
     }
 }
 
-/// The caption and question of a delete prompt over `count` items of
-/// `kind`, `name` being the lone item's. `erase` removes rather than
-/// recycles; unless some items still go to a Recycle Bin the question says
-/// "permanently". `no_bin` leads with which items are erased and why.
+/// The caption and question; `name` is the lone item's. `erase` removes rather than recycles;
+/// unless some items still go to a Recycle Bin the question says "permanently". `no_bin` leads with
+/// which items are erased and why.
 pub fn delete_prompt(
     kind: ConfirmKind,
     name: &str,
@@ -1089,9 +1059,8 @@ pub fn delete_prompt(
     )
 }
 
-/// The caption and question of a Delete inside a compressed folder over `count` items of `kind`,
-/// `name` being the lone item's: a plain removal, which Undo takes back, led by why Undo cannot
-/// when it cannot ([`crate::zipwrite::delete_undo`]).
+/// The caption and question; `name` is the lone item's. A plain removal, which Undo takes back, led
+/// by why Undo cannot when it cannot ([`crate::zipwrite::delete_undo`]).
 pub fn zip_delete_prompt(
     kind: ConfirmKind,
     name: &str,

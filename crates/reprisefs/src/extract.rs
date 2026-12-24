@@ -18,8 +18,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// The types that open as a compressed folder. A lone compressed file (`notes.txt.gz`) is none of
-/// them, but [`extractable`] all the same.
+/// A lone compressed file (`notes.txt.gz`) is none of them, but [`extractable`] all the same.
 pub const MIMES: [&str; 7] = [
     "application/zip",
     "application/x-tar",
@@ -43,13 +42,11 @@ pub fn left_out(name: &str, left: &LeftOut) -> (String, Message) {
     (tr!("left-out-extract-title"), text)
 }
 
-/// The caption of an extract error box.
 pub fn failure_title() -> String {
     tr!("extract-failed-title")
 }
 
-/// Suffixes a folder named after its archive drops, longest first, and the program that unpacks
-/// a lone compressed file of that name; none for what bsdtar reads.
+/// Longest first, with the program that unpacks a lone compressed file; none for bsdtar's.
 const SUFFIXES: [(&str, Option<&str>); 14] = [
     (".tar.gz", None),
     (".tar.xz", None),
@@ -85,25 +82,20 @@ pub fn is_archive(mime: &str) -> bool {
     MIMES.contains(&mime)
 }
 
-/// Whether the file `name` of type `mime` is offered Extract Here and Extract to: an archive, or a
-/// lone compressed file.
 pub fn extractable(name: &OsStr, mime: Option<&str>) -> bool {
     mime.is_some_and(is_archive) || unpacker(name).is_some()
 }
 
-/// The suffix of [`SUFFIXES`] that `name` ends with, with its program.
 fn suffix_of(name: &OsStr) -> Option<(&'static str, Option<&'static str>)> {
     let lower = name.as_bytes().to_ascii_lowercase();
     (SUFFIXES.iter().copied()).find(|(s, _)| lower.ends_with(s.as_bytes()) && lower.len() > s.len())
 }
 
-/// The program that unpacks the lone compressed file `name`.
 fn unpacker(name: &OsStr) -> Option<&'static str> {
     suffix_of(name)?.1
 }
 
-/// Whether the program that extracts each of `names` is installed: the one that unpacks a lone
-/// compressed file, bsdtar for any other.
+/// bsdtar, or for a lone compressed file the program that unpacks it.
 pub fn can_extract<'a>(names: impl IntoIterator<Item = &'a OsStr>) -> bool {
     can_extract_with(names, |tool| crate::search::which(tool).is_some())
 }
@@ -118,8 +110,7 @@ fn can_extract_with<'a>(
     tools.into_iter().all(installed)
 }
 
-/// An archive menu's extract rows, which Explorer's item menu and the desktop's icon menu share:
-/// Extract All... (the folder picker), Extract Here and Extract to.
+/// An archive menu's extract rows, the same in Explorer and on the desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtractAt {
     All,
@@ -144,7 +135,6 @@ impl ExtractAt {
     }
 }
 
-/// What Extract to names after `archive`'s folder: `name/`.
 pub fn folder_label(archive: &Path) -> String {
     let name = folder_name(archive.file_name().unwrap_or_default());
     format!("{}/", name.to_string_lossy())
@@ -173,8 +163,7 @@ pub fn extract_argv(archive: &Path, into: &Path) -> Vec<OsString> {
         .collect()
 }
 
-/// Whether a listed entry name lands outside the folder it is extracted into: a `..` step, or a
-/// path from the root (which bsdtar would strip).
+/// By a `..` step, or a path from the root, which bsdtar would strip.
 pub fn climbs_out(entry: &[u8]) -> bool {
     Path::new(OsStr::from_bytes(entry))
         .components()
@@ -195,7 +184,6 @@ pub(crate) struct Listed {
     pub(crate) bin: bool,
 }
 
-/// How much one extraction may write into a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Limits {
     pub(crate) bytes: u64,
@@ -203,8 +191,7 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
-    /// [`FREE_SHARE_PERCENT`] of `free` bytes, and [`MAX_ENTRIES`] or `inodes` free, whichever
-    /// is fewer (`None`: the file system does not count them).
+    /// `inodes` is None where the file system does not count them.
     pub(crate) fn from_free(free: u64, inodes: Option<u64>) -> Limits {
         Limits {
             bytes: (u128::from(free) * u128::from(FREE_SHARE_PERCENT) / 100) as u64,
@@ -265,9 +252,9 @@ pub enum ArchiveEvent {
         into: PathBuf,
         undo: ForUndo,
     },
-    /// Entries of archive `index` that Extract Here left out, as the folder holds their names, or
-    /// those a compression did, by their paths in the folder of its items. Comes just before the
-    /// [`ArchiveEvent::Landed`], if one comes.
+    /// Entries Extract Here left out, as the folder holds their names, or those a compression did,
+    /// by their paths in its items' folder. Comes just before the [`ArchiveEvent::Landed`], if one
+    /// comes.
     Left {
         index: usize,
         left: LeftOut,
@@ -283,15 +270,13 @@ pub enum ArchiveEvent {
         text: String,
         why: Option<String>,
     },
-    /// Archive `index` is an encrypted zip and the job waits for a password
-    /// ([`ArchiveJob::unlock`]), `ask` saying why. Only Extract asks.
+    /// An encrypted zip: the job waits for a password ([`ArchiveJob::unlock`]).
     Locked {
         index: usize,
         ask: Ask,
     },
-    /// A Delete inside a zip that Undo was to take back deleted nothing, as Undo could not
-    /// (`no_undo`): the host may ask to delete for good
-    /// ([`crate::zipwrite::Keep::ForGood`]).
+    /// A Delete inside a zip deleted nothing, as Undo could not take it back: the host may ask to
+    /// delete for good ([`crate::zipwrite::Keep::ForGood`]).
     Unkept {
         no_undo: crate::zipwrite::NoUndo,
     },
@@ -301,16 +286,14 @@ pub enum ArchiveEvent {
 /// What an archive or a write into a zip that landed leaves for Undo ([`ArchiveEvent::Landed`]).
 #[derive(Debug)]
 pub enum ForUndo {
-    /// No entry: a zip made, a copy, a folder made that could not be read back or a save into a
-    /// zip.
+    /// A zip made, a copy, a save into a zip, or a folder made that could not be read back.
     Nothing,
     /// The entry that takes back the folder it made or what it put into a zip.
     Entry(Box<Undoable>),
     /// No entry, though it rewrote the zip: the host explains that to the Deletes there
     /// ([`crate::undo::SharedUndo::explain`]).
     Rewrote(std::path::PathBuf, crate::undo::Rewrote),
-    /// Its entries were merged among what the folder held, or replaced a zip's files, or a zip's
-    /// files were written again under another password, so Undo must not reach past it.
+    /// It merged or replaced what was there, or changed a zip's password: Undo must not pass it.
     Barrier,
 }
 
@@ -325,12 +308,10 @@ pub enum Ask {
     Another,
 }
 
-/// An extraction or a compression on its thread.
 pub struct ArchiveJob {
     events: Receiver<ArchiveEvent>,
     meter: Arc<Meter>,
     finished: bool,
-    /// The password [`ArchiveJob::unlock`] hands over, until the job's thread takes it.
     given: Given,
 }
 
@@ -406,8 +387,7 @@ impl ArchiveJob {
         job
     }
 
-    /// Runs `body` on a thread named `name`, counting into `meter`; each event it sends wakes
-    /// the host. A send returns false once the host dropped the job.
+    /// Each event sent wakes the host. A send returns false once the host dropped the job.
     pub(crate) fn on_thread(
         name: &str,
         meter: Arc<Meter>,
@@ -444,8 +424,7 @@ impl ArchiveJob {
         }
     }
 
-    /// Answers the [`ArchiveEvent::Locked`] that `asked` holds: `key` is the password typed, or
-    /// None for a box cancelled, which refuses the archive as password-protected.
+    /// Answers `asked`'s [`ArchiveEvent::Locked`]; None, for a cancelled box, refuses the archive.
     pub fn unlock(&self, key: Option<Key>, asked: Asked) {
         *self.given.lock().unwrap_or_else(PoisonError::into_inner) = key;
         asked.answer(Decision::Retry);
@@ -474,8 +453,7 @@ impl ArchiveJob {
         self.finished
     }
 
-    /// Cancels the job and waits up to `within` for its thread to stop and remove what it made:
-    /// for a program quitting mid-job, whose windows are gone.
+    /// For a program quitting mid-job: waits up to `within` for the thread to remove what it made.
     pub fn stop_and_wait(&mut self, within: Duration) {
         if self.finished {
             return;
@@ -497,8 +475,7 @@ impl ArchiveJob {
     }
 }
 
-/// A job let go before it finished is cancelled, so a paused one neither sleeps nor keeps its
-/// stopped bsdtar for good.
+/// So a paused job neither sleeps nor keeps its stopped bsdtar for good.
 impl Drop for ArchiveJob {
     fn drop(&mut self) {
         if !self.finished {
@@ -652,8 +629,7 @@ fn cause(e: &Failure, a: &Archive, listed: Option<&Listed>, limits: fn(&Path) ->
     }
 }
 
-/// An encrypted entry of a zip extracted in a run of its own: its raw name, and the index of the
-/// only key that run is given.
+/// The raw name, and the index of the only key that run is given.
 type Apart = (Vec<u8>, usize);
 
 /// Puts the entries `failed` apart with the key `k` alone, while their names fit on one bsdtar
@@ -696,7 +672,6 @@ fn list_unlocked(
     }
 }
 
-/// Asks the host for a password for archive `index`, `ask` saying why, and waits for it:
 /// [`Failure::Locked`] when the box was cancelled, [`Failure::Cancelled`] when the job ends.
 fn ask_key(
     index: usize,
@@ -742,9 +717,8 @@ fn list(archive: &Path, keyed: bool, m: &Meter) -> Result<Listed, Failure> {
     }
 }
 
-/// Reads the `bsdtar -tv` listing `argv` prints in at most `cpu_secs` of CPU, refusing an entry
-/// that lands outside, and draining its stderr on a thread so a chatty listing cannot fill that
-/// pipe and stall.
+/// Refuses an entry that lands outside, and drains stderr on a thread so a chatty listing cannot
+/// fill that pipe and stall.
 fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failure> {
     let mut child = spawn_with(argv, true, |cmd| {
         // The dates in the C locale's three words.
@@ -797,9 +771,8 @@ fn listing(argv: &[OsString], cpu_secs: u64, m: &Meter) -> Result<Listed, Failur
     }
 }
 
-/// The most bytes a listed entry's paths take on disk, unescaped: the name up to the last link
-/// separator, so a name holding one still counts in full, and a hard link's target, which is also
-/// a path under the folder. A symlink's target never becomes one.
+/// Unescaped: the name up to the last link separator, so a name holding one still counts in full,
+/// and a hard link's target, which is a path under the folder too.
 fn path_len(kind: u8, rest: &[u8]) -> usize {
     use crate::archive::unescape;
     let sep: &[u8] = match kind {
@@ -859,8 +832,7 @@ fn top_name(entry: &[u8]) -> Option<&[u8]> {
         })
 }
 
-/// Whether Extract Here keeps `listed` in a folder of its own in `dir`: one with a hidden top-level
-/// entry, or with a top-level `bin` in the home folder. docs/security.md "Extracting archives".
+/// For a hidden top-level entry, or a top-level `bin` in the home folder (docs/security.md).
 fn kept_apart(listed: Listed, dir: &Path, home: Option<&Path>) -> bool {
     listed.hidden || listed.bin && home.is_some_and(|h| is_same_dir(dir, h))
 }
@@ -873,7 +845,6 @@ fn is_same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Where an archive came out.
 #[derive(Debug, PartialEq, Eq)]
 struct Extracted {
     into: PathBuf,
@@ -894,10 +865,9 @@ impl Extracted {
 }
 
 /// Extracts `a`, the batch having counted `before` items, into a fresh folder that Extract to keeps
-/// and Extract Here merges into place.
-/// The entries of `apart` come out in runs of their own, each with only the key it names; on
-/// [`Failure::WrongKey`], `failed` holds the encrypted entries to try alone with the next key
-/// typed. docs/security.md "Extracting archives" has the rules.
+/// and Extract Here merges into place. The entries of `apart` come out in runs of their own, each
+/// with only the key it names; on [`Failure::WrongKey`], `failed` holds those to try alone with the
+/// next key. docs/security.md "Extracting archives" has the rules.
 fn extract(
     (a, keys, apart): (&Archive, &[Key], &[Apart]),
     failed: &mut Vec<Vec<u8>>,
@@ -1152,10 +1122,9 @@ fn extract(
     })
 }
 
-/// Unpacks the lone compressed file `src` with `tool` into the new file `to`, dated as `src` is
-/// and holding at most the bytes `limits` allows. Only its owner reads `to` until it is whole and
-/// takes `src`'s permissions, less execute and what the new folder holding it denies: that folder
-/// was made under the umask, and a drive without modes shows every file as open to all.
+/// `to` takes `src`'s date and at most the bytes `limits` allows. Only its owner reads it until it
+/// is whole and takes `src`'s permissions, less execute and what its folder denies: that one was
+/// made under the umask, and a drive without modes shows every file as open to all.
 fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Result<(), Failure> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let io = |e: std::io::Error| Failure::of(&e);
@@ -1215,9 +1184,8 @@ fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Resul
     )))
 }
 
-/// The bsdtar runs of an extraction by `argv` with `keys`: one of every entry but those `apart`
-/// names, then one per key `apart` names of its entries alone with that key, each flagged as
-/// such.
+/// One run of every entry but those `apart` names, then one per key `apart` names of its entries
+/// alone, flagged as such.
 fn runs<'a>(
     argv: &[OsString],
     keys: &'a [Key],
@@ -1298,8 +1266,7 @@ fn open_up(root: &Path) -> std::io::Result<Vec<(PathBuf, libc::mode_t)>> {
     Ok(changed)
 }
 
-/// Gives back the modes [`open_up`] changed to the folders now under `root` that `landed` picks,
-/// deepest first, so a folder closed to its owner is closed only once its children are set.
+/// Deepest first, so a folder closed to its owner is closed only once its children are set.
 fn set_modes(
     root: &Path,
     modes: &[(PathBuf, libc::mode_t)],
@@ -1326,8 +1293,7 @@ fn discard(folder: &Path, made: crate::undo::FileId) {
     }
 }
 
-/// Moves `from`, a staging folder or the file unpacked in one, to the first free `name`,
-/// `name (2)`... in `dir`.
+/// To the first free `name`, `name (2)`... in `dir`.
 fn set_apart(dir: &Path, from: &Path, name: &OsStr) -> Result<PathBuf, Failure> {
     use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free};
     let io = |e: std::io::Error| Failure::of(&e);
@@ -1356,8 +1322,7 @@ fn staging(name: &OsStr) -> OsString {
 /// Where the entries under a folder just extracted into lead.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Reach {
-    /// The first that leads outside it: a link that does not resolve beneath it, or a file with
-    /// a hard link from elsewhere.
+    /// The first link that does not resolve beneath it, or file with a hard link from elsewhere.
     pub(crate) out: Option<String>,
     /// A link resolves to nothing in it.
     pub(crate) dangles: bool,
@@ -1405,8 +1370,7 @@ enum Resolves {
     Outside,
 }
 
-/// Where link `rel` under the folder open as `base` resolves; one through a folder it cannot
-/// search counts as outside.
+/// A link through a folder it cannot search counts as outside.
 fn resolves(base: &std::fs::File, rel: &Path) -> std::io::Result<Resolves> {
     use crate::ops::at::{c_path, open_resolved};
     let e = match open_resolved(
@@ -1510,8 +1474,7 @@ fn merge_at(
     Ok(())
 }
 
-/// Makes the first free folder `name`, `name (2)`... in `dir`, returning it with its device and
-/// inode.
+/// The first free folder `name`, `name (2)`... made in `dir`, with its device and inode.
 fn make_folder(dir: &Path, name: &OsStr) -> Result<(PathBuf, crate::undo::FileId), Failure> {
     use std::os::unix::fs::MetadataExt;
     loop {
@@ -1558,8 +1521,7 @@ pub(crate) const DELAYED: &str = "Error exit delayed from previous errors";
 /// How bsdtar says that a file is no archive. It takes a text of one word for a list of files.
 const UNKNOWN: [&str; 2] = ["Unrecognized archive format", "in mtree specification"];
 
-/// bsdtar's message without its own name, or `fallback` when it said nothing. That it knows no such
-/// archive is worded here.
+/// Without its own name, or `fallback` when it said nothing. An unknown format is worded here.
 pub(crate) fn said(stderr: &[u8], fallback: &str) -> String {
     let text = String::from_utf8_lossy(stderr);
     let line = text
@@ -1583,8 +1545,7 @@ fn and_others(why: String, others: usize) -> String {
     }
 }
 
-/// Starts `argv` with stderr piped, and stdout too when `stdout`; `path` replaces the `PATH` it
-/// is looked up in.
+/// `path` replaces the `PATH` `argv` is looked up in.
 pub(crate) fn spawn(
     argv: &[OsString],
     stdout: bool,
@@ -1597,8 +1558,7 @@ pub(crate) fn spawn(
     })
 }
 
-/// [`spawn`], `env` setting the command's environment. The child has no terminal, a stdin it
-/// cannot read, and dies with the thread that started it.
+/// The child has no terminal, a stdin it cannot read, and dies with the thread that started it.
 pub(crate) fn spawn_with(
     argv: &[OsString],
     stdout: bool,
@@ -1618,9 +1578,8 @@ pub(crate) fn spawn_with(
     spawn_io(argv, (stdin, stdout), env)
 }
 
-/// The most passwords one archive's extraction collects ([`spawn_keyed`] writes them all).
-/// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break,
-/// so it lands at the end of the `-v` line of the entry it reads.
+/// What bsdtar asks for a password with when it has no terminal: on stderr, with no line break, at
+/// the end of the `-v` line of the entry it reads.
 const ASK: &[u8] = b"Enter passphrase:";
 
 /// `name` without the asks for a password bsdtar wrote after it.
@@ -1633,11 +1592,10 @@ pub(crate) fn without_asks(mut name: &[u8]) -> &[u8] {
 
 pub(crate) const MOST_KEYS: usize = 8;
 
-/// [`spawn_with`], with `keys` for bsdtar to read, one per line, each time it asks for a
-/// passphrase: written whole, before the child starts, into a pipe that is its stdin. The pipe
-/// reads without blocking and the child holds a write end of it, so an ask past the last key
-/// finds it empty instead of at its end, which bsdtar would read as an empty key and ask again
-/// forever: bsdtar stops with "Couldn't read passphrase". The pipe goes with the child.
+/// [`spawn_with`], with `keys` written, one per line, into a pipe that is the child's stdin before
+/// it starts. The pipe reads without blocking and the child holds a write end, so an ask past the
+/// last key finds it empty and bsdtar stops. At a pipe's end it would read an empty key and ask
+/// again forever. The pipe goes with the child.
 pub(crate) fn spawn_keyed(
     argv: &[OsString],
     stdout: bool,
@@ -1750,8 +1708,8 @@ pub(crate) fn lines(
     lines_ticking(child, out, m, each, || {})
 }
 
-/// [`lines`], calling `tick` at least every [`SLICE_MS`] while the child is unreaped. A line
-/// past [`MAX_LINE`] fails the read.
+/// [`lines`], calling `tick` at least every [`SLICE_MS`] while the child is unreaped. A line past
+/// [`MAX_LINE`] is an error.
 pub(crate) fn lines_ticking(
     child: &mut Child,
     out: impl Read + AsRawFd,
@@ -1786,9 +1744,9 @@ pub(crate) fn lines_ticking(
     Ok(read && (pending.is_empty() || each(&pending)))
 }
 
-/// Feeds what `out` reads to `each` until it ends (`Ok(true)`), `each` says stop or `m` is
-/// cancelled (`Ok(false)`), calling `tick` at least every [`SLICE_MS`] while the child is
-/// unreaped. The child is stopped while `m` is paused.
+/// Ends with `out` (`Ok(true)`), or when `each` says stop or `m` is cancelled (`Ok(false)`). Calls
+/// `tick` at least every [`SLICE_MS`] while the child is unreaped; the child is stopped while `m`
+/// is paused.
 pub(crate) fn chunks(
     child: &mut Child,
     mut out: impl Read + AsRawFd,
@@ -1847,8 +1805,7 @@ pub(crate) fn chunks(
     read
 }
 
-/// Reaps `child` after [`lines`] read it to `read`: whether it exited cleanly. A child cut
-/// short is killed first and counts as cancelled.
+/// Whether it exited cleanly. A child cut short is killed first and counts as cancelled.
 pub(crate) fn finish(child: Child, read: &std::io::Result<bool>) -> Result<bool, Failure> {
     finish_status(child, read).map(|s| s.success())
 }
@@ -1869,8 +1826,7 @@ pub(crate) fn finish_status(
     child.wait().map_err(|e| Failure::of(&e))
 }
 
-/// The bytes the files under `root` hold, each file once however many links it has. No link is
-/// followed, and an entry gone before it is read holds none.
+/// Each file counts once however many links it has. No link is followed.
 fn landed_bytes(root: &Path) -> std::io::Result<u64> {
     let mut bytes = 0u64;
     landed_files(root, false, |st| {
@@ -1879,9 +1835,8 @@ fn landed_bytes(root: &Path) -> std::io::Result<u64> {
     Ok(bytes)
 }
 
-/// Counts into `landed` what has landed under `into` when the write count goes mid-run, passing
-/// over each folder it may not list or look into. bsdtar sets a folder's mode only as it closes
-/// the archive (one that exists keeps its own), so such a folder takes no more writes, and the
+/// For a write count that goes mid-run. Passes over a folder it may not list: bsdtar sets a
+/// folder's mode only as it closes the archive, so such a folder takes no more writes, and the
 /// check after `open_up` measures what it holds.
 fn catch_up(into: &Path, landed: &mut Landed) -> std::io::Result<()> {
     landed_files(into, true, |st| {
@@ -1889,9 +1844,8 @@ fn catch_up(into: &Path, landed: &mut Landed) -> std::io::Result<()> {
     })
 }
 
-/// Calls `each` with every regular file under `root`, once however many links it has, as
-/// [`landed_bytes`] walks. With `skip_unreadable`, a folder it may not list or whose entries it may
-/// not stat is passed over whole.
+/// Walks as [`landed_bytes`]. With `skip_unreadable`, a folder it may not list or whose entries it
+/// may not stat is passed over whole.
 fn landed_files(
     root: &Path,
     skip_unreadable: bool,
@@ -1946,8 +1900,7 @@ fn landed_files(
     Ok(())
 }
 
-/// The bytes of the files an extraction reported landing, each file counted at the largest size
-/// it was seen at, however many of its links were reported.
+/// Each file counts at the largest size it was seen at, however many links were reported.
 #[derive(Default)]
 struct Landed {
     sizes: std::collections::HashMap<(libc::dev_t, libc::ino_t), u64>,
@@ -1967,8 +1920,7 @@ impl Landed {
     }
 }
 
-/// What landed as `entry`, a name bsdtar reported, under the folder open as `into`, each step
-/// opened without following a link. A step is held `O_PATH`, so like bsdtar it needs only search
+/// Each step is opened without following a link, `O_PATH`, so like bsdtar it needs only search
 /// permission on each folder.
 fn landed_at(into: std::os::fd::BorrowedFd, entry: &[u8]) -> std::io::Result<libc::stat> {
     use crate::ops::at::{c_name, open_at, stat_at};
@@ -2014,8 +1966,7 @@ fn cpu_used(pid: u32) -> Option<u64> {
     Some((user + system).div_ceil(tick))
 }
 
-/// The count `field` (`rchar`, `wchar`) of process `pid` and its reaped children, from
-/// `/proc/<pid>/io`.
+/// `field` is `rchar` or `wchar`; reaped children count too.
 pub(crate) fn io_count(pid: u32, field: &str) -> Option<u64> {
     #[cfg(test)]
     match IO_COUNTS_LEFT.with(|c| c.get()) {

@@ -1,5 +1,4 @@
-//! A reader for the PDFs [`super::Writer`] writes, for tests: objects, streams, and each text
-//! page's runs read back through their ToUnicode maps.
+//! A reader for the PDFs [`super::Writer`] writes, for tests.
 
 use flate2::read::ZlibDecoder;
 use std::collections::HashMap;
@@ -58,7 +57,7 @@ impl Pdf {
         &self.objects[&id].1
     }
 
-    /// The object `key` names in `dict` as `key N 0 R` or `key [N 0 R]`.
+    /// From `key N 0 R` or `key [N 0 R]`.
     pub fn reference(dict: &str, key: &str) -> Option<usize> {
         let rest = &dict[dict.find(&format!("{key} "))? + key.len() + 1..];
         rest.split_whitespace()
@@ -77,7 +76,7 @@ impl Pdf {
             .collect()
     }
 
-    /// The fonts page `page` names, by resource name.
+    /// By resource name.
     pub fn fonts(&self, page: usize) -> HashMap<String, usize> {
         let dict = self.dict(page);
         let Some(at) = dict.find("/Font << ") else {
@@ -97,7 +96,6 @@ impl Pdf {
             .collect()
     }
 
-    /// The ToUnicode map of font `font`.
     pub fn to_unicode(&self, font: usize) -> HashMap<u16, String> {
         let cmap = Pdf::reference(self.dict(font), "/ToUnicode").unwrap();
         let text = String::from_utf8_lossy(self.data(cmap)).into_owned();
@@ -122,7 +120,6 @@ impl Pdf {
         map
     }
 
-    /// Page `page`'s content stream, as text.
     pub fn content(&self, page: usize) -> String {
         let contents = Pdf::reference(self.dict(page), "/Contents").unwrap();
         String::from_utf8_lossy(self.data(contents)).into_owned()

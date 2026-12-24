@@ -1,11 +1,8 @@
-//! Keys reported to the AT-SPI registry for a screen reader, the wait for the accessibility bus
-//! before a host's first AccessKit adapter ([`when_bus_ready`]), and the watch for its restart
-//! ([`on_bus_restart`]).
+//! Keys reported to the AT-SPI registry, and waiting for the accessibility bus.
 //!
-//! A screen reader under Wayland cannot see the keyboard: Orca learns of keys from the toolkit of
-//! whatever has the keyboard, which reports each one to the registry
-//! (`DeviceEventController.NotifyListenersSync` on the accessibility bus). It needs them to know that a
-//! caret or highlight moved because of an arrow key, and so to say the new line or row.
+//! A screen reader under Wayland cannot see the keyboard: Orca learns of keys from the toolkit with
+//! the focus, through `DeviceEventController.NotifyListenersSync`. It needs them to know that an
+//! arrow key moved a caret or highlight, and so to say the new line or row.
 
 use std::time::Duration;
 
@@ -13,11 +10,9 @@ use futures_util::StreamExt;
 
 use zeroize::Zeroizing;
 
-/// Runs `ready` on a thread of its own once the accessibility bus answers ([`status`]), however
-/// late ([`wait_for_bus`]). accesskit_unix connects once, when a process makes its first adapter:
-/// a call failing while the bus is still starting (a session restart racing the old session's stop
-/// job) leaves the process unseen by readers for good, so a host makes its first adapter only after
-/// `ready`. Without a session bus there is nothing to wait on, and `ready` never runs.
+/// Runs `ready` on its own thread once the accessibility bus answers. accesskit_unix connects once,
+/// at a process's first adapter, and a call failing while the bus still starts leaves the process
+/// unseen by readers for good, so make the first adapter only after `ready`.
 pub fn when_bus_ready(ready: impl FnOnce() + Send + 'static) {
     let run = move || match crate::session() {
         Ok(session) => wait_for_bus(&session, ready),
@@ -33,10 +28,9 @@ pub fn when_bus_ready(ready: impl FnOnce() + Send + 'static) {
 
 const LAUNCHER: &str = "org.a11y.Bus";
 
-/// Reads the accessibility bus on `session` until it answers, then runs `ready`; returns without
-/// it when the session bus closes first. With no launcher on the bus and none to start, the
-/// read waits asleep for one to take `org.a11y.Bus`. A launcher there that fails to start or
-/// answer is read again on [`retry_after`]'s timer, and on each new launcher.
+/// Returns without running `ready` when the session bus closes first. With no launcher on the bus
+/// and none to start, it sleeps until one takes `org.a11y.Bus`; one that fails to answer is read
+/// again on [`retry_after`]'s timer.
 fn wait_for_bus(session: &zbus::Connection, ready: impl FnOnce()) {
     // Subscribed before the first read, so a launcher that comes during it is seen.
     let mut launchers = match crate::wait(launchers(session)) {
@@ -78,8 +72,7 @@ fn wait_for_bus(session: &zbus::Connection, ready: impl FnOnce()) {
     }
 }
 
-/// Whether a read failing with `e` found no launcher and none to start: nothing owns
-/// `org.a11y.Bus` and the session bus has no service file for it.
+/// Whether nothing owns `org.a11y.Bus` and the session bus has no service file for it.
 fn absent(session: &zbus::Connection, e: &zbus::Error) -> bool {
     crate::error::name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.ServiceUnknown")
         && crate::wait(crate::name_owner(session, LAUNCHER)).is_none()
@@ -91,7 +84,7 @@ enum Woke {
     Closed,
 }
 
-/// The next launcher in `launchers`, or [`Woke::Retry`] after `retry` when one is given.
+/// [`Woke::Retry`] after `retry`, when one is given.
 async fn woken(
     launchers: &mut (impl futures_util::Stream<Item = String> + Unpin),
     retry: Option<Duration>,
@@ -114,7 +107,7 @@ async fn woken(
     futures_lite::future::or(launcher, timer).await
 }
 
-/// The unique names taking `org.a11y.Bus` on `session`, as the bus announces them.
+/// The unique names taking `org.a11y.Bus`, as they take it.
 async fn launchers(
     session: &zbus::Connection,
 ) -> zbus::Result<impl futures_util::Stream<Item = String> + Unpin> {
@@ -136,10 +129,9 @@ async fn launchers(
     }))
 }
 
-/// Runs `restarted` on a thread of its own each time a reader turns on an accessibility bus that
-/// was restarted since the host made its adapters. accesskit_unix joins the new bus then, but only
-/// with its root: adapters it holds active keep their nodes on the old bus's connection, so the
-/// host makes them again. Call once [`when_bus_ready`] has answered.
+/// Runs `restarted` when a reader turns on an accessibility bus restarted since the host made its
+/// adapters: accesskit_unix joins the new bus only with its root, so the host makes them again.
+/// Call once [`when_bus_ready`] has answered.
 pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
     let run = move || {
         if let Err(e) = follow_launcher(&restarted) {
@@ -154,8 +146,7 @@ pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
     }
 }
 
-/// How long after the reader's IsEnabled the adapters are made again: accesskit_unix hears the
-/// same signal and joins the new bus first.
+/// accesskit_unix hears the same signal and must join the new bus first.
 const REJOIN_AFTER: Duration = Duration::from_secs(1);
 
 fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
@@ -203,12 +194,12 @@ fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
     Ok(())
 }
 
-/// The accessibility bus launcher behind `org.a11y.Bus`, followed through its signals.
+/// The launcher behind `org.a11y.Bus`, followed through its signals.
 #[derive(Debug, Default)]
 struct Launcher {
-    /// The unique name of the launcher the adapters last joined.
+    /// The unique name the adapters last joined.
     owner: Option<String>,
-    /// Another launcher took the name since the adapters were made.
+    /// Another launcher took the name since.
     stale: bool,
 }
 
@@ -220,9 +211,8 @@ impl Launcher {
         }
     }
 
-    /// A PropertiesChanged on `org.a11y.Status` from `sender`, carrying IsEnabled `enabled` if
-    /// it changed. True when the adapters are to be made again: a reader turned on a launcher
-    /// that took the name after the one they joined.
+    /// For a PropertiesChanged on `org.a11y.Status`, `enabled` being a changed IsEnabled. True when
+    /// the adapters are to be made again: a reader turned on a newer launcher than they joined.
     fn heard(&mut self, sender: &str, enabled: Option<bool>) -> bool {
         if self.owner.as_deref() != Some(sender) {
             self.stale |= self.owner.is_some();
@@ -236,8 +226,7 @@ impl Launcher {
     }
 }
 
-/// The wait before timed retry `attempt` (from 0) of a read that found a launcher failing to
-/// start or answer: 250 ms doubling to 4 s, none after about a minute.
+/// 250 ms doubling to 4 s; `None` after about a minute.
 pub fn retry_after(attempt: u32) -> Option<Duration> {
     const FIRST_MS: u64 = 250;
     const MOST_MS: u64 = 4_000;
@@ -245,8 +234,8 @@ pub fn retry_after(attempt: u32) -> Option<Duration> {
     (attempt < ATTEMPTS).then(|| Duration::from_millis((FIRST_MS << attempt.min(4)).min(MOST_MS)))
 }
 
-/// What accesskit_unix's first adapter goes through: `org.a11y.Status`'s properties on the session
-/// bus, then the accessibility bus and its registry, each started on demand.
+/// What accesskit_unix's first adapter goes through: `org.a11y.Status`'s properties, then the
+/// accessibility bus and its registry.
 fn status(session: &zbus::Connection) -> zbus::Result<()> {
     zbus::block_on(async {
         session
@@ -284,8 +273,8 @@ pub struct KeyNote {
     pub is_text: bool,
 }
 
-/// Reports keys to the registry from a thread of its own, since the calls block on the bus. The first
-/// `spawn` connects; a host starts it once a screen reader first asks for a tree.
+/// On its own thread, since the calls block on the bus. Start it once a screen reader first asks
+/// for a tree.
 pub struct KeyEcho {
     tx: std::sync::mpsc::Sender<KeyNote>,
 }
@@ -320,7 +309,7 @@ impl KeyEcho {
                         &(event,),
                     ))
                 };
-                // A restarted bus leaves the old connection closed: join the new one and retry.
+                // A restarted bus closed the old connection.
                 let sent = notify(&conn).or_else(|e| {
                     if crate::error::name(&e).is_some() {
                         return Err(e);
@@ -347,13 +336,12 @@ impl KeyEcho {
     }
 }
 
-/// A connection to the session's accessibility bus, whose address the session bus's `org.a11y.Bus` hands out.
 fn a11y_bus() -> zbus::Result<zbus::Connection> {
     let at = zbus::block_on(async { address(&zbus::Connection::session().await?).await })?;
     crate::connect(zbus::connection::Builder::address(at.as_str()))
 }
 
-/// The accessibility bus's address, from `org.a11y.Bus` on `session`.
+/// From `org.a11y.Bus` on `session`.
 pub async fn address(session: &zbus::Connection) -> zbus::Result<String> {
     let reply = session
         .call_method(
@@ -383,8 +371,7 @@ mod tests {
         }
     }
 
-    /// A launcher handing out `address`, or with `hang_up`, one that reports the call there and
-    /// never answers it.
+    /// Hands out `address`; with `hang_up`, reports the call there and never answers it.
     struct FakeLauncher {
         address: String,
         hang_up: Option<Sender<()>>,
@@ -406,7 +393,6 @@ mod tests {
     #[zbus::interface(name = "org.a11y.atspi.Registry")]
     impl FakeRegistry {}
 
-    /// A launcher owning `org.a11y.Bus` on the session bus at `session`, handing out `a11y`.
     fn launcher(session: &str, a11y: &str, hang_up: Option<Sender<()>>) -> zbus::Connection {
         zbus::block_on(async {
             let conn = connect(session).await;
@@ -418,7 +404,6 @@ mod tests {
         })
     }
 
-    /// The registry on the accessibility bus `a11y`.
     fn registry(a11y: &Bus) -> zbus::Connection {
         zbus::block_on(async {
             let conn = connect(&a11y.1).await;
@@ -428,8 +413,7 @@ mod tests {
         })
     }
 
-    /// A [`wait_for_bus`] on a thread of its own: its thread id, and "ready" when it runs `ready`,
-    /// then "ended" when it returns.
+    /// A [`wait_for_bus`] on its own thread, which sends "ready", then "ended" when it returns.
     struct Waiting {
         tid: libc::pid_t,
         heard: Receiver<&'static str>,
@@ -453,7 +437,7 @@ mod tests {
         }
     }
 
-    /// How often thread `tid` of this process has gone to sleep.
+    /// How often the thread has gone to sleep.
     fn sleeps(tid: libc::pid_t) -> u64 {
         let status = std::fs::read_to_string(format!("/proc/self/task/{tid}/status")).unwrap();
         status
@@ -465,7 +449,7 @@ mod tests {
             .unwrap()
     }
 
-    /// [`start_wait`] once its first read has found no launcher.
+    /// Once its first read has found no launcher.
     fn start_wait_past_first_read(session: &str) -> Waiting {
         let told = crate::testbus::told_no_owner(session);
         let wait = start_wait(session);
@@ -474,8 +458,7 @@ mod tests {
         wait
     }
 
-    /// Long enough for a wait's read to fail and the wait to fall asleep, or to join a bus it
-    /// should not.
+    /// Long enough for a wait's read to fail, or to join a bus it should not.
     const SETTLE: Duration = Duration::from_millis(500);
 
     #[test]

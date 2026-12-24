@@ -1,7 +1,3 @@
-//! Unit tests: tree order and every reorder verb, positions, enable, hit
-//! testing, outputs and the primary output, element order and Ids, and the
-//! damage Smithay's `OutputDamageTracker` reads off the elements.
-
 use std::{cell::Cell, rc::Rc, sync::LazyLock};
 
 use smithay::{
@@ -25,9 +21,8 @@ use smithay::{
 
 use crate::{CustomElement, CustomNode, Input, NodeId, NodeType, Scene, SceneElement, View};
 
-// Smithay's DummyRenderer cannot import memory. This one can. It gets
-// `ImportAll` from Smithay's blanket impl; were smithay's `use_system_lib`
-// feature on, that impl would also want `ImportEgl` here.
+// Smithay's DummyRenderer cannot import memory; this one can. `ImportAll` comes from Smithay's
+// blanket impl, which with its `use_system_lib` feature would also want `ImportEgl` here.
 
 static CONTEXT: LazyLock<ContextId<TestTexture>> = LazyLock::new(ContextId::new);
 
@@ -301,7 +296,6 @@ fn setting_the_input_a_node_has_is_no_change() {
     assert_eq!(s.changes(), passed + 2, "a test always counts");
 }
 
-/// A scene on L, R and X, side by side at x 0, 1000 and 2000, each 1000x800.
 fn three_outputs() -> TestScene {
     let mut s = TestScene::new();
     for (i, name) in ["L", "R", "X"].into_iter().enumerate() {
@@ -1752,7 +1746,6 @@ fn left_out_glass_counts_below_only_where_it_draws() {
     );
 }
 
-/// Drives Smithay's damage tracker over a scene, one frame per call.
 struct Tracker(OutputDamageTracker, View);
 
 impl Tracker {

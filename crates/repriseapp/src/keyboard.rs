@@ -1,7 +1,6 @@
-//! The wl_keyboard through xkb. The keymap compiles at the first key or held modifier. The
-//! compose table loads on a thread from the first keyboard focus, since libxkbcommon reads
-//! `~/.XCompose` and a home folder on a dead mount would hang the loop; keys type uncomposed
-//! until it is there.
+//! The wl_keyboard through xkb. The keymap compiles at the first key or held modifier. The compose
+//! table loads on a thread, since libxkbcommon reads `~/.XCompose` and a home on a dead mount would
+//! hang the loop; keys type uncomposed until it is there.
 
 use crate::{Host, MAIN, WinId};
 use reprisekit::compose::{Fed, Press, Sequence};
@@ -22,10 +21,9 @@ use wayland_client::{
 use xkbcommon::xkb;
 use zeroize::{Zeroize, Zeroizing};
 
-/// Which of the comma-separated xkb `layouts` (each with its variant in `variants`) give the
-/// Compose key of `options` another use at every level: with several layouts, the option keeps to
-/// the first and another may define that key itself. Empty when they don't compile or no key
-/// composes.
+/// Which of the comma-separated `layouts` give the Compose key of `options` another use at every
+/// level: the option keeps to the first layout, and another may define that key itself. Empty when
+/// they don't compile or no key composes.
 pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usize> {
     let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
     let Some(keymap) = xkb::Keymap::new_from_names(
@@ -61,17 +59,15 @@ pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usiz
         .collect()
 }
 
-/// The wl_keyboard's user data; its state is [`Host::xkb`].
+/// The state is [`Host::xkb`].
 pub(crate) struct KeyboardData;
 
-/// The seat keyboard's xkb state, repeat rate and repeating key.
 #[derive(Default)]
 pub(crate) struct Xkb {
     /// The compositor's last keymap, until a key needs it.
     keymap: Option<(OwnedFd, usize)>,
     state: Option<xkb::State>,
     compose: Compose,
-    /// What the compose state has begun.
     sequence: Sequence,
     /// Delay in ms and interval; None while the compositor disables repeat.
     repeat: Option<(u32, Duration)>,
@@ -79,7 +75,7 @@ pub(crate) struct Xkb {
     repeating: Option<Repeating>,
 }
 
-/// The locale's compose state, read off the loop.
+/// Read off the loop.
 #[derive(Default)]
 enum Compose {
     #[default]
@@ -119,7 +115,7 @@ impl Compose {
         };
     }
 
-    /// The state once loaded; None while the thread still reads.
+    /// None while the thread still reads.
     fn state(&mut self) -> Option<&mut xkb::compose::State> {
         if let Compose::Loading(rx) = self {
             match rx.try_recv() {
@@ -174,8 +170,8 @@ impl Xkb {
         self.state.as_mut()
     }
 
-    /// The modifiers after a wl_keyboard.modifiers. All-zero masks on a keymap not yet
-    /// compiled read as no modifiers, which is what the compiled state would say.
+    /// All-zero masks on a keymap not yet compiled read as no modifiers, as the compiled state
+    /// would say.
     fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) -> Modifiers {
         if self.state.is_none() && depressed | latched | locked | group == 0 {
             return Modifiers::default();
@@ -223,7 +219,7 @@ impl Xkb {
         (self.sequence).press(sym.raw(), &mut |sym| feed(c, Keysym::new(sym)))
     }
 
-    /// The keyboard or the caret went to another field: a sequence begun in the last one ends.
+    /// The keyboard or the caret went to another field.
     pub(crate) fn end_sequence(&mut self) {
         self.sequence.end();
         if let Some(c) = self.compose.state() {
@@ -231,7 +227,7 @@ impl Xkb {
         }
     }
 
-    /// The key event for wl_keyboard key `code`, text only on a press; None without a keymap.
+    /// Text only on a press; None without a keymap.
     fn key(&mut self, time: u32, code: u32, pressed: bool) -> Option<KeyEvent> {
         self.compile()?;
         let state = self.state.as_ref()?;
@@ -245,8 +241,8 @@ impl Xkb {
         })
     }
 
-    /// The Latin keysym a chord on wl_keyboard key `code` reads when the active layout gives it
-    /// `sym` (`reprisekit::textedit::latin_fallback`).
+    /// For a chord, when the active layout gives the key `sym`
+    /// (`reprisekit::textedit::latin_fallback`).
     pub(crate) fn latin(&self, code: u32, sym: Keysym) -> Option<u32> {
         let keymap = self.state.as_ref()?.get_keymap();
         let code = xkb::Keycode::new(code + 8);
@@ -592,7 +588,6 @@ mod tests {
         }
     }
 
-    /// The German layout over the compose `table`.
     fn german(table: &str) -> Xkb {
         let mut xkb = Xkb::default();
         let (fd, size) = layouts_fd("de");
@@ -617,7 +612,7 @@ mod tests {
     const E: u32 = 18;
     const T: u32 = 20;
 
-    /// What the press of `code` composes, and whether the sequence took the key.
+    /// Also whether the sequence took the key.
     fn composed(xkb: &mut Xkb, code: u32) -> (String, bool) {
         let press = xkb.compose(code, false);
         (press.text.to_string(), press.took)

@@ -1,5 +1,3 @@
-//! A reader that never crosses a TLS record boundary.
-
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};

@@ -14,7 +14,6 @@ use crate::{
 /// The longest SVG file drawn; a longer one is read past and answered [`Drawn::TooLarge`], so a
 /// program sends none.
 pub const FILE_MAX: u64 = 1 << 20;
-/// The most sizes one request asks for.
 pub const SIZES_MAX: usize = 4;
 /// The largest size asked for, in pixels a side.
 pub const SIDE_MAX: u32 = 1024;
@@ -51,9 +50,8 @@ impl SvgRequest {
         b
     }
 
-    /// The next request on `input`, None when it closed before one. Err(why) for one this build
-    /// does not take: another protocol or kind, no size, more than [`SIZES_MAX`], or a size
-    /// outside 1..=[`SIDE_MAX`].
+    /// The next request on `input`, None when it closed before one, Err(why) for one this build
+    /// does not take.
     pub fn read_from(input: &mut impl Read) -> io::Result<Option<Result<SvgRequest, String>>> {
         let mut head = [0; HEAD_LEN];
         if !read_or_closed(input, &mut head)? {

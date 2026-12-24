@@ -9,13 +9,11 @@ use crate::landlock::{self, Handled};
 /// What the soft CPU limit's SIGXCPU leaves before the hard limit's SIGKILL.
 const CPU_GRACE: u64 = 5;
 
-/// The limits [`confine`] sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub address_space: u64,
     /// The soft RLIMIT_CPU; the hard one is [`CPU_GRACE`] later.
     pub cpu_seconds: u64,
-    /// glibc malloc arenas.
     pub arenas: usize,
 }
 

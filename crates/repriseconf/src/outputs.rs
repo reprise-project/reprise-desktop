@@ -4,7 +4,8 @@
 use reprisekit::tr;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value, value};
 
-/// Err when `outputs` is not absent, an array of tables or an inline array of tables. Reads only, so callers check before they mutate.
+/// Err when `outputs` is neither absent nor an array of tables, block or inline. Reads only, so
+/// callers check before they mutate.
 pub fn check_outputs(doc: &DocumentMut) -> Result<(), String> {
     match doc.get("outputs") {
         None | Some(Item::ArrayOfTables(_)) => Ok(()),
@@ -19,7 +20,8 @@ pub fn check_outputs(doc: &DocumentMut) -> Result<(), String> {
     }
 }
 
-/// The `[[outputs]]` array, an inline `outputs = [{ ... }]` rewritten in block form first; made empty when the file has none. [`check_outputs`] must have passed.
+/// The `[[outputs]]` array, made when the file has none, an inline one rewritten in block form.
+/// [`check_outputs`] must have passed.
 pub fn outputs_mut(doc: &mut DocumentMut) -> &mut ArrayOfTables {
     if matches!(doc.get("outputs"), Some(Item::Value(Value::Array(_)))) {
         let Some(Item::Value(Value::Array(inline))) = doc.remove("outputs") else {
@@ -55,7 +57,7 @@ pub fn entries(doc: &DocumentMut) -> Vec<&dyn TableLike> {
 /// The `[[outputs]]` entry called `name`, added at the end when there is none. [`check_outputs`]
 /// must have passed.
 pub fn entry_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
-    // Trailing comments belong to the document and would print after a new entry; they move in front of it instead.
+    // Trailing comments are the document's and would print after a new entry: they go in front.
     let listed = entries(doc)
         .iter()
         .any(|t| t.get("name").and_then(Item::as_str) == Some(name));

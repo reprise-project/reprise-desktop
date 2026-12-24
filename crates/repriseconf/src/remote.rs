@@ -13,7 +13,6 @@ pub enum Quality {
 }
 
 impl Quality {
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             Quality::Speed => "speed",
@@ -32,7 +31,6 @@ impl Quality {
     }
 }
 
-/// The video encoder `[remote_desktop] encoder` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EncoderChoice {
@@ -57,7 +55,6 @@ impl EncoderChoice {
         EncoderChoice::None,
     ];
 
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             EncoderChoice::Auto => "auto",
@@ -69,7 +66,6 @@ impl EncoderChoice {
         }
     }
 
-    /// The choice [`EncoderChoice::name`] gives `name`.
     pub fn from_name(name: &str) -> Option<EncoderChoice> {
         EncoderChoice::ALL.into_iter().find(|e| e.name() == name)
     }
@@ -125,7 +121,6 @@ pub enum LaptopScreen {
 }
 
 impl LaptopScreen {
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             LaptopScreen::Show => "show",
@@ -138,15 +133,12 @@ impl LaptopScreen {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SecondClient {
-    /// It joins them.
     #[default]
     Join,
-    /// It ends them.
     Replace,
 }
 
 impl SecondClient {
-    /// Its name in `config.toml`.
     pub fn name(self) -> &'static str {
         match self {
             SecondClient::Join => "join",

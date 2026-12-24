@@ -33,7 +33,7 @@ pub(crate) fn rename_free(
     rename_free_by(rename, (from_dir, from), (to_dir, to))
 }
 
-/// [`rename_free`] through `rename`, `renameat2` with the flags given.
+/// `rename` is `renameat2` with the flags given.
 pub(crate) fn rename_free_by(
     rename: impl Fn(libc::c_uint) -> io::Result<()>,
     (from_dir, from): (BorrowedFd, &CStr),
@@ -132,7 +132,6 @@ pub(crate) fn open_resolved(
     })
 }
 
-/// Tries of an `openat2` that keeps failing with `EAGAIN` before that error is returned.
 pub(crate) const RACED_TRIES: usize = 16;
 
 /// `call` again while it fails with `EAGAIN`, at most [`RACED_TRIES`] times in all.
@@ -146,14 +145,13 @@ pub(crate) fn retry_raced<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Res
     }
 }
 
-/// Open folder `name` in `dir`; a link as `name` itself fails with `ELOOP` unless `follow`.
+/// A link at `name` fails with `ELOOP` unless `follow`.
 pub(crate) fn open_dir(dir: BorrowedFd, name: &CStr, follow: bool) -> io::Result<OwnedFd> {
     let nofollow = if follow { 0 } else { libc::O_NOFOLLOW };
     open_at(dir, name, libc::O_RDONLY | libc::O_DIRECTORY | nofollow)
 }
 
-/// Make the file `name` in `dir` with `mode`, open for writing; any entry already there, a link
-/// included, fails with `AlreadyExists`.
+/// Open for writing; any entry already there, a link included, fails with `AlreadyExists`.
 pub(crate) fn create_at(dir: BorrowedFd, name: &CStr, mode: libc::mode_t) -> io::Result<OwnedFd> {
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: `name` is NUL-terminated and `dir` is open (or AT_FDCWD).
@@ -181,7 +179,6 @@ pub(crate) fn symlink_at(target: &CStr, dir: BorrowedFd, name: &CStr) -> io::Res
     }
 }
 
-/// The target of the link `name` in `dir`.
 pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> {
     let mut buf = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: `name` is NUL-terminated, `dir` is open and `buf` is writable for its length.
@@ -201,8 +198,7 @@ pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> 
     Ok(CString::new(buf)?)
 }
 
-/// The entry open as `fd`, held by an `O_PATH` descriptor, which keeps its inode and asks the drive
-/// nothing.
+/// An `O_PATH` descriptor on the entry open as `fd`: it keeps the inode and asks the drive nothing.
 pub(crate) fn hold(fd: BorrowedFd) -> io::Result<OwnedFd> {
     let path = c_path(Path::new(&format!("/proc/self/fd/{}", fd.as_raw_fd())))?;
     open_at(cwd(), &path, libc::O_PATH)
@@ -219,9 +215,8 @@ pub(crate) fn stat_fd(fd: BorrowedFd) -> io::Result<libc::stat> {
     }
 }
 
-/// The device and inode of `name` in `dir` (of `dir` itself for an empty `name`), no link followed,
-/// asked of the drive anew: a FUSE drive's names and attributes answer from the kernel's cache for a
-/// second after they went.
+/// The device and inode of `name` in `dir` (of `dir` when empty), no link followed, asked of the
+/// drive anew: a FUSE drive's entries answer from the kernel's cache for a second after they went.
 pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::FileId> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };

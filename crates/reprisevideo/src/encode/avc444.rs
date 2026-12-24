@@ -13,7 +13,6 @@ const MACROBLOCK: u32 = 16;
 /// later ones round it up to this.
 const V2_WIDTH: u32 = 32;
 
-/// Where the auxiliary view keeps the chroma samples the main view drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuxLayout {
     /// AVC444 (3.3.8.3.2): the odd rows' U and V interleaved per macroblock row in its luma.
@@ -24,8 +23,7 @@ pub enum AuxLayout {
 }
 
 impl AuxLayout {
-    /// The layout for views coded at `target` on two encoders: V2 where every client finds its
-    /// V halves.
+    /// For views on two encoders: V2 where every client finds its V halves.
     pub fn of(target: (u32, u32)) -> AuxLayout {
         match view_size(target).0.is_multiple_of(V2_WIDTH) {
             true => AuxLayout::V2,
@@ -34,7 +32,7 @@ impl AuxLayout {
     }
 }
 
-/// A 4:4:4 picture in the [`colour`] YUV, each plane `width * height` bytes.
+/// In the [`colour`] YUV, each plane `width * height` bytes.
 #[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planes444 {
@@ -45,8 +43,7 @@ pub struct Planes444 {
     pub height: u32,
 }
 
-/// A 4:2:0 picture: `width * height` luma bytes, then `height / 2` rows of `width` bytes of
-/// interleaved U and V.
+/// `width * height` luma bytes, then `height / 2` rows of `width` bytes of interleaved U and V.
 #[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Nv12 {
@@ -58,7 +55,6 @@ pub struct Nv12 {
 
 #[cfg(test)]
 impl Planes444 {
-    /// Converts pixels of DRM `fourcc` (one of the stream's four) with rows `stride` bytes apart.
     pub fn from_rgb(
         data: &[u8],
         stride: usize,
@@ -90,7 +86,7 @@ impl Planes444 {
     }
 }
 
-/// Pixels of DRM `fourcc` (one of the stream's four), rows `stride` bytes apart.
+/// `fourcc` is one of the stream's four.
 #[derive(Clone, Copy)]
 pub struct Rgb<'a> {
     pub data: &'a [u8],
@@ -99,37 +95,34 @@ pub struct Rgb<'a> {
     pub fourcc: u32,
 }
 
-/// A plane in memory, rows `stride` bytes apart.
 pub struct PlaneMut<'a> {
     pub data: &'a mut [u8],
     pub stride: usize,
 }
 
-/// An NV12 view in memory, of [`view_size`].
+/// Of [`view_size`].
 pub struct Nv12Mut<'a> {
     pub y: PlaneMut<'a>,
     pub uv: PlaneMut<'a>,
 }
 
-/// `src`'s `layout` views in `main` and `aux` and its flat macroblocks. A V1 aux carries the
-/// odd-column chroma and B4/B5 rows inside `read` and main's bytes outside it; a V2 aux is whole.
+/// Fills `main` and `aux` and returns the flat macroblocks. A V1 aux carries the odd-column chroma
+/// and B4/B5 rows inside `read` and main's bytes outside it; a V2 aux is whole.
 pub fn views(src: Rgb, main: Nv12Mut, aux: Nv12Mut, read: Rect, layout: AuxLayout) -> Flat {
     let helpers = HELPERS.take(super::cpu_threads_for(src.size) - 1);
     let thread = std::thread::Builder::new;
     views_in(src, main, aux, read, layout, helpers.0, thread)
 }
 
-/// Band helper threads converting now, across every screen's encoder.
+/// Shared by every screen's encoder.
 static HELPERS: std::sync::LazyLock<Budget> =
     std::sync::LazyLock::new(|| Budget::new(super::cpu_threads() - 1));
 
-/// A count of threads shared by concurrent callers.
 struct Budget {
     total: usize,
     busy: AtomicUsize,
 }
 
-/// Threads taken from a [`Budget`] until dropped.
 struct Taken<'a>(usize, &'a Budget);
 
 impl Budget {
@@ -325,7 +318,7 @@ fn keep_outside(main: &PlaneMut, aux: &mut PlaneMut, r: usize, lo: usize, hi: us
     a[hi..].copy_from_slice(&m[hi..]);
 }
 
-/// Row `row` of `src` as Y, U and V, its last pixel repeated to the planes' width.
+/// The last pixel is repeated to the planes' width.
 fn yuv_row(src: Rgb, row: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8]) {
     let width = src.size.0 as usize;
     let rgb_first = matches!(src.fourcc, XBGR8888 | ABGR8888);
@@ -341,7 +334,7 @@ fn yuv_row(src: Rgb, row: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8]) {
     }
 }
 
-/// The size both views are coded at: `size` rounded up to whole macroblocks.
+/// Rounded up to whole macroblocks.
 pub fn view_size((width, height): (u32, u32)) -> (u32, u32) {
     (
         width.next_multiple_of(MACROBLOCK),
@@ -349,8 +342,7 @@ pub fn view_size((width, height): (u32, u32)) -> (u32, u32) {
     )
 }
 
-/// The main and auxiliary views of `src`, both [`view_size`]; the padding repeats the last
-/// column and row.
+/// The padding to [`view_size`] repeats the last column and row.
 #[cfg(test)]
 pub fn split_v1(src: &Planes444) -> (Nv12, Nv12) {
     let (main, [u, v]) = main_view(src);
@@ -438,7 +430,7 @@ fn main_view(src: &Planes444) -> (Nv12, [Vec<u8>; 2]) {
     (main, [u, v])
 }
 
-/// `plane` of `src` at `w` by `h`, the last column and row repeated; black for an empty `src`.
+/// The last column and row are repeated; black for an empty `src`.
 #[cfg(test)]
 fn pad(plane: &[u8], src: &Planes444, w: u32, h: u32) -> Vec<u8> {
     let (sw, sh) = (src.width as usize, src.height as usize);
@@ -464,7 +456,6 @@ fn aux_luma_source(row: usize) -> (bool, usize) {
     (is_v, top + 2 * (within % half) + 1)
 }
 
-/// The 4:4:4 picture a client rebuilds from views of `layout`.
 #[cfg(test)]
 pub fn combine(layout: AuxLayout, main: &Nv12, aux: &Nv12) -> Planes444 {
     match layout {
@@ -473,8 +464,8 @@ pub fn combine(layout: AuxLayout, main: &Nv12, aux: &Nv12) -> Planes444 {
     }
 }
 
-/// The 4:4:4 picture a client rebuilds from the two views, at the views' size. It always takes
-/// the reverse filter's value, skipping the spec's optional threshold of 30.
+/// What a client rebuilds, at the views' size. Always takes the reverse filter's value, skipping
+/// the spec's optional threshold of 30.
 #[cfg(test)]
 pub fn combine_v1(main: &Nv12, aux: &Nv12) -> Planes444 {
     assert_eq!((main.width, main.height), (aux.width, aux.height));
@@ -496,7 +487,7 @@ pub fn combine_v1(main: &Nv12, aux: &Nv12) -> Planes444 {
     reverse_filter(main, u, v)
 }
 
-/// [`combine_v1`] for v2 views, by MS-RDPEGFX 3.3.8.3.3's B4 to B9.
+/// [`combine_v1`] for v2 views, by B4 to B9.
 #[cfg(test)]
 pub fn combine_v2(main: &Nv12, aux: &Nv12) -> Planes444 {
     assert_eq!((main.width, main.height), (aux.width, aux.height));
@@ -549,8 +540,8 @@ fn reverse_filter(main: &Nv12, mut u: Vec<u8>, mut v: Vec<u8>) -> Planes444 {
     }
 }
 
-/// Per macroblock of the views, whether each 2x2 block in it has one colour, so that the main
-/// view's chroma alone is the picture's.
+/// Per macroblock, whether each 2x2 block in it has one colour, so that the main view's chroma
+/// alone is the picture's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flat {
     pub columns: u32,
@@ -558,7 +549,7 @@ pub struct Flat {
 }
 
 impl Flat {
-    /// `src`'s macroblocks, its last column and row repeated to its view size.
+    /// The last column and row are repeated to the view size.
     #[cfg(test)]
     pub fn of(src: &Planes444) -> Flat {
         let (w, h) = view_size((src.width, src.height));
@@ -588,7 +579,6 @@ impl Flat {
         Flat { columns, blocks }
     }
 
-    /// Whether every macroblock `regions` touch is flat.
     pub fn covers(&self, regions: &[Rect]) -> bool {
         let rows = self.blocks.len() as u32 / self.columns.max(1);
         regions.iter().all(|r| {
@@ -603,8 +593,7 @@ impl Flat {
     }
 }
 
-/// The bounds of `regions` grown to whole macroblocks: the part of the auxiliary view clients
-/// read.
+/// The bounds of `regions` in whole macroblocks: what clients read of the auxiliary view.
 pub fn read_rect(regions: &[Rect]) -> Rect {
     let x = regions.iter().map(|r| r.x).min().unwrap_or(0);
     let y = regions.iter().map(|r| r.y).min().unwrap_or(0);
@@ -646,8 +635,8 @@ pub fn keep_main_outside(main: &Nv12, aux: &mut Nv12, read: Rect) {
     }
 }
 
-/// What the client updates from picture `n` after an IDR, inside the even size: all of it on the
-/// IDR, else the damage in whole macroblocks, as clients pair aux rows from a region's top.
+/// What the client updates from picture `n`: all of it on the IDR, else the damage in whole
+/// macroblocks, as clients pair aux rows from a region's top.
 pub fn regions(size: (u32, u32), n: u32, damage: &[Rect]) -> Vec<Rect> {
     let (w, h) = hwmap::even(size);
     if n == 0 {

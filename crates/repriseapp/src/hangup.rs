@@ -8,7 +8,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 static SOCKET: AtomicI32 = AtomicI32::new(-1);
-/// The write end of the pipe that hands an ending signal to the run loop, or -1.
+/// The write end of the run loop's signal pipe, or -1.
 static WAKE: AtomicI32 = AtomicI32::new(-1);
 /// The signal handed to the run loop, or 0 while none was.
 static PENDING: AtomicI32 = AtomicI32::new(0);
@@ -19,12 +19,10 @@ const GRACE_S: libc::c_uint = if cfg!(test) { 2 } else { 3 };
 /// Seconds the rescue has once the loop picked the signal up; below systemd's stop timeout.
 const RESCUE_S: libc::c_uint = 10;
 
-/// The signals another process ends a program with. SIGKILL can't be caught: End Program drops
-/// the connection itself.
+/// SIGKILL can't be caught: End Program drops the connection itself.
 const ENDING: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
-/// Hangs up `socket` if the program is ended by a signal. A signal it started with ignored
-/// (`nohup`, a shell's background job) stays ignored.
+/// A signal the program started with ignored (`nohup`, a shell's background job) stays ignored.
 pub(crate) fn on_signals(socket: BorrowedFd) {
     SOCKET.store(socket.as_raw_fd(), Ordering::Release);
     for sig in ENDING {
@@ -63,8 +61,7 @@ pub fn rescue_wait() -> std::time::Duration {
     }
 }
 
-/// The pid of the compositor at the other end of the display connection, from the socket's peer
-/// credentials; an error before [`crate::run`] has connected.
+/// From the display socket's peer credentials; an error before [`crate::run`] has connected.
 pub fn compositor_pid() -> Result<u32, String> {
     let fd = SOCKET.load(Ordering::Acquire);
     if fd < 0 {
@@ -73,9 +70,8 @@ pub fn compositor_pid() -> Result<u32, String> {
     reprisebus::pidfd::peer_pid(&fd).map_err(|e| format!("the compositor's credentials: {e}"))
 }
 
-/// Hands the first ending signal to `handle`'s loop, which runs `rescue` and then ends the
-/// program by that signal. A second signal, [`GRACE_S`] without the loop, or a rescue past
-/// [`RESCUE_S`] ends it at once.
+/// The loop runs `rescue` on the first ending signal, then ends the program by it. A second signal,
+/// [`GRACE_S`] without the loop, or a rescue past [`RESCUE_S`] ends it at once.
 pub(crate) fn route_to<D>(handle: &LoopHandle<'_, D>, mut rescue: impl FnMut(&mut D) + 'static) {
     let mut fds = [-1; 2];
     // SAFETY: pipe2 fills `fds` on success.
@@ -140,7 +136,7 @@ extern "C" fn on_ending(sig: libc::c_int) {
     end_by(sig);
 }
 
-/// Ends the program by the routed signal its loop did not get to.
+/// The loop did not get to the routed signal.
 extern "C" fn on_alarm(_: libc::c_int) {
     match PENDING.load(Ordering::Acquire) {
         0 => end_by(libc::SIGALRM),
@@ -148,7 +144,7 @@ extern "C" fn on_alarm(_: libc::c_int) {
     }
 }
 
-/// Hangs up and ends the program as `sig`'s default action would. Async-signal-safe.
+/// As `sig`'s default action would. Async-signal-safe.
 fn end_by(sig: libc::c_int) {
     let fd = SOCKET.load(Ordering::Acquire);
     // SAFETY: shutdown, sigaction and raise are async-signal-safe; the struct is zeroed, which is

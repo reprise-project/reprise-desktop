@@ -1,8 +1,6 @@
-//! New > Shortcut's targets. A program from the list (its `Terminal=` and `Path=` kept), an
-//! existing file or folder, or a command line becomes a `Type=Application` launcher (a program
-//! file running, another file opening through `xdg-open`, a folder in Explorer, as Create
-//! Shortcut's launchers do); a web address becomes a `Type=Link`. The file is written trusted, as
-//! the desktop runs only trusted launchers.
+//! New > Shortcut's targets. A web address becomes a `Type=Link`, anything else a
+//! `Type=Application` launcher: a program from the list, an existing file or folder, or a command
+//! line. The file is written trusted, as the desktop runs only trusted launchers.
 
 use reprisekit::controls::newshortcut::NAME_MAX_BYTES;
 use reprisekit::tr;
@@ -11,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use crate::apps::{self, AppEntry, Launch};
 
-/// What a new shortcut opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     App(Box<AppEntry>),
@@ -24,9 +21,8 @@ pub enum Target {
     Command(String),
 }
 
-/// The location field's `text` read: a web address, a program file's path (run as a command), a
-/// path ([`apps::typed_path`]) that exists, or a command line whose program is on `PATH` or at
-/// its path. Err is the error box's text.
+/// A web address, a path ([`apps::typed_path`]) that exists, or a command line whose program is
+/// found; a program file's path is a command. Err is the error box's text.
 pub fn read_typed(text: &str, home: Option<&Path>) -> Result<Target, String> {
     read_typed_with(text, home, |p| crate::autostart::find_program(p).is_some())
 }
@@ -68,8 +64,7 @@ fn read_typed_with(
 }
 
 impl Target {
-    /// The name the name page offers: the program's, the file's, the command's program, or the
-    /// web address's host; never holding a `/`.
+    /// What the name page offers; never holds a `/`.
     pub fn default_name(&self) -> String {
         let file_name = |p: &Path| {
             p.file_name()
@@ -88,10 +83,8 @@ impl Target {
         name.replace('/', "-")
     }
 
-    /// The launcher's text, shown as `name`, a web address or command with icon `icon` (else
-    /// `text-html` or `application-x-executable`); None for a path or command a desktop entry
-    /// cannot hold (a control character or whitespace other than a space, a path that is not
-    /// UTF-8).
+    /// `icon` is a web address's or command's. None for a path or command a desktop entry cannot
+    /// hold (a control character, whitespace other than a space, a path that is not UTF-8).
     pub fn launcher(&self, name: &str, icon: Option<&str>) -> Option<String> {
         let (icon, command) = match self {
             Target::Web(url) => {
@@ -115,7 +108,7 @@ impl Target {
     }
 }
 
-/// `url`'s host, past any user part and without the port; None when it names none.
+/// Without user and port; None when it names none.
 fn web_host(url: &str) -> Option<&str> {
     let (_, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
@@ -127,8 +120,7 @@ fn web_host(url: &str) -> Option<&str> {
     Some(host).filter(|h| !h.is_empty())
 }
 
-/// The icon of the default web browser, for a web shortcut: the program the mime-apps lists open
-/// https (else http) links in.
+/// For a web shortcut: the icon of the program the mime-apps lists open https or http links in.
 pub fn browser_icon(apps: &[AppEntry]) -> Option<String> {
     ["x-scheme-handler/https", "x-scheme-handler/http"]
         .into_iter()
@@ -136,10 +128,9 @@ pub fn browser_icon(apps: &[AppEntry]) -> Option<String> {
         .filter(|icon| !icon.contains(char::is_control))
 }
 
-/// The icon of the program command line `cmd` starts ([`crate::recent::program_of`]: past `env`,
-/// the app of `flatpak run`): that of the entry in `apps` named after it (`foot.desktop` for
-/// `foot -e htop`), else of the first whose `Exec=` starts the same program. None for one of
-/// [`apps::wraps`].
+/// The icon of the entry in `apps` named after the program `cmd` starts
+/// ([`crate::recent::program_of`]; `foot.desktop` for `foot -e htop`), else of the first whose
+/// `Exec=` starts it. None for one of [`apps::wraps`].
 pub fn command_icon(cmd: &str, apps: &[AppEntry]) -> Option<String> {
     let program = |line: &str| crate::recent::program_of(&apps::exec_argv(line));
     let want = program(cmd).filter(|p| !apps::wraps(p))?;
@@ -152,7 +143,6 @@ pub fn command_icon(cmd: &str, apps: &[AppEntry]) -> Option<String> {
         .filter(|icon| !icon.contains(char::is_control))
 }
 
-/// Whether `url` is an http or https address, the ones a browser opens and a title is read from.
 pub fn is_http(url: &str) -> bool {
     url.split_once("://").is_some_and(|(scheme, _)| {
         ["http", "https"].contains(&scheme.to_ascii_lowercase().as_str())
@@ -166,10 +156,9 @@ const TITLE_READ: u64 = 8 * 1024;
 /// The longest name a title gives, in characters; [`NAME_MAX_BYTES`] caps it too.
 const TITLE_MAX: usize = 100;
 
-/// The `<title>` of the http or https page at `url`, made a shortcut name: read by curl within
-/// [`TITLE_WAIT`] from the page's first [`TITLE_READ`] bytes, which are only searched as text.
-/// None offline, on an error status, past the wait, or without a title. Blocks: call it off the
-/// UI thread.
+/// The page's `<title>` as a shortcut name, read by curl within [`TITLE_WAIT`] from the first
+/// [`TITLE_READ`] bytes. None offline, on an error status, past the wait, or without a title.
+/// Blocks: call it off the UI thread.
 pub fn page_title(url: &str) -> Option<String> {
     if !is_http(url) {
         return None;
@@ -213,9 +202,8 @@ fn curl_args(url: &str) -> Vec<&str> {
     ]
 }
 
-/// The text of the first `<title>` element in `html`, entities decoded, hidden characters
-/// dropped, blanks collapsed, leading dots (a hidden file) removed, a `/` made `-`, and cut to
-/// [`TITLE_MAX`] characters and [`NAME_MAX_BYTES`]; None when there is none or it is blank.
+/// The first `<title>` in `html` as a name: entities decoded, hidden characters and leading dots (a
+/// hidden file) dropped, `/` made `-`, cut to [`TITLE_MAX`] and [`NAME_MAX_BYTES`].
 fn title_in(html: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(html);
     let lower = text.to_ascii_lowercase();
@@ -245,9 +233,8 @@ fn title_in(html: &[u8]) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// A character a name must not carry: a control, or a bidi or zero-width format character, which
-/// would turn or pad the label unseen. The zero-width joiner and non-joiner stay: scripts and
-/// emoji sequences spell with them.
+/// A control, or a bidi or zero-width format character, which would turn or pad the label unseen.
+/// The zero-width joiner and non-joiner stay: scripts and emoji sequences spell with them.
 pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(

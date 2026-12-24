@@ -1,7 +1,5 @@
-//! ICC display profiles: the header, the description and the `vcgt` calibration curves a profile
-//! carries for the video card's gamma table. Only the tags asked for are read, each under a size
-//! cap, so a large or broken file costs a few small reads and an error. [`Embedded`] is the profile
-//! a picture holds, for its copies.
+//! ICC display profiles: the header, the description and the `vcgt` calibration curves. Only the
+//! tags asked for are read, each under a size cap, so a broken file costs a few small reads.
 
 use std::fs::File;
 use std::io;
@@ -11,7 +9,6 @@ use std::sync::Arc;
 
 pub use repriseconfine::helper::PROFILE_MAX;
 
-/// The largest profile file read at all.
 pub const MAX_FILE: u64 = 64 << 20;
 /// More tags than any profile carries; a larger count is a broken header.
 const MAX_TAGS: u32 = 256;
@@ -29,14 +26,13 @@ pub enum Embedded {
     #[default]
     None,
     Rgb(Arc<[u8]>),
-    /// One no copy carries: a grey or CMYK profile, as the pixels are RGB by now, one past
-    /// [`PROFILE_MAX`], one whose header is not a profile's, or one that cannot be read out.
+    /// One no copy carries: grey or CMYK, as the pixels are RGB by now, past [`PROFILE_MAX`],
+    /// broken or unreadable.
     Unfit,
 }
 
 impl Embedded {
-    /// The profile `icc` a picture file holds, untrusted: its size, its signature and its color
-    /// space are read, and nothing past its header.
+    /// `icc` is untrusted: only its size, signature and color space are read.
     pub fn of(icc: Option<Vec<u8>>) -> Embedded {
         let Some(icc) = icc else {
             return Embedded::None;
@@ -93,8 +89,7 @@ pub struct Formula {
 }
 
 impl Vcgt {
-    /// Channel `c`'s (0 red, 1 green, 2 blue) output for input `x`, linear between table points,
-    /// clamped to 0..=1.
+    /// Channel `c` (0 red, 1 green, 2 blue) at input `x`, clamped to 0..=1.
     pub fn value(&self, c: usize, x: f64) -> f64 {
         let x = x.clamp(0.0, 1.0);
         let v = match self {
@@ -125,7 +120,7 @@ impl Vcgt {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
-    /// The profile's own name, empty when it states none.
+    /// Empty when the profile states none.
     pub description: String,
     /// The device class is a display (`mntr`).
     pub display: bool,
@@ -199,8 +194,7 @@ fn s15f16(b: &[u8], at: usize) -> f64 {
 /// A tag table entry: signature, offset, size.
 type Tag = ([u8; 4], u32, u32);
 
-/// The header and the tag table (signature, offset, size); Err when a tag runs past the profile's
-/// stated size or the file's end.
+/// Err when a tag runs past the profile's stated size or the file's end.
 fn tags(src: &(impl Source + ?Sized)) -> io::Result<(Vec<u8>, Vec<Tag>)> {
     let len = src.size();
     if len > MAX_FILE {
@@ -236,7 +230,7 @@ fn tags(src: &(impl Source + ?Sized)) -> io::Result<(Vec<u8>, Vec<Tag>)> {
     Ok((head, tags))
 }
 
-/// Tag `sig`'s bytes, None when absent; Err when it is larger than `cap`.
+/// None when absent; Err when it is larger than `cap`.
 fn tag(
     src: &(impl Source + ?Sized),
     tags: &[Tag],
@@ -254,8 +248,7 @@ fn tag(
     Ok(Some(b))
 }
 
-/// The description: a v2 `desc` ASCII text, or a v4 `mluc` with US English first, else its first
-/// record.
+/// A v2 `desc` ASCII text, or a v4 `mluc`'s US English record, else its first.
 fn description(b: &[u8]) -> String {
     let text = |s: &[u8]| {
         let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
@@ -369,7 +362,6 @@ fn parse_from(src: &(impl Source + ?Sized), curves: bool) -> io::Result<Profile>
     })
 }
 
-/// The profile in `bytes`.
 pub fn parse(bytes: &[u8]) -> io::Result<Profile> {
     parse_from(bytes, true)
 }
@@ -387,20 +379,18 @@ fn open(path: &Path) -> io::Result<(File, u64)> {
     Ok((file, meta.len()))
 }
 
-/// The profile at `path`, with its calibration curves.
 pub fn read(path: &Path) -> io::Result<Profile> {
     let (file, len) = open(path)?;
     parse_from(&FileAt(&file, len), true)
 }
 
-/// The profile at `path` without its curves: enough to list it.
+/// Without the calibration curves: enough to list it.
 pub fn read_head(path: &Path) -> io::Result<Profile> {
     let (file, len) = open(path)?;
     parse_from(&FileAt(&file, len), false)
 }
 
-/// The folders display profiles are kept in: the user's (where colord imports them too), the
-/// system's and colord's own store.
+/// The user's (where colord imports them too), the system's and colord's own store.
 pub fn dirs() -> Vec<PathBuf> {
     (reprisexdg::data_home().map(|d| d.join("icc")).into_iter())
         .chain([
@@ -410,7 +400,6 @@ pub fn dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// A profile as a picker lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub path: PathBuf,

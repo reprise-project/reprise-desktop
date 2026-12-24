@@ -1,4 +1,5 @@
-//! The compositor's own tray calls on the session bus: Customize..., Identify, screen saver Preview, Forget Positions, tablet pads, the programs that sent notifications, the window icon a sound program borrows, which windows stopped answering, reprise-power's critical battery turn-off, Software Updates' Restart Now, the Screen Recorder, Magnifier and Screenshot entries, Task Manager's Log Off and Disconnect, and the programs Explorer opens.
+//! Calls to the compositor over `org.reprise.Tray`. Each blocks for at most
+//! [`crate::METHOD_TIMEOUT`] unless it says otherwise.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -11,38 +12,35 @@ pub const INTERFACE: &str = "org.reprise.Tray";
 /// The interface a Reprise program's tray item serves next to `org.kde.StatusNotifierItem`.
 pub const ITEM_INTERFACE: &str = "org.reprise.TrayItem";
 
-/// Ask the compositor to open the tray's Customize dialog. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Opens the tray's Customize dialog.
 pub fn customize() -> zbus::Result<()> {
     call("Customize", &())?;
     Ok(())
 }
 
-/// Ask the compositor to turn the computer off for a critical battery: it asks programs to close, ends what is left after a few seconds, and runs `[power] poweroff`. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Turns the computer off for a critical battery: programs are asked to close, what is left after a
+/// few seconds is ended, and `[power] poweroff` runs.
 pub fn critical_turn_off() -> zbus::Result<()> {
     call("CriticalTurnOff", &())?;
     Ok(())
 }
 
-/// Ask the compositor to restart the computer as Start's Restart does: programs are asked to close,
-/// so their save prompts come up, and the session-end prompt can still cancel it. Blocks for at
-/// most [`crate::METHOD_TIMEOUT`].
+/// Restarts the computer as Start's Restart does: programs are asked to close, so their save
+/// prompts come up, and the session-end prompt can still cancel it.
 pub fn restart() -> zbus::Result<()> {
     call("Restart", &())?;
     Ok(())
 }
 
-/// Ask the compositor running in logind session `session` to log off as Start's Log Off does:
-/// programs are asked to close, so their save prompts come up. False when it does not: the
-/// desktop is locked, or `session` is not the display compositor's. Blocks for at most
-/// [`crate::METHOD_TIMEOUT`].
+/// Logs session `session` off as Start's Log Off does. False when the desktop is locked or
+/// `session` is not the display compositor's.
 pub fn log_off(session: &str) -> zbus::Result<bool> {
     own_session_call("LogOff", session)
 }
 
-/// Ask the compositor running in logind session `session` to leave it running and show the
-/// login screen: Disconnect for a remote viewer, Switch User at the computer. False when it does
-/// not: the desktop is locked or has no login screen, or `session` is not the display
-/// compositor's. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Leaves session `session` running and shows the login screen: Disconnect for a remote viewer,
+/// Switch User at the computer. False when the desktop is locked or has no login screen, or
+/// `session` is not the display compositor's.
 pub fn disconnect(session: &str) -> zbus::Result<bool> {
     own_session_call("Disconnect", session)
 }
@@ -51,22 +49,19 @@ fn own_session_call(method: &str, session: &str) -> zbus::Result<bool> {
     call(method, &(session,))?.body().deserialize()
 }
 
-/// Ask the compositor to open Task Manager's Create New Task box over the calling process's window.
-/// Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Opens Task Manager's Create New Task box over the calling process's window.
 pub fn show_run() -> zbus::Result<()> {
     call("ShowRun", &())?;
     Ok(())
 }
 
-/// Ask the compositor to empty the Recycle Bin, with its usual question first. Blocks for at most
-/// [`crate::METHOD_TIMEOUT`].
+/// Empties the Recycle Bin, with its usual question first.
 pub fn empty_recycle_bin() -> zbus::Result<()> {
     call("EmptyRecycleBin", &())?;
     Ok(())
 }
 
-/// Ask this display's compositor ([`this_session_call`]) to start a recording of the screen under
-/// the pointer, or to stop the one running.
+/// Starts a recording of the screen under the pointer, or stops the one running.
 pub fn toggle_screen_recording() -> Result<(), String> {
     this_session_call("ToggleScreenRecording", "no recording started or stopped")
 }
@@ -76,14 +71,12 @@ pub fn toggle_magnifier() -> Result<(), String> {
     this_session_call("ToggleMagnifier", "the desktop is locked")
 }
 
-/// Ask this display's compositor to open the screenshot picker.
 pub fn show_screenshot_picker() -> Result<(), String> {
     this_session_call("ShowScreenshotPicker", "the desktop is locked")
 }
 
-/// Calls `method` with the logind session's id on this display's compositor ([`call`]). An error
-/// too when the compositor did nothing, saying `refused`, or when the session is not its own.
-/// Blocks for at most [`crate::METHOD_TIMEOUT`] a call.
+/// Calls `method` with the logind session's id on this display's compositor. An error too when the
+/// compositor did nothing, saying `refused`, or when the session is not its own.
 fn this_session_call(method: &str, refused: &str) -> Result<(), String> {
     let to = Compositor::of_display()?;
     let conn = crate::session().map_err(|e| e.to_string())?;
@@ -99,9 +92,8 @@ fn this_session_call(method: &str, refused: &str) -> Result<(), String> {
     }
 }
 
-/// Calls `method` with `body` on the compositor whose display (`WAYLAND_DISPLAY`) this process
-/// was started on, reached by its unique name ([`Compositor::owner`]). Blocks for at most
-/// [`crate::METHOD_TIMEOUT`] a call.
+/// Calls `method` on the compositor behind this process's `WAYLAND_DISPLAY`, by its unique name
+/// ([`Compositor::owner`]).
 fn call<B>(method: &str, body: &B) -> zbus::Result<zbus::Message>
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
@@ -163,8 +155,7 @@ impl Compositor {
         Ok(found.insert(to).clone())
     }
 
-    /// Its unique name ([`compositor_name`]), refused unless its process runs on the host
-    /// ([`crate::peer::on_host`]).
+    /// Its unique name, refused unless its process runs on the host ([`crate::peer::on_host`]).
     async fn owner(&self, conn: &zbus::Connection) -> Result<String, String> {
         let owner = (compositor_name(conn, &self.session, self.pid).await).inspect_err(|_| {
             let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
@@ -225,8 +216,7 @@ pub struct Pad {
     pub rings: u32,
     pub strips: u32,
     pub dials: u32,
-    /// The pad keys it has, by the names a `keys` table uses
-    /// ("controlpanel").
+    /// The pad keys it has, by the names a `keys` table uses ("controlpanel").
     pub keys: Vec<String>,
 }
 
@@ -257,39 +247,37 @@ impl Pad {
     }
 }
 
-/// The tablet pads connected now, in the order they came. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// The tablet pads connected now, in the order they came.
 pub fn tablet_pads() -> zbus::Result<Vec<Pad>> {
     let list: Vec<PadWire> = call("TabletPads", &())?.body().deserialize()?;
     Ok(list.into_iter().map(Pad::from_wire).collect())
 }
 
 /// The programs that sent notifications this session, as (key, name): the key is what
-/// `[notifications] no_balloons` and `no_sounds` list. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// `[notifications] no_balloons` and `no_sounds` list.
 pub fn notification_programs() -> zbus::Result<Vec<(String, String)>> {
     call("NotificationPrograms", &())?.body().deserialize()
 }
 
-/// Ask the compositor to show each output's number, big in its middle for 2 s. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Shows each output's number, big in its middle for 2 s.
 pub fn identify(outputs: &[String]) -> zbus::Result<()> {
     call("Identify", &(outputs,))?;
     Ok(())
 }
 
-/// Make output `output` the primary one, saved in the connected monitors' layout. False when
-/// no shown output has that name. Answers once the layout is on disk; blocks for at most
-/// [`crate::METHOD_TIMEOUT`].
+/// Makes `output` the primary one and answers once the monitors' layout is on disk. False when no
+/// shown output has that name.
 pub fn set_primary(output: &str) -> zbus::Result<bool> {
     call("SetPrimary", &(output,))?.body().deserialize()
 }
 
-/// Ask the compositor to forget where every program's windows were closed, on every set of screens. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Forgets where every program's windows were closed, on every set of screens.
 pub fn forget_window_frames() -> zbus::Result<()> {
     call("ForgetWindowFrames", &())?;
     Ok(())
 }
 
-/// Ask the compositor to reread where windows and file dialogs open (`windows.toml`,
-/// `filedialog.toml`), after Settings imported them. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Has the compositor reread `windows.toml` and `filedialog.toml`, after Settings imported them.
 pub fn reload_remembered() -> zbus::Result<()> {
     call("ReloadRemembered", &())?;
     Ok(())
@@ -308,9 +296,8 @@ pub async fn activation_for(conn: &zbus::Connection, caller: &str) -> Option<Str
     Some(token).filter(|t| !t.is_empty())
 }
 
-/// Ask the windows of the processes `pids` (host pids) to close, as their X button does but with
-/// no End Program for one not answering, and return how many were asked: Task Manager's End Task,
-/// which offers End Now itself. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Asks the windows of processes `pids` (host pids) to close, without End Program for one not
+/// answering: Task Manager offers End Now itself. How many were asked.
 pub fn close_windows(pids: &[i32]) -> zbus::Result<u32> {
     windows_call("CloseWindows", pids)
 }
@@ -326,13 +313,11 @@ pub enum WindowAct {
     /// Ask it to close, as its X button does: one not answering gets the compositor's End
     /// Program.
     Close,
-    /// End Task on one window whose process Task Manager offers End Now for: [`WindowAct::Close`]
-    /// with no End Program.
+    /// [`WindowAct::Close`] with no End Program: Task Manager offers End Now itself.
     EndTask,
 }
 
 impl WindowAct {
-    /// Its `org.reprise.Tray` method, which takes the window's id.
     pub fn method(self) -> &'static str {
         match self {
             WindowAct::Activate => "ActivateWindow",
@@ -344,14 +329,12 @@ impl WindowAct {
     }
 }
 
-/// Do `act` to the window the compositor lists as `id` ([`AppWindow::id`]). False when no such
-/// window is mapped. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Does `act` to the window listed as `id` ([`AppWindow::id`]); false when it is not mapped.
 pub fn window_act(id: u64, act: WindowAct) -> zbus::Result<bool> {
     call(act.method(), &(id,))?.body().deserialize()
 }
 
-/// Every mapped window: Task Manager lists a program while it shows one, and a row for each
-/// window with a task button. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Every mapped window, for Task Manager's Applications and Processes.
 pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
     task_windows(&call("TaskWindows", &())?)
 }
@@ -425,7 +408,7 @@ impl WindowIcon {
 }
 
 /// The icon of the window whose process is one of `pids` (host pids, best first) or an ancestor
-/// of one, else of the window titled `title`. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// of one, else of the window titled `title`.
 pub fn window_icon(pids: &[u32], title: &str) -> zbus::Result<Option<WindowIcon>> {
     Ok(WindowIcon::from_wire(
         call("WindowIcon", &(pids, title))?.body().deserialize()?,
@@ -447,7 +430,7 @@ pub struct SaverPreview {
     pub photo_seconds: u32,
 }
 
-/// Ask the compositor to show `saver` full screen until the next input. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// Shows `saver` full screen until the next input.
 pub fn preview_screen_saver(saver: &SaverPreview) -> zbus::Result<()> {
     call("PreviewScreenSaver", &(saver,))?;
     Ok(())
@@ -473,15 +456,13 @@ pub struct AppWindow {
     /// The window that owns it, whatever that one's client (a box's or a portal file chooser's
     /// parent); 0 for none.
     pub owner: u64,
-    /// The theme icon name its client set for it, a string of the client's choosing; empty for
-    /// none.
+    /// The theme icon name its client chose for it; empty for none.
     pub icon: String,
 }
 
-/// Call `changed` from a thread of its own with the windows not answering pings: once when the
-/// watch starts, then on each change. While the watch runs, the compositor pings every window
-/// every few seconds. When the compositor leaves the bus, the watch starts again once it is back.
-/// A session without Reprise gets no calls.
+/// Calls `changed` on a thread of its own with the windows not answering pings, at once and then on
+/// each change, starting again when the compositor returns to the bus. While it runs, the
+/// compositor pings every window every few seconds.
 pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
     let run = move || {
         let mut pause = std::time::Duration::ZERO;
@@ -649,7 +630,6 @@ async fn launch_on(
     }
 }
 
-/// A proxy for the tray at unique name `owner` ([`Compositor::owner`]).
 async fn tray_proxy(conn: &zbus::Connection, owner: String) -> zbus::Result<zbus::Proxy<'static>> {
     zbus::proxy::Builder::<zbus::Proxy>::new(conn)
         .destination(owner)
@@ -772,7 +752,6 @@ mod tests {
         assert!(started_from_wire(started_wire(&Ok(()))).is_ok());
     }
 
-    /// A stand-in for Reprise's `Launch`, answering as `answer` says.
     struct FakeTray {
         answer: fn() -> zbus::fdo::Result<StartedWire>,
     }
@@ -914,7 +893,6 @@ mod tests {
         }
     }
 
-    /// A stand-in for a Reprise whose start hangs on a mount that stopped answering.
     struct HungTray;
 
     #[zbus::interface(name = "org.reprise.Tray")]

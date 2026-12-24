@@ -1,7 +1,5 @@
-//! The context menu of a file or folder, one list of rows for the desktop's icons and Explorer's
-//! items: the host says what the item is ([`Facts`]) and turns each row's [`Verb`] into its own
-//! command. A row a host cannot offer is left out through its fact (Open in New Tab without
-//! tabs, Eject off a drive).
+//! The context menu of a file or folder, shared by the desktop's icons and Explorer's items: the
+//! host says what the item is ([`Facts`]) and turns each row's [`Verb`] into its own command.
 
 use reprisekit::controls::menu::MenuItem;
 use reprisekit::text::escape_mnemonic;
@@ -11,18 +9,16 @@ use crate::extract::ExtractAt;
 use crate::program::{Program, ScriptOpen};
 use crate::zipwrite::Rekey;
 
-/// What the item under the menu is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Folder,
     File,
-    /// An executable script, which runs as this default when opened.
+    /// Runs as this default when opened.
     Script(ScriptOpen),
     /// A trusted program launcher.
     Launcher,
 }
 
-/// What a row does; the host maps it to its command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {
     Open,
@@ -31,7 +27,7 @@ pub enum Verb {
     Mount,
     /// The songs or videos in their player, started once.
     Play,
-    /// Add to Playlist: the same, added to what the player holds.
+    /// As [`Verb::Play`], added to what the player holds.
     Enqueue,
     OpenInNewTab,
     OpenInNewWindow,
@@ -42,8 +38,7 @@ pub enum Verb {
     DiskUsage,
     /// Greyed: no sheet behind it.
     Sharing,
-    /// On a launcher only, greyed: a program runs in the session of the logged-in user, and
-    /// another user's program cannot reach its display.
+    /// Greyed: another user's program cannot reach the display of this session.
     RunAs,
     Print,
     Edit,
@@ -52,7 +47,6 @@ pub enum Verb {
     SortPhotos,
     /// Set as Desktop Background.
     Background,
-    /// The Open With submenu.
     OpenWith,
     Extract(ExtractAt),
     ZipPassword(Rekey),
@@ -62,7 +56,6 @@ pub enum Verb {
     /// Add to Start Menu (true) or Remove from Start Menu.
     StartMenu(bool),
     Compress,
-    /// The Send To submenu.
     SendTo,
     Eject,
     Cut,
@@ -80,9 +73,9 @@ pub enum Verb {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub kind: Kind,
-    /// The item is one of a multi-selection: no Sharing and Security....
+    /// The item is one of a multi-selection.
     pub in_set: bool,
-    /// The folder holding it takes writes: Cut, Send To, Create Shortcut and Delete live.
+    /// The folder holding it takes writes.
     pub writable: bool,
     /// The host opens a folder in a new tab or window beside its own.
     pub tabs: bool,
@@ -94,8 +87,7 @@ pub struct Facts {
     pub pinned: Option<bool>,
     /// A lone disk image: Mount is the default, Open opens it in its program.
     pub disk_image: bool,
-    /// Every item aimed at is a song, or every one a video. A script of such a name still gets
-    /// no Play or Add to Playlist.
+    /// Every item aimed at is a song, or every one a video.
     pub play: bool,
     /// Their player adds files to its playlist.
     pub enqueue: bool,
@@ -113,8 +105,7 @@ pub struct Facts {
     pub extract: Option<String>,
     /// A lone zip that takes files, and whether it has a password.
     pub zip_password: Option<bool>,
-    /// A [`Kind::File`] that is an untrusted application launcher
-    /// ([`crate::apps::Launchable::Asks`]); greyed in a multi-selection, as it asks of one file.
+    /// A [`Kind::File`] that is an untrusted launcher ([`crate::apps::Launchable::Asks`]).
     pub allow_launching: bool,
     /// A lone AppImage, and whether it is in the Start menu.
     pub start_menu: Option<bool>,
@@ -122,15 +113,13 @@ pub struct Facts {
     pub compress: Option<String>,
     /// `bsdtar` is not installed: Compress to greys.
     pub no_bsdtar: bool,
-    /// A program that extracts what is aimed at is not installed
-    /// ([`crate::extract::can_extract`]): the Extract rows grey.
+    /// A program that extracts what is aimed at is missing ([`crate::extract::can_extract`]).
     pub cannot_extract: bool,
     /// Send To has destinations.
     pub send_to: bool,
     /// A drive (false) or network share (true) under the item: Eject or Disconnect.
     pub eject: Option<bool>,
-    /// The item takes the clipboard (a folder, zip or launcher), and whether it holds what the
-    /// item takes.
+    /// The item takes the clipboard, and whether that holds what the item takes.
     pub paste: Option<bool>,
     /// Every item aimed at stands at a local path.
     pub copy_as_path: bool,
@@ -373,12 +362,10 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     m
 }
 
-/// Open in Terminal, as a host's other menus also word it.
 pub fn open_in_terminal() -> String {
     tr!("item-menu-open-in-terminal")
 }
 
-/// Pin to Places, or Unpin from Places when not `pin`.
 pub fn pin_label(pin: bool) -> String {
     match pin {
         true => tr!("item-menu-pin-to-places"),
@@ -394,7 +381,6 @@ pub fn sort_photos_label() -> String {
     tr!("item-menu-sort-photos")
 }
 
-/// Eject, or Disconnect on a network `share`.
 pub fn eject_label(share: bool) -> String {
     match share {
         true => tr!("item-menu-disconnect"),
@@ -550,7 +536,7 @@ mod tests {
         assert!(!rows(&set).iter().any(|(_, v)| *v == Some(Verb::Sharing)));
     }
 
-    /// Every item a host builds the menu for, one per kind of file, each alone and in a set.
+    /// One per kind of file, each alone and in a set.
     fn every_item() -> Vec<Facts> {
         let file = |kind| Facts {
             compress: Some("a.zip".into()),

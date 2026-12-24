@@ -1,15 +1,5 @@
-//! The location answers a user asked Reprise to remember: one entry per
-//! program, by desktop id, true for Allow and false for Deny. The
-//! compositor's location prompt writes them and reads them each time a
-//! program asks; reprise-settings lists them and forgets one on request.
-//!
-//! They live in `$XDG_STATE_HOME/reprise/location.toml`, a table of their
-//! own:
-//!
-//! ```toml
-//! [apps]
-//! "org.gnome.Maps" = true
-//! ```
+//! The location answers a user asked Reprise to remember, per program by desktop id: true for
+//! Allow, false for Deny. Kept in the `[apps]` table of `$XDG_STATE_HOME/reprise/location.toml`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -67,8 +57,7 @@ pub fn forget_in(path: &Path, desktop_id: &str) -> std::io::Result<()> {
     })
 }
 
-/// Edit the `[apps]` table under the file's lock (`crate::edit`, which
-/// makes the directory); a file that does not parse starts over empty.
+/// Edits `[apps]` under the file's lock; a file that does not parse starts over empty.
 fn change(path: &Path, f: impl FnOnce(&mut Table)) -> std::io::Result<()> {
     let edited = crate::edit(path, |text| {
         let mut doc = text.parse::<DocumentMut>().unwrap_or_default();

@@ -1,6 +1,5 @@
-//! A program's search results through `org.gnome.Shell.SearchProvider2`: the ids it finds for some
-//! words, each result's name, description, icon and clipboard text, and opening a result or the
-//! program's own search. Replies are decoded within [`crate::bounded`]'s caps.
+//! A program's search results through `org.gnome.Shell.SearchProvider2`, decoded within
+//! [`crate::bounded`]'s caps.
 
 use crate::bounded::{self, Dict};
 use zbus::Connection;
@@ -28,7 +27,6 @@ pub struct Meta {
     pub clipboard_text: Option<String>,
 }
 
-/// The words a provider is asked for: `query` split at white space.
 pub fn terms(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_string).collect()
 }
@@ -55,7 +53,6 @@ pub async fn search(
     Ok(in_order(&ids, &metas))
 }
 
-/// Opens result `id`, found for `terms`, in its program.
 pub async fn activate(
     conn: &Connection,
     addr: &Address,
@@ -67,7 +64,6 @@ pub async fn activate(
     Ok(())
 }
 
-/// Opens the program searching for `terms`.
 pub async fn launch_search(
     conn: &Connection,
     addr: &Address,
@@ -89,8 +85,7 @@ async fn call(
         .await
 }
 
-/// The metas for `ids`, in `ids`' order; an id the provider sent no meta or no name for is left
-/// out.
+/// The metas in `ids`' order, less any without a meta or a name.
 fn in_order(ids: &[String], metas: &[Dict]) -> Vec<Meta> {
     let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: Vec<Meta> = Vec::new();

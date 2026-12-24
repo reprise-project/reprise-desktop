@@ -1,5 +1,4 @@
-//! colord's profiles on the system bus, read only: the files of every profile it knows, imported
-//! and assigned to devices ones included.
+//! The profiles colord knows, read only.
 
 use std::path::PathBuf;
 
@@ -35,7 +34,7 @@ async fn files(conn: &Connection) -> zbus::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// The profile files colord lists while it runs; empty when it doesn't, since this never starts it.
+/// Empty while colord isn't running, since this never starts it.
 pub fn profile_files() -> Vec<PathBuf> {
     let Ok(conn) = crate::system() else {
         return Vec::new();

@@ -1,8 +1,5 @@
 //! One-shot dialogs: boxes with no state beyond being open. Their form is rebuilt for every draw
-//! and key, and the form drawn last stays in a [`Shown`]: the pointer acts on it, so a pressed
-//! button draws pressed and acts on its release over it, and a cut label tips its whole text.
-//! [`MsgBox`] wraps the common case. The theme they take is the one their forms draw in
-//! ([`crate::Ctx::forms`]), whose text size the forms grow with.
+//! and key; the pointer acts on the form drawn last, kept in a [`Shown`].
 
 use crate::asks::{Answer, Asks};
 use crate::keys::dialog_key;
@@ -27,8 +24,6 @@ pub enum Step {
     Out(form::Event),
 }
 
-/// An event for a box `build` makes and `shown` draws: keys go to a fresh form, the pointer to
-/// the one drawn last.
 pub fn event(
     ev: &Event,
     text: &TextRenderer,
@@ -49,14 +44,11 @@ pub fn event(
     }
 }
 
-/// The form a box drew last. The pointer acts on it: a button held there stays held through
-/// the next draw, which builds the form again, and the pointer's rest times the tip of a cut
-/// label ([`Form::tip_tick`]).
+/// The form a box drew last, so a button held on it stays held through the next draw.
 #[derive(Default)]
 pub struct Shown(RefCell<Option<Form>>);
 
 impl Shown {
-    /// Fills the window and draws `f` over it; the runtime draws the label tip it reports.
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Form) {
         self.show(f, |f| {
             c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -68,8 +60,7 @@ impl Shown {
         });
     }
 
-    /// Hands `f` the pointer and the label tip of the form drawn last, draws it with `draw` and
-    /// keeps it, for a box that paints its form itself.
+    /// [`Shown::draw`] for a box that paints its form itself.
     pub fn show(&self, mut f: Form, draw: impl FnOnce(&Form)) {
         let mut last = self.0.borrow_mut();
         if let Some(old) = &*last {
@@ -80,8 +71,8 @@ impl Shown {
         *last = Some(f);
     }
 
-    /// The pointer and the blink on the form drawn last; `None` for any other event. A press
-    /// before the first draw lands on a form `build` makes.
+    /// `None` for an event the form drawn last does not take. A press before the first draw lands
+    /// on a form `build` makes.
     fn event(
         &self,
         ev: &Event,
@@ -132,10 +123,8 @@ impl Shown {
     }
 }
 
-/// [`event`] for a message box whose form `fields` builds, drawn through `shown`. The box lives
-/// between events, so a key that moves the focus (Tab, the arrows) moves
-/// `fields.default` with it: the next form puts the focus and the ring
-/// on that button, and Enter and Space press it.
+/// [`event`] for a message box. A key that moves the focus moves `fields.default` with it, as the
+/// next form is built from `fields`.
 pub fn msgbox_event(
     ev: &Event,
     text: &TextRenderer,
@@ -149,7 +138,6 @@ pub fn msgbox_event(
     })
 }
 
-/// [`msgbox_event`] for a box whose form `build` makes from `fields`.
 fn box_event(
     ev: &Event,
     text: &TextRenderer,
@@ -178,14 +166,12 @@ fn box_event(
     Step::Out(out)
 }
 
-/// Whether `id` is button `i`'s: a message box's and a template's buttons share their ids.
+/// A message box's and a template's buttons share their ids.
 fn button_is(i: usize, id: &str) -> bool {
     dlgtemplate::BUTTON_IDS.get(i) == Some(&id)
 }
 
-/// A box's client size at 100% and its form, for text at `theme`'s size: a message box, or one
-/// laid out on `template` within [`crate::dialog_max_w`]. Its lists are cut to the height
-/// [`crate::dialog_max_h`] leaves now, then its rows.
+/// A box's client size at 100% and its form, its lists cut to what [`crate::dialog_max_h`] leaves.
 fn built(
     f: &Fields,
     template: Option<Template>,
@@ -233,16 +219,13 @@ fn built(
 pub struct MsgBox {
     pub title: String,
     pub fields: Fields,
-    /// Laid out on this shell template ([`dlgtemplate`]) instead of as a message box: the
-    /// delete prompts, which wear the template Explorer's do.
+    /// Laid out on this shell template instead of as a message box, as the delete prompts are.
     template: Option<Template>,
     shown: Shown,
-    /// The wait of an armed or consent box ([`MsgBox::armed`]): the box's form is built again
-    /// for every event.
+    /// Kept here because the box's form is built again for every event.
     gate: Option<form::Arm>,
-    /// Set on a consent box ([`MsgBox::consent`]).
     consent: bool,
-    /// Played on the box's first draw ([`MsgBox::sounding`]).
+    /// Played on the first draw.
     sound: Option<SoundEvent>,
     sounded: Cell<bool>,
 }
@@ -271,8 +254,7 @@ impl MsgBox {
         }
     }
 
-    /// A box laid out on `template`, its text box at least `fields.min_text_h` tall. Its
-    /// buttons are at most four.
+    /// At most four buttons.
     pub fn on_template(title: impl Into<String>, template: Template, fields: Fields) -> MsgBox {
         MsgBox {
             title: title.into(),
@@ -298,33 +280,28 @@ impl MsgBox {
         }
     }
 
-    /// The box plays `event`'s sound when it first draws: [`SoundEvent::Error`] for an error icon,
-    /// [`SoundEvent::Warning`] for a warning one ([`SoundEvent::of_box_icon`]).
+    /// [`SoundEvent::of_box_icon`] gives the event an icon stands for.
     pub fn sounding(mut self, event: impl Into<Option<SoundEvent>>) -> MsgBox {
         self.sound = event.into();
         self
     }
 
-    /// Make this a consent box ([`Form::set_consent`]), for a prompt that grants something: a
-    /// letter needs Alt, Enter, Space and Tab leave the default on the refusing button, and keys
-    /// and presses count only [`form::CONSENT_ARM`] after the box gets the keyboard.
+    /// For a prompt that grants something ([`Form::set_consent`]).
     pub fn consent(mut self) -> MsgBox {
         self.consent = true;
         self.gate = Some(form::Arm::default());
         self
     }
 
-    /// Hold keys and presses back for [`form::CONSENT_ARM`] after the box gets the keyboard,
-    /// keeping their meaning: for a box that may map while the user is still typing. Once the box
-    /// has been up for that long, the click that gives it the keyboard counts
-    /// ([`form::Arm::prompt`]).
+    /// Holds keys and presses back for [`form::CONSENT_ARM`] after the box gets the keyboard, for a
+    /// box that may map while the user is still typing.
     pub fn armed(mut self) -> MsgBox {
         self.gate = Some(form::Arm::prompt(Instant::now()));
         self
     }
 
-    /// The box's window got the keyboard at `now`, or the box took the place of another in a
-    /// window that has it: a consent box starts its wait again.
+    /// The box got the keyboard, or took the place of another in a window that has it: a consent
+    /// box starts its wait again.
     pub fn consent_focused(&mut self, now: Instant) {
         if let Some(a) = &mut self.gate {
             a.focused(now);
@@ -375,11 +352,8 @@ impl MsgBox {
     }
 }
 
-/// One-OK notice boxes in a modal child window: a program's word that something failed, with the
-/// error sound, or with [`NoticeBox::inform_over`] that it went right, without one.
-///
-/// Boxes wait their turn ([`crate::asks`]); the program routes the windows [`NoticeBox::owns`]
-/// here. Each box carries the window [`NoticeBox::show_over`] named.
+/// One-OK notice boxes in a modal child window, shown one after the other ([`crate::asks`]). The
+/// program routes the windows [`NoticeBox::owns`] here.
 pub struct NoticeBox(Asks<Option<WinId>>);
 
 impl Default for NoticeBox {
@@ -389,7 +363,6 @@ impl Default for NoticeBox {
 }
 
 impl NoticeBox {
-    /// Boxes in `win` and the id [`Asks::new`] derives from it.
     pub fn new(win: WinId) -> NoticeBox {
         NoticeBox(Asks::new(win))
     }
@@ -399,14 +372,12 @@ impl NoticeBox {
         NoticeBox(self.0.over(parent))
     }
 
-    /// Shows `text` under `title`, with `icon` beside it, once the boxes before it are answered.
     /// A box equal in title and text to one up or waiting is shown once.
     pub fn show(&mut self, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(None, title, text.into(), icon, Some(SoundEvent::Error));
     }
 
-    /// [`NoticeBox::show`] over `parent`, such as the sheet the error is about, in place of the
-    /// boxes' own parent ([`Asks::ask_over`]). [`NoticeBox::withdraw`] takes it when `parent` closes.
+    /// [`NoticeBox::show`] over `parent`; [`NoticeBox::withdraw`] takes it when `parent` closes.
     pub fn show_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(
             Some(parent),
@@ -422,7 +393,7 @@ impl NoticeBox {
         self.raise(Some(parent), title, text, icon, Some(SoundEvent::Error));
     }
 
-    /// [`NoticeBox::show_over`] for word that something went right, such as a job sent: no sound.
+    /// [`NoticeBox::show_over`] for word that something went right: no sound.
     pub fn inform_over(&mut self, parent: WinId, title: &str, text: String, icon: Option<Canvas>) {
         self.raise(Some(parent), title, text.into(), icon, None);
     }
@@ -454,7 +425,7 @@ impl NoticeBox {
         }
     }
 
-    /// Takes every box shown over a window `gone` picks, up or waiting: that window closed.
+    /// Takes every box shown over a window `gone` picks: that window closed.
     pub fn withdraw(&mut self, gone: impl Fn(WinId) -> bool) {
         self.0.withdraw(|over| over.is_some_and(&gone));
     }
@@ -463,7 +434,6 @@ impl NoticeBox {
         !self.0.is_empty()
     }
 
-    /// The box up.
     pub fn shown(&self) -> Option<&MsgBox> {
         self.0.up().map(|(b, _)| b)
     }
@@ -478,32 +448,26 @@ impl NoticeBox {
         self.0.iter().map(|(b, _)| b)
     }
 
-    /// Takes the box up down, and the next is up.
     pub fn close(&mut self) {
         self.0.close();
     }
 
-    /// Whether `win` is one of the boxes' windows ([`Asks::owns`]).
     pub fn owns(&self, win: WinId) -> bool {
         self.0.owns(win)
     }
 
-    /// The window of the box up.
     pub fn win(&self) -> Option<WinId> {
         self.0.win()
     }
 
-    /// The window a box window covers ([`Asks::parent`]).
     pub fn parent(&self, win: WinId) -> Option<WinId> {
         self.0.parent(win)
     }
 
-    /// The box's window while one is up.
     pub fn child(&self, text: &TextRenderer, theme: &Theme) -> Option<Child> {
         self.0.child(text, theme)
     }
 
-    /// An event for window `win`; OK and closing take the box down.
     pub fn event(&mut self, win: WinId, ev: &Event, text: &TextRenderer, theme: &Theme) -> Reply {
         match self.0.event(win, ev, text, theme) {
             Answer::Closed(..) => Reply::redraw_all(),
@@ -521,8 +485,7 @@ impl NoticeBox {
     }
 }
 
-/// Publishes a message box's `form` in a window that is an alert dialog, so a reader speaks
-/// its text as it opens. Every box a program shows, its own or a [`MsgBox`], goes through here.
+/// Marks the window an alert dialog, so a reader speaks the box's text as it opens.
 pub fn access_box(form: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) {
     reprisekit::controls::msgbox::alert(tree);
     access_form(form, tree, text, px);
@@ -991,7 +954,6 @@ mod tests {
         );
     }
 
-    /// A left press and its release on button `i` of `b`.
     fn on_button(b: &MsgBox, i: usize, text: &TextRenderer) -> (Event, Event) {
         let f = msgbox::form(&b.fields, text, 11, TextUnits::ONE);
         let r = f.item(msgbox::button_id(i)).expect("the button").rect;

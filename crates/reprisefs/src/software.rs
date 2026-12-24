@@ -1,9 +1,7 @@
-//! What uninstalls a program: the Flatpak installation that exports its desktop file, the
-//! system's packages through PackageKit, or deleting a launcher an app installed.
+//! How a program is uninstalled, and what a `.flatpakref` file installs.
 
 use std::path::{Path, PathBuf};
 
-/// A Flatpak installation Reprise installs into and removes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Installation {
     System,
@@ -11,7 +9,6 @@ pub enum Installation {
 }
 
 impl Installation {
-    /// The `flatpak` option that picks it.
     pub fn flag(self) -> &'static str {
         match self {
             Installation::System => "--system",
@@ -22,23 +19,22 @@ impl Installation {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remover {
-    /// A Flatpak app exported by this installation.
+    /// Exported by this installation.
     Flatpak(Installation),
-    /// A desktop file snapd wrote for a snap ([`snap_name`]).
+    /// snapd wrote the desktop file.
     Snap,
-    /// A desktop file in a system data directory, which an installed package may own.
+    /// In a system data directory, so a package may own it.
     Package,
-    /// A launcher an app installed through the DynamicLauncher portal ([`remove_launcher`]).
+    /// Installed through the DynamicLauncher portal.
     Launcher,
-    /// The user's own entry, or one from another Flatpak installation.
+    /// The user's own, or from another Flatpak installation.
     None,
 }
 
-/// Where snapd writes the desktop files of the snaps' programs.
+/// snapd writes desktop files here.
 pub const SNAP_APPS: &str = "/var/lib/snapd/desktop/applications";
 
-/// Where xdg-desktop-portal keeps the launchers and icons apps install, under the user's data
-/// directory. Each launcher is linked into the user's `applications` folder.
+/// Under the user's data directory. xdg-desktop-portal links each launcher into `applications`.
 const PORTAL_APPS: &str = "xdg-desktop-portal/applications";
 const PORTAL_ICONS: &str = "xdg-desktop-portal/icons";
 
@@ -46,7 +42,6 @@ fn data_home() -> Option<PathBuf> {
     crate::apps::user_applications_dir().and_then(|d| d.parent().map(Into::into))
 }
 
-/// What removes the program whose desktop file is `file`, from where the file is.
 pub fn remover_of(file: &Path) -> Remover {
     remover_among(file, &crate::flatpak::installations())
 }
@@ -59,9 +54,7 @@ pub fn remover_among(file: &Path, installs: &[PathBuf]) -> Remover {
     remover_in(file, target.as_deref(), installs, data_home().as_deref())
 }
 
-/// [`remover_of`] for `file` linking to `target`, with `installs` as
-/// [`crate::flatpak::installations`] lists them (the system installation, the user's, then any
-/// others) and the user's data directory.
+/// `installs` holds the system installation, the user's, then any others.
 fn remover_in(
     file: &Path,
     target: Option<&Path>,
@@ -91,13 +84,13 @@ fn remover_in(
     Remover::Package
 }
 
-/// [`remover_among`] for a file below a folder reached through a link, which it never reads: the
-/// mount there may stop answering.
+/// [`remover_among`] without reading `file`, for one below a linked folder whose mount may stop
+/// answering.
 pub fn remover_unread(file: &Path, installs: &[PathBuf]) -> Remover {
     remover_in(file, None, installs, data_home().as_deref())
 }
 
-/// `path` with its `.` and `..` resolved without reading the file system.
+/// Resolves `.` and `..` without reading the file system.
 pub(crate) fn lexical(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
@@ -113,9 +106,8 @@ pub(crate) fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// Delete the portal-installed launcher whose desktop file is `file` (its link in the user's
-/// `applications` folder or the entry itself): the link, the entry and the icon the portal saved
-/// for it, as xdg-desktop-portal's own Uninstall does.
+/// Deletes the link in `applications`, the entry and the icon the portal saved, as
+/// xdg-desktop-portal's own Uninstall does. `file` is the link or the entry.
 pub fn remove_launcher(file: &Path) -> std::io::Result<()> {
     let home = data_home().ok_or_else(|| std::io::Error::other("no home directory"))?;
     remove_launcher_in(file, &home)
@@ -147,9 +139,8 @@ fn remove_launcher_in(file: &Path, data_home: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The instance name of the snap whose desktop file is `file` with contents `text`: the
-/// `X-SnapInstanceName` key snapd adds, else the file name up to its `_`. None when that is no
-/// snap name.
+/// The snap's instance name: snapd's `X-SnapInstanceName` key, else the file name up to its `_`.
+/// None when that is no snap name.
 pub fn snap_name(text: &str, file: &Path) -> Option<String> {
     let kv = crate::apps::desktop_entry_kv(text);
     let name = match kv.get("X-SnapInstanceName").map(|v| v.trim()) {
@@ -164,9 +155,8 @@ pub fn snap_name(text: &str, file: &Path) -> Option<String> {
     (snap.split('-').all(plain) && plain(key)).then_some(name)
 }
 
-/// The id of the Flatpak app that exports desktop file `file` with contents `text`: the
-/// `X-Flatpak` key Flatpak adds on export, else the file's name. None when that is no valid app
-/// id ([`crate::flatpak::valid_app_id`]).
+/// The app id: the `X-Flatpak` key Flatpak adds on export, else the file name. None when that is
+/// not valid.
 pub fn flatpak_app(text: &str, file: &Path) -> Option<String> {
     let kv = crate::apps::desktop_entry_kv(text);
     let id = match kv.get("X-Flatpak").map(|v| v.trim()) {
@@ -176,7 +166,7 @@ pub fn flatpak_app(text: &str, file: &Path) -> Option<String> {
     crate::flatpak::valid_app_id(&id).then_some(id)
 }
 
-/// A `.flatpakref` file: the app it installs and the repository it comes from.
+/// The parts of a `.flatpakref` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlatpakRef {
     pub id: String,
@@ -185,9 +175,9 @@ pub struct FlatpakRef {
     pub branch: String,
     /// The repository's address.
     pub url: String,
-    /// The key the repository signs with, in base64.
+    /// Base64.
     pub gpg_key: String,
-    /// `RuntimeRepo`: the `.flatpakrepo` the runtime comes from, empty when it names none.
+    /// The `.flatpakrepo` the runtime comes from, or empty.
     pub runtime_repo: String,
 }
 
@@ -196,18 +186,18 @@ const TITLE_CHARS: usize = 60;
 /// Why a `.flatpakref` is not installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BadRef {
-    /// Not a `.flatpakref`, or one Flatpak could read other values from.
+    /// Also a file Flatpak could read other values from.
     Unreadable,
     /// It names a runtime, which every program that takes extensions of its name would load.
     Runtime,
-    /// A repository's address is not a plain `https://` one ([`source_host`]).
+    /// [`source_host`] refuses a repository's address.
     Address,
     /// It has no key, so Flatpak would not check what the repository sends.
     Unsigned,
 }
 
 impl FlatpakRef {
-    /// A `.flatpakref` with these values and no `RuntimeRepo`.
+    /// Leaves `RuntimeRepo` out.
     pub fn text(&self) -> String {
         let mut text = format!(
             "[Flatpak Ref]\nName={}\nUrl={}\nGPGKey={}\n",
@@ -220,8 +210,8 @@ impl FlatpakRef {
     }
 }
 
-/// The `[Flatpak Ref]` group of `text`. The group and its keys appear once, and no value Flatpak
-/// acts on holds an escape or a control character, so the values shown are the ones it reads.
+/// The group and its keys must appear once, and no value Flatpak acts on may hold an escape or a
+/// control character: the values shown are then the ones Flatpak reads.
 pub fn flatpak_ref(text: &str) -> Result<FlatpakRef, BadRef> {
     let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Ref]").ok_or(BadRef::Unreadable)?;
     let get = |k: &str| kv.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
@@ -253,8 +243,8 @@ pub fn flatpak_ref(text: &str) -> Result<FlatpakRef, BadRef> {
     Ok(r)
 }
 
-/// The repository address in the `.flatpakrepo` file `text`; None when it is not a plain
-/// `https://` one, there is no key to check what it sends with, or a key repeats.
+/// The repository address. None when [`source_host`] refuses it, there is no signing key, or a key
+/// of the file repeats.
 pub fn flatpak_repo(text: &str) -> Option<String> {
     let kv = reprisexdg::keyfile::sole_group(text, "[Flatpak Repo]")?;
     let url = kv.get("Url")?.trim();
@@ -265,8 +255,8 @@ fn is_key(base64: &str) -> bool {
     !base64.is_empty() && (base64.bytes()).all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
 }
 
-/// The host, with its port, of the software source at `url`: an `https://` address with a plain
-/// ASCII host and no user name, white space or escapes, so that what is shown is where it goes.
+/// The host and port of an `https://` address. None for a user name, white space, an escape or a
+/// host that is not ASCII, so that the host shown is where it goes.
 pub fn source_host(url: &str) -> Option<&str> {
     let rest = url.strip_prefix("https://")?;
     let host = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
@@ -277,13 +267,11 @@ pub fn source_host(url: &str) -> Option<&str> {
     ok.then_some(host)
 }
 
-/// Whether the `flatpak` program is on `PATH`.
 pub fn flatpak_present() -> bool {
     crate::autostart::find_program("flatpak").is_some()
 }
 
-/// Whether the system bus can start PackageKit: its service file is in a directory the bus
-/// reads.
+/// Looks for its service file where the system bus does.
 pub fn packagekit_present() -> bool {
     [
         "/usr/local/share/dbus-1/system-services",

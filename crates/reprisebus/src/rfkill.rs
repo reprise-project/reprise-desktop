@@ -30,7 +30,6 @@ impl Kind {
         }
     }
 
-    /// The kind a switch's sysfs `type` names; None for a radio that is not one of these.
     fn named(name: &str) -> Option<Kind> {
         match name {
             "wlan" => Some(Kind::Wlan),
@@ -48,7 +47,6 @@ pub struct Switch {
     pub hard: bool,
 }
 
-/// The machine's Wi-Fi, Bluetooth and mobile broadband switches.
 pub fn switches() -> Vec<Switch> {
     switches_in(Path::new(SYSFS))
 }
@@ -103,9 +101,8 @@ pub fn follow(mut changed: impl FnMut() -> bool) -> std::io::Result<()> {
     }
 }
 
-/// Keep the kernel from turning the radios itself on the airplane-mode key while the returned
-/// file stays open, so the desktop's own toggle is the only one. The file is non-blocking and
-/// queues an event per switch change for as long as it is open: [`drain`] it when it is readable.
+/// Keeps the kernel from turning the radios itself on the airplane-mode key while the returned file
+/// stays open. The file queues an event per switch change: [`drain`] it when it is readable.
 pub fn take_key() -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     let device = OpenOptions::new()

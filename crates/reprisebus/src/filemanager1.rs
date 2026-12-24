@@ -1,5 +1,4 @@
 //! `org.freedesktop.FileManager1`: another program's "Show in folder" and "Properties" for files.
-//! [`serve`] owns the name and hands each call on as a [`Request`]; the file manager acts on it.
 
 use crate::instance::Handoff;
 use crate::peer::HostOnly;
@@ -17,7 +16,7 @@ pub enum Show {
     Folders,
     /// `ShowItems`: each URI's folder opens with it selected.
     Items,
-    /// `ShowItemProperties`: each URI's Properties sheet.
+    /// `ShowItemProperties`.
     ItemProperties,
 }
 
@@ -25,14 +24,13 @@ pub enum Show {
 pub struct Request {
     pub show: Show,
     pub uris: Vec<String>,
-    /// The activation token: the compositor's when the caller holds the keyboard (a browser sends
-    /// none it would trust), else the call's `startup_id` when it carried one.
+    /// The compositor's when the caller holds the keyboard (a browser sends none it would trust),
+    /// else the call's `startup_id`.
     pub handoff: Handoff,
 }
 
-/// Serves [`NAME`] on the session bus and owns it; each call arrives on the receiver, and `None`
-/// once the connection has closed. Err when there is no session bus, another process owns the name
-/// or the connection cannot be watched.
+/// Owns [`NAME`] on the session bus. Each call arrives on the receiver, and `None` once the
+/// connection has closed. Err when another process owns the name.
 pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     let conn = crate::session()?;
     let (tx, rx) = channel();
@@ -50,7 +48,7 @@ pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     }
 }
 
-/// Sends `None` once `conn` has closed. Err when there is no runtime to watch it on.
+/// Err when there is no runtime to watch `conn` on.
 fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) -> zbus::Result<()> {
     use futures_util::StreamExt;
     let mut messages = zbus::MessageStream::from(conn);
@@ -138,8 +136,8 @@ impl FileManager {
 mod tests {
     use super::*;
 
-    /// What a call of `member` with `uris` and `startup_id` from another peer on `bus` gets back,
-    /// and the requests a [`FileManager`] reading processes under `proc` handed on.
+    /// The reply to another peer's call, and the requests a [`FileManager`] reading processes under
+    /// `proc` handed on.
     fn called(
         bus: &crate::peer::tests::Bus,
         proc: &std::path::Path,

@@ -1,5 +1,4 @@
-//! The New menus' templates: the visible files in `XDG_TEMPLATES_DIR`, each made as a copy under
-//! its own name.
+//! The New menus' templates: each visible file in `XDG_TEMPLATES_DIR` is made as a copy.
 
 use reprisekit::tr;
 use std::io;
@@ -9,17 +8,16 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Template {
     pub path: PathBuf,
-    /// The file name without its extension, as the menu row reads.
+    /// The file name without its extension.
     pub label: String,
 }
 
-/// `XDG_TEMPLATES_DIR`; None without a home, or when it is the home folder, which is how
-/// xdg-user-dirs turns a folder off.
+/// None also when it is the home folder, which is how xdg-user-dirs turns a folder off.
 pub fn dir() -> Option<PathBuf> {
     dir_in(&crate::places::UserDirs::read())
 }
 
-/// [`dir`] looked up in `dirs`, a read of user-dirs.dirs the caller already holds.
+/// [`dir`] for a caller that has read user-dirs.dirs already.
 pub fn dir_in(dirs: &crate::places::UserDirs) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     unless_home(dirs.dir("TEMPLATES", "Templates")?, &home)
@@ -29,8 +27,7 @@ fn unless_home(dir: PathBuf, home: &Path) -> Option<PathBuf> {
     (dir != home).then_some(dir)
 }
 
-/// The templates in `dir` by label: its files and links to files, without hidden names. Folders
-/// are left out. A missing or unreadable `dir` has none.
+/// By label: files and links to files, no hidden names, no folders.
 pub fn list(dir: &Path) -> Vec<Template> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -51,10 +48,9 @@ pub fn list(dir: &Path) -> Vec<Template> {
     found
 }
 
-/// A copy of `template` in `dir` named after it, numbered past a taken name ("Report (2).odt").
-/// Only a regular file is copied, opened without blocking on a FIFO. The copy keeps the mode a new
-/// file gets, writable by its owner, plus the template's execute bits where it is readable. A copy
-/// that fails part way is removed.
+/// Copies `template` into `dir`, numbered past a taken name ("Report (2).odt"). The copy gets a new
+/// file's mode, writable by its owner, plus the template's execute bits where it is readable. The
+/// open does not block on a FIFO.
 pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     let mut from = std::fs::OpenOptions::new()
         .read(true)
@@ -81,9 +77,8 @@ pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// The icon names of the New menus' rows, in their order: Folder, then none for Shortcut... and
-/// the separator, Text Document, each of `templates` by its type, and Compressed (zipped) Folder.
-/// `mime_of` gives a file name's type and `has` whether the icon theme carries a name.
+/// Icon names in the menus' order: Folder, none for Shortcut... and the separator, Text Document,
+/// the templates, Compressed (zipped) Folder. `has`: whether the icon theme carries a name.
 pub fn new_menu_icons(
     templates: &[Template],
     mime_of: &dyn Fn(&str) -> Option<String>,

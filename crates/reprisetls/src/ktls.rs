@@ -17,8 +17,7 @@ use crate::cork::Cork;
 
 pub use stream::KtlsStream;
 
-/// Moves `tls` into the kernel for the connected TCP socket `fd`; from then on plain reads and
-/// writes on it carry TLS records.
+/// From then on plain reads and writes on the connected TCP socket `fd` carry TLS records.
 pub fn install(fd: BorrowedFd<'_>, tls: &TlsState) -> io::Result<()> {
     checked_secret(tls.cipher, &tls.tx)?;
     checked_secret(tls.cipher, &tls.rx)?;
@@ -54,7 +53,7 @@ pub(crate) enum Direction {
     Rx,
 }
 
-/// One direction's `setsockopt(SOL_TLS)` value; its key, iv and salt are zeroized on drop.
+/// One direction's `setsockopt(SOL_TLS)` value, zeroized on drop.
 enum CryptoInfo {
     Aes128Gcm(libc::tls12_crypto_info_aes_gcm_128),
     Aes256Gcm(libc::tls12_crypto_info_aes_gcm_256),
@@ -147,8 +146,8 @@ impl CryptoInfo {
         })
     }
 
-    /// Whether `other` has the same version, cipher, nonce and record sequence; the kernel moves
-    /// the last two on with each record and each key update.
+    /// Same version, cipher, nonce and record sequence; the kernel moves the last two on with each
+    /// record and each key update.
     fn same_place(&self, other: &CryptoInfo) -> bool {
         self.place() == other.place()
     }
@@ -163,7 +162,7 @@ impl CryptoInfo {
         }
     }
 
-    /// Sets it as `name` (`TLS_TX` or `TLS_RX`) on a socket already under the `tls` ULP.
+    /// On a socket already under the `tls` ULP.
     fn set(&self, fd: BorrowedFd<'_>, name: libc::c_int) -> io::Result<()> {
         match self {
             CryptoInfo::Aes128Gcm(c) => setsockopt(fd, name, c),
@@ -274,8 +273,7 @@ fn check_drained<D>(conn: &mut ConnectionCommon<D>) -> io::Result<()> {
     )))
 }
 
-/// One direction's keys as rustls extracted them, with the TLS 1.3 `traffic_secret` a key update
-/// derives the next keys from.
+/// `traffic_secret` is TLS 1.3's, which a key update derives the next keys from.
 #[doc(hidden)]
 pub fn keys_from_rustls(
     version: ProtocolVersion,
@@ -309,8 +307,7 @@ pub fn keys_from_rustls(
     ))
 }
 
-/// The TLS 1.3 application traffic secrets, as rustls's `KeyLog` gives them under
-/// `CLIENT_TRAFFIC_SECRET_0` and `SERVER_TRAFFIC_SECRET_0`.
+/// As rustls's `KeyLog` gives `CLIENT_TRAFFIC_SECRET_0` and `SERVER_TRAFFIC_SECRET_0`.
 pub struct TrafficSecrets {
     pub client: Zeroizing<Vec<u8>>,
     pub server: Zeroizing<Vec<u8>>,
@@ -368,8 +365,7 @@ pub fn hand_over<S>(
     })
 }
 
-/// Whether `keys` are the key and iv of their TLS 1.3 traffic secret, compared in constant time.
-/// Keys without a secret (TLS 1.2) match; a secret of the wrong length does not.
+/// In constant time. Keys without a secret (TLS 1.2) match; one of the wrong length does not.
 fn keys_match_secret(cipher: Cipher, keys: &DirectionKeys) -> bool {
     let secret = match checked_secret(cipher, keys) {
         Ok(Some(secret)) => secret,
@@ -392,7 +388,7 @@ pub enum RecordAction {
     Close,
 }
 
-/// What a sender whose next record is `seq` does under a limit of `limit` records per key.
+/// `seq` is the next record's, `limit` in records per key.
 pub fn record_action(version: TlsVersion, seq: u64, limit: u64) -> RecordAction {
     if seq < limit.saturating_sub(REKEY_MARGIN) {
         RecordAction::Continue
@@ -403,12 +399,12 @@ pub fn record_action(version: TlsVersion, seq: u64, limit: u64) -> RecordAction 
     }
 }
 
-/// The traffic secret after a key update (RFC 8446 7.2).
+/// RFC 8446 7.2.
 pub fn next_traffic_secret(cipher: Cipher, secret: &[u8]) -> Zeroizing<Vec<u8>> {
     expand_label(hash(cipher), secret, b"traffic upd", secret_len(cipher))
 }
 
-/// The record key and iv of a TLS 1.3 traffic secret (RFC 8446 7.3).
+/// The record key and iv (RFC 8446 7.3).
 pub fn traffic_keys(cipher: Cipher, secret: &[u8]) -> (Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>) {
     let hash = hash(cipher);
     (
@@ -483,7 +479,7 @@ pub(crate) fn key_update(version: TlsVersion, record: &[u8]) -> io::Result<bool>
     }
 }
 
-/// The keys after a key update, from `keys`' traffic secret, starting at sequence 0.
+/// From `keys`' traffic secret, starting at sequence 0.
 pub(crate) fn next_keys(cipher: Cipher, keys: &DirectionKeys) -> io::Result<DirectionKeys> {
     let secret = checked_secret(cipher, keys)?
         .ok_or_else(|| invalid("a key update without the traffic secret"))?;
@@ -497,7 +493,7 @@ pub(crate) fn next_keys(cipher: Cipher, keys: &DirectionKeys) -> io::Result<Dire
     })
 }
 
-/// Installs `keys` as `direction`'s keys on a socket already in kernel TLS.
+/// On a socket already in kernel TLS.
 pub(crate) fn set_keys(
     fd: BorrowedFd<'_>,
     direction: Direction,

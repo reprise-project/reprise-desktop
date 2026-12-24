@@ -1,18 +1,17 @@
-//! The name and message of a D-Bus error reply. zbus reports a reply whose name `fdo::Error`
-//! defines (`org.freedesktop.DBus.Error.*`) as `Error::FDO`, any other as `Error::MethodError`.
+//! The name and message of a D-Bus error reply, which zbus reports as `Error::FDO` for
+//! `org.freedesktop.DBus.Error.*` and as `Error::MethodError` for any other name.
 
 use crate::polkit::Told;
 use zbus::DBusError;
 use zbus::names::ErrorName;
 
-/// Whether `e` is the connection's method timeout ([`crate::METHOD_TIMEOUT`]) or the bus's
-/// `NoReply`: the peer may still answer later.
+/// The connection's method timeout or the bus's `NoReply`: the peer may still answer later.
 pub fn timed_out(e: &zbus::Error) -> bool {
     matches!(e, zbus::Error::InputOutput(io) if io.kind() == std::io::ErrorKind::TimedOut)
         || name(e).is_some_and(|n| n == "org.freedesktop.DBus.Error.NoReply")
 }
 
-/// The error name of `e` when it is an error reply; None for any other error.
+/// None when `e` is no error reply.
 pub fn name(e: &zbus::Error) -> Option<ErrorName<'_>> {
     match e {
         zbus::Error::MethodError(name, _, _) => Some(name.as_ref()),
@@ -22,7 +21,7 @@ pub fn name(e: &zbus::Error) -> Option<ErrorName<'_>> {
     }
 }
 
-/// The message an error reply carries; None for an empty one or any other error.
+/// None when it is empty or `e` is no error reply.
 pub fn message(e: &zbus::Error) -> Option<&str> {
     match e {
         zbus::Error::MethodError(_, detail, _) => detail.as_deref(),
@@ -33,9 +32,8 @@ pub fn message(e: &zbus::Error) -> Option<&str> {
     .filter(|m| !m.is_empty())
 }
 
-/// What to tell the user when a call that may open a password prompt fails with `e`; None when
-/// `dismissed` (usually [`crate::polkit::dismissed`]) says the prompt was dismissed. A refusal
-/// and a failure of the call itself read alike, so the prompt is asked about first.
+/// None when `dismissed` (usually [`crate::polkit::dismissed`]) says the user dismissed the
+/// password prompt. A refusal and a failed call read alike, so the prompt is asked about first.
 pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told> {
     if crate::polkit::gave_up(&e) {
         return Some(Told::GaveUp);
@@ -48,8 +46,7 @@ pub fn to_tell(e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Option<Told>
     ))
 }
 
-/// The error a call fails with when the peer answers an error reply named `name` carrying
-/// `message`, as tests build one. Panics on an invalid error name.
+/// For tests: the error of a call answered with this error reply. Panics on an invalid name.
 pub fn reply(name: &str, message: &str) -> zbus::Error {
     let call = zbus::Message::method_call("/", "M")
         .build(&())

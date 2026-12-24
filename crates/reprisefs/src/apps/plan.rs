@@ -26,7 +26,6 @@ use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
-/// Why a launcher has no plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// A field code inside quotes.
@@ -41,8 +40,7 @@ pub enum Refusal {
     Relative,
     /// `Path=` is not an absolute path to an existing folder.
     Folder(PathBuf),
-    /// A symlink along the program's path or `Path=` whose folder someone other than root can
-    /// change.
+    /// A symlink along the program's path or `Path=` that someone other than root can change.
     Link(PathBuf),
     /// No executable file at the program's path, or a bare name not on `PATH`.
     Missing(String),
@@ -58,8 +56,7 @@ pub enum Refusal {
     BuiltIn,
     /// A lone program holding `=` in a terminal that runs it after `env`.
     Equals,
-    /// A copy that looks allowed to launch (a marker or the execute bit) but whose marker doesn't
-    /// hold: moved, restored or changed since it was allowed.
+    /// It looks allowed to launch but its marker doesn't hold: moved, restored or changed since.
     Unmarked,
     /// One that looks allowed, read before the key its marker is checked with.
     Unchecked,
@@ -93,8 +90,7 @@ impl Refusal {
 /// The most characters of a value a refusal shows.
 const REFUSAL_VALUE_MAX: usize = 200;
 
-/// `text` as [`reprisekit::text::shown_exact`] writes it, cut short past [`REFUSAL_VALUE_MAX`]
-/// characters.
+/// [`reprisekit::text::shown_exact`], cut short past [`REFUSAL_VALUE_MAX`] characters.
 pub fn shown_value(text: &str) -> String {
     let shown = reprisekit::text::shown_exact(text);
     match shown.char_indices().nth(REFUSAL_VALUE_MAX) {
@@ -106,7 +102,6 @@ pub fn shown_value(text: &str) -> String {
 /// One command line of a plan: the launcher's own or an action's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlannedCommand {
-    /// `Exec=` as written.
     exec_line: String,
     /// The program it runs, absolute, as written or found.
     pub program: PathBuf,
@@ -115,7 +110,6 @@ pub struct PlannedCommand {
     opens: Option<super::Document>,
 }
 
-/// A `[Desktop Action]` of a plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlannedAction {
     pub id: String,
@@ -123,7 +117,6 @@ pub struct PlannedAction {
     pub command: PlannedCommand,
 }
 
-/// What launching a launcher runs ([`LaunchPlan::of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchPlan {
     id: DesktopId,
@@ -140,15 +133,13 @@ pub struct LaunchPlan {
 }
 
 impl LaunchPlan {
-    /// The plan of `entry`, parsed from one read of a launcher file, a `Terminal=true` one run in
-    /// the `terminal` command line, a bare program found on this process's `PATH`, which its
-    /// children inherit. Stats the program's path, so a host builds it off its event loop.
+    /// A bare program is found on this process's `PATH`, which its children inherit. Stats the
+    /// program's path, so a host builds it off its event loop.
     pub fn of(entry: &AppEntry, terminal: &str) -> Result<LaunchPlan, Refusal> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         Self::with_path(entry, terminal, &path)
     }
 
-    /// [`LaunchPlan::of`] looking bare programs up in `path_var`.
     pub fn with_path(
         entry: &AppEntry,
         terminal: &str,
@@ -223,13 +214,11 @@ impl LaunchPlan {
         self.main.opens.as_ref()
     }
 
-    /// [`LaunchPlan::opens`] of its action `id`.
     pub fn action_opens(&self, id: &str) -> Option<&super::Document> {
         let action = self.actions.iter().find(|a| a.id == id)?;
         action.command.opens.as_ref()
     }
 
-    /// What `command` opens as a document shortcut.
     fn document(&self, command: &PlannedCommand) -> Result<Option<super::Document>, Refusal> {
         let mut argv = self.fill(command, |_| None);
         // A bare `xdg-open` counts wherever `PATH` has it.
@@ -240,7 +229,6 @@ impl LaunchPlan {
         super::document_file(&argv, self.dir.as_deref())
     }
 
-    /// The checked [`PlannedCommand`] of the `Exec=` value `exec_line`.
     fn command(&self, exec_line: &str, path_var: &OsStr) -> Result<PlannedCommand, Refusal> {
         if super::quotes_a_field_code(exec_line) {
             return Err(Refusal::Quoted);
@@ -280,8 +268,7 @@ impl LaunchPlan {
         Ok(command)
     }
 
-    /// What field code `code` stands for that names the launcher: `%c` its untranslated name,
-    /// `%i` `--icon <Icon>`. Any other code drops.
+    /// `%c` is the untranslated name, `%i` `--icon <Icon>`. Any other code drops.
     fn field(&self, code: char) -> Vec<OsString> {
         match code {
             'c' => vec![self.name.clone().into()],
@@ -293,8 +280,7 @@ impl LaunchPlan {
         }
     }
 
-    /// `command`'s arguments, the first its program's absolute path, a file code taking what
-    /// `files` gives for it.
+    /// The first argument is the program's absolute path; a file code takes what `files` gives.
     fn fill(
         &self,
         command: &PlannedCommand,
@@ -325,20 +311,17 @@ impl LaunchPlan {
         self.wrap(self.held(&self.name, self.command_argv()))
     }
 
-    /// The argument vector that runs its action `id`, None when it has none of that id.
     pub fn action_argv(&self, id: &str) -> Option<Vec<OsString>> {
         let action = self.actions.iter().find(|a| a.id == id)?;
         Some(self.wrap(self.held(&action.name, self.action_command_argv(action))))
     }
 
-    /// The argument vector that opens `path` with it, as [`super::open_argv`] fills the file
-    /// codes: the path in the first `%f`/`%F`, its `file://` URI in a `%u`/`%U`.
+    /// `path` goes into the first `%f`/`%F`, its `file://` URI into a `%u`/`%U`.
     pub fn open_argv(&self, path: &Path) -> Vec<OsString> {
         self.files_argv(&[path])
     }
 
-    /// The argument vectors that open `paths` with it: one for them all in a `%F` or `%U`, one
-    /// per path in a `%f` or `%u`, none when there is no path or its command takes no file.
+    /// One vector for all in a `%F` or `%U`, one per path in a `%f` or `%u`, else none.
     pub fn open_argvs(&self, paths: &[PathBuf]) -> Vec<Vec<OsString>> {
         if paths.is_empty() {
             return Vec::new();
@@ -350,8 +333,6 @@ impl LaunchPlan {
         }
     }
 
-    /// The argument vector with `paths` in its first file code, as [`LaunchPlan::open_argv`]
-    /// fills one.
     fn files_argv(&self, paths: &[impl AsRef<Path>]) -> Vec<OsString> {
         let mut used = false;
         let argv = self.fill(&self.main, |code| {
@@ -370,7 +351,6 @@ impl LaunchPlan {
         self.wrap(argv)
     }
 
-    /// `argv` as a `Terminal=true` launcher runs it in its terminal ([`Held::Launcher`]).
     fn held(&self, title: &str, argv: Vec<OsString>) -> Vec<OsString> {
         match self.terminal {
             Some(_) => held(title, Held::Launcher, argv),
@@ -385,13 +365,11 @@ impl LaunchPlan {
         super::terminal::wrap_in(terminal.clone(), form, argv)
     }
 
-    /// The app scope it runs in.
     pub fn app_id(&self) -> AppId {
         self.id.app_id()
     }
 
-    /// Launching it with no file, as a host spawns an opening. A document shortcut's
-    /// ([`LaunchPlan::opens`]) is Explorer on what it names, which starts nothing.
+    /// For a document shortcut: Explorer on what it names, which starts nothing.
     pub fn opening(&self) -> crate::props::Opening {
         crate::props::Opening {
             argv: match self.opens() {
@@ -404,7 +382,6 @@ impl LaunchPlan {
     }
 }
 
-/// The plan of `entry` as a host launches it: refused with the launcher's name and the reason.
 pub fn launch_plan(entry: &AppEntry, terminal: &str) -> Result<LaunchPlan, ExecRefused> {
     LaunchPlan::of(entry, terminal).map_err(|why| ExecRefused {
         name: entry.name.clone(),
@@ -419,7 +396,6 @@ pub(crate) fn plain(text: &str) -> bool {
         .any(|c| c.is_control() || (c.is_whitespace() && c != ' '))
 }
 
-/// `path`, a written path, refused when a `.` or `..` part is in it.
 fn no_dots(path: &str) -> Result<(), Refusal> {
     match path.split('/').any(|part| part == "." || part == "..") {
         true => Err(Refusal::Dots),
@@ -447,8 +423,7 @@ fn checked_folder(dir: &Path) -> Result<PathBuf, Refusal> {
     }
 }
 
-/// The first executable file named `name` in an absolute folder of `path_var`, as `execvp` picks
-/// it.
+/// As `execvp` picks it, but only in the absolute folders of `path_var`.
 fn find_on(path_var: &OsStr, name: &str) -> Option<PathBuf> {
     if name.is_empty() || name.contains('/') {
         return None;
@@ -459,7 +434,6 @@ fn find_on(path_var: &OsStr, name: &str) -> Option<PathBuf> {
         .find(|p| executable(p))
 }
 
-/// Whether `path` leads to a regular file with an execute bit.
 fn executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -500,9 +474,8 @@ fn root_fixed_with(link: &Path, stat: impl Fn(&Path) -> Option<(u32, u32)>) -> b
     true
 }
 
-/// The real path absolute `path` leads to, and whether it went through a link. A link is followed
-/// only when only root can retarget it ([`root_fixed`]); any other link is refused with its path.
-/// A missing part ends the walk where it is.
+/// The real path `path` leads to, and whether it went through a link. A link not [`root_fixed`] is
+/// refused with its path. A missing part ends the walk where it is.
 fn walk(path: &Path) -> Result<(PathBuf, bool), Refusal> {
     const HOPS: usize = 40;
     let mut real = PathBuf::from("/");

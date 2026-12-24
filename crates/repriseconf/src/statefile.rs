@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The state Document Viewer keeps each document's place in, a name for [`path`].
 pub const DOCVIEW: &str = "docview";
 
 /// Clear Recent Items' part in the programs' state: empties Document Viewer's places.
@@ -19,7 +18,6 @@ pub fn clear_recent_at(file: &Path) -> std::io::Result<()> {
     crate::edit_or_reset(file, |_| Ok::<_, std::convert::Infallible>(String::new())).map(drop)
 }
 
-/// `$XDG_STATE_HOME/reprise/<name>.toml`.
 pub fn path(name: &str) -> PathBuf {
     reprisexdg::state_home()
         .unwrap_or_default()
@@ -57,10 +55,10 @@ pub fn save<T: Serialize>(path: &Path, state: &T) {
     }
 }
 
-/// Writes the keys of `state` that differ from `base` (the state as this process last read or
-/// wrote it) over the file's, under [`crate::edit`]'s lock, so several processes sharing the file
-/// keep each other's changes. Tables merge key by key; a missing or empty file, or one whose merge
-/// doesn't read back as a `T`, gets all of `state`. False, with a warning, when nothing was written.
+/// Writes the keys of `state` that differ from `base` (the state this process last read or wrote)
+/// over the file's, under [`crate::edit`]'s lock, so processes sharing the file keep each other's
+/// changes. A missing, empty or unreadable file gets all of `state`. False when nothing was
+/// written.
 pub fn save_changes<T: Serialize + DeserializeOwned>(path: &Path, base: &T, state: &T) -> bool {
     let written = (|| {
         let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;

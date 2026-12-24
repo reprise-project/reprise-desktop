@@ -155,7 +155,6 @@ fn host_of(file: &Path, app: &str) -> Host {
     }
 }
 
-/// A fallback for [`Host::open_last`] that names `p`.
 fn at(p: &Path) -> impl FnOnce() -> PathBuf + Send + 'static {
     let p = p.to_path_buf();
     move || p
@@ -271,8 +270,6 @@ fn a_document_folder_since_removed_opens_where_a_fresh_dialog_does() {
     assert_eq!(shown(&h), last);
 }
 
-/// A document's folder whose check does not answer opens on it, and its first listing goes on
-/// without waiting for a read that hangs as the check did.
 #[test]
 fn a_document_folder_that_does_not_answer_lists_without_waiting_again() {
     use std::time::{Duration, Instant};
@@ -309,8 +306,8 @@ fn a_document_folder_that_does_not_answer_lists_without_waiting_again() {
     assert!(h.reading.is_some(), "the read goes on");
 }
 
-/// The last folder sits on a mount that stopped answering: the dialog opens on home and keeps
-/// the check, a dialog on a named folder leaves it alone, and the next open takes its answer.
+/// The check is kept: a dialog on a named folder leaves it alone, and the next open takes its
+/// answer.
 #[test]
 fn a_last_folder_that_does_not_answer_opens_on_home() {
     let t = tempfile::tempdir().unwrap();
@@ -361,8 +358,7 @@ fn a_last_folder_that_does_not_answer_opens_on_home() {
     assert!(h.last_probe.is_none(), "an open takes the check's answer");
 }
 
-/// The memory file sits on a mount that stopped answering: the dialog opens at once on its last
-/// read, and once the file answers again a store and the next open go through it in order.
+/// Once the file answers again a store and the next open go through it in order.
 #[test]
 fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     use std::time::Duration;
@@ -379,8 +375,7 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     let list = h.open_last(at(&own), open_fields(), u).remembered();
     assert_eq!(list.mode, Mode::List);
 
-    // A FIFO blocks its reader as a file on a stopped network mount does; an earlier open's read
-    // went out to it and never came back.
+    // A FIFO blocks its reader as a file on a stopped network mount does.
     std::fs::remove_file(&file).unwrap();
     let made = std::process::Command::new("mkfifo").arg(&file).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
@@ -424,9 +419,7 @@ fn every_host_shares_one_worker_for_the_files_under_home() {
     assert!(std::ptr::eq(a.home_files(), b.home_files()));
 }
 
-/// `user-dirs.dirs` sits on a mount that stopped answering: a folder still lists at once, its
-/// folders' icons matched against the last read of the user folders. Reruns in a child process,
-/// whose test session gives it a home of its own, as the FIFO would block every other test.
+/// Reruns in a child process with a home of its own, as the FIFO would block every other test.
 #[test]
 fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     use std::time::{Duration, Instant};
@@ -1187,9 +1180,7 @@ fn png(path: &Path, w: u32, h: u32, argb: u32) {
         .unwrap();
 }
 
-/// An icon theme drawing "folder", "text-x-generic", "text-plain", "image-x-generic" and
-/// "application-x-executable" in flat colours at
-/// 16, 32 and 48 px.
+/// A theme of flat colours at 16, 32 and 48 px.
 fn flat_icons(t: &Path) -> IconCache {
     let root = t.join("icons");
     let theme = root.join("flat");
@@ -1243,7 +1234,6 @@ fn colour(icon: &Option<std::rc::Rc<Canvas>>) -> Option<(u32, u32)> {
         .map(|c| (c.width, c.get(c.width as i32 / 2, c.height as i32 / 2)))
 }
 
-/// Picks `mode` from Views the way a click does.
 fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
     let i = [
         Mode::LargeThumbnails,
@@ -1336,8 +1326,7 @@ fn with_exec_icon_every_file_with_an_execute_bit_wears_the_program_icon() {
     }
 }
 
-/// A theme of SVGs drawing `names` in flat colours, plus `folder-music`, an SVG that never
-/// decodes.
+/// SVGs drawing `names` in flat colours, plus `folder-music`, which never decodes.
 fn svg_icons(t: &Path, names: &[(&str, u32)]) -> IconCache {
     let root = t.join("svgicons");
     let dir = root.join("svg/scalable/places");
@@ -1355,9 +1344,6 @@ fn svg_icons(t: &Path, names: &[(&str, u32)]) -> IconCache {
     IconCache::new(reprisekit::icontheme::IconTheme::load("svg", &[root]))
 }
 
-/// A folder of cold SVG icons lists before any decode: its entries, the places and the toolbar
-/// wear blank stand-ins, then their icons once they land. A folder whose own icon decodes at no
-/// size is read again and wears the plain folder.
 #[test]
 fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
     let t = pictures_folder();
@@ -1420,8 +1406,7 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
     assert!(!h.icons.waiting);
 }
 
-/// A program primes its icons on every event, the wake a landed icon sends included, so the
-/// places take the icon its prime fetched.
+/// A program primes its icons on every event, also on the wake a landed icon sends.
 #[test]
 fn a_place_icon_the_program_fetched_first_still_lands_on_the_dialog() {
     let t = pictures_folder();
@@ -1446,8 +1431,6 @@ fn a_place_icon_the_program_fetched_first_still_lands_on_the_dialog() {
     assert_eq!(worn(&dlg), worn(&open_dlg(&mut h)));
 }
 
-/// The box over the dialog wears a blank stand-in while its cold SVG icon decodes, then the icon.
-/// An icon that decodes at no size leaves the box without one.
 #[test]
 fn a_box_icon_lands_off_the_loop_and_a_broken_one_leaves_none() {
     let t = tempfile::tempdir().unwrap();
@@ -1478,8 +1461,7 @@ fn a_box_icon_lands_off_the_loop_and_a_broken_one_leaves_none() {
     }
 }
 
-/// A new icon theme gives the listed entries its icons without listing the folder again,
-/// each named anew: a folder whose own icon the old theme lacked wears it now.
+/// A folder whose own icon the old theme lacked wears it now.
 #[test]
 fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
     let t = pictures_folder();
@@ -1716,8 +1698,6 @@ fn a_new_draw_scale_fetches_the_places_and_toolbar_icons_again() {
     assert!(dlg == want, "and the scale 1 ones again");
 }
 
-/// At 200% text the places tiles wear 64 px icons and the toolbar 32 px ones, Views too
-/// (the theme's grown or the drawn one); back at 100% they are 32 and 16 px again.
 #[test]
 fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
     let t = pictures_folder();
@@ -1746,8 +1726,6 @@ fn a_text_size_change_fetches_the_places_and_toolbar_icons_grown() {
     assert_eq!(widths(&h), [Some(32), Some(16), Some(16)], "at 100% again");
 }
 
-/// The Look in field wears the folder icon whether the folder lists before or after the
-/// dialog first draws, grown to 32 px at 200% text.
 #[test]
 fn the_look_in_field_wears_a_folder_icon() {
     let t = pictures_folder();
@@ -1916,9 +1894,8 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     );
 }
 
-/// At 125% and 150% text List and Details' icons are fetched at their grown column, 20 and
-/// 25 px, and Icons' at 41 and 49, without listing the folder again: theme icons at once, icon
-/// files once their thread decodes them. A listing made there wears them too.
+/// List and Details' column grows to 20 and 25 px, Icons' to 41 and 49. The folder is not listed
+/// again.
 #[test]
 fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     const OWN: u32 = 0xff80_20a0;
@@ -1967,9 +1944,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     assert_eq!(list(&dlg, "notes.txt"), Some((1, 16, TEXT)));
 }
 
-/// A folder still being read leaves the dialog as it was and its loop free; the listing
-/// lands once the read answers, wearing the folder icon and icon file its thread read though
-/// both are gone by then.
+/// The folder icon and icon file are gone by the time the read lands.
 #[test]
 fn a_late_listing_lands_with_the_icons_its_thread_read() {
     const OWN: u32 = 0xff80_20a0;
@@ -2051,8 +2026,7 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
     std::fs::remove_dir_all(&t).ok();
 }
 
-/// A program with a file dialog in window `DLG`, until `closed`, that does nothing for its
-/// thumbnails.
+/// Does nothing for its dialog's thumbnails.
 struct Program {
     host: Host,
     dlg: FileDlg,
@@ -2176,7 +2150,7 @@ fn a_changed_cache_setting_restarts_the_worker_at_the_next_dialog() {
     assert_eq!(h.cache, Some(ThumbnailCache::DEFAULT));
 }
 
-/// Where a colour lands in the drawn dialog: its bounding box.
+/// The bounding box of a colour.
 fn found(c: &Canvas, argb: u32) -> Option<Rect> {
     let mut hit: Option<(i32, i32, i32, i32)> = None;
     for y in 0..c.height as i32 {
@@ -2247,8 +2221,7 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
     assert_eq!((r.width, r.height), (94, 94));
 }
 
-/// Calls [`Host::take_thumbs`] until `done` holds of the dialog, as the program's loop does on
-/// each wake.
+/// As the program's loop does on each wake.
 fn until(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&FileDlg) -> bool) {
     for _ in 0..1000 {
         h.take_thumbs(dlg, icons);
@@ -2260,9 +2233,8 @@ fn until(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&
     panic!("the dialog never caught up with the folder");
 }
 
-/// Waits for the folder watch's add, which runs on a listing thread, to have the folder shown
-/// and every folder above it in hand: a watch the kernel holds but the add has not recorded
-/// drops its events.
+/// The folder watch's add runs on a listing thread: a watch the kernel holds but the add has not
+/// recorded drops its events.
 fn until_watched(h: &Host) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !h.watch.as_ref().is_some_and(|w| w.added()) {
@@ -2404,15 +2376,14 @@ fn press(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Event {
     })
 }
 
-/// [`Host::event`] with the test's renderer and theme, in a client its opening size.
 fn send(h: &mut Host, dlg: &mut FileDlg, ev: &Event) -> Step {
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let theme = Theme::default();
     h.event(dlg, ev, &text, &theme, CLIENT, &theme.metrics)
 }
 
-/// The Recycle Bins and `[recycle_bin]` settings a test deletes under: the home trash in `t`, no
-/// other drive, `settings` in a config of its own. One test holds them at a time.
+/// The home trash in `t`, no other drive, `settings` in a config of its own. One test holds them at
+/// a time.
 struct FakeBins(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
 fn fake_bins(t: &Path, settings: &str) -> FakeBins {
@@ -2446,8 +2417,7 @@ fn settle(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(
     panic!("the host never got there");
 }
 
-/// The box's title and text, once it is up. A box a step off the loop puts up tells the
-/// runtime to look at the dialog's window again.
+/// The box's title and text, once it is up.
 fn asked(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) -> (String, String) {
     for _ in 0..1000 {
         if h.asking().is_some() {
@@ -2487,12 +2457,11 @@ fn focus_list(h: &mut Host, dlg: &mut FileDlg) {
     send(h, dlg, &press);
 }
 
-/// A key on the box over the dialog.
 fn answer(h: &mut Host, sym: u32) -> Outcome {
     box_key(h, press(sym, false, false, None))
 }
 
-/// Alt+Y on the box over the dialog: Yes, whichever button Enter presses.
+/// Alt+Y: Yes, whichever button Enter presses.
 fn answer_yes(h: &mut Host) -> Outcome {
     let Event::Key(mut k) = press('y' as u32, false, false, Some("y")) else {
         unreachable!()
@@ -2501,14 +2470,12 @@ fn answer_yes(h: &mut Host) -> Outcome {
     box_key(h, Event::Key(k))
 }
 
-/// `ev` on the window of the box up.
 fn box_key(h: &mut Host, ev: Event) -> Outcome {
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let win = h.ask.win().expect("a box is up");
     h.box_event(win, &ev, &text, &Theme::default())
 }
 
-/// An OK box saying `text`.
 fn ok_box(text: &str) -> MsgBox {
     MsgBox::new("Title", box_fields(text.into(), &["OK"]))
 }
@@ -2786,7 +2753,6 @@ fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_i
     assert!(h.asking().is_none());
 }
 
-/// A [`crate::Ctx`] at the default theme with no icons.
 fn ctx() -> crate::Ctx {
     crate::Ctx::new(
         Theme::default(),
@@ -2797,7 +2763,7 @@ fn ctx() -> crate::Ctx {
     .with_size(CLIENT)
 }
 
-/// A program whose file dialog has two OK boxes raised, "First" up.
+/// "First" is up.
 fn two_boxes(t: &Path) -> Program {
     let mut host = host_in(t);
     let dlg = open_dlg(&mut host);
@@ -2969,8 +2935,6 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
     assert!(!reprisefs::pins::load(&file).has(&work));
 }
 
-/// A connected share stands under Computer by its name and is on the way to its folders in Look
-/// in; its typed address opens it, and one that is not connected says so.
 #[test]
 fn a_connected_share_is_listed_and_opens_from_its_address() {
     let t = tmp("share");
@@ -3034,8 +2998,6 @@ fn a_listed_file_named_like_an_address_is_picked_as_itself() {
     assert_eq!(path, t.join(&name));
 }
 
-/// A pinned folder follows the built-in tiles, opens from its tile, and Pin, Unpin and Move
-/// write the bookmarks file the dialog reads, on the pins thread.
 #[test]
 fn pinned_folders_tile_after_the_built_in_places() {
     use reprisekit::controls::filedlg::Event as E;
@@ -3378,8 +3340,6 @@ fn a_folder_with_a_picture_wears_it_in_thumbnails_view_only() {
     reprisekit::pins::check_file(&file, &[("scale 1".into(), hash)]);
 }
 
-/// A chevron's folders are read on a listing thread: the dialog takes them once they land while
-/// that chevron is open, and Cancel closes the dialog while a read that never answers is held.
 #[test]
 fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
     let t = tmp("chevron");
@@ -3424,8 +3384,6 @@ fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// A path typed into the address lists its folder, or the folder of a typed file with the file
-/// selected; one that leads nowhere says so in a box.
 #[test]
 fn a_typed_address_goes_to_its_folder_or_selects_its_file() {
     use reprisekit::controls::filedlg::Event as E;
@@ -3449,7 +3407,7 @@ fn a_typed_address_goes_to_its_folder_or_selects_its_file() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// Folders dropped on the navigation pane are pinned; a file dropped with them is not.
+/// A file dropped with them is not.
 #[test]
 fn folders_dropped_on_the_pane_are_pinned() {
     let t = tmp("pane-drop");
@@ -3612,8 +3570,7 @@ fn a_first_view_opens_the_dialog_until_a_view_is_kept() {
     assert_eq!(dlg.view(), Mode::List, "the kept view wins");
 }
 
-/// A dialog opened in a look handed over before any is published, as the portal opens one, takes
-/// the shell's layout and, with no view remembered, Details.
+/// As the portal opens one. It takes the shell's layout too.
 #[test]
 fn a_glass_dialog_opened_before_a_look_is_published_opens_in_details() {
     let t = tmp("glass-details");
@@ -3626,7 +3583,6 @@ fn a_glass_dialog_opened_before_a_look_is_published_opens_in_details() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
-/// A Glass dialog on `t` whose search runs `run`, with what a test drives it by.
 fn glass_search(t: &Path, run: Runner) -> (Host, FileDlg, IconCache, TextRenderer, Theme, Metrics) {
     let mut h = host_in(t);
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
@@ -4027,8 +3983,6 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     );
 }
 
-/// Each event leaves the file list's focus mark where the keyboard is: Tab round every stop and
-/// the dialog has nothing left to bring in line.
 #[test]
 fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
     use reprisekit::controls::filedlg::{Crumb, Folder};
@@ -4063,8 +4017,7 @@ fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
     }
 }
 
-/// The window taking or losing the keyboard reaches the dialog at every Tab stop, the file
-/// list's included, so the list greys its selection while another window has the keyboard.
+/// The list greys its selection while another window has the keyboard.
 #[test]
 fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
     use reprisekit::controls::filedlg::{Crumb, Folder};

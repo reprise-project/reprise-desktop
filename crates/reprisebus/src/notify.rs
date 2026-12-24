@@ -18,9 +18,8 @@ pub const DEFAULT_ACTION: &str = "default";
 /// balloon is about.
 pub const ART_HINT: &str = "x-reprise-art";
 
-/// The hints of a balloon from the tray program with desktop entry `id`, about the tray picture
-/// `art`. `resident`: a click leaves it open in the server's list. `urgent`: it is critical, which
-/// Do Not Disturb and a full-screen window do not hold back.
+/// The hints of a balloon from the tray program `id` about tray picture `art`. `resident`: a click
+/// leaves it open. `urgent`: Do Not Disturb and full-screen windows do not hold it back.
 pub fn tray_hints(
     id: &'static str,
     art: Option<String>,
@@ -77,8 +76,7 @@ async fn send_with(
     reply.body().deserialize::<u32>()
 }
 
-/// Show `summary` and `body` (plain text, escaped here) as `app` with `icon`, a themed icon's
-/// name. Blocks for at most [`crate::METHOD_TIMEOUT`].
+/// [`send`] for a one-off without actions; blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
     let conn = crate::session()?;
     let b = Balloon {
@@ -125,10 +123,8 @@ pub fn close(id: u32) -> zbus::Result<()> {
     crate::wait(call).map(|_| ())
 }
 
-/// What the server says about the balloons it showed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Action `key` of balloon `id` was invoked.
     Invoked {
         id: u32,
         key: String,

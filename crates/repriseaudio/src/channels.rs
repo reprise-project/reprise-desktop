@@ -1,6 +1,5 @@
-//! Levels are linear 0..1, the scale `wpctl` shows (the cube root of
-//! PipeWire's own channel volumes). Balance runs -1 (left only) to 1 (right
-//! only); the quieter side plays at the louder's times `1 - |balance|`.
+//! Levels are linear 0..1, the cube root of PipeWire's channel volumes. Balance runs from -1 (left
+//! only) to 1 (right only); the quieter side plays at the louder's times `1 - |balance|`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -26,8 +25,8 @@ pub struct Channels {
     /// Parallel to `levels`; empty when the node reports no map (all centre).
     pub map: Vec<String>,
     pub levels: Vec<f64>,
-    /// Each level over the loudest when the node was last heard, so one turned
-    /// down to nothing keeps its balance; empty when not known.
+    /// Each level over the loudest when the node was last heard, so a silent one keeps its balance;
+    /// empty when not known.
     pub shares: Vec<f64>,
 }
 

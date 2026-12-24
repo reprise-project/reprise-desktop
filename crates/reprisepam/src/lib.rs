@@ -21,7 +21,6 @@ pub mod ffi {
     pub const PAM_PROMPT_ECHO_ON: c_int = 2;
     pub const PAM_ERROR_MSG: c_int = 3;
     pub const PAM_TEXT_INFO: c_int = 4;
-    /// Linux-PAM's `PAM_MAX_NUM_MSG`.
     pub const PAM_MAX_NUM_MSG: c_int = 32;
 
     pub const PAM_USER: c_int = 2;

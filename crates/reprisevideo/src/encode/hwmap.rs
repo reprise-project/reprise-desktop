@@ -41,7 +41,6 @@ impl Ref {
         unsafe { ffi::av_buffer_ref(self.as_ptr()) }
     }
 
-    /// A second reference to the same buffer.
     pub fn try_clone(&self) -> Result<Ref, EncodeError> {
         Ref::new(self.new_ref())
             .ok_or_else(|| EncodeError("no memory for a buffer reference".into()))
@@ -81,11 +80,11 @@ impl Gpu {
         }
     }
 
-    /// The filter and options turning mapped RGB of `source` into BT.709 NV12 of `target`; naming
+    /// The filter and options turning mapped RGB of `source` into BT.709 NV12 of `target`. Naming
     /// the primaries and transfer on both sides keeps drivers from converting them or using BT.601.
-    /// A `source` read from an `origin` other than its top-left is read up to its bottom right:
-    /// libplacebo is told the part, VA-API reads it from each frame's crop. `swap_red_blue` has
-    /// libplacebo swap the channels back where it reads them swapped ([`needs_swap`]).
+    /// `source` is read from `origin` to its bottom right: libplacebo is told the part, VA-API
+    /// reads it from each frame's crop. `swap_red_blue` is for frames libplacebo reads swapped
+    /// ([`needs_swap`]).
     pub(super) fn to_nv12(
         self,
         origin: (u32, u32),
@@ -127,17 +126,15 @@ impl Gpu {
     }
 }
 
-/// Whether `gpu` may read frames of `sw` pixels with red and blue swapped: FFmpeg keeps
-/// BGR-ordered Vulkan frames in R8G8B8A8 images, which libplacebo's import of a Vulkan frame
-/// reads in the pixel format's R, G, B order. VA-API, CUDA and RGB-ordered frames read right.
+/// FFmpeg keeps BGR-ordered Vulkan frames in R8G8B8A8 images, which libplacebo's import reads as R,
+/// G, B. VA-API, CUDA and RGB-ordered frames read right.
 pub(super) fn may_swap(gpu: Gpu, sw: ffi::AVPixelFormat) -> bool {
     gpu == Gpu::Vulkan && matches!(sw, ffi::AVPixelFormat::BGR0 | ffi::AVPixelFormat::BGRA)
 }
 
-/// Whether frames of DRM `fourcc` (of `sw` pixels) on `devices` need [`SWAP_RED_BLUE`], decided
-/// per render node and format ([`Answers`]): a [`probe::test_frame`] goes through the stream's
-/// own DRM map and conversion without the shader, then with it, and the first that reads the
-/// pattern in place wins. Fails closed: the converter fails and the encoder is not offered
+/// Whether frames need [`SWAP_RED_BLUE`], decided per render node and format: a
+/// [`probe::test_frame`] goes through the stream's own DRM map and conversion without the shader,
+/// then with it, and the first that reads right wins. Fails closed: the encoder is not offered
 /// rather than coding wrong colours.
 fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<bool, EncodeError> {
     if !may_swap(devices.gpu, sw) {
@@ -148,31 +145,27 @@ fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<
     })
 }
 
-/// The red and blue checks' answers, per render node and DRM format.
 static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
 
-/// When the soonest red and blue check on `node` that could not run is tried again, or one still
-/// running is past its wait; None when none is pending.
+/// When the soonest pending red and blue check on `node` is tried again, or is past its wait.
 pub(super) fn retry_due(node: &Path) -> Option<Instant> {
     ANSWERS.due(|(n, _)| n == node)
 }
 
-/// How long a check that could not run waits before each retry; when the try after the last
-/// wait cannot run either, its error is kept.
+/// The waits before each retry of a check that could not run; after the last its error is kept.
 pub const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
-/// How long after a key's check started its other callers wait for it; then they fail, so a
-/// hung check sends their streams to another encoder.
+/// How long a check's other callers wait for it, from its start: then they fail, so a hung check
+/// sends their streams to another encoder.
 const CHECK_WAIT: Duration = Duration::from_secs(5);
 
-/// Why a red and blue check gave no answer.
 #[derive(Debug)]
 enum Failure {
     /// The pattern arrived in place but read wrong with and without the swap, or arrived in
     /// LINEAR at other levels; kept.
     Wrong(EncodeError),
-    /// The check could not run (an allocation, a busy device, an import refused, a picture that
-    /// did not arrive, a panic); a converter after [`RETRY_AFTER`] tries again.
+    /// The check could not run (a busy device, an import refused, a picture that did not arrive, a
+    /// panic); tried again after [`RETRY_AFTER`].
     Unchecked(EncodeError),
 }
 
@@ -182,8 +175,8 @@ impl From<EncodeError> for Failure {
     }
 }
 
-/// Check answers kept per key. One check of a key runs at a time, with no lock held across it;
-/// its other callers wait for it up to `wait` after it started.
+/// One check of a key runs at a time, with no lock held across it; its other callers wait up to
+/// `wait` after it started.
 struct Answers<K> {
     keys: Mutex<HashMap<K, Arc<Key>>>,
     wait: Duration,
@@ -192,7 +185,6 @@ struct Answers<K> {
 #[derive(Default)]
 struct Key {
     answer: Mutex<Answer>,
-    /// Signalled when a check of the key ends.
     checked: Condvar,
 }
 
@@ -208,15 +200,13 @@ struct Answer {
     /// The last check that could not run, and when the next may.
     unchecked: Option<(EncodeError, Instant)>,
     retries: usize,
-    /// When the check running now started.
+    /// When the running check started.
     checking: Option<Instant>,
-    /// How many times a caller has waited for a running check.
     #[cfg(test)]
     waits: usize,
 }
 
 impl Answer {
-    /// Takes in `got`, a check's result at `now`, and answers it.
     fn settle(&mut self, got: Result<bool, Failure>, now: Instant) -> Result<bool, EncodeError> {
         self.checking = None;
         let got = match (got, RETRY_AFTER.get(self.retries)) {
@@ -234,8 +224,8 @@ impl Answer {
     }
 }
 
-/// A check of `key` that is running. Dropped without [`Running::settle`], as when the check
-/// panics, it counts as a check that could not run and wakes the key's waiters.
+/// Dropped without [`Running::settle`], as by a panic, the check counts as one that could not run
+/// and wakes the key's waiters.
 struct Running<'a> {
     key: &'a Key,
     now: &'a dyn Fn() -> Instant,
@@ -266,8 +256,7 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
         }
     }
 
-    /// The soonest instant a key `of` picks may answer: the retry of a check that could not run,
-    /// or the deadline of one still running. None when every such key's answer is kept.
+    /// The soonest instant a key `of` picks may answer; `None` when all their answers are kept.
     fn due(&self, of: impl Fn(&K) -> bool) -> Option<Instant> {
         let keys = self.keys.lock().unwrap_or_else(PoisonError::into_inner);
         (keys.iter())
@@ -283,9 +272,8 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
             .min()
     }
 
-    /// The kept answer for `key`, else `check`'s. A check that could not run is not kept until
-    /// its last try; before its retry is due, its error is answered without checking. A caller
-    /// that finds the key being checked waits for that check until `wait` after its start.
+    /// The kept answer, else `check`'s. A check that could not run is not kept until its last try;
+    /// before its retry is due, its error is answered without checking.
     fn get(
         &self,
         key: K,
@@ -334,8 +322,8 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
     }
 }
 
-/// The first of no swap and a swap under which the probe's test frame of `fourcc` reads right:
-/// in LINEAR, else in one of the driver's own modifiers when the LINEAR check cannot run.
+/// Whether the test frame needs the red and blue swap to read right: in LINEAR, else in one of the
+/// driver's own modifiers when the LINEAR check cannot run.
 fn reads_right_with(
     devices: &Devices,
     fourcc: u32,
@@ -369,21 +357,20 @@ fn reads_right_with(
     }
 }
 
-/// How a converted test frame reads.
 #[derive(Debug, PartialEq)]
 enum Read {
     /// The pattern in place, with red where it has red.
     Right,
     /// The pattern in place, with red and blue traded or no colour.
     Off,
-    /// The pattern's luma at another gain and offset: (x, y, the luma there) where it is off.
+    /// The luma at another gain and offset: (x, y, the luma there) where it is off.
     Levels(u32, u32, f64),
     /// Not the pattern: it did not arrive, or arrived in the wrong layout.
     Missing,
 }
 
-/// How `nv12`, a converted [`probe::test_frame`], reads. Its luma tells the pattern from the
-/// pattern with red and blue traded; then red, at the right edge, must outweigh blue in chroma.
+/// Its luma tells whether red and blue are traded; then red, at the right edge, must outweigh blue
+/// in chroma.
 fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
     if let Some((x, y, got)) = probe::off_pattern(nv12, false)? {
         return Ok(match probe::off_pattern(nv12, true)? {
@@ -404,9 +391,9 @@ fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
     })
 }
 
-/// The first of no swap and a swap under which `frame`, a [`probe::test_frame`], reads right.
-/// A `linear` frame whose luma is the pattern's at another gain and offset fails for good: the
-/// picture is in place, so the conversion's levels are wrong.
+/// Whether `frame` needs the red and blue swap to read right. A `linear` one whose luma is the
+/// pattern's at another gain and offset fails for good: the picture is in place, so the
+/// conversion's levels are wrong.
 fn reads_right(
     devices: &Devices,
     frame: &Frame,
@@ -455,7 +442,7 @@ pub struct Devices {
 }
 
 impl Devices {
-    /// `gpu` on render node `node`. CUDA is found through Vulkan, which names the node's GPU.
+    /// CUDA is found through Vulkan, which names the node's GPU.
     pub fn open(gpu: Gpu, node: &Path) -> Result<Devices, EncodeError> {
         let vulkan = || {
             derive(
@@ -510,8 +497,7 @@ fn type_name(kind: ffi::AVHWDeviceType) -> String {
     }
 }
 
-/// A frames context of `format` frames holding `sw` pixels, with `pool` frames allocated up
-/// front (none for one that only takes mapped frames).
+/// `pool` frames are allocated up front, none for a context that only takes mapped frames.
 pub(super) fn frames(
     device: &Ref,
     format: ffi::AVPixelFormat,
@@ -534,7 +520,6 @@ pub(super) fn frames(
     }
 }
 
-/// The pixel format of DRM `fourcc` in memory.
 pub(super) fn sw_pixel(fourcc: u32) -> Result<ffi::AVPixelFormat, EncodeError> {
     match fourcc {
         XRGB8888 => Ok(ffi::AVPixelFormat::BGR0),
@@ -545,13 +530,12 @@ pub(super) fn sw_pixel(fourcc: u32) -> Result<ffi::AVPixelFormat, EncodeError> {
     }
 }
 
-/// The size the encoder codes for a picture of `size`: 4:2:0 needs even sides, so an odd last
-/// column or row is left out.
+/// 4:2:0 needs even sides, so an odd last column or row is left out.
 pub fn even((w, h): (u32, u32)) -> (u32, u32) {
     (w & !1, h & !1)
 }
 
-/// A frame's descriptor and the dma-bufs it names, freed with the FFmpeg frame that holds it.
+/// Freed with the FFmpeg frame that holds it.
 struct DrmHold {
     desc: ffi::AVDRMFrameDescriptor,
     _objects: Vec<Arc<OwnedFd>>,
@@ -562,7 +546,7 @@ unsafe extern "C" fn free_drm(opaque: *mut libc::c_void, _: *mut u8) {
     drop(unsafe { Box::from_raw(opaque as *mut DrmHold) });
 }
 
-/// A DRM_PRIME frame of `size` describing a dma-buf; the frame keeps the buffers open.
+/// DRM_PRIME; the frame keeps the dma-bufs open.
 pub(super) fn drm_frame(
     objects: &[Arc<OwnedFd>],
     fourcc: u32,
@@ -627,14 +611,13 @@ pub(super) fn drm_frame(
     Ok(out)
 }
 
-/// Turns stream frames of one size and format into what the encoder takes, scaled to a target
-/// size.
+/// Turns stream frames of one size and format into what the encoder takes.
 pub struct Converter {
-    /// The size of the part of each frame read.
+    /// Of the part of each frame read.
     pub size: (u32, u32),
     pub target: (u32, u32),
     pub fourcc: u32,
-    /// The top-left of the part of each frame read.
+    /// Of the part of each frame read.
     origin: (u32, u32),
     route: Route,
 }
@@ -643,12 +626,11 @@ enum Route {
     /// Mapped onto the GPU and converted to NV12 there by a filter.
     Filter {
         gpu: Gpu,
-        /// Frames dma-bufs are mapped to; a fresh context per converter, as a failed import
-        /// downgrades its context for good.
+        /// A fresh context per converter, as a failed import downgrades its context for good.
         mapped: Ref,
         graph: ffmpeg::filter::Graph,
     },
-    /// Drawn as the AVC444 main view, which is the picture in 4:2:0, into CUDA frames.
+    /// Drawn as the AVC444 main view, which is the picture in 4:2:0.
     Cuda(CudaViews),
     Cpu {
         sws: Scaler,
@@ -657,8 +639,7 @@ enum Route {
 }
 
 impl Converter {
-    /// A converter for frames of DRM `fourcc` read at `size` and coded at `target` (both even)
-    /// and `frame_rate`, on `devices` or, without them, the CPU.
+    /// `size` and `target` are even. On the CPU without `devices`.
     pub fn new(
         devices: Option<&Devices>,
         fourcc: u32,
@@ -669,8 +650,8 @@ impl Converter {
         Converter::part(devices, fourcc, (0, 0), size, target, frame_rate)
     }
 
-    /// A converter coding the `size` part (even) of each frame from `origin` on, unscaled. On a
-    /// GPU the part is cut out there: VA-API's and Vulkan's filters read it, CUDA's views draw it.
+    /// Codes the `size` part (even) of each frame from `origin` on, unscaled, cut out on a GPU if
+    /// any.
     pub fn cropped(
         devices: Option<&Devices>,
         fourcc: u32,
@@ -726,12 +707,12 @@ impl Converter {
         })
     }
 
-    /// Whether the part of each frame read is cut out on a GPU rather than the CPU.
+    /// Whether the part read is cut out on a GPU.
     pub fn on_gpu(&self) -> bool {
         !matches!(self.route, Route::Cpu { .. })
     }
 
-    /// The frames context the encoder's input comes from; None on the CPU.
+    /// `None` on the CPU.
     pub fn frames(&mut self) -> Option<*mut ffi::AVBufferRef> {
         match &mut self.route {
             Route::Cuda(views) => Some(views.frames()),
@@ -744,7 +725,6 @@ impl Converter {
         }
     }
 
-    /// The encoder's pixel format.
     pub fn pixel(&self) -> Pixel {
         match &self.route {
             Route::Cuda(_) => Pixel::CUDA,
@@ -753,8 +733,7 @@ impl Converter {
         }
     }
 
-    /// `frame` cropped to `self.size` and scaled to `self.target`, as the encoder takes it: NV12
-    /// on the GPU or YUV 4:2:0 in memory.
+    /// Cropped to `self.size` and scaled to `self.target`: NV12 on the GPU or YUV 4:2:0 in memory.
     pub fn convert(&mut self, frame: &Frame) -> Result<frame::Video, EncodeError> {
         match &mut self.route {
             Route::Filter { gpu, mapped, graph } => {
@@ -784,8 +763,7 @@ impl Converter {
     }
 }
 
-/// Gives `out` a buffer of its own when a picture handed out still holds its last one; the
-/// scaler overwrites all of it, so the old picture is not copied over.
+/// Unshares `out` from a picture handed out, without the copy: the scaler overwrites all of it.
 fn fresh_buffer(out: &mut frame::Video) -> Result<(), EncodeError> {
     // SAFETY: `out` is a frame this converter owns; its format and size are put back before the
     // new buffer is allocated.
@@ -802,12 +780,11 @@ fn fresh_buffer(out: &mut frame::Video) -> Result<(), EncodeError> {
     Ok(())
 }
 
-/// A bilinear swscale context, slicing each picture across its threads.
+/// Bilinear, slicing each picture across its threads.
 pub(super) struct Scaler(NonNull<ffi::SwsContext>);
 
 impl Scaler {
-    /// Scales `from` pixels of `size` to `to` pixels of `target` on `threads` threads; one
-    /// starts no pool.
+    /// One thread starts no pool.
     pub(super) fn new(
         from: ffi::AVPixelFormat,
         size: (u32, u32),
@@ -833,8 +810,7 @@ impl Scaler {
         }
     }
 
-    /// The picture in `pixels`, rows `stride` bytes apart, scaled into `out`, a writable frame
-    /// of the target.
+    /// `out` is a writable frame of the target.
     pub(super) fn scale(
         &mut self,
         pixels: &[u8],
@@ -893,7 +869,7 @@ unsafe fn to_bt709(c: *mut ffi::SwsContext) {
     }
 }
 
-/// Pictures of DRM `fourcc` scaled on the CPU to a target size, in the same format.
+/// Scales on the CPU, in the same format.
 pub(super) struct Rescale {
     size: (u32, u32),
     sws: Scaler,
@@ -914,7 +890,7 @@ impl Rescale {
         })
     }
 
-    /// [`read_rgb`] of `frame` at the source size, scaled: `f` gets the target's pixels.
+    /// [`read_rgb`] at the source size; `f` gets the scaled pixels.
     pub(super) fn read(
         &mut self,
         frame: &Frame,
@@ -931,8 +907,8 @@ impl Rescale {
     }
 }
 
-/// A dma-buf `frame` mapped into a `gpu` frame of `mapped` up to the bottom right of its `size`
-/// part from `origin`, cropped to that part and tagged as full-range sRGB.
+/// Mapped up to the bottom right of the `size` part from `origin`, cropped to it and tagged as
+/// full-range sRGB.
 fn mapped_frame(
     frame: &Frame,
     origin: (u32, u32),
@@ -977,8 +953,7 @@ fn tag_input(frame: &mut frame::Video) {
     }
 }
 
-/// Calls `f` with the frame's first plane and its stride, mapping a linear dma-buf for reading.
-/// The plane holds at least `size`.
+/// `f` gets the first plane, at least `size`, and its stride; a linear dma-buf is mapped for it.
 pub(super) fn read_rgb(
     frame: &Frame,
     (w, rows): (u32, u32),
@@ -1021,7 +996,7 @@ pub(super) fn read_rgb(
     }
 }
 
-/// `drm` mapped into a `gpu` frame of `mapped`, without a copy.
+/// Without a copy.
 pub(super) fn map(drm: &frame::Video, mapped: &Ref, gpu: Gpu) -> Result<frame::Video, EncodeError> {
     let mut out = frame::Video::empty();
     let flags = ffi::AV_HWFRAME_MAP_READ.0 | ffi::AV_HWFRAME_MAP_DIRECT.0;
@@ -1039,12 +1014,10 @@ pub(super) fn map(drm: &frame::Video, mapped: &Ref, gpu: Gpu) -> Result<frame::V
     Ok(out)
 }
 
-/// The colour space and range a mapped frame is tagged with: full-range RGB.
 const INPUT_COLOUR: (ffi::AVColorSpace, ffi::AVColorRange) =
     (ffi::AVColorSpace::RGB, ffi::AVColorRange::JPEG);
 
-/// A graph from frames of `mapped` of the source size, read from an origin, through the GPU's
-/// NV12 conversion to the target size on `device`.
+/// Frames of `mapped` through the GPU's NV12 conversion to the target size.
 fn graph(
     device: &Ref,
     mapped: &Ref,
@@ -1136,7 +1109,7 @@ fn filter(
     Ok(out)
 }
 
-/// `hw` read back into memory, for the probe's check of a conversion.
+/// Read back into memory, for the probe's check of a conversion.
 pub fn download(hw: &frame::Video) -> Result<frame::Video, EncodeError> {
     let mut out = frame::Video::empty();
     // SAFETY: `out` is empty and receives a memory copy of `hw`.
@@ -1149,7 +1122,7 @@ pub fn download(hw: &frame::Video) -> Result<frame::Video, EncodeError> {
 mod tests {
     use super::*;
 
-    /// `data`, rows `stride` bytes apart, through sws_scale on one thread.
+    /// Through sws_scale on one thread.
     fn one_thread(
         (from, size): (ffi::AVPixelFormat, (u32, u32)),
         (to, target): (ffi::AVPixelFormat, (u32, u32)),
@@ -1180,7 +1153,7 @@ mod tests {
         out
     }
 
-    /// Plane `i` of `f` without the padding past `bytes` a row.
+    /// Plane `i` without its row padding.
     fn rows(f: &frame::Video, i: usize, bytes: usize, rows: usize) -> Vec<u8> {
         (0..rows)
             .flat_map(|r| &f.data(i)[r * f.stride(i)..][..bytes])

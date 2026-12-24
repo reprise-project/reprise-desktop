@@ -1,5 +1,5 @@
-//! Clearings of one Recycle Bin beside what other processes do there. The other process is this
-//! test binary again, running [`the_other_process`].
+//! Clearings of one bin beside another process, which is this test binary running
+//! [`the_other_process`].
 
 use super::*;
 use crate::bincap::DEAD;
@@ -16,8 +16,7 @@ const STEPS: [ClearingStep; 5] = [
     ClearingStep::Erasing,
 ];
 
-/// The folder of the test that runs the other process, the file it deletes and the step of its
-/// clearing where it stops.
+/// The test's folder, the file the other process deletes, and the step its clearing stops at.
 const OTHER: [&str; 3] = [
     "REPRISE_TEST_BIN",
     "REPRISE_TEST_DELETES",
@@ -46,8 +45,7 @@ impl Seen {
         }
     }
 
-    /// The bin with `old` in it, a folder of three files at the bin's limit, whose Delete is in the
-    /// history.
+    /// The bin at its limit with `old`, a folder of three files whose Delete is in the history.
     fn full(dir: &Path) -> (Seen, Trashed) {
         let seen = Seen::new(dir);
         std::fs::create_dir(dir.join("old")).unwrap();
@@ -67,7 +65,7 @@ impl Seen {
         (seen, old)
     }
 
-    /// A file of so many tenths of the bin's limit.
+    /// In tenths of the bin's limit.
     fn file(&self, name: &str, tenths: u64) -> PathBuf {
         let path = self.dir.join(name);
         let file = File::create(&path).unwrap();
@@ -75,7 +73,7 @@ impl Seen {
         path
     }
 
-    /// Deletes `name` as a window does.
+    /// As a window does.
     fn delete(&self, name: &str) -> Trashed {
         let mut filled = self.history.hold_bins();
         let gone = self.bins.trash_only(&self.dir.join(name), None).unwrap();
@@ -125,14 +123,14 @@ impl Seen {
     }
 }
 
-/// The other process, killed when dropped.
+/// Killed on drop.
 struct Other {
     child: Child,
     dir: PathBuf,
 }
 
 impl Other {
-    /// Deletes `name` in `dir`, and returns when its clearing stands at `step`.
+    /// Returns when the clearing of its Delete stands at `step`.
     fn deletes(dir: &Path, name: &str, step: ClearingStep) -> Other {
         let test = "undo::store::clearings::the_other_process";
         let mut child = Command::new(std::env::current_exe().unwrap());
@@ -157,7 +155,6 @@ impl Other {
         }
     }
 
-    /// Lets its clearing go on to the end.
     fn goes_on(mut self) {
         std::fs::write(self.dir.join("go"), "").unwrap();
         assert!(self.child.wait().unwrap().success());
@@ -314,7 +311,7 @@ fn an_undo_that_a_clearing_keeps_waiting_says_so() {
     assert_eq!(seen.history.held(), None, "an erase keeps no one waiting");
 }
 
-/// As an undo of an older Reprise does, which knows nothing of `.putting`.
+/// As an older Reprise's undo does, which knows no `.putting`.
 #[test]
 fn a_clearing_takes_nothing_while_an_undo_holds_the_run_file_alone() {
     let t = tempfile::tempdir().unwrap();
@@ -331,7 +328,7 @@ fn a_clearing_takes_nothing_while_an_undo_holds_the_run_file_alone() {
     assert_eq!(seen.names("files"), ["one", "two"]);
 }
 
-/// Each look of a clearing waits for a while as long as another job is open.
+/// Each look of a clearing waits while another job is open.
 #[test]
 fn a_delete_of_many_files_outside_explorer_makes_their_room_once() {
     let t = tempfile::tempdir().unwrap();

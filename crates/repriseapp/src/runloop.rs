@@ -63,7 +63,6 @@ use wayland_client::{Connection, QueueHandle, globals::registry_queue_init};
 const BLINK_MS: u64 = 530;
 
 impl Host {
-    /// Puts the caret blink timer in the loop when a window takes blinks and it is not there.
     pub(crate) fn arm_blink(&mut self) {
         if self.blink_armed || !self.slots.iter().any(|s| s.blinks(self.focus)) {
             return;
@@ -78,8 +77,7 @@ impl Host {
         }
     }
 
-    /// One blink: the caret flips and [`blink_target`] hears it. A
-    /// window that was clean draws at once where its caret blinks ([`motion::SlotBlink::area`]).
+    /// A window that was clean draws at once where its caret blinks ([`motion::SlotBlink::area`]).
     fn blink(&mut self) -> TimeoutAction {
         if !self.slots.iter().any(|s| s.blinks(self.focus)) {
             self.blink_armed = false;
@@ -111,8 +109,7 @@ impl Host {
     }
 }
 
-/// A tray applet's `main`: one small heap ([`crate::resident`]) and the journal logger, then the
-/// program `app` makes from whether `args` hold `--tray` (start with the window hidden).
+/// A tray applet's `main`; `app` hears whether `args` hold `--tray` (start with the window hidden).
 pub fn applet_main<A: App + 'static>(args: &[std::ffi::OsString], app: impl FnOnce(bool) -> A) {
     crate::resident();
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
@@ -120,8 +117,7 @@ pub fn applet_main<A: App + 'static>(args: &[std::ffi::OsString], app: impl FnOn
     run(Box::new(app(tray_only))).unwrap_or_else(|e| e.exit());
 }
 
-/// Why [`run`] could not start: no Wayland compositor to connect to, or one without a global
-/// every window needs.
+/// No Wayland compositor to connect to, or one without a global every window needs.
 #[derive(Debug)]
 pub struct RunError(String);
 
@@ -138,15 +134,15 @@ fn failed<E: std::fmt::Display>(what: &'static str) -> impl FnOnce(E) -> RunErro
 }
 
 impl RunError {
-    /// Prints the error and ends the process with status 1, for a program's `main`.
+    /// For a program's `main`.
     pub fn exit(self) -> ! {
         eprintln!("{self}");
         std::process::exit(1)
     }
 }
 
-/// Runs `app` until it quits. Fails only before the first window, when the compositor cannot be
-/// reached or lacks `wl_compositor`, `xdg_wm_base` or `wl_shm`.
+/// Fails only before the first window, when the compositor cannot be reached or lacks a needed
+/// global.
 pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     filedlg::remember_as(&app.app_id());
     let conn =
@@ -249,8 +245,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         1..=1,
         ToolFrames,
     );
-    // The main window itself is `sync_main`'s, so a program that starts
-    // hidden never gets a surface for it.
+    // `sync_main` makes the main window's surface, so a program that starts hidden never gets one.
     let ((w, h), _) = opening_size(&*app);
     let started = reprisebus::instance::Handoff::from_env();
     let look = Look::from_env();
@@ -381,8 +376,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     } else {
         host.watch_icons();
     }
-    // Learn the outputs' scales before the program loads an icon or opens
-    // a window; a window starts at the largest.
+    // The outputs' scales must be known before the program loads an icon or opens a window.
     if let Err(e) = event_queue.roundtrip(&mut host) {
         log::warn!("wayland roundtrip for the outputs: {e}");
     }
@@ -394,9 +388,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         .unwrap_or(1)
         .max(1);
     host.ctx.icons.set_scale(host.output_scale);
-    // Only a program that sets the outputs binds it, after the roundtrip
-    // above: its events wait for the loop, so the first `Event::Heads`
-    // follows `App::start` and the program's windows know their scale.
+    // Bound after the roundtrip above, so the first `Event::Heads` follows `App::start` and the
+    // program's windows know their scale.
     let wants_outputs = host.app.output_management();
     if wants_outputs {
         host.outputs = outputmgmt::bind(&globals, &host.qh);
@@ -497,8 +490,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                     .filter(|s| s.owes_frame() && s.configured)
                     .map(|s| s.id)
                     .collect();
-                // Before the draws: an open menu on popups is left out of its window and laid out
-                // where it shows.
+                // Before the draws: a window leaves out a menu that shows on popups.
                 host.place_menu();
                 for id in ready {
                     if let Some(due) = host.slot_mut(id).and_then(|s| s.take_due()) {
@@ -509,8 +501,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
                 // After the draws: a window's draw opens the menu a right press asked for.
                 host.settle_keyboard();
                 host.sync_menu();
-                // A slot left dirty (its frame pending, not configured yet, hidden) has not redrawn;
-                // a hidden window holds late font bytes until it shows.
+                // A window still owing a frame has not redrawn, so the late font bytes are kept.
                 let put_off = host.slots.iter().any(|s| s.owes_frame());
                 host.unclaimed_fonts.drawn(put_off);
                 host.settle_heap();
@@ -538,8 +529,8 @@ fn shut_down(conn: &Connection) {
     hangup::hang_up(conn.backend().poll_fd());
 }
 
-/// Runs `step` on `data`. When it panics, `rescue` gets `data` once the unwinding has released
-/// every borrow of it, and the panic then carries on.
+/// When `step` panics, `rescue` gets `data` once the unwinding released every borrow of it, and the
+/// panic then carries on.
 pub(crate) fn rescued<D, T>(
     data: &mut D,
     step: impl FnOnce(&mut D) -> T,
@@ -554,7 +545,7 @@ pub(crate) fn rescued<D, T>(
     }
 }
 
-/// Runs one turn of a loop holding a `WaylandSource`; a lost connection or a protocol error ends it.
+/// A lost connection or a protocol error ends the loop.
 pub(crate) fn turn<D>(event_loop: &mut EventLoop<'_, D>, data: &mut D) -> Result<(), String> {
     event_loop
         .dispatch(None, data)
@@ -563,8 +554,8 @@ pub(crate) fn turn<D>(event_loop: &mut EventLoop<'_, D>, data: &mut D) -> Result
 
 pub(crate) struct NoEvents;
 
-/// The ext-background-effect-v1 manager's data: its capabilities set [`Ctx::blur_offered`], and a
-/// change redraws the open flyout, whose panel draws over the glass or without it.
+/// Follows ext-background-effect-v1's capabilities into [`Ctx::blur_offered`]. A change redraws the
+/// open flyout, whose panel draws over the glass or without it.
 pub(crate) struct BlurOffer;
 
 impl Dispatch2<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, Host> for BlurOffer {
@@ -644,7 +635,7 @@ impl ProvidesRegistryState for Host {
     registry_handlers![OutputState, SeatState,];
 }
 
-/// The tool window manager's `frame`: where a child the program marked a tool window sits.
+/// Follows where a tool window sits.
 pub(crate) struct ToolFrames;
 
 impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host> for ToolFrames {
@@ -679,8 +670,8 @@ impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host
     }
 }
 
-/// Note tool window `win`'s `frame`; when it moved, every window redraws, as an owner may lay
-/// itself out around its tool window ([`Ctx::child_over`]).
+/// When the tool window moved, every window redraws, as an owner may lay itself out around it
+/// ([`Ctx::child_over`]).
 pub(crate) fn tool_frame<'a>(
     ctx: &mut Ctx,
     win: WinId,
@@ -692,7 +683,7 @@ pub(crate) fn tool_frame<'a>(
     }
 }
 
-/// The on-top manager's `changed`: the main window's state, told to a program that keeps it.
+/// Tells the main window's on-top state to a program that keeps it.
 pub(crate) struct OnTopOf;
 
 impl Dispatch2<crate::ontop::reprise_on_top_v1::RepriseOnTopV1, Host> for OnTopOf {

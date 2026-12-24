@@ -1,8 +1,5 @@
-//! Pluggable image decoders: turn file bytes into a [`Canvas`] fitted to a caller-supplied maximum size, plus the source's own dimensions. [`ImageDecoder`] is `Send + Sync` because Explorer's thumbnail worker decodes from a thread.
-//!
-//! [`Decoders::default_set`] registers [`ImageCrateDecoder`] (the `image`
-//! crate's formats, listed on it), [`HelperDecoder::jxl`] and [`HelperDecoder::avif`]; a caller
-//! with a format none covers can [`Decoders::register`] another before or after them.
+//! Pluggable image decoders. [`ImageDecoder`] is `Send + Sync` because Explorer's thumbnail worker
+//! decodes from a thread.
 
 use std::path::Path;
 
@@ -24,9 +21,8 @@ pub fn draw_svg_icons_in_helper() {
     reprisekit::icontheme::set_svg_decoder(reprise_decode_protocol::svgclient::icon_decoder());
 }
 
-/// A decoded image: `canvas` already fitted to the caller's `max` (never
-/// upscaled, box-filtered down), `width`/`height` the source's own
-/// dimensions for an infotip or the Tiles view.
+/// `canvas` is fitted to the caller's `max` (never upscaled), `width` and `height` are the source's
+/// own.
 pub struct Decoded {
     pub canvas: Canvas,
     pub width: u32,
@@ -36,7 +32,6 @@ pub struct Decoded {
     pub profile: Embedded,
 }
 
-/// Why a picture gave nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unread {
     /// Its pixels, or the memory its decoder asked for, pass the [`Budget`].
@@ -48,8 +43,7 @@ pub enum Unread {
 }
 
 pub trait ImageDecoder: Send + Sync {
-    /// Cheap sniff of `bytes`, so [`Decoders::decode`] only spends real
-    /// work on a decoder likely to succeed.
+    /// Cheap sniff, so [`Decoders::decode`] only tries a decoder likely to succeed.
     fn probe(&self, bytes: &[u8]) -> bool;
     fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread>;
 }
@@ -67,17 +61,15 @@ impl Decoders {
         d
     }
 
-    /// [`Decoders::default_set`] and HEIC, for a program that opens pictures to look at and the
-    /// Photos saver's preview: its decoder is a library that may be missing, and says so
-    /// ([`Unread::NoDecoder`]).
+    /// HEIC too, for a program that opens pictures to look at: its decoder is a library that may be
+    /// missing ([`Unread::NoDecoder`]).
     pub fn viewer_set() -> Decoders {
         let mut d = Decoders::default_set();
         d.register(Box::new(HelperDecoder::heic()));
         d
     }
 
-    /// [`Decoders::default_set`] without the formats reprise-decode reads, for a picture an app
-    /// hands over: a JPEG XL or AVIF from one decodes only in the thumbnailers' jail
+    /// For a picture an app hands over: its JPEG XL or AVIF decodes only in the thumbnailers' jail
     /// ([`crate::thumbs::picture`]).
     pub fn built_in() -> Decoders {
         let mut d = Decoders { list: Vec::new() };
@@ -89,8 +81,7 @@ impl Decoders {
         self.list.push(d);
     }
 
-    /// The first decoder's picture; [`Unread::TooLarge`] when any decoder that read the header
-    /// found it past `budget`.
+    /// [`Unread::TooLarge`] when any decoder that read the header found it past `budget`.
     pub fn decode(&self, bytes: &[u8], max: (u32, u32), budget: Budget) -> Result<Decoded, Unread> {
         let mut why = Unread::Unreadable;
         for d in self.list.iter().filter(|d| d.probe(bytes)) {
@@ -103,8 +94,7 @@ impl Decoders {
         Err(why)
     }
 
-    /// [`Decoders::decode`] at full size with the color profile the pixels are in, for a program
-    /// that saves the picture again.
+    /// Full size with the color profile, for a program that saves the picture again.
     pub fn decode_to_save(&self, bytes: &[u8], budget: Budget) -> Result<Decoded, Unread> {
         let d = self.decode(bytes, (u32::MAX, u32::MAX), budget)?;
         Ok(match ImageCrateDecoder.probe(bytes) {
@@ -116,7 +106,7 @@ impl Decoders {
         })
     }
 
-    /// The picture in `path` under [`Budget::THUMBNAIL`].
+    /// Under [`Budget::THUMBNAIL`].
     pub fn decode_file(&self, path: &Path, max: (u32, u32)) -> Option<Decoded> {
         let budget = Budget::THUMBNAIL;
         let bytes = match read_capped(path, budget.file) {
@@ -130,7 +120,7 @@ impl Decoders {
     }
 }
 
-/// What one decode may cost: the bytes of the file and of its decoded pixels.
+/// In bytes of the file and of its decoded pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
     pub file: u64,
@@ -144,8 +134,8 @@ impl Budget {
         pixels: MAX_DECODED_BYTES,
     };
 
-    /// A picture opened to be looked at or edited: [`VIEWER_MAX_BYTES`], or an eighth of the
-    /// machine's memory when that is less, but never below [`Budget::THUMBNAIL`].
+    /// [`VIEWER_MAX_BYTES`], or an eighth of the machine's memory when that is less, but never
+    /// below [`Budget::THUMBNAIL`].
     pub fn viewer() -> Budget {
         Budget::viewer_for(mem_total())
     }
@@ -164,24 +154,21 @@ impl Budget {
 
 pub use reprisefs::sysinfo::mem_total;
 
-/// Bytes a file may hold before it is skipped rather than decoded; the
-/// thumbnail worker reads every image in a folder unasked.
+/// The thumbnail worker reads every image in a folder unasked.
 pub const MAX_FILE_BYTES: u64 = 64 << 20;
 
-/// Largest decoded buffer, in bytes, a thumbnail may cost. A small file can
-/// claim a huge image, and `image`'s own 512 MiB cap is a quarter of the
-/// 2 GB machines this runs on. 96 MiB still takes a 24-megapixel RGB photo
-/// (72 MiB) or a 24-megapixel RGBA PNG.
+/// A small file can claim a huge image, and `image`'s own 512 MiB cap is a quarter of a 2 GB
+/// machine. 96 MiB still takes a 24-megapixel RGBA PNG.
 pub const MAX_DECODED_BYTES: u64 = 96 << 20;
 
-/// Largest picture a viewer decodes, in bytes of pixels and of file: a 170-megapixel RGB photo.
+/// Bytes of pixels and of file: a 170-megapixel RGB photo.
 pub const VIEWER_MAX_BYTES: u64 = 512 << 20;
 
 fn read_capped(path: &Path, cap: u64) -> std::io::Result<Vec<u8>> {
     read_capped_from(std::fs::File::open(path)?, cap)
 }
 
-/// The bytes of open file `f`, or `FileTooLarge` when it holds more than `cap`.
+/// `FileTooLarge` when `f` holds more than `cap`.
 pub fn read_capped_from(f: std::fs::File, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::{Error, ErrorKind, Read};
     let len = f.metadata()?.len();
@@ -193,12 +180,8 @@ pub fn read_capped_from(f: std::fs::File, cap: u64) -> std::io::Result<Vec<u8>> 
     Ok(bytes)
 }
 
-/// The `image` crate's decoders: PNG, JPEG, GIF, BMP, WebP, TIFF, ICO,
-/// QOI, PNM (PBM, PGM, PPM, PAM), Radiance HDR, OpenEXR and DDS. A
-/// high-dynamic-range picture is clamped to 8 bits, not tone-mapped:
-/// enough for a thumbnail. An Exif orientation (a phone photo taken on
-/// its side) is applied, so the thumbnail and `width`/`height` are the
-/// picture upright.
+/// The `image` crate's formats. A high-dynamic-range picture is clamped to 8 bits, not tone-mapped.
+/// An Exif orientation is applied, so the picture and `width`/`height` are upright.
 pub struct ImageCrateDecoder;
 
 impl ImageDecoder for ImageCrateDecoder {
@@ -220,7 +203,7 @@ impl ImageDecoder for ImageCrateDecoder {
     }
 }
 
-/// The color profile a picture of [`ImageCrateDecoder`]'s states, read from its header.
+/// Read from the header of a picture of [`ImageCrateDecoder`]'s.
 pub fn profile(bytes: &[u8]) -> Embedded {
     use image::ImageDecoder as _;
     let bytes = reprisefs::ico::picture(bytes);
@@ -241,7 +224,6 @@ pub fn profile_lost(file: &[u8], profile: &Embedded) -> bool {
     *profile == Embedded::Unfit || matches!(over, pngturn::Over::Loses(l) if l.profile)
 }
 
-/// `decoder`'s whole picture, turned upright by `orientation`, then fitted to `max`.
 fn decode_whole(
     decoder: impl image::ImageDecoder,
     orientation: image::metadata::Orientation,
@@ -252,8 +234,7 @@ fn decode_whole(
     img.apply_orientation(orientation);
     let (width, height) = (img.width(), img.height());
     let (fw, fh) = reprisekit::raster::fit_size(width, height, max);
-    // The 8-bit layouts resample from the decoded buffer as it is; only
-    // the rest pay for an RGBA8 copy.
+    // The 8-bit layouts resample from the decoded buffer; only the rest pay for a copy.
     let canvas = match &img {
         D::ImageRgb8(i) => fit_buffer(i, fw, fh),
         D::ImageRgba8(i) => fit_buffer(i, fw, fh),
@@ -269,9 +250,9 @@ fn decode_whole(
     })
 }
 
-/// A `width` x `height` PNG larger than its fit to `max`, decoded row by row straight into the
-/// fit. None for a picture that decodes whole: one that fits as it is, an interlaced one, or one
-/// of 16 bits a channel (the row decoder keeps a sample's high byte, the whole decode rounds).
+/// Decodes row by row straight into the fit. None for a picture that decodes whole: one that fits
+/// as it is, an interlaced one, or one of 16 bits a channel (rows keep a sample's high byte, the
+/// whole decode rounds).
 fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Option<Decoded> {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     let ihdr = bytes.strip_prefix(SIGNATURE)?.get(4..21)?;
@@ -294,7 +275,7 @@ fn png_fitted(bytes: &[u8], (width, height): (u32, u32), max: (u32, u32)) -> Opt
 
 pub use reprisefs::imagesize::{is_avif, is_heic, is_jxl};
 
-/// The format of `bytes` that only reprise-decode reads, if any.
+/// Only the formats reprise-decode alone reads.
 pub fn helper_format(bytes: &[u8]) -> Option<Format> {
     if is_jxl(bytes) {
         Some(Format::Jxl)
@@ -305,21 +286,20 @@ pub fn helper_format(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-/// How long one picture may decode in reprise-decode: twice a slow core's time for a lossless
-/// JPEG XL at [`MAX_DECODED_BYTES`] (effort 9), where a few bytes a layer can keep a decoder
-/// composing layers for hours.
+/// Twice a slow core's time for a lossless JPEG XL at [`MAX_DECODED_BYTES`] (effort 9). A few bytes
+/// a layer can keep a decoder composing layers for hours.
 pub const HELPER_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The file extensions [`Decoders::default_set`] reads, lower case.
+/// What [`Decoders::default_set`] reads, lower case.
 pub const EXTS: [&str; 21] = [
     "png", "apng", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff", "ico", "qoi", "pbm",
     "pgm", "ppm", "pnm", "pam", "hdr", "exr", "jxl", "avif",
 ];
 
-/// The file extensions [`Decoders::viewer_set`] adds.
+/// What [`Decoders::viewer_set`] adds.
 pub const HEIC_EXTS: [&str; 2] = ["heic", "heif"];
 
-/// Whether `path`'s extension is one of [`EXTS`], in any case.
+/// Whether the extension is one of [`EXTS`].
 pub fn is_image(path: &Path) -> bool {
     ends_in(path, &EXTS)
 }
@@ -335,20 +315,18 @@ fn ends_in(path: &Path, exts: &[&str]) -> bool {
         .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
-/// One frame of a moving picture, composed onto the ones before it, and how long it shows.
+/// Composed onto the frames before it.
 pub struct Frame {
     pub canvas: Canvas,
     pub delay_ms: u32,
 }
 
-/// A frame delay of less than this many ms shows for [`SHORT_DELAY_MS`], as GIFs made for
-/// browsers expect.
+/// A shorter delay shows for [`SHORT_DELAY_MS`], as GIFs made for browsers expect.
 const MIN_DELAY_MS: u32 = 20;
 const SHORT_DELAY_MS: u32 = 100;
 
 /// The frames of an animated GIF, PNG or WebP at full size. `None` for a still picture, another
-/// format, a canvas past `budget`'s pixels or frames that together pass them: the caller shows
-/// the first frame alone from [`Decoders::decode`].
+/// format, or a canvas or all frames together past `budget`'s pixels.
 pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
     use image::AnimationDecoder as _;
     use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
@@ -399,8 +377,8 @@ pub fn frames(bytes: &[u8], budget: Budget) -> Option<Vec<Frame>> {
     (out.len() > 1).then_some(out)
 }
 
-/// Whether `bytes` is a GIF, PNG or WebP of more than one frame, read from its blocks without
-/// decoding a frame: true also where [`frames`] gives up on its size.
+/// Read from the file's blocks without decoding a frame: true also where [`frames`] gives up on the
+/// size.
 pub fn animated(bytes: &[u8]) -> bool {
     let frames = match image::guess_format(bytes) {
         Ok(image::ImageFormat::Gif) => gif_frames(bytes),
@@ -472,9 +450,8 @@ fn gif_frames(b: &[u8]) -> Option<u32> {
     Some(n)
 }
 
-/// `d`, or `None` when one RGBA canvas of its size passes `pixels` bytes. The size is checked
-/// before the frame iterator allocates its canvas; the allocation cap covers the canvas and one
-/// frame alive together.
+/// `None` when one RGBA canvas passes `pixels` bytes, checked before the frame iterator allocates
+/// it; the allocation cap covers the canvas and one frame alive together.
 fn animation_capped<D: image::ImageDecoder>(mut d: D, pixels: u64) -> Option<D> {
     let (w, h) = d.dimensions();
     if u64::from(w) * u64::from(h) * 4 > pixels {
@@ -486,8 +463,7 @@ fn animation_capped<D: image::ImageDecoder>(mut d: D, pixels: u64) -> Option<D> 
     Some(d)
 }
 
-/// An `image` decoder for `bytes` that has read the header, refused when the
-/// format is unknown or the decoded pixels would pass `pixels` bytes.
+/// Reads the header only; refused when the decoded pixels would pass `pixels` bytes.
 fn open_capped(bytes: &[u8], pixels: u64) -> Result<impl image::ImageDecoder + '_, Unread> {
     use image::ImageDecoder as _;
     let bytes = reprisefs::ico::picture(bytes);
@@ -582,8 +558,6 @@ mod tests {
         }
     }
 
-    /// An RGBA header one row past MAX_DECODED_BYTES is refused after the
-    /// header is read, before any pixel is allocated; one at the limit opens.
     #[test]
     fn open_capped_refuses_a_header_past_the_byte_budget() {
         let rows = (MAX_DECODED_BYTES / 4 / 4096) as u32;
@@ -622,8 +596,6 @@ mod tests {
         assert_eq!(Budget::viewer_for(Some(gib / 2)).file, MAX_DECODED_BYTES);
     }
 
-    /// Downscaling averages premultiplied pixels: opaque red beside a fully
-    /// transparent blue is half-alpha red, with no blue bleeding in.
     #[test]
     fn decode_downscales_premultiplied() {
         let bytes = encode_png(2, 1, &[255, 0, 0, 255, 0, 0, 255, 0]);
@@ -640,7 +612,6 @@ mod tests {
         png_chunks(w, h, &[])
     }
 
-    /// [`png_header`] with `chunks` (type and data) between the IHDR and the IDAT.
     fn png_chunks(w: u32, h: u32, chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
         let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         let mut ihdr = Vec::new();
@@ -756,8 +727,6 @@ mod tests {
         assert!(!is_image(Path::new("/home/u/notes.txt")));
     }
 
-    /// A two-frame GIF plays as two frames with their delays; a 0 ms delay shows for 100 ms. A
-    /// still GIF and a PNG have no frames.
     #[test]
     fn an_animated_gif_has_its_frames_and_a_still_one_none() {
         use image::codecs::gif::{GifEncoder, Repeat};
@@ -798,8 +767,7 @@ mod tests {
         assert!(!animated(&encode_png(1, 1, &[0, 0, 0, 255])));
     }
 
-    /// A GIF of a few dozen bytes whose logical screen is 65535x65535 (16 GiB of RGBA) and an
-    /// APNG whose IHDR claims as much are refused before their canvas is allocated.
+    /// A few dozen bytes that claim a 65535x65535 canvas (16 GiB of RGBA).
     #[test]
     fn an_animation_with_a_canvas_past_the_budget_has_no_frames() {
         use image::codecs::gif::GifEncoder;
@@ -873,9 +841,7 @@ mod tests {
         );
     }
 
-    /// The formats turned on beyond PNG, JPEG, BMP and GIF each decode
-    /// through the default set from their bytes alone. (HDR, EXR and
-    /// DDS are on too; `image` has no 8-bit encoder to make them here.)
+    /// HDR, EXR and DDS are on too; `image` has no 8-bit encoder to make them here.
     #[test]
     fn decodes_the_further_formats_through_the_default_set() {
         use image::ImageFormat as F;
@@ -966,17 +932,14 @@ mod tests {
         assert_eq!((at(0, 1), at(1, 1)), (0, 0xffff_ffff));
     }
 
-    /// A JPEG tagged Exif orientation 6 (turn 90 degrees clockwise to
-    /// view) decodes upright: 8x4 stored, 4x8 shown, the stored left
-    /// (red) half on top and the right (blue) half below.
+    /// Orientation 6: turn 90 degrees clockwise to view.
     #[test]
     fn an_exif_orientation_is_applied() {
         use image::ImageEncoder as _;
         let img = image::RgbImage::from_fn(8, 4, |x, _| {
             image::Rgb(if x < 4 { [255, 0, 0] } else { [0, 0, 255] })
         });
-        // A big-endian TIFF header and one IFD entry: Orientation (0x0112),
-        // SHORT, count 1, value 6.
+        // A big-endian TIFF header and one IFD entry: Orientation (0x0112), SHORT, 6.
         let exif = [
             b'M', b'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0,
             0,
@@ -1010,8 +973,7 @@ mod tests {
         );
     }
 
-    /// A `w` x `h` PNG of `color` and `depth`: its left half flat, its right half noise, so a
-    /// box straddling the edge or a sample off by one shows.
+    /// Left half flat, right half noise, so a box straddling the edge or a sample off by one shows.
     fn layout_png(
         w: u32,
         h: u32,
@@ -1065,7 +1027,7 @@ mod tests {
         bytes
     }
 
-    /// The decode today's whole path gives: the `image` crate's picture, then fitted.
+    /// The `image` crate's picture decoded whole, then fitted.
     fn whole(bytes: &[u8], max: (u32, u32)) -> Decoded {
         use image::ImageDecoder as _;
         let mut decoder = open_capped(bytes, MAX_DECODED_BYTES).unwrap();

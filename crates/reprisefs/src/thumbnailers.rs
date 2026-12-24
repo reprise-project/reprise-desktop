@@ -1,5 +1,4 @@
-//! The freedesktop `*.thumbnailer` programs and [`Runner::run`]: no shell, idle priority, inside
-//! a [`Jail`], its process group killed past [`DEADLINE`].
+//! Runs the freedesktop `*.thumbnailer` programs at idle priority inside a [`Jail`].
 
 use crate::flock::Locked;
 use reprisexdg::under_home;
@@ -17,16 +16,14 @@ use std::time::{Duration, Instant, SystemTime};
 /// Thumbnailers running at once, counted across every Reprise process.
 pub const SLOTS: usize = 2;
 
-/// How long a thumbnailer may run before its process group is killed.
 pub const DEADLINE: Duration = Duration::from_secs(10);
 
-/// The memory a jailed thumbnailer's scope may use, in bytes.
+/// Bytes, for a jailed run's scope.
 pub const MEMORY_MAX: u64 = 512 << 20;
 
-/// The largest PNG a thumbnailer may leave, in bytes and on either side.
 const MAX_PNG_BYTES: u64 = 16 << 20;
 
-/// The most [`Runner::stdout_each`] reads of a program's output for one input, in bytes.
+/// Bytes [`Runner::stdout_each`] reads for one input.
 pub const STDOUT_MAX: u64 = 64 << 10;
 pub const MAX_SIDE: u32 = 4096;
 
@@ -37,12 +34,12 @@ pub struct Thumbnailer {
     exec: String,
     try_exec: Option<String>,
     mimes: Vec<String>,
-    /// Programs it starts, bound read-only into the jail at their own paths.
+    /// Programs it starts, bound read-only into the jail.
     helpers: Vec<PathBuf>,
 }
 
 impl Thumbnailer {
-    /// The `[Thumbnailer Entry]` of `text`; None without an `Exec` or a `MimeType`.
+    /// None without an `Exec` or a `MimeType`.
     pub fn parse(text: &str, id: &str) -> Option<Thumbnailer> {
         let kv = reprisexdg::keyfile::group(text, "[Thumbnailer Entry]");
         let exec = kv.get("Exec")?.trim().to_string();
@@ -65,7 +62,7 @@ impl Thumbnailer {
         })
     }
 
-    /// A thumbnailer of Reprise's own that runs the command line `exec`, for no type.
+    /// One of Reprise's own, which serves no type.
     pub fn command(id: &str, exec: String) -> Thumbnailer {
         Thumbnailer {
             id: id.to_string(),
@@ -76,14 +73,12 @@ impl Thumbnailer {
         }
     }
 
-    /// The thumbnailer with `program` reachable in the jail at its path.
     pub fn with_helper(mut self, program: PathBuf) -> Thumbnailer {
         self.helpers.push(program);
         self
     }
 
-    /// The program runs: its `TryExec`, else its first argument, is an executable file (by
-    /// absolute path or on `path`).
+    /// Its `TryExec`, else its first argument, is an executable file, absolute or on `path`.
     fn runnable(&self, path: Option<&std::ffi::OsStr>) -> bool {
         let program = self
             .try_exec
@@ -92,9 +87,8 @@ impl Thumbnailer {
         program.is_some_and(|p| resolve(&p, path).is_some())
     }
 
-    /// The command line for a thumbnail of `input` fitted inside `size` px, written to `output`:
-    /// `%i` is the input path, `%u` its URI, `%o` the output path, `%s` the size and `%%` a
-    /// percent. Other field codes are dropped.
+    /// Fills in `%i` (input path), `%u` (its URI), `%o` (output path), `%s` (size) and `%%`. Other
+    /// field codes are dropped.
     pub fn argv(&self, input: &Path, output: &Path, size: u32) -> Vec<OsString> {
         crate::apps::split_exec(&self.exec, |code| match code {
             'i' => vec![input.as_os_str().to_os_string()],
@@ -106,7 +100,7 @@ impl Thumbnailer {
     }
 }
 
-/// The executable file `program` names: itself when absolute, else the first on `path`.
+/// Looks a relative name up on `path`.
 fn resolve(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let is_exe = |p: &Path| {
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -123,21 +117,20 @@ fn resolve(program: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
         .find(|p| p.is_absolute() && is_exe(p))
 }
 
-/// The runnable thumbnailers, the user's folder's first, then each of `$XDG_DATA_DIRS` in turn.
+/// The runnable ones, the user's folder first, then each of `$XDG_DATA_DIRS`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Thumbnailers {
     list: Vec<Thumbnailer>,
 }
 
 impl Thumbnailers {
-    /// Every `*.thumbnailer` in `dirs`, Reprise's own (`reprise-*`) first within a folder, then
-    /// in name order; a name already seen in an earlier folder is skipped, and so is one whose
-    /// program is not installed.
+    /// Within a folder Reprise's own (`reprise-*`) come first, then name order. Skips a name seen
+    /// in an earlier folder and one whose program is not installed.
     pub fn load(dirs: &[PathBuf]) -> Thumbnailers {
         Thumbnailers::load_on(dirs, std::env::var_os("PATH").as_deref())
     }
 
-    /// [`Thumbnailers::load`] with programs looked up on `bins`.
+    /// Looks programs up on `bins`.
     fn load_on(dirs: &[PathBuf], bins: Option<&std::ffi::OsStr>) -> Thumbnailers {
         let mut seen = std::collections::HashSet::new();
         let mut list = Vec::new();
@@ -170,8 +163,7 @@ impl Thumbnailers {
         Thumbnailers { list }
     }
 
-    /// The thumbnailer for `mime`: the first naming it exactly, else the first naming its
-    /// `major/*`.
+    /// The first that names `mime` exactly, else the first that names its `major/*`.
     pub fn for_mime(&self, mime: &str) -> Option<&Thumbnailer> {
         let mime = mime.to_ascii_lowercase();
         let major = mime.split_once('/').map(|(m, _)| format!("{m}/*"));
@@ -181,7 +173,6 @@ impl Thumbnailers {
     }
 }
 
-/// `thumbnailers/` in `$XDG_DATA_HOME` (or `~/.local/share`), then in each of `$XDG_DATA_DIRS`.
 pub fn dirs() -> Vec<PathBuf> {
     (reprisexdg::data_home().into_iter())
         .chain(reprisexdg::data_dirs())
@@ -202,11 +193,11 @@ struct Installed {
 #[derive(Default)]
 struct HomeRead {
     ended: bool,
-    /// What [`HomeReadWait::on_end`] holds until the read ends.
+    /// Dropped when the read ends.
     on_end: Vec<Box<dyn Send>>,
 }
 
-/// Ends its [`HomeRead`] when dropped: after the read landed, or when its job panicked.
+/// Ends its [`HomeRead`] when dropped, also when the job panicked.
 struct Ends(Arc<Mutex<HomeRead>>);
 
 impl Drop for Ends {
@@ -220,10 +211,9 @@ impl Drop for Ends {
     }
 }
 
-/// The read [`installed`] stopped waiting for, while it is out.
 static HOME_READ: Mutex<std::sync::Weak<Mutex<HomeRead>>> = Mutex::new(std::sync::Weak::new());
 
-/// The read of the folders that [`installed`] stopped waiting for; see [`home_read`].
+/// See [`home_read`].
 pub struct HomeReadWait(Arc<Mutex<HomeRead>>);
 
 impl HomeReadWait {
@@ -235,7 +225,7 @@ impl HomeReadWait {
         }
     }
 
-    /// Whether the read ended: [`installed`] then lists home's thumbnailers too.
+    /// [`installed`] then lists home's thumbnailers too.
     pub fn ended(&self) -> bool {
         reprisebus::mutex::lock(&self.0).ended
     }
@@ -310,9 +300,9 @@ pub fn installed() -> Arc<Thumbnailers> {
     }
 }
 
-/// The thumbnailers in the [`dirs`] outside home, whose programs are on the `PATH` folders
-/// outside home: what [`installed`] has while home does not answer. Read on a worker for [`WAIT`]
-/// too, as `under_home` goes by the paths' text and a folder can still reach home; none past it.
+/// Those of the [`dirs`] outside home with programs outside home, for when home does not answer.
+/// Also read on a worker for [`WAIT`]: `under_home` judges the path's text, and a link can still
+/// lead home.
 fn system() -> Arc<Thumbnailers> {
     static SYSTEM: OnceLock<Arc<Thumbnailers>> = OnceLock::new();
     static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("system thumbnailers"));
@@ -340,18 +330,16 @@ pub enum RunError {
     NoJail(String),
     /// It ran and left no usable PNG.
     Failed(String),
-    /// Killed at the deadline, which a busy disk or machine can cause, or with the batch it ran in
-    /// ([`Runner::stdout_each`]): try again later.
+    /// Killed at the deadline, which a busy machine can cause, or with its batch
+    /// ([`Runner::stdout_each`]). Try again later.
     TimedOut,
 }
 
-/// How a thumbnailer is confined.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Jail {
-    /// bubblewrap in a systemd user scope capped at [`MEMORY_MAX`]: no network, a new pid
-    /// namespace, `/usr`, `/opt` and the input read-only, only the scratch folder writable. A
-    /// [`Runner::stdout_each`] batch shares one scope, and each of its inputs gets a bubblewrap
-    /// of its own, writable only in its own `/tmp`.
+    /// bubblewrap in a systemd user scope capped at [`MEMORY_MAX`]: no network, only the scratch
+    /// folder writable. The inputs of a [`Runner::stdout_each`] batch share the scope, each in a
+    /// bubblewrap of its own.
     Bwrap {
         bwrap: PathBuf,
         systemd_run: PathBuf,
@@ -361,7 +349,7 @@ pub enum Jail {
 }
 
 impl Jail {
-    /// The bubblewrap jail when `bwrap` and `systemd-run` are on `path`.
+    /// None unless both programs are on `path`.
     pub fn find(path: Option<&std::ffi::OsStr>) -> Option<Jail> {
         Some(Jail::Bwrap {
             bwrap: resolve("bwrap", path)?,
@@ -369,7 +357,6 @@ impl Jail {
         })
     }
 
-    /// The command line running `argv` here, reading `input` and writing in `scratch`.
     fn wrap(
         &self,
         argv: Vec<OsString>,
@@ -382,8 +369,7 @@ impl Jail {
         Some(out)
     }
 
-    /// The words starting a command in a systemd user scope capped at [`MEMORY_MAX`], described
-    /// by `name`; none when Bare.
+    /// The words that start a command in the capped scope; none when Bare.
     fn scope(&self, name: &str) -> Vec<OsString> {
         let Jail::Bwrap { systemd_run, .. } = self else {
             return Vec::new();
@@ -391,8 +377,7 @@ impl Jail {
         let mut out = vec![os(systemd_run)];
         out.extend(["--user", "--scope", "--quiet", "--collect"].map(os));
         out.push(os("--expand-environment=no"));
-        // The user manager logs each scope's start with its description, which defaults to this
-        // whole command line.
+        // The user manager logs the description, which defaults to this whole command line.
         out.extend([
             os("--description"),
             os(format!("Reprise thumbnailer {name}")),
@@ -402,8 +387,7 @@ impl Jail {
         out
     }
 
-    /// The command line running `argv` in bubblewrap, reading only `input` and writing only in
-    /// `scratch`, or without one in a `/tmp` that goes with the jail; `argv` itself when Bare.
+    /// Without `scratch` the program writes in a `/tmp` that goes with the jail.
     fn confine(
         &self,
         argv: Vec<OsString>,
@@ -470,7 +454,7 @@ impl Jail {
     }
 }
 
-/// `program`'s file name, for a scope's description.
+/// For a scope's description.
 fn file_name(program: &std::ffi::OsStr) -> String {
     let name = Path::new(program).file_name().unwrap_or(program);
     name.to_string_lossy().into_owned()
@@ -480,8 +464,6 @@ fn os(s: impl AsRef<std::ffi::OsStr>) -> OsString {
     s.as_ref().to_os_string()
 }
 
-/// Where [`Runner::run`] takes its slots and makes its scratch folders, how long it waits, and
-/// how it confines the thumbnailer.
 pub struct Runner {
     pub slot_dir: PathBuf,
     pub scratch: PathBuf,
@@ -490,10 +472,10 @@ pub struct Runner {
     /// How many inputs of a [`Runner::stdout_each`] batch run side by side, under its one slot and
     /// memory cap.
     pub lanes: usize,
-    /// A batch's input of this file name has this deadline in place of `deadline`.
+    /// The input of this file name gets its own deadline.
     #[cfg(test)]
     pub(crate) short: Option<(&'static str, Duration)>,
-    /// Whether the jail ran `true`, tried at the first run and again after one that timed out.
+    /// Whether the jail starts here; unset until a probe ends in time.
     starts: Mutex<Option<Result<(), String>>>,
 }
 
@@ -512,7 +494,6 @@ impl Runner {
         }
     }
 
-    /// How long a batch's run of `input` may take.
     #[cfg(not(test))]
     fn deadline_of(&self, _input: &Path) -> Duration {
         self.deadline
@@ -523,8 +504,8 @@ impl Runner {
         (self.short.filter(|(name, _)| input.ends_with(name))).map_or(self.deadline, |(_, d)| d)
     }
 
-    /// Slots and scratch folders in `$XDG_RUNTIME_DIR` (else the temp folder), each run in the
-    /// bubblewrap [`Jail`]. None without bubblewrap: no thumbnailer runs unconfined.
+    /// In `$XDG_RUNTIME_DIR`, else the temp folder. None without bubblewrap: no thumbnailer runs
+    /// unconfined.
     pub fn jailed() -> Option<Runner> {
         let jail = Jail::find(std::env::var_os("PATH").as_deref())?;
         let dir = std::env::var_os("XDG_RUNTIME_DIR")
@@ -534,8 +515,8 @@ impl Runner {
         Some(Runner::new(&dir, DEADLINE, jail))
     }
 
-    /// The PNG `t` makes of `input` fitted inside `size` px. Its header is checked (at most
-    /// [`MAX_SIDE`] a side); decoding the pixels is the caller's.
+    /// A PNG fitted inside `size` px. Only its header is checked (at most [`MAX_SIDE`] a side);
+    /// decoding the pixels is up to the caller.
     pub fn run(&self, t: &Thumbnailer, input: &Path, size: u32) -> Result<Vec<u8>, RunError> {
         let _slot = self.slot().ok_or(RunError::Busy)?;
         let scratch = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
@@ -546,11 +527,11 @@ impl Runner {
             .ok_or_else(|| RunError::Failed(format!("{}: no program to run", t.id)))?;
         let status = self.wait(&argv, &scratch.0).map_err(|e| e.of(&t.id))?;
         if !status.success() {
-            // bubblewrap's own setup (a bind it cannot make) fails before the thumbnailer runs.
+            // bubblewrap's own setup may have failed before the thumbnailer ran.
             self.jail_runs_true(input, &scratch.0)?;
             return Err(RunError::Failed(format!("{}: {status}", t.id)));
         }
-        // The jail wrote this folder, so a symlink it left there is not followed out of it.
+        // The jail could write here: a link it left must not be followed out.
         let png = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
@@ -576,15 +557,14 @@ impl Runner {
         self.run(t, &input, size)
     }
 
-    /// What `argv` writes to stdout run for each of `inputs`, the input its last argument: one slot
-    /// and one scope for the batch, [`Runner::lanes`] runs at a time, and for each input a fresh
-    /// jail of its own, with the deadline and [`STDOUT_MAX`] bytes to itself. The answers stand at
-    /// their inputs' places, None for an input the batch ended before. A run that fails or floods
-    /// answers for its own input alone. One that hangs answers TimedOut and ends the batch, so
-    /// hanging files hold a slot for one deadline each batch; those beside it go unanswered. A batch
-    /// that ends by itself answers TimedOut for each input it was at, as any of them may have ended
-    /// it, and Failed when it had only one. Setting `stop` ends the batch with the answers so far.
-    /// The error is for a batch where nothing ran.
+    /// Runs `argv` once for each of `inputs`, given as its last argument, and answers what each
+    /// wrote to stdout, in their order. The batch takes one slot and one scope and runs
+    /// [`Runner::lanes`] at a time, each run in a fresh jail with the deadline and [`STDOUT_MAX`]
+    /// bytes to itself. A run that fails or floods answers for its own input alone. One that hangs
+    /// answers TimedOut and ends the batch, so hanging files hold a slot for one deadline a batch.
+    /// A batch that ends by itself answers TimedOut for each input it was at, as any of them may
+    /// have ended it, but Failed for a lone input. Inputs not reached answer None, also after
+    /// `stop`. Err: nothing ran.
     pub fn stdout_each(
         &self,
         argv: Vec<OsString>,
@@ -644,15 +624,15 @@ impl Runner {
         Ok(answers)
     }
 
-    /// How many lanes a batch of `inputs` runs in; lane `n` has every input `n` past a multiple.
+    /// Lane `n` runs the inputs `n`, `n` + lanes, and so on.
     fn lanes_of(&self, inputs: &[&Path]) -> usize {
         self.lanes.min(inputs.len()).max(1)
     }
 
-    /// The host shell script behind [`Runner::stdout_each`]: each lane runs its inputs' jails in
-    /// turn, stdout going to the file `INDEX.out`, then writes the line [`RunEnds`] reads. Lines and
-    /// files are outside the jails, so a run cannot forge another input's answer. The script goes
-    /// in a file, as 16 deep paths would pass the kernel's limit on one argument.
+    /// The shell script outside the jails: each lane runs its inputs in turn, stdout going to
+    /// `INDEX.out`, then writes the line [`RunEnds`] reads. A run cannot reach either, so it cannot
+    /// forge another input's answer. It goes in a file, as 16 deep paths would pass the kernel's
+    /// limit on one argument.
     fn batch_script(&self, argv: Vec<OsString>, inputs: &[&Path]) -> Option<OsString> {
         // The shell's death signal is TERM (see run_streamed): the trap kills the group, and `wait`
         // lets it run while a file is read. A run past the size limit has its writes refused, where
@@ -685,7 +665,7 @@ one() {{
         Some(script)
     }
 
-    /// [`Runner::jail_runs_true`] in `scratch`, kept for the process unless it timed out.
+    /// Asks once per process; a timeout does not count.
     fn jail_starts(&self, scratch: &Path) -> Result<(), RunError> {
         let mut known = reprisebus::mutex::lock(&self.starts);
         if let Some(known) = known.as_ref() {
@@ -700,8 +680,7 @@ one() {{
         probe
     }
 
-    /// Whether the jail starts `true` around `input` and `scratch`: `NoJail` with why not when it
-    /// does not, `TimedOut` when it did not answer in time.
+    /// Tells a jail that cannot start (`NoJail`) from one that did not answer in time (`TimedOut`).
     fn jail_runs_true(&self, input: &Path, scratch: &Path) -> Result<(), RunError> {
         if self.jail == Jail::Bare {
             return Ok(());
@@ -718,7 +697,6 @@ one() {{
         }
     }
 
-    /// Run `argv` in `dir` at idle priority through [`crate::subprocess::run`].
     fn wait(&self, argv: &[OsString], dir: &Path) -> Result<std::process::ExitStatus, Waited> {
         let mut cmd = idle(argv, dir, Stdio::null())?;
         match crate::subprocess::run(&mut cmd, self.deadline) {
@@ -727,7 +705,6 @@ one() {{
         }
     }
 
-    /// Run `argv` in `dir` at idle priority through [`crate::subprocess::run_streamed`].
     fn stream(
         &self,
         argv: &[OsString],
@@ -738,8 +715,8 @@ one() {{
         each: impl FnMut(&[u8]) -> Option<Instant>,
     ) -> Result<(), Waited> {
         let mut cmd = idle(argv, dir, Stdio::piped())?;
-        // The host shell gets a fixed PATH and none of Explorer's environment but the two
-        // systemd-run finds the user bus by.
+        // The host shell gets none of Explorer's environment but what systemd-run finds the user
+        // bus by.
         cmd.env_clear().env("PATH", "/usr/bin:/bin");
         for keep in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
             if let Some(v) = std::env::var_os(keep) {
@@ -749,8 +726,7 @@ one() {{
         crate::subprocess::run_streamed(&mut cmd, due, max, stop, each).map_err(Waited::from)
     }
 
-    /// One of the [`SLOTS`] lock files, held until the file is dropped; None when all stay taken
-    /// for the whole deadline.
+    /// None when all [`SLOTS`] stay taken for the whole deadline.
     fn slot(&self) -> Option<Locked> {
         let end = Instant::now() + self.deadline;
         loop {
@@ -778,7 +754,7 @@ one() {{
     }
 }
 
-/// `argv` to run in `dir` at idle priority, its stdout sent to `stdout`.
+/// At idle CPU and disk priority.
 fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited> {
     let (program, args) = argv
         .split_first()
@@ -801,7 +777,7 @@ fn idle(argv: &[OsString], dir: &Path, stdout: Stdio) -> Result<Command, Waited>
     Ok(cmd)
 }
 
-/// `word` in single quotes for `sh`, a quote in it closed, escaped and reopened.
+/// For `sh`, in single quotes.
 fn quoted(word: &std::ffi::OsStr) -> OsString {
     use std::os::unix::ffi::OsStringExt;
     let mut out = vec![b'\''];
@@ -818,8 +794,7 @@ fn quoted(word: &std::ffi::OsStr) -> OsString {
 /// The shell's exit status of a run something killed: the memory cap, for one.
 const KILLED: i32 = 128 + libc::SIGKILL;
 
-/// The stdout a batch's run left in `file`, an error past [`STDOUT_MAX`] bytes; empty when it is
-/// not UTF-8.
+/// Fails past [`STDOUT_MAX`] bytes; empty when not UTF-8.
 fn written(file: &Path) -> std::io::Result<String> {
     let out = crate::ops::read_regular_nofollow(file, STDOUT_MAX)?;
     Ok(String::from_utf8(out).unwrap_or_default())
@@ -828,13 +803,12 @@ fn written(file: &Path) -> std::io::Result<String> {
 /// The longest line [`RunEnds`] waits for.
 const END_MAX: usize = 32;
 
-/// The ends of a [`Runner::stdout_each`] batch's runs as the shell outside the jails writes them:
-/// a line `INDEX STATUS` for each.
+/// Reads the lines `INDEX STATUS` that the shell outside the jails writes as runs end.
 #[derive(Default)]
 struct RunEnds(Vec<u8>);
 
 impl RunEnds {
-    /// The runs that ended in the next `bytes`; None once they break the format.
+    /// None once `bytes` break the format.
     fn feed(&mut self, bytes: &[u8]) -> Option<Vec<(usize, i32)>> {
         self.0.extend_from_slice(bytes);
         let mut ended = Vec::new();
@@ -852,7 +826,6 @@ const IOPRIO_WHO_PROCESS: libc::c_int = 1;
 /// `IOPRIO_CLASS_IDLE` in the class bits.
 const IOPRIO_IDLE: libc::c_int = 3 << 13;
 
-/// Why [`Runner::wait`] has no exit status.
 enum Waited {
     TimedOut,
     Failed(String),
@@ -885,11 +858,11 @@ const SCRATCH_PREFIX: &str = "reprise-thumbnailer-";
 /// The most folders a process's [`sweep`] removes.
 const SWEEP_MAX: usize = 256;
 
-/// A private folder for one run, removed with what the thumbnailer left in it.
+/// A private folder for one run, removed on drop.
 struct Scratch(PathBuf);
 
 impl Scratch {
-    /// The first one a process makes also starts a [`sweep`] of `parent` on a thread.
+    /// The first one in a process also starts a [`sweep`] of `parent`.
     fn new(parent: &Path) -> std::io::Result<Scratch> {
         use std::sync::atomic::AtomicU64;
         static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -913,16 +886,15 @@ impl Drop for Scratch {
     }
 }
 
-/// The process that made the scratch folder `name`; None for any other name.
+/// None for a name [`Scratch::new`] does not make.
 fn scratch_pid(name: &str) -> Option<u32> {
     let (pid, n) = name.strip_prefix(SCRATCH_PREFIX)?.split_once('-')?;
     let (pid, n) = (pid.parse::<u32>().ok()?, n.parse::<u64>().ok()?);
-    // `parse` also takes a leading `+` or zero, which no scratch folder's name has.
+    // `parse` also takes a leading `+` or zero.
     (name == format!("{SCRATCH_PREFIX}{pid}-{n}")).then_some(pid)
 }
 
-/// Removes up to `most` of the scratch folders in `parent` that belong to the user `owner` and
-/// whose process no longer runs. A folder whose pid another process has taken since stays.
+/// Removes scratch folders whose process is gone. One whose pid was taken again stays.
 fn sweep(parent: &Path, owner: u32, most: usize) {
     let gone = |pid: u32| pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists();
     std::fs::read_dir(parent)
@@ -940,9 +912,8 @@ fn sweep(parent: &Path, owner: u32, most: usize) {
         .for_each(drop);
 }
 
-/// Removes the scratch folder `path` when it is a folder of the user `owner`, never through a
-/// link; false when it stays. A second pass takes what a run on its way out left after the first
-/// had listed the folder, or gets past what another sweep removed under it.
+/// Never through a link. The second pass takes what a run on its way out left meanwhile, or gets
+/// past what another sweep removed.
 fn remove(path: &Path, owner: u32) -> bool {
     let Ok(m) = std::fs::symlink_metadata(path) else {
         return false;

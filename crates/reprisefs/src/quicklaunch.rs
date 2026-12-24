@@ -1,4 +1,5 @@
-//! The Quick Launch folder, `$XDG_CONFIG_HOME/reprise/quicklaunch/`: one `.desktop` file per taskbar button, and [`ORDER`], their order. A file the order does not list comes after the listed ones, by name.
+//! The Quick Launch folder, `$XDG_CONFIG_HOME/reprise/quicklaunch/`: one `.desktop` file per
+//! taskbar button, and [`ORDER`]. A file it does not list comes after the listed ones, by name.
 
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,10 @@ pub enum Button {
     },
 }
 
-/// Whether the `.desktop` file `text` (named `id`) is a button, and which: a shown program's entry, else a `Name=` with an [`ACTION_KEY`] naming an action `is_action` knows. The compositor and reprise-settings both go by this. Show Desktop's icon is Reprise's own picture unless its file names another than [`SEEDED_SHOW_DESKTOP`].
+/// Whether the `.desktop` file `text` (named `id`) is a button, and which: a shown program's entry,
+/// else a `Name=` with an [`ACTION_KEY`] `is_action` knows. The compositor and reprise-settings
+/// both go by this. Show Desktop's icon is Reprise's own unless its file names another than
+/// [`SEEDED_SHOW_DESKTOP`].
 pub fn button(
     text: &str,
     id: &crate::apps::DesktopId,
@@ -32,7 +36,6 @@ pub fn button(
     button_in(text, id, is_action, reprisekit::i18n::ui_locales())
 }
 
-/// [`button`] with names in `locales` ([`crate::apps::localized`]).
 fn button_in(
     text: &str,
     id: &crate::apps::DesktopId,
@@ -97,7 +100,7 @@ pub fn write_order(dir: &Path, files: &[String]) -> std::io::Result<()> {
     crate::ops::write_atomic(&dir.join(ORDER), text.as_bytes())
 }
 
-/// Put `items` in the order `files` lists them: listed ones first, then the rest as they were. Names no item has are skipped.
+/// Listed items first, in the order of `files`, then the rest as they were.
 pub fn apply_order<T>(items: &mut Vec<T>, files: &[String], file: impl Fn(&T) -> &str) {
     let mut rest = std::mem::take(items);
     for f in files {

@@ -18,8 +18,7 @@ impl fmt::Display for PamError {
 
 impl std::error::Error for PamError {}
 
-/// One PAM transaction, its conversation borrowed for `'a`. `Drop` ends it with the last call's
-/// status.
+/// `Drop` ends the transaction with the last call's status.
 pub struct Pam<'a> {
     handle: *mut ffi::pam_handle_t,
     last: c_int,
@@ -69,7 +68,7 @@ impl<'a> Pam<'a> {
         self.check(rc)
     }
 
-    /// `PAM_RHOST`, the remote client's address; `None` clears it.
+    /// `None` clears it.
     pub fn set_item_rhost(&mut self, rhost: Option<&str>) -> Result<(), PamError> {
         let rhost = rhost.map(|r| c_string(r, "remote host")).transpose()?;
         let item = rhost
@@ -153,7 +152,6 @@ impl<'a> Pam<'a> {
         self.check(rc)
     }
 
-    /// The PAM environment, in libpam's order.
     pub fn env(&self) -> Vec<(String, String)> {
         // SAFETY: the handle is live; the list is ours to free.
         let list = unsafe { ffi::pam_getenvlist(self.handle) };
@@ -207,8 +205,7 @@ impl Drop for Pam<'_> {
     }
 }
 
-/// `s` as a C string. The error names `what` and never echoes `s`, which may be a password
-/// typed into the user name field.
+/// The error never echoes `s`, which may be a password typed into the user name field.
 fn c_string(s: &str, what: &str) -> Result<CString, PamError> {
     CString::new(s).map_err(|_| PamError {
         code: ffi::PAM_SYSTEM_ERR,

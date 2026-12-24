@@ -1,9 +1,5 @@
 //! The nav row of a window under a Settings heading: its crumbs run Control Panel ▸ the
-//! heading ▸ the window. Control Panel opens Settings, a heading opens Settings on its first
-//! page; Control Panel's chevron lists the headings and a heading's lists its rows, each opening
-//! as its crumb would. The window's own crumb and row open nothing: it is already open.
-//!
-//! A crumb's target is a [`Target`] written as text, which [`Target::parse`] reads back.
+//! heading ▸ the window, whose own crumb opens nothing. A crumb's target is a [`Target`] as text.
 
 use crate::navrow::Nav;
 use repriseconf::pages::{self, Entry, GROUPS, Heading};
@@ -15,7 +11,6 @@ use std::ffi::OsString;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// Settings on its first page.
     Settings,
     Heading(Heading),
     Page(pages::Page),
@@ -24,7 +19,7 @@ pub enum Target {
 }
 
 impl Target {
-    /// The target as a crumb carries it, which [`Target::parse`] reads back.
+    /// [`Target::parse`] reads it back.
     pub fn text(&self) -> String {
         match self {
             Target::Settings => "settings".into(),
@@ -47,8 +42,7 @@ impl Target {
         }
     }
 
-    /// The command line that opens it from window `me` (a desktop entry id); `None` for `me`
-    /// itself.
+    /// `None` for `me` itself, the asking window's desktop entry id.
     pub fn argv(&self, me: &str) -> Option<Vec<OsString>> {
         let settings = |page: Option<String>| {
             let mut argv: Vec<OsString> = vec!["reprise-settings".into()];
@@ -74,13 +68,12 @@ fn entry_target(e: &Entry) -> Target {
     }
 }
 
-/// The root crumb's name, which [`typed`] also takes as the root.
 pub fn root() -> String {
     tr!("navrow-control-panel")
 }
 
-/// `me`'s crumbs, the text its address edits from and its own name; `None` for a desktop entry
-/// id under no heading.
+/// `me`'s crumbs, the text its address edits from and its own name; `None` for an id under no
+/// heading.
 pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     let (heading, label) = pages::trail(me)?;
     let root = tr!("navrow-control-panel");
@@ -100,8 +93,7 @@ pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     Some((crumbs, text, label))
 }
 
-/// Shows `me`'s crumbs on `nav`, Back and Forward greyed; false for an id under no heading. The
-/// window's own crumb is a [`leaf`](reprisekit::controls::breadcrumb::Breadcrumb::leaf).
+/// False for an id under no heading.
 pub fn set_place(nav: &mut Nav, me: &str) -> bool {
     let Some((crumbs, text, label)) = crumbs(me) else {
         return false;
@@ -112,8 +104,6 @@ pub fn set_place(nav: &mut Nav, me: &str) -> bool {
     true
 }
 
-/// The rows of the chevron after crumb `i`: the headings after Control Panel, the heading's
-/// rows after it. The window's own crumb is a leaf, with no chevron.
 pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     let row = |label: &str, t: Target| {
         let live = t.argv(me).is_some();
@@ -148,31 +138,28 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
     }
 }
 
-/// Whether the address's text `text` names nothing: no crumb target, no name [`typed`] knows.
-/// Blank text is no address.
+/// Blank text is no address, so it is not unknown.
 pub fn unknown(text: &str) -> bool {
     !text.trim().is_empty() && Target::parse(text).is_none() && typed(text).is_none()
 }
 
-/// What a window says of an [`unknown`] address `typed`.
 pub fn not_found(typed: &str) -> String {
     tr!("navrow-not-found", typed = typed)
 }
 
-/// [`typed`] without the programs: typed text opens a place, never starts a program.
+/// [`typed`] without the programs: typed text never starts one.
 pub fn typed_place(text: &str) -> Option<Target> {
     typed(text).filter(|t| !matches!(t, Target::Program(_)))
 }
 
-/// What a crumb's target or the typed address opens: a place, never a program. A row carries
-/// both as one text, so a typed `program:` target is unknown text; menu rows use
-/// [`Target::parse`].
+/// What a crumb's target or the typed address opens. A row carries both as one text, so a typed
+/// `program:` target is unknown text; menu rows use [`Target::parse`].
 pub fn row_place(text: &str) -> Option<Target> {
     (Target::parse(text).filter(|t| !matches!(t, Target::Program(_)))).or_else(|| typed_place(text))
 }
 
-/// [`row_place`] that also starts a program the typed address names, as the folder windows'
-/// address does. A `program:` target is the window's own crumb and starts nothing.
+/// [`row_place`] that also starts a program the typed address names. A `program:` target is the
+/// window's own crumb and starts nothing.
 pub fn row_target(text: &str) -> Option<Target> {
     match Target::parse(text) {
         Some(t) => Some(t).filter(|t| !matches!(t, Target::Program(_))),
@@ -180,9 +167,7 @@ pub fn row_target(text: &str) -> Option<Target> {
     }
 }
 
-/// What text typed into the address names: its last `\`-separated part, matched without case
-/// to a page's or a program's name, a heading or Control Panel. None for text that names none of
-/// them, which the window answers with [`not_found`]'s box ([`unknown`]).
+/// The page, program or heading the last `\`-separated part of `text` names, without case.
 pub fn typed(text: &str) -> Option<Target> {
     let name = text
         .trim()

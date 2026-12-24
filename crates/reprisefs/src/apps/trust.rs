@@ -34,8 +34,7 @@ fn mac(key: &Key, id: &Ident) -> Hmac<Sha256> {
     m
 }
 
-/// The regular file at `path` (followed through a symlink), open to read; the open does not
-/// block on a FIFO.
+/// Follows a symlink to a regular file only; the open does not block on a FIFO.
 fn open(path: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -44,8 +43,7 @@ fn open(path: &Path) -> io::Result<std::fs::File> {
         .open(path)
 }
 
-/// The [`Ident`] of the open `file`, whose contents are read from the start without moving its
-/// offset. Reads the whole file, which must be regular and at most [`TRUST_HASH_MAX`].
+/// Reads the whole file, at most [`TRUST_HASH_MAX`], without moving its offset.
 fn ident_fd(file: &std::fs::File) -> io::Result<Ident> {
     use std::os::unix::fs::FileExt;
     let meta = file.metadata()?;
@@ -98,9 +96,8 @@ fn fsid(file: &std::fs::File) -> io::Result<libc::c_ulong> {
     Ok(buf.f_fsid)
 }
 
-/// An HMAC under the per-user key, in hex, of `what` this user notes in an attribute of the file or
-/// folder `held` (`O_PATH` too), its filesystem id and its inode: another user cannot write such a
-/// note, and it is not good for another file.
+/// An HMAC under the per-user key, in hex, of `what` with the filesystem id and inode of `held`:
+/// another user cannot write such a note, and it is not good for another file.
 pub(crate) fn note_mac(held: &std::fs::File, what: &[u8]) -> io::Result<String> {
     let mut m = Hmac::<Sha256>::new_from_slice(&key()?).expect("HMAC takes any key length");
     // No trust marker starts like this: its first field is hexadecimal.
@@ -118,7 +115,6 @@ fn verifies_with(key: &Key, value: &[u8], id: &Ident) -> bool {
     mac(key, id).verify_slice(value).is_ok()
 }
 
-/// `$XDG_STATE_HOME/reprise/trust.key`, else `~/.local/state/reprise/trust.key`.
 #[cfg(not(test))]
 fn key_path() -> Option<PathBuf> {
     Some(reprisexdg::state_home()?.join("reprise/trust.key"))
@@ -152,13 +148,11 @@ fn cached_key() -> Option<Key> {
     key().ok()
 }
 
-/// Reads the per-user key, which lives under home, into memory for [`read_trusted_cached`];
-/// false when it does not read. Run it where a wait on home holds nothing back.
+/// Caches the key for [`read_trusted_cached`], waiting on home. False when it does not read.
 pub fn warm_key() -> bool {
     key().is_ok()
 }
 
-/// Whether [`warm_key`] has read the key.
 pub fn key_cached() -> bool {
     cached_key().is_some()
 }
@@ -173,8 +167,7 @@ pub fn read_trusted_cached(path: &Path) -> Result<Option<String>, NoKey> {
     Ok(read_trusted_with(&cached_key().ok_or(NoKey)?, path))
 }
 
-/// The key at `path`, made with fresh random bytes (mode 0600) when there is none. A key
-/// another process lands first wins: the new one is written beside it and hard-linked in.
+/// A key another process lands first wins: the new one is written beside it and hard-linked in.
 fn load_or_create_key(path: &Path) -> io::Result<Key> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -226,7 +219,6 @@ fn cpath(path: &Path) -> io::Result<std::ffi::CString> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
 }
 
-/// Whether the file at `path` (followed through a symlink) carries a marker that verifies.
 #[cfg(test)]
 pub(crate) fn is_trusted(path: &Path) -> bool {
     key().is_ok_and(|k| is_trusted_with(&k, path))
@@ -243,8 +235,7 @@ fn is_trusted_with(key: &Key, path: &Path) -> bool {
     ident_fd(&file).is_ok_and(|id| verifies_with(key, &marker, &id))
 }
 
-/// The text of the `.desktop` file at `path` when the user allowed it to launch, read once and
-/// the marker checked on the bytes returned. None for an untrusted file or one past 64 KiB.
+/// Read once, the marker checked on the bytes returned. None for one past 64 KiB.
 pub fn read_trusted(path: &Path) -> Option<String> {
     read_trusted_with(&key().ok()?, path)
 }
@@ -276,9 +267,8 @@ fn read_trusted_with(key: &Key, path: &Path) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// Whether the file at `path`, whose marker [`read_trusted`] found wanting, still looks allowed
-/// to launch: it carries a marker, or its owner's execute bit, as Allow Launching and a launcher's
-/// copy leave it. Such a file was moved, restored or changed since, or marked under another key.
+/// Whether a file [`read_trusted`] refused carries a marker or its owner's execute bit, as Allow
+/// Launching leaves it: it was moved, restored or changed since, or marked under another key.
 pub fn looks_allowed(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let Ok(file) = open(path) else {
@@ -317,7 +307,6 @@ fn marker_of(file: &std::fs::File) -> Option<Vec<u8>> {
     Some(buf[..n].to_vec())
 }
 
-/// Mark the file at `path` trusted as it is now; any later change to its contents drops it.
 #[cfg(test)]
 pub(crate) fn set_trusted(path: &Path) -> io::Result<()> {
     let file = open(path)?;
@@ -332,7 +321,6 @@ pub fn allow_written(file: &std::fs::File, bytes: &[u8]) -> io::Result<()> {
     allow_exec(file)
 }
 
-/// What Allow Launching from the box that asks ([`allow_shown`]) did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Allowed {
     /// Marked and executable: launch this entry, parsed from the bytes the marker covers.
@@ -341,9 +329,8 @@ pub enum Allowed {
     Changed(super::Unlaunched),
 }
 
-/// Allow Launching on the `.desktop` file at `path`, which the box showed as holding the bytes
-/// whose SHA-256 is `shown` ([`super::launchable`]). Reads it once from one open file (a
-/// symlink refused), marks those bytes and sets the owner's execute bit, unless they differ.
+/// Allow Launching on the file at `path`; `shown` is the SHA-256 of the bytes its box showed. Reads
+/// it once from one open file (a symlink refused) and marks it only while it holds those bytes.
 pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
     use std::io::Read;
     let not_a_program =
@@ -371,7 +358,6 @@ pub fn allow_shown(path: &Path, shown: &[u8; 32]) -> io::Result<Allowed> {
     Ok(Allowed::Launches(found.entry))
 }
 
-/// The text for why Allow Launching failed with `e`: a file system that holds no marker says so.
 pub fn allow_failed_why(e: &io::Error) -> String {
     match e.raw_os_error() {
         Some(libc::EOPNOTSUPP) => tr!("launcher-no-marker"),
@@ -396,17 +382,15 @@ fn open_own(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
-/// The owner's execute bit on the open `file`, its other permission bits kept and the set-id and
-/// sticky bits dropped.
+/// Keeps the other permission bits and drops the set-id and sticky ones.
 fn allow_exec(file: &std::fs::File) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = file.metadata()?.permissions().mode() & 0o777;
     file.set_permissions(std::fs::Permissions::from_mode(mode | 0o100))
 }
 
-/// Mark `file` trusted as holding `bytes`, which this process wrote into it or read once from it.
-/// The marker covers those bytes, not another read, so a write by anyone else leaves it
-/// unverified.
+/// `bytes` are what this process wrote into `file` or read once from it. The marker covers those,
+/// so a write by anyone else leaves it unverified.
 pub(crate) fn mark_written(file: &std::fs::File, bytes: &[u8]) -> io::Result<()> {
     let id = Ident {
         fsid: fsid(file)?,
@@ -438,7 +422,6 @@ pub(crate) fn carry_trust(src: &std::fs::File, to: &std::fs::File) -> io::Result
     set_marker(to, &value(&key, &landed))
 }
 
-/// Mark `file` with the marker of what it holds.
 #[cfg(test)]
 fn mark(file: &std::fs::File) -> io::Result<()> {
     set_marker(file, &value(&key()?, &ident_fd(file)?))

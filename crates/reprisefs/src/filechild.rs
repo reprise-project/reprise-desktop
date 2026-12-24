@@ -49,11 +49,9 @@ pub struct Input {
     pub accept_label: String,
     pub filters: Vec<Filter>,
     pub filter: usize,
-    /// The folder the caller asked to start in; empty opens where the app's last dialog was
-    /// confirmed.
+    /// Empty opens where the app's last dialog was confirmed.
     pub start: Vec<u8>,
-    /// The requesting app's id, empty when unknown: what the dialog keeps its folder and view
-    /// under.
+    /// Empty when unknown. The dialog keeps its folder and view under it.
     pub app_id: String,
     pub name: String,
     /// `name`'s real bytes, when it is not UTF-8.
@@ -73,7 +71,6 @@ pub struct Output {
     pub choices: Vec<(String, String)>,
 }
 
-/// How the file dialog child closed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Something was picked: `paths` is not empty.
@@ -83,8 +80,7 @@ pub enum Answer {
     Failed(String),
 }
 
-/// Hands `input` to `child`, spawned with piped stdin and stdout, and reads its answer. Blocks
-/// until the child exits, and reaps it.
+/// `child` was spawned with piped stdin and stdout. Blocks until it exits, and reaps it.
 pub fn exchange(child: &mut Child, input: &Input) -> Answer {
     let text = match toml::to_string(input) {
         Ok(t) => t,

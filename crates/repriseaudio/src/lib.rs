@@ -1,7 +1,5 @@
-//! The PipeWire side of the sound programs: a store fed by `pw-dump -m`, the `wpctl`, `pw-cli` and
-//! `pw-metadata` calls that write back, [`sounds`] for event sounds and [`meters`] for level
-//! meters. Nothing here draws; [`Store::snapshot`] projects the stored objects into the shape the
-//! UI wants.
+//! The PipeWire side of the sound programs: a store fed by `pw-dump -m`, and the `wpctl`, `pw-cli`
+//! and `pw-metadata` calls that write back.
 
 mod channels;
 pub mod meters;
@@ -31,17 +29,16 @@ const METADATA: &str = "PipeWire:Interface:Metadata";
 const DEVICE: &str = "PipeWire:Interface:Device";
 const CLIENT: &str = "PipeWire:Interface:Client";
 
-/// The characters kept of a program's, a stream's or a device's name, which any client of the server sets.
+/// Characters kept of a name, as any client of the server sets those.
 pub const NAME_MAX: usize = 128;
 
-/// The `node.name` of reprise-rdp's "Remote client" sink, the default while a remote viewer listens.
+/// reprise-rdp's sink, the default while a remote viewer listens.
 pub const REMOTE_SINK: &str = "reprise-remote-client";
 
-/// The `default` metadata keys naming the default sink and source.
+/// `default` metadata keys.
 pub const DEFAULT_SINK: &str = "default.audio.sink";
 pub const DEFAULT_SOURCE: &str = "default.audio.source";
 
-/// Which list a node goes in: [`Snapshot::sinks`] or [`Snapshot::sources`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Output,
@@ -49,8 +46,8 @@ pub enum Direction {
 }
 
 impl Direction {
-    /// The lists a node of `media.class` `class` is shown in, from the classes WirePlumber picks
-    /// defaults from. A virtual source (noise suppression) is an input; a duplex node is both.
+    /// By the classes WirePlumber picks defaults from. A virtual source is an input; a duplex node
+    /// is both.
     pub fn of_class(class: &str) -> &'static [Direction] {
         match class {
             "Audio/Sink" => &[Direction::Output],
@@ -60,7 +57,7 @@ impl Direction {
         }
     }
 
-    /// The `default` metadata key holding the pick [`set_default`] writes.
+    /// The `default` metadata key [`set_default`] writes.
     fn configured_key(self) -> &'static str {
         match self {
             Direction::Output => "default.configured.audio.sink",
@@ -69,22 +66,20 @@ impl Direction {
     }
 }
 
-/// The bit that sets a sink's monitor id apart from the sink's own; PipeWire ids never reach it.
+/// Sets a sink's monitor id apart from the sink's own; PipeWire ids never reach it.
 const MONITOR: u32 = 1 << 31;
 
-/// The id [`Snapshot::sources`] lists the monitor of sink `sink` under. A volume or mute written
-/// to it sets the monitor's `monitorVolumes` or `monitorMute`, which a recording from it hears.
+/// [`Snapshot::sources`] lists a sink's monitor under this id. A volume or mute written to it sets
+/// `monitorVolumes` or `monitorMute`.
 pub fn monitor_id(sink: u32) -> u32 {
     sink | MONITOR
 }
 
-/// The sink whose monitor `id` is, if it is a [`monitor_id`].
 pub fn monitored_sink(id: u32) -> Option<u32> {
     (id & MONITOR != 0).then_some(id & !MONITOR)
 }
 
-/// The name the sound programs show for a sink or source with props `get`: its description, else
-/// its nick, else its `node.name`, as one shown line.
+/// The description, else the nick, else `node.name`, as one shown line.
 pub fn node_label<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     ["node.description", "node.nick", "node.name"]
         .iter()
@@ -94,8 +89,8 @@ pub fn node_label<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
         .unwrap_or_default()
 }
 
-/// The volume shown for a node's raw `Props`, as `wpctl` shows it: the cube root of the loudest of
-/// `channel_volumes` (PipeWire's are cubic), or of `volume` while it has no channels.
+/// The cube root of the loudest of `channel_volumes` (PipeWire's are cubic), or of `volume` without
+/// channels.
 pub fn shown_volume(channel_volumes: &[f64], volume: Option<f64>) -> f64 {
     match channel_volumes {
         [] => volume.map_or(0.0, f64::cbrt),
@@ -103,7 +98,7 @@ pub fn shown_volume(channel_volumes: &[f64], volume: Option<f64>) -> f64 {
     }
 }
 
-/// The node name in a `default` metadata value, `{ "name": ... }`.
+/// From a `default` metadata value, `{ "name": ... }`.
 pub fn metadata_name(value: &str) -> Option<String> {
     let v: Value = serde_json::from_str(value).ok()?;
     v["name"].as_str().map(str::to_string)
@@ -117,26 +112,23 @@ pub struct Device {
     /// `object.serial`, which a stream's `target.object` names.
     pub serial: Option<u64>,
     pub label: String,
-    /// 0..1 linear, as `wpctl` shows it: the cube root of the loudest channel's raw volume.
+    /// 0..1 linear, from the loudest channel.
     pub volume: f64,
     pub mute: bool,
-    /// The card it belongs to (`device.id`); `None` for a virtual sink or filter, which cannot be switched off.
+    /// `device.id`; `None` for a virtual sink or filter, which cannot be switched off.
     pub card: Option<u32>,
-    /// Each channel's level, from which the balance is read.
     pub channels: Channels,
-    /// The card route the node plays through, which takes its channel volumes; `None` if the node takes them itself.
+    /// `None` if the node takes its channel volumes itself.
     pub route: Option<Route>,
 }
 
 impl Device {
-    /// Whether it is a sink's monitor listed as an input; its `label` is the sink's, which the
-    /// sound programs show as "Monitor of" it.
+    /// Listed as an input; `label` is the sink's.
     pub fn is_monitor(&self) -> bool {
         monitored_sink(self.id).is_some()
     }
 
-    /// The input listing `sink`'s monitor, at `volume`, `mute` and `channels`. It has no card, so
-    /// Disable and a card's arrival leave it alone.
+    /// It has no card, so Disable and a card's arrival leave it alone.
     pub fn monitor_of(sink: &Device, volume: f64, mute: bool, channels: Channels) -> Device {
         Device {
             id: monitor_id(sink.id),
@@ -150,8 +142,8 @@ impl Device {
     }
 }
 
-/// A sound card's active route for one of its nodes: the `Device` object's id `device`, route `index`
-/// on profile device `card_device` (the node's `card.profile.device`).
+/// A card's active route for one of its nodes: `device` is the `Device` object's id, `card_device`
+/// the node's `card.profile.device`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Route {
     pub device: u32,
@@ -165,24 +157,22 @@ pub struct Stream {
     /// `object.serial`, which unlike `id` is never reused.
     pub serial: Option<u64>,
     pub channels: Channels,
-    /// The sink's `node.name` the stream is moved to; `None` follows the default.
+    /// The sink's `node.name`; `None` follows the default.
     pub target: Option<String>,
     /// The serial its `target.object` names, also one no sink has.
     pub target_serial: Option<u64>,
     /// Whether its properties name a sink (`target.object`, `node.target`), which it plays to
     /// while no `target.object` moves it.
     pub named_target: bool,
-    /// `media.name` (a tab's title, a track) cleaned as [`App::label`] is; `None` when it has
-    /// none or it only repeats the program's name.
+    /// `media.name` cleaned as [`App::label`] is; `None` when it only repeats the program's name.
     pub media: Option<String>,
     /// Its channels' volume, or its overall one before it has negotiated them.
     pub volume: f64,
     pub mute: bool,
-    /// Its node's state is `running`: it plays now, where a paused or corked one idles.
+    /// Plays now, where a paused or corked one idles.
     pub running: bool,
 }
 
-/// A sound card as Disable and Enable see it: whether its profile is `off`, which directions its profiles carry, and which profile Enable picks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub id: u32,
@@ -193,12 +183,12 @@ pub struct Card {
     pub sinks: bool,
     pub sources: bool,
     pub off_index: Option<u32>,
-    /// What Enable sets: the highest-priority profile other than `off` not reported unavailable, else the highest-priority one.
+    /// What Enable sets: the highest-priority profile but `off`, available ones first.
     pub best: Option<u32>,
 }
 
-/// A program playing sound: its playback streams together, one volume per program. Split
-/// [`Snapshot::by_media`], it is the streams of one program carrying one media name.
+/// A program's playback streams together, one volume per program or, split [`Snapshot::by_media`],
+/// per media name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct App {
     /// [`App::program`]; split by media, the media name lowercased follows a U+001F.
@@ -206,16 +196,15 @@ pub struct App {
     /// What ties a program's streams together, lowercased: the sandbox app id, else `binary/name`,
     /// else `node.name`.
     pub program: String,
-    /// The program's name, without control or format characters and at most [`NAME_MAX`] long.
+    /// Without control or format characters, at most [`NAME_MAX`] long.
     pub label: String,
-    /// Split by media, its streams' [`Stream::media`]; else `None`.
+    /// [`Stream::media`] when split by media.
     pub media: Option<String>,
-    /// Names to look its icon up by, best first.
+    /// Best first.
     pub icon_hints: Vec<String>,
     /// `application.process.binary`, which a `.desktop` file's `Exec` may name when nothing else matches.
     pub binary: Option<String>,
-    /// Pids of the processes playing its streams, best first: each client's `pipewire.sec.pid`,
-    /// then `application.process.id`.
+    /// Best first: each client's `pipewire.sec.pid`, then `application.process.id`.
     pub pids: Vec<u32>,
     pub streams: Vec<Stream>,
     pub volume: f64,
@@ -227,19 +216,19 @@ impl App {
         self.streams.iter().map(|s| s.id).collect()
     }
 
-    /// The sink the program plays to, its first stream's target; `None` follows the default.
+    /// The first stream's target; `None` follows the default.
     pub fn output(&self) -> Option<&str> {
         self.streams.first()?.target.as_deref()
     }
 
-    /// Whether every stream plays to [`App::output`]; false when they play to different sinks.
+    /// False when the streams play to different sinks.
     pub fn settled(&self) -> bool {
         let first = self.output();
         self.streams.iter().all(|s| s.target.as_deref() == first)
     }
 
-    /// The program's streams in one [`App`] per media name they carry (told apart without case),
-    /// each with the volume of its loudest stream and muted when all of them are.
+    /// One [`App`] per media name (without case), at its loudest stream's volume and muted when all
+    /// its streams are.
     pub fn by_media(&self) -> Vec<App> {
         let mut out: Vec<App> = Vec::new();
         for s in &self.streams {
@@ -273,28 +262,26 @@ pub struct Snapshot {
     pub sources: Vec<Device>,
     pub default_sink: Option<String>,
     pub default_source: Option<String>,
-    /// The sink picked as the default, which WirePlumber keeps even while it is gone.
+    /// The picked default, which WirePlumber keeps even while it is gone.
     pub configured_sink: Option<String>,
-    /// The source picked as the default; WirePlumber picks `default_source` itself without one.
+    /// The picked default; WirePlumber picks `default_source` itself without one.
     pub configured_source: Option<String>,
     pub cards: Vec<Card>,
     pub apps: Vec<App>,
 }
 
-/// Every object `pw-dump` has reported, keyed by id. `pw-dump -m` prints the full dump, then one array
-/// per change carrying only what moved, so objects are merged in rather than replaced.
+/// Every object `pw-dump` has reported, by id. `pw-dump -m` prints the full dump, then only what
+/// changed, so objects are merged in.
 #[derive(Debug, Default)]
 pub struct Store {
     objects: BTreeMap<u32, Value>,
-    /// Each node's channel shares the last time it was not silent, by id: a node turned down to nothing hands them on.
+    /// Each node's channel shares when it was last not silent, by id.
     heard: BTreeMap<u32, Vec<f64>>,
-    /// The default metadata, once a change to it arrived: `pw-dump -m` lists a metadata object's
-    /// changed entries but never a deleted one (a deletion arrives as `"metadata": []`), so only
-    /// a fresh read of the object ([`Store::reread`]) says which entries are left.
+    /// Metadata objects to read again ([`Store::reread`]): `pw-dump -m` reports a deleted entry
+    /// only as `"metadata": []`, not which entries are left.
     stale: BTreeSet<u32>,
-    /// How many items [`Store::apply`] has taken that touch anything but a client: a one-shot
-    /// dump read while it moved may be older than the store. Clients are left out because each
-    /// one-shot `pw-dump` is itself a client the stream reports joining and leaving.
+    /// Counts applied items other than clients: a one-shot dump read while this moved may be older
+    /// than the store. Each one-shot `pw-dump` is itself a client that joins and leaves.
     moved: u64,
 }
 
@@ -303,8 +290,7 @@ impl Store {
         Store::default()
     }
 
-    /// Apply one top-level array from `pw-dump -m`. Anything that is not an array of objects with an
-    /// `id` is ignored, as is any object that is not a node, device, metadata or client.
+    /// Merges one array from `pw-dump -m`; ignores what is not a node, device, metadata or client.
     pub fn apply(&mut self, array: &Value) {
         let Some(items) = array.as_array() else {
             return;
@@ -354,13 +340,12 @@ impl Store {
         }
     }
 
-    /// The metadata objects to read again since the last call.
+    /// Since the last call.
     fn take_stale(&mut self) -> BTreeSet<u32> {
         std::mem::take(&mut self.stale)
     }
 
-    /// Replaces each metadata object in `fresh`, a one-shot `pw-dump ID`'s array, with what it
-    /// lists.
+    /// `fresh` is a one-shot `pw-dump ID`'s array, which replaces the object.
     fn reread(&mut self, fresh: &Value) {
         for item in fresh.as_array().into_iter().flatten() {
             if let Some(id) = item.get("id").and_then(Value::as_u64)
@@ -371,9 +356,8 @@ impl Store {
         }
     }
 
-    /// Takes a one-shot `pw-dump`'s arrays as the whole graph, so an object the stream never
-    /// reported comes in and one whose removal it never reported goes. False, leaving the store as
-    /// it was, when they list no object (the run failed).
+    /// Takes a one-shot `pw-dump` as the whole graph, for objects whose arrival or removal the
+    /// stream never reported. False, changing nothing, when it lists no object (the run failed).
     fn resync(&mut self, arrays: &[Value]) -> bool {
         let mut fresh = Store::new();
         for array in arrays {
@@ -479,7 +463,7 @@ impl Store {
         snap
     }
 
-    /// The route a card's node plays through: the active `Route` on the node's `card.profile.device`.
+    /// The active `Route` on the node's `card.profile.device`.
     fn route(&self, node: &Value) -> Option<Route> {
         let props = &node["info"]["props"];
         let device = number(&props["device.id"])?;
@@ -497,8 +481,7 @@ impl Store {
     }
 }
 
-/// Each stream's `target.object` in the default metadata: the serial of the node it is moved to.
-/// `-1` (no target) is left out.
+/// The serial of the node each stream is moved to; `-1` (no target) is left out.
 fn stream_targets(object: &Value) -> BTreeMap<u32, u64> {
     let entries = object.get("metadata").and_then(Value::as_array);
     entries
@@ -520,7 +503,6 @@ fn number(v: &Value) -> Option<u32> {
 }
 
 impl Snapshot {
-    /// [`Snapshot::sinks`] or [`Snapshot::sources`].
     pub fn devices(&self, direction: Direction) -> &[Device] {
         match direction {
             Direction::Output => &self.sinks,
@@ -528,7 +510,6 @@ impl Snapshot {
         }
     }
 
-    /// Lists `device` with the [`Snapshot::devices`] of `direction`.
     pub fn push(&mut self, direction: Direction, device: Device) {
         match direction {
             Direction::Output => self.sinks.push(device),
@@ -536,18 +517,18 @@ impl Snapshot {
         }
     }
 
-    /// The output the sound programs show as the default: the sink `default_sink` names, else the first.
+    /// The sink `default_sink` names, else the first.
     pub fn default_output(&self) -> Option<&Device> {
         named_or_first(&self.sinks, self.default_sink.as_deref())
     }
 
-    /// The input the sound programs show as the default: the source `default_source` names, else the first.
+    /// The source `default_source` names, else the first.
     pub fn default_input(&self) -> Option<&Device> {
         named_or_first(&self.sources, self.default_source.as_deref())
     }
 
-    /// The sink `default_source` names while no source has that name; WirePlumber records from
-    /// its monitor, which the snapshot lists as an input ([`Device::monitor_of`]).
+    /// The sink `default_source` names while no source has that name; WirePlumber then records from
+    /// its monitor ([`Device::monitor_of`]).
     pub fn monitored_default(&self) -> Option<&Device> {
         let name = self.default_source.as_deref()?;
         if self.sources.iter().any(|d| d.name == name) {
@@ -568,22 +549,22 @@ impl Snapshot {
             .map(|s| (&s.channels, None))
     }
 
-    /// Each program as one app per media name its streams carry ([`App::by_media`]), so two things
-    /// one program plays get a volume each.
+    /// One app per media name ([`App::by_media`]), so two things one program plays get a volume
+    /// each.
     pub fn by_media(mut self) -> Snapshot {
         self.apps = self.apps.iter().flat_map(App::by_media).collect();
         sort_apps(&mut self.apps);
         self
     }
 
-    /// The sink `app` plays to, an index into `sinks`; `None` follows the default.
+    /// An index into `sinks`; `None` follows the default.
     pub fn output_of(&self, app: &App) -> Option<usize> {
         let name = app.output()?;
         self.sinks.iter().position(|d| d.name == name)
     }
 
-    /// Move each stream of the app keyed `app` to `sinks[sink]`, or back to the default with
-    /// `None`. A sink without a serial cannot be named, so nothing moves.
+    /// `None` moves the streams back to the default. A sink without a serial cannot be named, so
+    /// nothing moves.
     pub fn set_output(&self, app: &str, sink: Option<usize>) {
         let serial = match sink.map(|i| self.sinks.get(i).and_then(|d| d.serial)) {
             Some(None) => return,
@@ -598,9 +579,9 @@ impl Snapshot {
     }
 }
 
-/// Merge `src` over `dst`, recursing into objects so a change carrying only `info.params` leaves
-/// `info.props` alone. Arrays replace wholesale (`params.Props` always arrives complete); metadata
-/// lists do not, see [`merge_metadata`].
+/// Recurses into objects, so a change carrying only `info.params` leaves `info.props` alone. Arrays
+/// replace wholesale, as `params.Props` always arrives complete; metadata lists do not
+/// ([`merge_metadata`]).
 fn merge(dst: &mut Value, src: &Value) {
     match (dst, src) {
         (Value::Object(dst), Value::Object(src)) => {
@@ -617,8 +598,8 @@ fn merge(dst: &mut Value, src: &Value) {
     }
 }
 
-/// Merge a metadata update into the stored object. Only changed entries are reported, so each replaces
-/// the stored entry with the same subject and key; a null value removes it.
+/// Only changed entries are reported: each replaces the one with its subject and key, and a null
+/// value removes it.
 fn merge_metadata(dst: &mut Value, src: &Value) {
     let mut entries = dst
         .get_mut("metadata")
@@ -663,7 +644,7 @@ fn device(id: u32, object: &Value) -> Device {
         name: name.to_string(),
         serial: serial(&props["object.serial"]),
         label,
-        // A stream that has not negotiated its format reports no channels; its overall volume stands in.
+        // A stream that has not negotiated its format reports no channels.
         volume: shown_volume(&raw, audio["volume"].as_f64()),
         mute: audio["mute"].as_bool().unwrap_or(false),
         card: number(&props["device.id"]),
@@ -672,8 +653,7 @@ fn device(id: u32, object: &Value) -> Device {
     }
 }
 
-/// The channels `Props` param `audio` holds under `key` (`channelVolumes`, or a sink's
-/// `monitorVolumes`), and their raw volumes.
+/// From `Props` under `key` (`channelVolumes`, or a sink's `monitorVolumes`), with the raw volumes.
 fn channels_of(audio: &Value, key: &str) -> (Channels, Vec<f64>) {
     let raw: Vec<f64> = audio[key]
         .as_array()
@@ -703,7 +683,7 @@ fn channels_of(audio: &Value, key: &str) -> (Channels, Vec<f64>) {
     (channels, raw)
 }
 
-/// Fold playback stream `id` into its app. A peak meter's monitor stream is not a program and is left out.
+/// Leaves out a peak meter's monitor stream, which is no program.
 fn add_stream(
     apps: &mut Vec<App>,
     id: u32,
@@ -733,8 +713,8 @@ fn add_stream(
         text("pipewire.access.portal.app_id"),
         text("application.id"),
     ];
-    // Without an app id the executable alone would fold together programs sharing an interpreter
-    // (python, electron, wine), so its name goes with it.
+    // Without an app id the executable alone would fold together programs that share an interpreter
+    // (python, electron, wine).
     let program = match (ids.iter().flatten().next(), &binary, &name) {
         (Some(id), ..) => id.clone(),
         (None, None, None) => match text("node.name") {
@@ -811,13 +791,12 @@ fn add_stream(
     }
 }
 
-/// Programs by name, then by key.
 fn sort_apps(apps: &mut [App]) {
     apps.sort_by(|a, b| (a.label.to_lowercase(), &a.key).cmp(&(b.label.to_lowercase(), &b.key)));
 }
 
-/// `pipewire.sec.pid` is the socket's peer: the program for a native client, `pipewire-pulse`
-/// for a PulseAudio one. A sandboxed program reports its own pid inside the sandbox.
+/// `pipewire.sec.pid` is `pipewire-pulse` for a PulseAudio client. A sandboxed program reports its
+/// pid inside the sandbox.
 fn stream_pids(props: &Value, client: Option<&Value>) -> Vec<u32> {
     let reported = number(&props["application.process.id"])
         .or_else(|| client.and_then(|c| number(&c["application.process.id"])));
@@ -883,14 +862,13 @@ fn default_name(object: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The running `pw-dump -m` and its thread, shared so [`Watch::stop`] can end the child at once
-/// instead of leaving it to die of SIGPIPE at its next write.
+/// Shared so [`Watch::stop`] can end the child at once instead of at its next write.
 #[derive(Default)]
 struct Pump {
     child: Mutex<Option<Child>>,
     stopped: AtomicBool,
     runs: AtomicU32,
-    /// How long into a run its store is replaced by a one-shot dump ([`Store::resync`]).
+    /// How long into a run [`Store::resync`] runs.
     resync_after: Duration,
 }
 
@@ -904,13 +882,12 @@ impl Watch {
         self.rx.try_recv()
     }
 
-    /// How many `pw-dump` runs have started: it moves when PipeWire restarts and every object
-    /// is reported again.
+    /// Counts `pw-dump` runs: it moves when PipeWire restarts and every object is reported again.
     pub fn run(&self) -> u32 {
         self.pump.runs.load(Ordering::SeqCst)
     }
 
-    /// Kill the running `pw-dump` and keep the thread from starting another; the thread reaps it and ends.
+    /// The thread reaps the killed `pw-dump` and ends.
     pub fn stop(&self) {
         self.pump.stopped.store(true, Ordering::SeqCst);
         if let Some(c) = self.pump.child.lock().unwrap().as_mut() {
@@ -925,14 +902,13 @@ impl Drop for Watch {
     }
 }
 
-/// What one `pw-dump` run reports, for a window that sizes itself before [`watch`] first delivers.
-/// Empty when PipeWire or `pw-dump` is not there.
+/// One `pw-dump` run, for a window that sizes itself before [`watch`] first delivers. Empty without
+/// PipeWire.
 pub fn snapshot_now() -> Snapshot {
     snapshot_of("pw-dump", CHILD_DEADLINE)
 }
 
-/// How long one `pw-dump`, `wpctl` or `pw-cli` run may take: a PipeWire that takes the
-/// connection and stops answering would hold its caller for good.
+/// A PipeWire that takes the connection and stops answering would hold its caller for good.
 const CHILD_DEADLINE: Duration = Duration::from_secs(5);
 
 fn snapshot_of(program: &str, within: Duration) -> Snapshot {
@@ -943,7 +919,7 @@ fn snapshot_of(program: &str, within: Duration) -> Snapshot {
     store.snapshot()
 }
 
-/// The arrays one `program` run prints; none when it fails.
+/// Empty when the run fails.
 fn dump_once(program: &str, within: Duration) -> Vec<Value> {
     let mut cmd = Command::new(program);
     cmd.stdout(Stdio::piped()).stderr(Stdio::null());
@@ -961,21 +937,16 @@ fn dump_once(program: &str, within: Duration) -> Vec<Value> {
         .collect()
 }
 
-/// How long into a `pw-dump -m` run the graph is read again in full: a stream that missed a node
-/// at start-up would otherwise not show it until the node next changes.
+/// A stream that missed a node at start-up would otherwise not show it until the node changes.
 const RESYNC_AFTER: Duration = Duration::from_secs(3);
-/// How many one-shot reads a resync tries while the stream keeps changing the store under them.
+/// One-shot reads tried while the stream keeps changing the store under them.
 const RESYNC_TRIES: usize = 3;
 
-/// Run `pw-dump -m` on a thread, applying every array it prints and sending a fresh [`Snapshot`] down
-/// the channel, then waking the event loop.
+/// Runs `pw-dump -m` on a thread that sends a [`Snapshot`] and wakes the loop after every array.
 ///
-/// If `pw-dump` exits (PipeWire restarting) the thread restarts it after a pause doubling from 2 s to a
-/// minute while runs die without output, reset once one delivers. A missing `pw-dump` ends the thread
-/// after one empty snapshot (PipeWire is optional). The thread also ends when the receiver is dropped or
-/// [`Watch::stop`] runs (which dropping the [`Watch`] does); a `pw-dump` orphaned by thread death gets SIGKILL.
-/// A run that prints nothing (PipeWire down) sends an empty snapshot; [`RESYNC_AFTER`] into each run
-/// the store is replaced by a one-shot `pw-dump`.
+/// A `pw-dump` that exits is restarted after a pause that doubles from 2 s to a minute while runs
+/// die without output. A run that prints nothing sends an empty snapshot. A missing `pw-dump` ends
+/// the thread after one empty snapshot, as PipeWire is optional.
 pub fn watch(waker: impl Fn() + Send + 'static) -> Watch {
     watch_program("pw-dump", RESYNC_AFTER, waker)
 }
@@ -1003,12 +974,10 @@ fn watch_program(
     }
 }
 
-/// One `program -m` run. The child sits in `shared` while it runs so `stop` can kill it. A missing
-/// `program` sends one empty snapshot and closes the run.
+/// The child sits in `shared` while it runs, so `stop` can kill it.
 fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
     let mut command = Command::new(program);
-    // SAFETY: the closure runs in the forked child before exec and only
-    // calls prctl, which is async-signal-safe.
+    // SAFETY: only calls prctl before exec, which is async-signal-safe.
     unsafe {
         command.pre_exec(|| {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
@@ -1064,7 +1033,7 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                     return;
                 }
                 let mut store = store.lock().unwrap();
-                // The stream applied a change while the one-shot ran, which the dump may predate.
+                // The one-shot may predate a change the stream applied while it ran.
                 if store.moved != before {
                     continue;
                 }
@@ -1088,8 +1057,6 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                         }
                     }
                     run = Run::Ended { delivered: true };
-                    // Most changes touch objects the snapshot never shows; the feed wakes the
-                    // window only when what it shows moved.
                     if !feed.lock().unwrap().send(store.snapshot()) {
                         run = Run::Closed;
                         break;
@@ -1118,7 +1085,7 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
     }
 }
 
-/// Object `id` as a one-shot `program ID` dumps it; `None` when the run fails.
+/// `None` when the run fails.
 fn read_object(program: &str, id: u32) -> Option<Value> {
     let mut cmd = Command::new(program);
     cmd.arg(id.to_string())
@@ -1137,15 +1104,15 @@ pub const WPCTL: &str = "wpctl";
 pub const PW_CLI: &str = "pw-cli";
 pub const PW_METADATA: &str = "pw-metadata";
 
-/// Each setter queues its write for the [`Writer`] thread and returns whether its program is installed.
+/// Like every setter, queues its write and returns whether its program is installed.
 pub fn set_default(direction: Direction, name: &str) -> bool {
     set_default_then(direction, name, |_| {})
 }
 
-/// [`set_default`], then `done` on the writer thread with whether the write took: `false` when
-/// `pw-metadata` fails, or when the `default` metadata does not name `name` within
-/// [`CONFIRM_WITHIN`] (`pw-metadata` exits 0 while WirePlumber has none). `done` is not called
-/// when the write is not queued, nor for one a newer default of the same direction replaces.
+/// [`set_default`], then `done` on the writer thread with whether the write took: `false` when the
+/// `default` metadata does not name `name` within [`CONFIRM_WITHIN`], as `pw-metadata` exits 0
+/// while WirePlumber has none. `done` is not called when nothing was queued, nor for a write a
+/// newer one replaces.
 pub fn set_default_then(
     direction: Direction,
     name: &str,
@@ -1158,7 +1125,7 @@ pub fn set_default_then(
     writer().send_checked(Key::Default(direction), write, check, Box::new(done))
 }
 
-/// The node `key` of the `default` metadata names, as `pw-metadata 0 KEY` lists it.
+/// From `pw-metadata 0 KEY`.
 fn configured(key: &str) -> Option<String> {
     let mut cmd = Command::new(PW_METADATA);
     cmd.args(["0", key])
@@ -1168,7 +1135,7 @@ fn configured(key: &str) -> Option<String> {
     listed_name(&ran.stdout, key)
 }
 
-/// The `name` in the value `pw-metadata`'s listing `out` gives `key`.
+/// `out` is `pw-metadata`'s listing.
 fn listed_name(out: &str, key: &str) -> Option<String> {
     let prefix = format!("key:'{key}' value:'");
     out.lines().find_map(|line| {
@@ -1178,8 +1145,8 @@ fn listed_name(out: &str, key: &str) -> Option<String> {
     })
 }
 
-/// `pw-metadata`'s arguments making node `name` the configured default of `direction`, written as
-/// WirePlumber writes it. `wpctl set-default` would refuse a duplex node or a virtual source.
+/// Writes what WirePlumber writes. `wpctl set-default` would refuse a duplex node or a virtual
+/// source.
 fn default_args(direction: Direction, name: &str) -> Vec<String> {
     vec![
         "0".into(),
@@ -1189,8 +1156,7 @@ fn default_args(direction: Direction, name: &str) -> Vec<String> {
     ]
 }
 
-/// Set node `id` to volume `v` (linear 0..1, as [`Device::volume`]), each channel keeping its share of
-/// the loudest as `snap` has them, so a balance survives.
+/// `v` is linear 0..1. Each channel keeps its share of the loudest, so a balance survives.
 pub fn set_volume(snap: &Snapshot, id: u32, v: f64) -> bool {
     match snap.node(id) {
         Some((ch, route)) if !ch.levels.is_empty() => write_levels(id, route, &ch.with_volume(v)),
@@ -1198,7 +1164,7 @@ pub fn set_volume(snap: &Snapshot, id: u32, v: f64) -> bool {
     }
 }
 
-/// Set each channel of node `id` to its level in `levels` (linear, parallel to [`Channels::levels`]).
+/// `levels` are linear and parallel to [`Channels::levels`].
 pub fn set_levels(snap: &Snapshot, id: u32, levels: &[f64]) -> bool {
     match snap.node(id) {
         Some((ch, route)) if ch.levels.len() == levels.len() && !levels.is_empty() => {
@@ -1208,8 +1174,8 @@ pub fn set_levels(snap: &Snapshot, id: u32, levels: &[f64]) -> bool {
     }
 }
 
-/// Every channel of `id` at `v`, for a node whose channels `snap` does not know. A monitor takes one
-/// level per channel of its sink; with its sink gone it has nothing to set, which is no failure.
+/// For a node whose channels `snap` does not know. A monitor takes one level per channel of its
+/// sink; with its sink gone it has nothing to set, which is no failure.
 fn set_flat(snap: &Snapshot, id: u32, v: f64) -> bool {
     let Some(sink) = monitored_sink(id) else {
         return wpctl_volume(id, v);
@@ -1222,13 +1188,12 @@ fn set_flat(snap: &Snapshot, id: u32, v: f64) -> bool {
     write_levels(id, None, &levels)
 }
 
-/// `v` once per channel of sink `sink` in `snap`; none when `snap` lists no channels for it.
+/// Empty when `snap` lists no channels for the sink.
 fn monitor_flat_levels(snap: &Snapshot, sink: u32, v: f64) -> Vec<f64> {
     snap.node(sink)
         .map_or_else(Vec::new, |(ch, _)| vec![v; ch.levels.len()])
 }
 
-/// Every channel of node `id` at `v` through `wpctl`.
 fn wpctl_volume(id: u32, v: f64) -> bool {
     writer().send(
         Key::Volume(id),
@@ -1237,14 +1202,12 @@ fn wpctl_volume(id: u32, v: f64) -> bool {
     )
 }
 
-/// The channel volumes through `pw-cli`: on the card's route when the node has one, else on the node.
-/// Without `pw-cli` every channel gets the loudest level through `wpctl`, which cannot reach a
-/// monitor's.
+/// Through `pw-cli`, on the card's route when the node has one. Without `pw-cli` every channel gets
+/// the loudest level through `wpctl`, which cannot reach a monitor's.
 fn write_levels(id: u32, route: Option<Route>, levels: &[f64]) -> bool {
     write_levels_with(installed(PW_CLI), id, route, levels)
 }
 
-/// [`write_levels`] with whether `pw-cli` is installed.
 fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]) -> bool {
     if !pw_cli {
         return monitored_sink(id).is_none()
@@ -1253,7 +1216,7 @@ fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]
     writer().send(Key::Volume(id), PW_CLI, levels_args(id, route, levels))
 }
 
-/// `pw-cli`'s arguments for [`write_levels`]; PipeWire's channel volumes are cubes of the linear levels.
+/// PipeWire's channel volumes are cubes of the linear levels.
 fn levels_args(id: u32, route: Option<Route>, levels: &[f64]) -> Vec<String> {
     let cubes: Vec<String> = levels
         .iter()
@@ -1286,8 +1249,8 @@ pub fn set_profile(card: u32, index: u32) -> bool {
     )
 }
 
-/// Move stream `stream` to the sink with serial `sink`, or back to the default with `None`.
-/// WirePlumber remembers the pick for the program's later streams.
+/// `sink` is a serial; `None` goes back to the default. WirePlumber remembers the pick for the
+/// program's later streams.
 pub fn set_target(stream: u32, sink: Option<u64>) -> bool {
     writer().send(Key::Target(stream), PW_METADATA, target_args(stream, sink))
 }
@@ -1319,8 +1282,8 @@ pub fn set_mute_then(id: u32, on: bool, done: impl FnOnce(bool) + Send + 'static
     writer().send_then(Key::Mute(id), program, args, Box::new(done))
 }
 
-/// Sink `sink`'s `monitorMute` in the output of a one-shot `pw-dump SINK`: false while its `Props`
-/// carry none, as [`Snapshot::sources`] lists it. None when the output holds no such node.
+/// From a one-shot `pw-dump SINK`: false while its `Props` carry no `monitorMute`, None when the
+/// output holds no such node.
 pub fn dumped_monitor_mute(dump: &str, sink: u32) -> Option<bool> {
     let objects: Vec<Value> = serde_json::from_str(dump).ok()?;
     let node = objects.iter().find(|o| number(&o["id"]) == Some(sink))?;
@@ -1328,8 +1291,7 @@ pub fn dumped_monitor_mute(dump: &str, sink: u32) -> Option<bool> {
     Some(mute.as_bool().unwrap_or(false))
 }
 
-/// The program and arguments muting node `id`, or unmuting it with `on` false: `wpctl`, or
-/// `pw-cli` setting `monitorMute` for a [`monitor_id`].
+/// `wpctl`, or `pw-cli` setting `monitorMute` for a [`monitor_id`].
 pub fn mute_command(id: u32, on: bool) -> (&'static str, Vec<String>) {
     if let Some(sink) = monitored_sink(id) {
         let props = format!("{{ \"monitorMute\": {on} }}");
@@ -1342,7 +1304,7 @@ pub fn mute_command(id: u32, on: bool) -> (&'static str, Vec<String>) {
     (WPCTL, vec!["set-mute".into(), id.to_string(), flag.into()])
 }
 
-/// What a write sets; a write replaces a pending one with the same key.
+/// A write replaces a pending one with the same key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     Default(Direction),
@@ -1374,8 +1336,7 @@ struct Queue {
     ready: Condvar,
 }
 
-/// Runs each queued write's program one at a time, waiting for each to exit: two in flight would race
-/// and the older value could land last.
+/// Runs one queued write at a time: of two in flight the older value could land last.
 struct Writer {
     queue: Arc<Queue>,
 }
@@ -1422,8 +1383,7 @@ impl Writer {
         Writer { queue }
     }
 
-    /// Queue a run of `program` behind the pending ones, dropping a pending write with the same key.
-    /// Returns whether `program` is installed.
+    /// Drops a pending write with the same key. Returns whether `program` is installed.
     fn send(&self, key: Key, program: &'static str, args: Vec<String>) -> bool {
         self.queue(Job {
             key,
@@ -1444,8 +1404,8 @@ impl Writer {
         })
     }
 
-    /// [`Writer::send_then`] for a write `program` can exit 0 without making: it took only once
-    /// `check` holds, within [`CONFIRM_WITHIN`].
+    /// For a write `program` can exit 0 without making: it took once `check` holds within
+    /// [`CONFIRM_WITHIN`].
     fn send_checked(
         &self,
         key: Key,
@@ -1479,7 +1439,6 @@ impl Writer {
     }
 }
 
-/// Whether `check` holds within `within`, asked every [`CONFIRM_EVERY`].
 fn confirmed(check: &dyn Fn() -> bool, within: Duration) -> bool {
     let until = Instant::now() + within;
     loop {
@@ -1532,8 +1491,8 @@ mod tests {
         serde_json::from_str(s).expect("test json parses")
     }
 
-    /// An executable script at `/tmp/repriseaudio-NAME-PID` running `body`. A child shell writes it: a
-    /// write handle opened here would leak into a child a parallel test forks, failing with "Text file busy".
+    /// A child shell writes the script: a write handle opened here would leak into a child a
+    /// parallel test forks, failing with "Text file busy".
     fn script(name: &str, body: &str) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("repriseaudio-{name}-{}", std::process::id()));
         let ok = Command::new("sh")
@@ -1549,7 +1508,6 @@ mod tests {
         path
     }
 
-    /// A missing binary is reported as such so `watch` can stop; a program that exits without output is an ordinary end.
     #[test]
     fn pump_tells_a_missing_binary_from_an_exit() {
         let (tx, rx) = mpsc::channel();
@@ -1577,7 +1535,6 @@ mod tests {
         );
     }
 
-    /// A sink the stream never reported shows once the run reads the whole graph again.
     #[test]
     fn a_run_reads_the_graph_again_after_it_starts() {
         let full = json(DUMP);
@@ -1610,8 +1567,7 @@ mod tests {
         assert_eq!(resynced.expect("the full read").sinks, sinks);
     }
 
-    /// Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going; that
-    /// leaves what the snapshot shows alone, so the full read still lands.
+    /// Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going.
     #[test]
     fn a_resync_lands_while_the_stream_reports_the_one_shot_client() {
         let full = json(DUMP);
@@ -1649,8 +1605,6 @@ mod tests {
         assert_eq!(resynced.expect("the full read").sinks, sinks);
     }
 
-    /// A client coming and going leaves the one-shot read current; any other change, even to an
-    /// object the snapshot does not show, makes it stale.
     #[test]
     fn only_a_change_to_anything_but_a_client_counts_as_moved() {
         let mut store = Store::new();
@@ -1675,8 +1629,6 @@ mod tests {
         );
     }
 
-    /// A change the stream applies while a one-shot read runs makes that read stale: it is read
-    /// again rather than put over the change.
     #[test]
     fn a_resync_whose_read_a_stream_change_overtook_reads_again() {
         let renamed = |v: &mut Value| {
@@ -1719,7 +1671,6 @@ mod tests {
         );
     }
 
-    /// `stop` ends a child that would otherwise run on: the pump reaps it and starts no other.
     #[test]
     fn stop_kills_the_running_child() {
         let script = script("dump", "exec sleep 30");
@@ -1747,7 +1698,6 @@ mod tests {
         let _ = std::fs::remove_file(&script);
     }
 
-    /// Writes run one at a time in order, and a queued write replaces an older pending write of its key.
     #[test]
     fn a_write_tells_its_caller_whether_it_took() {
         let w = Writer::new(CHILD_DEADLINE);
@@ -1860,8 +1810,7 @@ mod tests {
         let _ = std::fs::remove_file(&script);
     }
 
-    /// Recorded from PipeWire 1.6: `pw-metadata -d 0 default.configured.audio.sink` reaches
-    /// `pw-dump -m` as `"metadata": []`, and a one-shot `pw-dump 39` lists what is left.
+    /// As PipeWire 1.6 reports `pw-metadata -d 0 default.configured.audio.sink`.
     #[test]
     fn a_deleted_metadata_key_goes_once_the_object_is_read_again() {
         let monitor = concat!(
@@ -2102,7 +2051,6 @@ mod tests {
         assert_eq!(snap.configured_source.as_deref(), Some("some_mic"));
     }
 
-    /// `pw-dump -m` reports a metadata change with only the changed keys: the rest stands, a null value removes one.
     #[test]
     fn a_metadata_update_keeps_the_keys_it_does_not_name() {
         let mut store = loaded();
@@ -2464,7 +2412,6 @@ mod tests {
         );
     }
 
-    /// A volume write goes to the node's Props with each channel's share of the loudest kept, as cubes.
     #[test]
     fn a_volume_write_keeps_the_balance() {
         let ch = Channels {
@@ -2899,7 +2846,7 @@ mod tests {
         assert_eq!(labels, ["Audacious", "zoom"]);
     }
 
-    /// Serials arrive as numbers or strings; a `-1` target and one naming no sink follow the default.
+    /// Serials arrive as numbers or strings.
     #[test]
     fn a_streams_target_object_names_its_sink() {
         let mut store = loaded();

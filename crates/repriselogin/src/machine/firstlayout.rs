@@ -1,12 +1,12 @@
-//! `FIRST_LAYOUT`: the outputs the login screen runs, each with the monitor on its connector.
-//! reprise-login writes it as it greets; an account's first session takes it when the connected
-//! monitors are the ones it names.
+//! `FIRST_LAYOUT`: the outputs the login screen runs, each with its monitor. reprise-login writes
+//! it as it greets; an account's first session takes it when the connected monitors are the ones it
+//! names.
 
 use super::outputs::{self, LoginOutput, monitor_ok};
 
-/// Root's, readable by all: connectors, modes, scales, places and monitor ids.
+/// Root's, readable by all.
 pub const FIRST_LAYOUT: &str = "/var/lib/reprise-login/displays.toml";
-/// The largest file a session reads, in bytes.
+/// In bytes.
 pub const MAX_FIRST_LAYOUT: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,8 +16,7 @@ pub struct FirstOutput {
     pub output: LoginOutput,
 }
 
-/// The file's text, or None when any of it does not parse: a file in part is not the login
-/// screen's layout.
+/// None when any of it does not parse: a file in part is not the login screen's layout.
 pub fn parse(text: &str) -> Option<Vec<FirstOutput>> {
     let mut table: toml::Table = text.parse().ok()?;
     let Some(value) = table.remove("outputs") else {

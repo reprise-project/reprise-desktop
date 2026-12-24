@@ -1,5 +1,4 @@
-//! Failed logins: a per-source back-off after repeated failures, and a pause of every login
-//! after many. The caller passes the time, so the throttle reads no clock.
+//! Failed logins: a back-off per source, then a pause of every login. The caller passes the time.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
@@ -15,21 +14,19 @@ pub const PAUSE_AFTER: usize = 10;
 pub const PAUSE_WINDOW: Duration = Duration::from_secs(600);
 pub const PAUSE: Duration = Duration::from_secs(600);
 
-/// After its free failures (`FREE_FAILURES` by default) a source (`K`, an address by default)
-/// waits a back-off doubling up to `MAX_WAIT`. A login counts as failed from the start of its
-/// check, so a check cut short still counts.
+/// Past its free failures a source waits a back-off doubling up to `MAX_WAIT`. A login counts as
+/// failed from the start of its check, so one cut short still counts.
 pub struct Throttle<K = IpAddr> {
     peers: HashMap<K, Failures>,
     free: u32,
-    /// The most sources held; a new one past it evicts another (`evict`).
+    /// The most sources held.
     max: usize,
-    /// Failures from every address, oldest first, dropped once older than `PAUSE_WINDOW + PAUSE`.
+    /// Failures from every address, oldest first.
     recent: VecDeque<Instant>,
     /// The end of the pause last reported as started.
     announced: Option<Instant>,
 }
 
-/// One counted login, handed back to [`Throttle::succeeded`].
 pub struct Attempt(Instant);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,14 +61,12 @@ impl<K> Throttle<K> {
         }
     }
 
-    /// The throttle holding at most `max` sources.
     pub fn capped(self, max: usize) -> Self {
         Throttle { max, ..self }
     }
 }
 
 impl<K: Eq + Hash + Clone> Throttle<K> {
-    /// How long `peer` is still refused before its next login is checked.
     pub fn delay(&self, peer: K, now: Instant) -> Duration {
         self.peers
             .get(&peer)
@@ -104,7 +99,6 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
         }
     }
 
-    /// Whether every login is paused; `Started` comes once per pause.
     pub fn paused(&mut self, now: Instant) -> Pause {
         let Some(until) = self.pause_end() else {
             return Pause::Off;
@@ -145,8 +139,8 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
         }
     }
 
-    /// The end of the pause started by the latest failures. No login is checked during a pause,
-    /// so only the latest `PAUSE_AFTER` can have started the one still running.
+    /// No login is checked during a pause, so only the latest `PAUSE_AFTER` failures can have
+    /// started the one still running.
     fn pause_end(&self) -> Option<Instant> {
         let n = self.recent.len();
         let first = *self.recent.get(n.checked_sub(PAUSE_AFTER)?)?;
@@ -155,8 +149,7 @@ impl<K: Eq + Hash + Clone> Throttle<K> {
     }
 }
 
-/// What a throttle keyed by address counts `ip` as: itself for IPv4, its /64 for IPv6, which one
-/// host may hold whole.
+/// An IPv6 address counts as its /64, which one host may hold whole.
 pub fn place(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
@@ -183,7 +176,6 @@ mod tests {
         Duration::from_secs(n)
     }
 
-    /// `n` failures one second apart, each from its own address, the first at `t0`.
     fn spread_failures(t: &mut Throttle, t0: Instant, n: usize) {
         for i in 0..n {
             t.failed(

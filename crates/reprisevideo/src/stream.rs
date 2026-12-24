@@ -71,7 +71,6 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// A whole frame of `buffer` with no stream behind it.
     pub fn unleased(buffer: FrameBuffer, size: (u32, u32)) -> Frame {
         Frame {
             buffer,
@@ -83,11 +82,11 @@ impl Frame {
     }
 }
 
-/// Where a frame's pixels are; `fourcc` is a DRM format.
+/// `fourcc` is a DRM format.
 #[derive(Clone)]
 pub enum FrameBuffer {
-    /// A dma-buf; `planes` holds the main plane first, then any the modifier adds, each in one
-    /// of the distinct buffers `objects`.
+    /// `planes` holds the main plane first, then any the modifier adds, each in one of the distinct
+    /// `objects`.
     Dmabuf {
         objects: Vec<Arc<OwnedFd>>,
         fourcc: u32,
@@ -102,7 +101,7 @@ pub enum FrameBuffer {
 }
 
 impl FrameBuffer {
-    /// The buffer's kind for a log line: its modifier, with a LINEAR one's pitch.
+    /// For a log line: the modifier, with a LINEAR one's pitch.
     pub fn describe(&self) -> String {
         match self {
             FrameBuffer::Dmabuf {
@@ -118,14 +117,13 @@ impl FrameBuffer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plane {
-    /// The plane's index in its frame's `objects`.
+    /// An index into its frame's `objects`.
     pub object: usize,
     pub offset: u32,
     pub stride: u32,
 }
 
-/// The pointer as the frame saw it: its hotspot's position in stream pixels, and its image
-/// while it is over the shared output.
+/// The hotspot's position in stream pixels, and the image while it is over the shared output.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cursor {
     pub position: (i32, i32),
@@ -141,13 +139,13 @@ pub struct CursorImage {
     pub bgra: Bytes,
 }
 
-/// The stream's picture size after a format negotiation.
+/// After a format negotiation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SizeChange {
     pub size: (u32, u32),
 }
 
-/// The running stream; dropping it ends the stream's thread.
+/// Dropping it ends the stream's thread.
 pub struct Stream {
     control: pipewire::channel::Sender<Control>,
     rate: Arc<AtomicU32>,
@@ -162,8 +160,7 @@ impl Stream {
     }
 }
 
-/// Changes the dma-buf modifiers and the frame rate the stream takes; the producer then
-/// negotiates again.
+/// Sends the producer new dma-buf modifiers or a frame rate, on which it negotiates again.
 #[derive(Clone)]
 pub struct Offer {
     control: pipewire::channel::Sender<Control>,
@@ -179,7 +176,7 @@ impl Offer {
         });
     }
 
-    /// Offer `modifiers` even if they are already offered, so the producer negotiates again.
+    /// Even if they are already offered, so the producer negotiates again.
     pub fn again(&self, modifiers: &[u64]) {
         let _ = self.control.send(Control::Modifiers {
             modifiers: modifiers.to_vec(),
@@ -187,14 +184,13 @@ impl Offer {
         });
     }
 
-    /// Ask for at most `rate` frames a second, clamped to 1..=[`MAX_RATE`].
+    /// Clamped to 1..=[`MAX_RATE`].
     pub fn max_rate(&self, rate: u32) {
         let rate = rate.clamp(1, MAX_RATE);
         self.rate.store(rate, Ordering::Relaxed);
         let _ = self.control.send(Control::Rate(rate));
     }
 
-    /// The frames a second last asked for.
     pub fn asked_rate(&self) -> u32 {
         self.rate.load(Ordering::Relaxed)
     }
@@ -229,9 +225,8 @@ impl Drop for Lease {
     }
 }
 
-/// Consume `node`'s stream on the PipeWire remote `fd` for program `app`, offering dma-bufs with
-/// `modifiers` and memfds at up to `max_rate` frames a second (see [`Offer::max_rate`]); the
-/// receivers close when it ends, after `gone` runs if its screen went.
+/// Offers `node`'s producer memfds and dma-bufs with `modifiers`, at up to `max_rate` frames a
+/// second. The receivers close when the stream ends, after `gone` runs if its screen went.
 pub fn spawn(
     fd: OwnedFd,
     node: u32,
@@ -272,21 +267,20 @@ pub fn spawn(
     Ok((Stream { control, rate }, frames, sizes))
 }
 
-/// What the stream offers the producer.
 struct Offered {
     modifiers: Vec<u64>,
     rate: u32,
 }
 
 impl Offered {
-    /// Take `modifiers`; true when the producer is to negotiate again, always with `again`.
+    /// True when the producer is to negotiate again, always with `again`.
     fn set_modifiers(&mut self, modifiers: Vec<u64>, again: bool) -> bool {
         let changed = again || modifiers != self.modifiers;
         self.modifiers = modifiers;
         changed
     }
 
-    /// Take `rate`; true when it changed.
+    /// True when it changed.
     fn set_rate(&mut self, rate: u32) -> bool {
         let changed = rate != self.rate;
         self.rate = rate;
@@ -304,7 +298,6 @@ struct Out {
     control: pipewire::channel::Sender<Control>,
 }
 
-/// The negotiated picture.
 #[derive(Clone, Copy)]
 struct Negotiated {
     size: (u32, u32),
@@ -312,18 +305,16 @@ struct Negotiated {
     modifier: Option<u64>,
 }
 
-/// A buffer the stream gave us, by address; `generation` tells a buffer apart from a later one
-/// at the same address.
+/// By address; `generation` tells a buffer from a later one at the same address.
 struct Held {
     buf: usize,
     generation: u64,
     memory: Memory,
-    /// Frames from this buffer not yet dropped; the buffer goes back to the stream with the last.
+    /// Not yet dropped; the buffer goes back to the stream with the last.
     frames: u32,
 }
 
-/// Count a frame of `buf` at `generation` dropped; true when it was the buffer's last, and the
-/// buffer goes back to the stream.
+/// True when the frame was the buffer's last, so that it goes back to the stream.
 fn release(held: &mut [Held], buf: usize, generation: u64) -> bool {
     match held
         .iter_mut()
@@ -337,7 +328,6 @@ fn release(held: &mut [Held], buf: usize, generation: u64) -> bool {
     }
 }
 
-/// Whether frames from `buf` are still out.
 fn out(held: &[Held], buf: usize) -> bool {
     held.iter().any(|h| h.buf == buf && h.frames > 0)
 }
@@ -370,7 +360,7 @@ fn logs(n: u64) -> bool {
     n <= 8 || n.is_multiple_of(200)
 }
 
-/// Counts and logs a buffer handed back without a picture, for `why`; always false.
+/// Counts and logs a buffer handed back without a picture; always false.
 fn skip(d: &mut Data, why: &str) -> bool {
     d.skipped += 1;
     if logs(d.skipped) {
@@ -505,7 +495,7 @@ fn run(
     Ok(())
 }
 
-/// Offer the producer `offered`, logged as `what`; it then negotiates again.
+/// The producer then negotiates again; `what` is for the log.
 fn renegotiate(stream: &pipewire::stream::Stream, offered: &Offered, what: std::fmt::Arguments) {
     let params = offered.params();
     let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
@@ -619,7 +609,7 @@ fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
     }
 }
 
-/// Send `buf`'s picture on as a [`Frame`]; false when it holds none and goes straight back.
+/// False when `buf` holds no picture and goes straight back.
 fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     let Some(format) = d.format else {
         return skip(d, "no format");
@@ -727,7 +717,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     true
 }
 
-/// The index of `buf` in `d.held`, added on its first frame.
+/// Added on its first frame.
 fn held_index(
     d: &mut Data,
     buf: *mut pw_sys::pw_buffer,
@@ -792,8 +782,8 @@ fn buffer_id(fd: BorrowedFd<'_>) -> Option<(u64, u64)> {
     Some((st.st_dev, st.st_ino))
 }
 
-/// Each plane's object index: planes on one buffer share an object, numbered in order of first
-/// use. A plane whose buffer is unknown gets its own.
+/// Planes on one buffer share an object, numbered in order of first use. A plane whose buffer is
+/// unknown gets its own.
 fn objects_of(ids: &[Option<(u64, u64)>]) -> Vec<usize> {
     let mut objects: Vec<Option<(u64, u64)>> = Vec::new();
     (ids.iter())
@@ -821,13 +811,12 @@ unsafe fn find_meta<'a>(sb: *const spa_sys::spa_buffer, type_: u32) -> Option<&'
     }
 }
 
-/// Whether frames went missing between header sequence numbers `last` and `now`.
 fn seq_gap(last: Option<u64>, now: Option<u64>) -> bool {
     matches!((last, now), (Some(l), Some(n)) if n != l.wrapping_add(1))
 }
 
-/// A frame's damage from its `SPA_META_VideoDamage`: the whole picture when it has none or
-/// frames were `missed`, else its regions up to the first empty one, clamped to `size`.
+/// The whole picture without `meta` or when frames were `missed`, else its regions up to the first
+/// empty one, clamped to `size`.
 fn frame_damage(meta: Option<&[u8]>, size: (u32, u32), missed: bool) -> Vec<Rect> {
     let Some(meta) = meta.filter(|_| !missed) else {
         return vec![Rect::full(size)];
@@ -858,7 +847,7 @@ fn frame_damage(meta: Option<&[u8]>, size: (u32, u32), missed: bool) -> Vec<Rect
         .collect()
 }
 
-/// The pointer in a `SPA_META_Cursor`; None for a meta without cursor data (id 0).
+/// `None` for a meta without cursor data (id 0).
 fn read_cursor(meta: &[u8]) -> Option<Cursor> {
     let cur_len = size_of::<spa_sys::spa_meta_cursor>();
     let bm_len = size_of::<spa_sys::spa_meta_bitmap>();
@@ -985,7 +974,6 @@ impl AsRef<[u8]> for ShmView {
     }
 }
 
-/// A serialized pod.
 struct OwnedPod(Vec<u8>);
 
 impl OwnedPod {
@@ -1008,8 +996,8 @@ fn prop(key: u32, value: pod::Value) -> pod::Property {
     }
 }
 
-/// The `EnumFormat` pods: each format as a dma-buf with `modifiers` (left to the producer to
-/// fixate), then each as shared memory, at up to `max_rate` frames a second.
+/// Each format as a dma-buf with `modifiers` (the producer fixates one), then each as shared
+/// memory.
 fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
     let max_rate = Fraction {
         num: max_rate.clamp(1, MAX_RATE),
@@ -1091,8 +1079,8 @@ fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
     pods
 }
 
-/// `Buffers` of the negotiated kind, at least three so a held frame never starves the
-/// producer, and the header, damage and cursor metas.
+/// At least three buffers, so a held frame never starves the producer, and the header, damage and
+/// cursor metas.
 fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
     let data_type = 1
         << if dmabuf {
@@ -1166,7 +1154,6 @@ fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
 }
 
 impl Offer {
-    /// An offer no stream hears.
     pub fn detached() -> Offer {
         Offer {
             control: pipewire::channel::channel().0,
@@ -1176,7 +1163,6 @@ impl Offer {
 }
 
 impl Frame {
-    /// A frame of `data` in XRGB8888 with no stream behind it.
     pub fn detached(data: Vec<u8>, size: (u32, u32), damage: Vec<Rect>) -> Frame {
         let buffer = FrameBuffer::Shm {
             data: data.into(),

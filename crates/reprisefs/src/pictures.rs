@@ -1,10 +1,5 @@
-//! Wallpaper pictures: which files count and the order a slideshow folder
-//! takes them in. The compositor's slideshow and the Settings monitor both
-//! list a folder through [`in_folder`], so they agree on its first picture; the
-//! Photos saver takes its subfolders' pictures too, and more formats ([`photos_under`]).
-//! The wallpaper slideshow picks the next one with [`next`], or shuffled
-//! with [`Shuffle`], as the Photos saver does full screen and in Settings'
-//! preview.
+//! Wallpaper pictures: which files count and a folder's order, so the compositor's slideshow,
+//! Settings' monitor and the Photos saver ([`photos_under`]) agree.
 
 use reprisekit::names::natural_key;
 use std::collections::HashSet;
@@ -17,8 +12,7 @@ pub const EXTS: [&str; 7] = ["bmp", "dib", "jpg", "jpeg", "png", "jxl", "avif"];
 /// The extensions of the formats the Photos saver shows beside [`EXTS`].
 pub const PHOTO_EXTS: [&str; 6] = ["heic", "heif", "tif", "tiff", "webp", "gif"];
 
-/// A format the compositor decodes a wallpaper from, told by content: BMP, JPEG and PNG in the
-/// image crate, JPEG XL and AVIF in reprise-decode.
+/// Told by content. The image crate decodes BMP, JPEG and PNG, reprise-decode the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Bmp,
@@ -48,7 +42,6 @@ impl Format {
     }
 }
 
-/// Whether `p` has one of [`EXTS`], in any case.
 pub fn is_picture(p: &Path) -> bool {
     has_ext(p, &EXTS)
 }
@@ -68,14 +61,12 @@ fn has_ext(p: &Path, exts: &[&str]) -> bool {
         .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
-/// The pictures straight inside `folder`, hidden files left out, in
-/// [`natural_key`] order of their names; none when it cannot be read.
+/// Hidden files left out, in [`natural_key`] order; none when the folder cannot be read.
 pub fn in_folder(folder: &Path) -> Vec<PathBuf> {
     read(folder, is_picture, |_| {})
 }
 
-/// [`in_folder`] by `shows`, handing `folders` each folder inside too, in no order, hidden ones and
-/// links left out.
+/// [`in_folder`] by `shows`, giving `folders` each folder inside but hidden ones and links.
 fn read(folder: &Path, shows: fn(&Path) -> bool, mut folders: impl FnMut(PathBuf)) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -103,10 +94,9 @@ fn sort(paths: &mut [PathBuf]) {
 /// The most photos [`photos_under`] lists and the most folders it reads.
 const MOST_UNDER: usize = 10_000;
 
-/// The photos the Photos saver shows ([`EXTS`] and [`PHOTO_EXTS`]) in `folder` and in every folder
-/// under it: `folder`'s own first, then each level's, as [`in_folder`] orders them. Hidden folders
-/// and links to folders are left out. Ends early, with what it has, once `go_on` says no before a
-/// folder.
+/// The photos in `folder` and every folder under it: its own first, then each level's, as
+/// [`in_folder`] orders them. Hidden folders and links to folders are left out. Ends early, with
+/// what it has, once `go_on` says no.
 pub fn photos_under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut folders = vec![folder.to_path_buf()];
@@ -129,16 +119,14 @@ fn name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The picture after `current` in `list`'s order: back to the first after the last, or the first
-/// when `current` is not there. None for an empty list.
+/// The picture after `current`, wrapping round; the first when `current` is not in `list`.
 pub fn next(list: &[PathBuf], current: Option<&Path>) -> Option<PathBuf> {
     let at = current.and_then(|c| list.iter().position(|p| p == c));
     let i = at.map_or(0, |at| (at + 1) % list.len());
     list.get(i).cloned()
 }
 
-/// A random order that shows every picture once before one comes again, each round in a new order.
-/// It takes the list anew each time, so pictures may come and go meanwhile.
+/// Shows every picture once before one comes again; the list may change between picks.
 #[derive(Clone, Debug, Default)]
 pub struct Shuffle {
     /// A hash of each path this round picked.
@@ -146,8 +134,7 @@ pub struct Shuffle {
 }
 
 impl Shuffle {
-    /// A picture of `list` this round has not picked, by `roll`, never `current` while there is
-    /// another. None for an empty list.
+    /// One this round has not picked, by `roll`, never `current` while there is another.
     pub fn next(&mut self, list: &[PathBuf], current: Option<&Path>, roll: u32) -> Option<PathBuf> {
         // A folder that is away for a moment leaves the round as it is.
         if list.is_empty() {
@@ -212,8 +199,7 @@ pub fn quarter_turned(o: image::metadata::Orientation) -> bool {
     )
 }
 
-/// `c` turned and flipped as `o` says, as `image::DynamicImage::apply_orientation` turns a
-/// picture.
+/// `c` turned and flipped by `o`, as `image::DynamicImage::apply_orientation` does.
 pub fn oriented(
     c: reprisekit::raster::Canvas,
     o: image::metadata::Orientation,

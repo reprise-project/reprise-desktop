@@ -1,5 +1,4 @@
-//! Application entries from freedesktop .desktop files: the Start menu,
-//! Open With, and a window's icon by its app_id (the share picker).
+//! Application entries from freedesktop .desktop files.
 
 use crate::mimetree::MimeTree;
 use crate::program::{Held, held};
@@ -14,12 +13,10 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppEntry {
-    /// `Name` in the session's language ([`localized`]).
     pub name: String,
-    /// `Name` as written, when `name` is a translation of it: search finds the entry by either.
+    /// `Name` as written, when `name` is a translation of it.
     pub plain_name: Option<String>,
-    /// `Exec=` as written, field codes and all: [`launch_argv`] and
-    /// [`open_argv`] split it with no shell.
+    /// `Exec=` as written, field codes and all.
     pub exec_line: String,
     pub terminal: bool,
     pub id: DesktopId,
@@ -28,22 +25,18 @@ pub struct AppEntry {
     pub startup_wm_class: Option<String>,
     pub categories: Vec<String>,
     pub mime_types: Vec<String>,
-    /// False for `NoDisplay=true`: opens files and names a window's icon but
-    /// stays out of the menus, launcher and Open With lists (unless it is
-    /// the type's default or [`AppEntry::is_browsed`]).
+    /// False for `NoDisplay=true`: opens files and gives windows an icon, but no list shows it
+    /// unless it is the type's default or [`AppEntry::is_browsed`].
     pub shown: bool,
     /// `Path=`: the folder its program starts in.
     pub path: Option<PathBuf>,
-    /// The `[Desktop Action]`s `Actions=` lists, in its order: a jump list's tasks.
+    /// In the order of `Actions=`.
     pub actions: Vec<DesktopAction>,
     /// `DBusActivatable=true`: a start reaches its running instance over D-Bus ([`bus_start`]).
     pub dbus_activatable: bool,
-    /// Snap from `X-SnapInstanceName`, Flatpak from `X-Flatpak`, AppImage from the id Add to
-    /// Start Menu gives it: what tells it from a twin of its name ([`shown_name`]) when no maker
-    /// can.
+    /// Tells it from a twin of its name ([`shown_name`]) when no maker can.
     pub origin: Option<Origin>,
-    /// The file an [`AppEntry::is_added`] entry was made from, which tells it from others of its
-    /// name.
+    /// The file an [`AppEntry::is_added`] entry was made from.
     pub added_from: Option<PathBuf>,
 }
 
@@ -51,20 +44,16 @@ pub struct AppEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopAction {
     pub id: String,
-    /// `Name`, in the session's language where the file has it.
     pub name: String,
     pub icon: Option<String>,
-    /// `Exec=` as written: [`action_argv`] splits it as [`launch_argv`] splits the entry's.
     pub exec_line: String,
 }
 
 impl AppEntry {
-    /// The names search matches: `name`, then `plain_name`.
     pub fn search_names(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.name.as_str()).chain(self.plain_name.as_deref())
     }
 
-    /// The icon a list of programs shows it by: `Icon=`, or the one for programs without it.
     pub fn listed_icon(&self) -> &str {
         self.icon.as_deref().unwrap_or("application-x-executable")
     }
@@ -82,24 +71,19 @@ impl AppEntry {
         self.id.stem().starts_with(crate::startentry::ID_PREFIX)
     }
 
-    /// Whether it is offered for the types it names: a shown entry, or Reprise's own for Wine
-    /// ([`crate::wine`]), which no menu lists.
+    /// Shown, or Reprise's own entry for Wine ([`crate::wine`]), which no menu lists.
     pub fn offered(&self) -> bool {
         self.shown || self.id == crate::wine::ID
     }
 
-    /// Whether its command takes files: its `Exec=` holds `%f`, `%F`, `%u` or `%U`.
     pub fn takes_files(&self) -> bool {
         file_code(&self.exec_line).is_some()
     }
 
-    /// Whether a file can be opened in it: its command takes files, or it starts an AppImage
-    /// ([`crate::appimage::open_in`]).
     pub fn opens_files(&self) -> bool {
         self.takes_files() || crate::appimage::of_entry(self).is_some()
     }
 
-    /// Whether one start of its command takes many files (`%F` or `%U`).
     pub fn takes_file_list(&self) -> bool {
         matches!(file_code(&self.exec_line), Some('F' | 'U'))
     }
@@ -107,24 +91,19 @@ impl AppEntry {
 
 const BROWSED_PREFIX: &str = "reprise-userapp-";
 
-/// One piece of an `Exec=` line ([`pieces`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Piece<'a> {
-    /// A double quote that opens or closes a quoted part.
     Quote,
-    /// Whitespace between two arguments.
     Gap,
     /// Text of an argument, without the backslash that escapes it.
     Text(&'a str),
-    /// `%` and this character.
     Code(char),
 }
 
-/// The pieces of the `Exec=` line `exec`, its string escapes already decoded, each with where it
-/// stands and whether that is inside double quotes. Every reader of an `Exec=` line goes through
-/// this, so a check of one sees the words a start runs. Inside quotes a backslash escapes `"`,
-/// `` ` ``, `$` and `\` and is itself before anything else. Outside them it escapes any character
-/// but `%`: a field code after one still counts, as in GLib. A lone `%` at the end is dropped.
+/// The pieces of `exec`, its string escapes already decoded, each with its range and whether it is
+/// inside double quotes. Every reader of an `Exec=` line goes through this, so a check of one sees
+/// the words a start runs. Inside quotes a backslash escapes only `"`, `` ` ``, `$` and `\`;
+/// outside, as in GLib, any character but `%`. A lone `%` at the end is dropped.
 fn pieces(exec: &str) -> impl Iterator<Item = (Range<usize>, bool, Piece<'_>)> {
     let mut quoted = false;
     let mut chars = exec.char_indices().peekable();
@@ -180,11 +159,8 @@ pub fn strip_field_codes(exec: &str) -> String {
     out
 }
 
-/// `exec` as the argument vector the desktop-entry spec describes: split
-/// on unquoted whitespace, double quotes group an argument, and a backslash
-/// escapes as [`pieces`] says. Field codes are dropped and `%%` is a
-/// percent. Not a shell line: `$HOME`, backticks and `;` are plain
-/// characters.
+/// Splits `exec` as the desktop-entry spec says, with no shell: `$HOME`, backticks and `;` are
+/// plain characters. Field codes are dropped and `%%` is a percent.
 pub fn exec_argv(exec: &str) -> Vec<String> {
     // Every byte comes from `exec`, so the lossy step never replaces one.
     split_exec(exec, |_| Vec::new())
@@ -193,8 +169,7 @@ pub fn exec_argv(exec: &str) -> Vec<String> {
         .collect()
 }
 
-/// `exec`'s first argument as [`exec_argv`] reads it, and the unparsed rest
-/// of the line after it.
+/// The first argument is unquoted, the rest is as written.
 pub fn exec_program_and_rest(exec: &str) -> (String, &str) {
     let first = first_word(exec);
     let program = exec_argv(first).pop().unwrap_or_default();
@@ -209,9 +184,8 @@ pub(crate) fn first_word(exec: &str) -> &str {
     gap.map_or(exec, |(at, ..)| &exec[..at.start])
 }
 
-/// A command line typed by hand as the `Exec=` line [`exec_argv`] reads the typed words from: a
-/// backslash stands for itself, as in a path to a Windows program, but for one that escapes a
-/// character inside quotes.
+/// A command line typed by hand as an `Exec=` line: a backslash stands for itself, as in a Wine
+/// path, unless it escapes a character inside quotes.
 pub fn typed_command(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut quoted = false;
@@ -354,9 +328,7 @@ fn codes_its_program(exec: &str) -> bool {
         .any(|(.., piece)| matches!(piece, Piece::Code(code) if !matches!(code, 'c' | '%')))
 }
 
-/// A desktop entry Reprise refuses to run: [`open_argv`] and [`launch_argv`] refuse a field code
-/// inside quotes, [`LaunchPlan::of`] a launcher it can't plan. Its text is the message a host
-/// shows.
+/// A desktop entry Reprise refuses to run. Its text is the message a host shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecRefused {
     pub name: String,
@@ -374,8 +346,7 @@ fn refuse_quoted_codes(entry: &AppEntry) -> Result<(), ExecRefused> {
     refuse_quoted(&entry.exec_line, &entry.id, &entry.name)
 }
 
-/// An AppImage's entry refused for a file: it takes none, and only a host that can ask its question
-/// opens one in it ([`crate::appimage::open_in`]).
+/// Refuses an AppImage's entry: only a host that can ask its question opens a file in it.
 pub fn refuse_asking(entry: &AppEntry) -> Result<(), ExecRefused> {
     match crate::appimage::of_entry(entry) {
         None => Ok(()),
@@ -386,7 +357,6 @@ pub fn refuse_asking(entry: &AppEntry) -> Result<(), ExecRefused> {
     }
 }
 
-/// `exec` refused as [`refuse_quoted_codes`] refuses an entry's, the box naming `name`.
 fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefused> {
     if quotes_a_field_code(exec) {
         log::warn!("{id}: Exec has a field code inside quotes; not run");
@@ -400,16 +370,14 @@ fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefus
 
 pub(crate) const DESKTOP_FILE_MAX: u64 = 64 * 1024;
 
-/// The text of the `.desktop` file at `path`, following symlinks. Only a
-/// regular file of at most 64 KiB is read, and the open does not block, so
+/// Reads only a regular file of at most 64 KiB, following symlinks, and the open does not block, so
 /// a FIFO or device named `*.desktop` fails instead of hanging the caller.
 pub fn read_desktop_file(path: &Path) -> std::io::Result<String> {
     let bytes = crate::ops::read_regular(path, DESKTOP_FILE_MAX)?;
     String::from_utf8(bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
-/// A desktop entry's line under its name in a list: `GenericName`, else `Comment`, each
-/// [`localized`], skipping one equal to `Name`; None when neither is left.
+/// `GenericName`, else `Comment`, each [`localized`], skipping one equal to `Name`.
 pub fn subtitle(text: &str) -> Option<String> {
     subtitle_in(text, reprisekit::i18n::ui_locales())
 }
@@ -432,15 +400,13 @@ pub fn parse_desktop(text: &str, id: &DesktopId) -> Option<AppEntry> {
     parse_desktop_in(text, id, reprisekit::i18n::ui_locales())
 }
 
-/// [`parse_desktop`] with names in `locales` ([`localized`]).
 pub(crate) fn parse_desktop_in(text: &str, id: &DesktopId, locales: &[String]) -> Option<AppEntry> {
     parse_desktop_any_in(text, id, locales).filter(|e| e.shown)
 }
 
-/// [`parse_desktop`], keeping a `NoDisplay` entry with `shown` false: the
-/// index [`scan`] builds holds those too, as programs that open files. An entry
-/// `OnlyShowIn` / `NotShowIn` keeps off every name in `XDG_CURRENT_DESKTOP`, or
-/// whose `TryExec` program is missing, is none.
+/// [`parse_desktop`], keeping a `NoDisplay` entry with `shown` false. None for an entry that
+/// `OnlyShowIn` / `NotShowIn` keeps off every name in `XDG_CURRENT_DESKTOP`, or whose `TryExec`
+/// program is missing.
 pub fn parse_desktop_any(text: &str, id: &DesktopId) -> Option<AppEntry> {
     parse_desktop_any_in(text, id, reprisekit::i18n::ui_locales())
 }
@@ -453,10 +419,8 @@ fn parse_desktop_any_in(text: &str, id: &DesktopId, locales: &[String]) -> Optio
     })
 }
 
-/// The keys a localestring `key` is looked up under in `locale` (`lang_COUNTRY.ENCODING@MODIFIER`,
-/// each part but `lang` optional), most specific first: `key[lang_COUNTRY@MODIFIER]`,
-/// `key[lang_COUNTRY]`, `key[lang@MODIFIER]`, then `key[lang]`, as the Desktop Entry spec
-/// orders them.
+/// The keys `key` is looked up under in `locale` (`lang_COUNTRY.ENCODING@MODIFIER`, each part but
+/// `lang` optional), most specific first, as the Desktop Entry spec orders them.
 fn locale_keys(key: &str, locale: &str) -> Vec<String> {
     let (rest, modifier) = match locale.split_once('@') {
         Some((r, m)) => (r, Some(m)),
@@ -484,8 +448,7 @@ fn locale_keys(key: &str, locale: &str) -> Vec<String> {
     keys
 }
 
-/// `kv`'s localestring `key` in the UI `locales` ([`reprisekit::i18n::ui_locales`]), picked as
-/// docs/i18n.md's "Desktop entries" says; None without the plain `key`.
+/// Picks as docs/i18n.md's "Desktop entries" says; None without the plain `key`.
 pub fn localized<'a>(
     kv: &'a HashMap<&str, Cow<'_, str>>,
     key: &str,
@@ -507,9 +470,8 @@ pub fn localized<'a>(
     Some(plain)
 }
 
-/// An entry's `name` as every list, icon and title draws it, on one line: a space for the line
-/// breaks and other control characters in it, which fonts draw as boxes. The joiners that
-/// [`crate::names::shown_line`] drops stay, as some languages spell with them.
+/// `name` on one line: control characters, which fonts draw as boxes, become spaces. The joiners
+/// that [`crate::names::shown_line`] drops stay, as some languages spell with them.
 fn one_line(name: &str) -> String {
     if !name.contains(char::is_control) {
         return name.to_string();
@@ -519,13 +481,11 @@ fn one_line(name: &str) -> String {
     words.join(" ")
 }
 
-/// Whether the UI is English in `locale`: C, POSIX or language `en`.
 fn english_ui(locale: &str) -> bool {
     reprisekit::i18n::is_posix(locale) || locale.split(['_', '.', '@']).next() == Some("en")
 }
 
-/// The actions `Actions=` (`list`) names, in its order, each from its `[Desktop Action <id>]`
-/// group of `text`; an id listed twice counts once.
+/// In the order of `list`; an id listed twice counts once.
 fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<DesktopAction> {
     let mut ids = split_list(list);
     let mut seen = std::collections::HashSet::new();
@@ -552,13 +512,11 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
 /// The icon a Reprise entry wears under Reprise, ahead of `Icon`, which other desktops read.
 pub const OWN_ICON_KEY: &str = "X-Reprise-Icon";
 
-/// The icon an entry wears from its [`OWN_ICON_KEY`] and `Icon` values: the first not empty.
 pub(crate) fn own_icon<'a>(own: Option<&'a str>, icon: Option<&'a str>) -> Option<&'a str> {
     [own, icon].into_iter().flatten().find(|s| !s.is_empty())
 }
 
-/// [`parse_desktop_any`] on a desktop announcing `desktops`, names in `locales` ([`localized`]),
-/// `installed` saying whether a `TryExec` program is there.
+/// `desktops` are the names in `XDG_CURRENT_DESKTOP`; `installed` answers for `TryExec`.
 fn parse_desktop_on(
     text: &str,
     id: &DesktopId,
@@ -613,8 +571,7 @@ fn parse_desktop_on(
     })
 }
 
-/// How the entry `id` of `kv` was installed: Snap and Flatpak write their own key into every
-/// entry.
+/// Snap and Flatpak write their own key into every entry.
 fn origin(id: &DesktopId, kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
     if id.stem().starts_with(crate::appimage::ID_PREFIX) {
         return Some(Origin::AppImage);
@@ -636,9 +593,7 @@ fn origin(id: &DesktopId, kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
 /// through one takes no app id of its own.
 pub const LAUNCHERS: &[&str] = &["env", "sh", "bash", "flatpak", "snap", "gtk-launch"];
 
-/// Whether a command through `program` says nothing of the app it runs, for picking that app's
-/// icon: one of [`LAUNCHERS`], another shell, an opener, a wrapper that starts the rest of its
-/// command line (with other rights, priority or GPU, or in a scope) or an interpreter.
+/// Whether a command through `program` says nothing of the app it runs, so it gives no icon.
 pub fn wraps(program: &str) -> bool {
     LAUNCHERS.contains(&program)
         || [
@@ -690,10 +645,7 @@ pub fn escape_value(v: &str) -> String {
     out
 }
 
-/// `arg` as one argument of a command line: bare when every character is
-/// plain to both the spec's word splitting and `sh`, else in double
-/// quotes with `"`, `` ` ``, `$` and `\\` backslash-escaped. `exec_argv`
-/// and `sh -c` both read that form back to `arg`.
+/// `arg` quoted so that [`exec_argv`] and `sh -c` both read it back as one argument.
 pub fn exec_arg(arg: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%=".contains(c);
     if !arg.is_empty() && arg.chars().all(plain) {
@@ -711,10 +663,8 @@ pub fn exec_arg(arg: &str) -> String {
     out
 }
 
-/// Command line `cmd` as an `Exec=` value: `%` doubled so nothing reads as
-/// a field code, then string-escaped. None when `cmd` holds a control
-/// character or whitespace other than a space, which the launch plan
-/// refuses to run.
+/// `%` is doubled so nothing reads as a field code. None for a control character or whitespace
+/// other than a space, which the launch plan refuses to run.
 pub fn exec_value(cmd: &str) -> Option<String> {
     plan::plain(cmd).then(|| exec_text(cmd)).flatten()
 }
@@ -725,7 +675,7 @@ pub(crate) fn exec_text(cmd: &str) -> Option<String> {
     (!cmd.contains(char::is_control)).then(|| escape_value(&cmd.replace('%', "%%")))
 }
 
-/// Folder `dir` as a `Path=` value; None where [`exec_value`] refuses or not UTF-8.
+/// None where [`exec_value`] refuses, or when not UTF-8.
 pub fn path_value(dir: &Path) -> Option<String> {
     dir.to_str().filter(|d| plan::plain(d)).map(escape_value)
 }
@@ -736,9 +686,8 @@ pub enum Launch<'a> {
     Action(&'a str),
 }
 
-/// The `.desktop` text of a launcher (shortcut or Quick Launch button).
-/// Control characters are dropped from `Name` and `Icon` so a label cannot
-/// add a key; a command holding one gives None (see [`exec_value`]).
+/// Control characters are dropped from `Name` and `Icon` so a label cannot add a key; a command
+/// holding one gives None ([`exec_value`]).
 pub fn launcher_text(label: &str, icon: Option<&str>, launch: Launch) -> Option<String> {
     let key = match launch {
         Launch::Exec(cmd) => format!("Exec={}\n", exec_value(cmd)?),
@@ -758,10 +707,8 @@ fn launcher_head(label: &str, icon: Option<&str>) -> String {
     s
 }
 
-/// `exec`, an entry's `Exec=` line, as the `Exec=` value of a launcher to its program: a file code
-/// standing as an argument of its own stays, as does a `%f` or `%u` inside an argument that needs
-/// no quoting ([`glued_file_code`]), so the launcher opens files as the entry does; every other
-/// field code names the entry the line came from and goes.
+/// A file code that is an argument of its own stays, as does a glued one ([`glued_file_code`]), so
+/// the launcher opens files as the entry does. The other field codes name the entry and go.
 fn launcher_exec_value(exec: &str) -> Option<String> {
     let mut words = Vec::new();
     let mut rest = exec.trim_start();
@@ -800,9 +747,8 @@ fn glued_file_code(word: &str) -> bool {
     codes == 1
 }
 
-/// [`launcher_text`] running program `app` as its entry does: its icon, `Exec=` keeping only its
-/// file code ([`launcher_exec_value`]), `Terminal=` and `Path=` (left out when [`path_value`]
-/// refuses it).
+/// Keeps `app`'s icon, `Terminal=`, `Path=` and the file code of its `Exec=`
+/// ([`launcher_exec_value`]).
 pub fn app_launcher_text(label: &str, app: &AppEntry) -> Option<String> {
     let exec = launcher_exec_value(&app.exec_line)?;
     let mut text = launcher_head(label, app.icon.as_deref()) + &format!("Exec={exec}\n");
@@ -822,14 +768,11 @@ pub fn app_launcher_text(label: &str, app: &AppEntry) -> Option<String> {
     Some(text)
 }
 
-/// The `.desktop` text of a web link: `Type=Link`, shown as `label`,
-/// opening `url`. None when `url` holds a control character, which
-/// could add a key.
+/// None when `url` holds a control character, which could add a key.
 pub fn link_text(label: &str, url: &str) -> Option<String> {
     link_text_with(label, url, "text-html")
 }
 
-/// [`link_text`] showing `icon`.
 pub fn link_text_with(label: &str, url: &str, icon: &str) -> Option<String> {
     if url.contains(char::is_control) || icon.contains(char::is_control) {
         return None;
@@ -890,9 +833,7 @@ impl Shortcut {
         }
     }
 
-    /// How it opens: a launcher as its plan says ([`LaunchPlan`]), a `Terminal=true` entry in the
-    /// `terminal` command line, a web link in the browser. Stats the program's path, so a host asks
-    /// it off its event loop.
+    /// Stats the program's path, so a host asks it off its event loop.
     pub fn opening(&self, terminal: &str) -> Result<crate::props::Opening, ExecRefused> {
         Ok(match self {
             Shortcut::App(app) => launch_plan(app, terminal)?.opening(),
@@ -904,8 +845,7 @@ impl Shortcut {
         })
     }
 
-    /// What it opens when it is a document shortcut ([`LaunchPlan::opens`]); None for any other or
-    /// a launcher refused. Stats the program's path, so off the loop.
+    /// None unless it is a document shortcut ([`LaunchPlan::opens`]). Stats the program's path.
     pub fn opens(&self, terminal: &str) -> Option<Document> {
         match self {
             Shortcut::App(app) => launch_plan(app, terminal).ok()?.opens().cloned(),
@@ -914,11 +854,9 @@ impl Shortcut {
     }
 }
 
-/// What opening a file by its icon comes to ([`reached`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reached {
-    /// This opens by what it is: the file asked about, or the file or folder its document shortcut
-    /// names.
+    /// This opens by what it is: the file itself, or what its document shortcut names.
     File(Document),
     /// A shortcut the person allowed opens as itself, unasked.
     Shortcut(Result<crate::props::Opening, ExecRefused>),
@@ -927,9 +865,8 @@ pub enum Reached {
 /// The most document shortcuts that lead on to one another.
 const MAX_SHORTCUTS: usize = 8;
 
-/// What opening `at` reaches: `at`, or, for a launcher or link the person allowed
-/// ([`shortcut_at`]), what its own icon opens. Reads the file, so a host asks it off its event
-/// loop.
+/// `at` itself, or what the launcher or link at it opens when the person allowed it
+/// ([`shortcut_at`]). Reads the file, so a host asks it off its event loop.
 pub fn reached(mut at: Document, terminal: &str) -> Reached {
     for _ in 0..MAX_SHORTCUTS {
         let meta = std::fs::metadata(&at.file).ok();
@@ -944,12 +881,9 @@ pub fn reached(mut at: Document, terminal: &str) -> Reached {
     Reached::File(at)
 }
 
-/// The shortcut the file at `path` is (`meta` followed through a symlink);
-/// None for a file that shows as itself. Only a regular, executable,
-/// trusted `.desktop` file is read ([`read_trusted`]): an archive restores the
-/// execute bit but not the marker. One that cannot be read, or holds
-/// neither a program nor a web link, is none, so it can still be deleted
-/// or renamed.
+/// None for a file that shows as itself. Only a regular, executable, trusted `.desktop` file is
+/// read ([`read_trusted`]): an archive restores the execute bit but not the marker. One that holds
+/// neither a program nor a web link is none, so it can still be deleted or renamed.
 pub fn shortcut_at(path: &Path, meta: &std::fs::Metadata) -> Option<Shortcut> {
     shortcut_text(path, meta).map(|(s, _)| s)
 }
@@ -963,13 +897,11 @@ pub struct Unlaunched {
     pub digest: [u8; 32],
     /// Read again by Allow Launching because the file held other bytes than the box showed.
     pub changed: bool,
-    /// It holds `X-Reprise-Action`, a key only Reprise writes, which a Quick Launch copy of it
-    /// would run as a built-in action.
+    /// It holds `X-Reprise-Action`, which would run as a built-in action in a Quick Launch copy.
     pub builtin: bool,
 }
 
-/// The [`Unlaunched`] the `.desktop` text `text` of desktop id `id` is, when it holds a program
-/// the menus would show.
+/// None unless it holds a program the menus would show.
 pub(crate) fn unlaunched(text: &str, id: &DesktopId) -> Option<Unlaunched> {
     use sha2::Digest;
     let entry = parse_desktop(text, id)?;
@@ -987,15 +919,12 @@ pub(crate) fn unlaunched(text: &str, id: &DesktopId) -> Option<Unlaunched> {
 pub enum Launchable {
     /// Not one: it opens as a file.
     No,
-    /// Allow Launching applies to it, as read here.
     Asks(Box<Unlaunched>),
-    /// A program entry Allow Launching refuses: a symlink, a file name no desktop id takes, or one
-    /// the menus would not show (its program missing, hidden, or meant for another desktop).
+    /// A symlink, a name no desktop id takes, or an entry that no menu would show.
     Refused,
 }
 
-/// What the `.desktop` file at `path` is to Allow Launching ([`Launchable`]); a launcher already
-/// ([`shortcut_at`]) is [`Launchable::No`]. Reads the file, so a host asks it off its event loop.
+/// [`Launchable::No`] for a launcher already. Reads the file, so a host asks it off its loop.
 pub fn launchable(path: &Path) -> Launchable {
     let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
         return Launchable::No;
@@ -1035,10 +964,9 @@ pub(crate) fn shortcut_text(path: &Path, meta: &std::fs::Metadata) -> Option<(Sh
     Some((shortcut, text))
 }
 
-/// Write launcher `text` to a new file at `path`, mode 0755 and
-/// trusted ([`set_trusted`]), as the desktop shows a launcher only while both.
-/// An existing `path` is `AlreadyExists`; a file system without `user.`
-/// xattrs fails and leaves no file behind.
+/// Writes a new file, mode 0755 and trusted ([`set_trusted`]): the desktop shows a launcher only
+/// while both. An existing `path` is `AlreadyExists`; without `user.` xattrs it fails and leaves no
+/// file behind.
 pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -1056,9 +984,8 @@ pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     written
 }
 
-/// Write link file `text` as `label.desktop` in `dir`, numbered past a taken name, and mark it
-/// executable and trusted; a failed write leaves no file. Where that cannot be set (no `user.`
-/// xattrs) the file stays as a plain `.desktop` file, which runs nothing. Returns its path.
+/// Writes `label.desktop` in `dir`, numbered past a taken name, executable and trusted. Where that
+/// cannot be set (no `user.` xattrs) the file stays a plain `.desktop` file, which runs nothing.
 pub fn write_link(dir: &Path, label: &str, text: &str) -> std::io::Result<PathBuf> {
     write_link_then(dir, label, text, |_| {})
 }
@@ -1083,20 +1010,16 @@ fn write_link_then(
     Ok(dest)
 }
 
-/// The desktop entry for `program`, a program file picked by path (Open
-/// With's Browse...), so a file type can have it as default:
-/// `reprise-userapp-<file name>.desktop` in the user's applications folder.
-/// `NoDisplay=true` keeps it out of the menus, though Open With lists it
-/// for its types ([`open_with`]). An existing entry for the same program is
-/// reused, `mime` added to its types.
+/// The desktop entry for a program file picked by path (Open With's Browse...), so a file type can
+/// have it as default. `NoDisplay=true` keeps it out of the menus, though Open With lists it for
+/// its types. An existing entry for the same program is reused, `mime` added to its types.
 pub fn program_entry(program: &Path, mime: Option<&str>) -> std::io::Result<AppEntry> {
     let dir = user_applications_dir().ok_or_else(|| std::io::Error::other("no home directory"))?;
     program_entry_in(&dir, program, mime)
 }
 
-/// [`program_entry`] in applications folder `dir`. A path that is not
-/// absolute UTF-8, or holds a control character, is refused. A name
-/// taken by an entry for another program gets `-2`, `-3`, ... after it.
+/// Refuses a path that is not absolute UTF-8 or holds a control character. A name taken by another
+/// program's entry gets `-2`, `-3`, ... after it.
 pub fn program_entry_in(
     dir: &Path,
     program: &Path,
@@ -1183,9 +1106,8 @@ pub(crate) fn label_value(v: &str) -> String {
     escape_value(&v.replace(char::is_control, ""))
 }
 
-/// Launcher text `text` renamed to `name`: the `[Desktop Entry]` group's
-/// first `Name=` takes `name` (see [`label_value`]); any other `Name=` and
-/// every `Name[xx]=` in that group go. Other lines stay byte for byte.
+/// The `[Desktop Entry]` group's first `Name=` takes `name` ([`label_value`]); its other `Name=`
+/// and `Name[xx]=` lines go. Every other line stays byte for byte.
 pub fn with_name(text: &str, name: &str) -> String {
     let mut out = String::with_capacity(text.len() + name.len());
     let mut in_entry = false;
@@ -1215,9 +1137,8 @@ pub fn with_name(text: &str, name: &str) -> String {
     out
 }
 
-/// Launcher text `text` with each `Name=` and `Name[xx]=` of its `[Desktop Entry]` group
-/// [`tagged`](reprisekit::controls::openwith::tagged) with `tell`, so its translations stay. Other
-/// lines stay byte for byte.
+/// Adds `tell` to each `Name=` and `Name[xx]=` of the `[Desktop Entry]` group, so its translations
+/// stay. Other lines stay byte for byte.
 pub fn with_tell(text: &str, tell: &str) -> String {
     let tell = label_value(tell);
     let mut out = String::with_capacity(text.len() + tell.len());
@@ -1303,7 +1224,6 @@ pub fn open_command_for(path: &Path) -> Option<String> {
     open_command_as(path, path.is_dir())
 }
 
-/// [`open_command_for`] for a path already known to be a folder or not.
 pub fn open_command_as(path: &Path, is_dir: bool) -> Option<String> {
     Some(command_line(&[opener(is_dir), path.to_str()?]))
 }
@@ -1317,17 +1237,14 @@ pub fn open_argv_for(path: &Path) -> Vec<OsString> {
     vec![opener(path.is_dir()).into(), path.into()]
 }
 
-/// Explorer on `dir`, for a caller that already knows it is a folder.
 pub fn open_folder_argv(dir: &Path) -> Vec<OsString> {
     vec!["reprise-explorer".into(), dir.into()]
 }
 
-/// Explorer on the folder `path` sits in, with `path` selected.
 pub fn open_location_argv(path: &Path) -> Vec<OsString> {
     vec!["reprise-explorer".into(), "--select".into(), path.into()]
 }
 
-/// Explorer's Properties sheet for `path`.
 pub fn properties_argv(path: &Path) -> Vec<OsString> {
     vec![
         "reprise-explorer".into(),
@@ -1364,8 +1281,7 @@ pub fn split_list(v: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// The MIME type of `path` for Open With: `inode/directory` for a folder,
-/// otherwise `db`'s glob match on its name, or None when nothing matches.
+/// `inode/directory` for a folder; None when no glob matches the name.
 pub fn mime_of_in(db: &MimeDb, path: &Path) -> Option<String> {
     if path.is_dir() {
         return Some("inode/directory".into());
@@ -1374,9 +1290,8 @@ pub fn mime_of_in(db: &MimeDb, path: &Path) -> Option<String> {
     db.mime_of_name(&name)
 }
 
-/// [`mime_of_in`], with a file whose name has neither a type nor an extension typed by its
-/// contents: `text/plain` when it reads as text. Reads the file, so a host asks it off its event
-/// loop.
+/// [`mime_of_in`], else `text/plain` for a file without an extension that reads as text. Reads the
+/// file, so a host asks it off its event loop.
 pub fn mime_of_file(db: &MimeDb, path: &Path) -> Option<String> {
     mime_of_in(db, path).or_else(|| {
         let text = path.extension().is_none() && crate::program::reads_as_text(path);
@@ -1384,24 +1299,20 @@ pub fn mime_of_file(db: &MimeDb, path: &Path) -> Option<String> {
     })
 }
 
-/// The type a choice of program is kept under for `path`, whose name no type claims:
-/// `application/x-extension-` and its ending. None without an ending, or for one that is more than
-/// letters and digits.
+/// The type a choice of program is kept under for a `path` whose name no type claims. None without
+/// an ending, or for one that is more than letters and digits.
 pub fn ending_type(path: &Path) -> Option<String> {
     let ending = path.extension()?.to_str()?.to_lowercase();
     let plain = ending.len() <= 32 && ending.bytes().all(|b| b.is_ascii_alphanumeric());
     plain.then(|| format!("application/x-extension-{ending}"))
 }
 
-/// Read and parse the shared-mime-info `globs2` files that exist, the
-/// user's first. Every call reads them again, so a caller keeps the result
-/// (or a [`MimeGlobs`]).
+/// Every call reads the `globs2` files again, so a caller keeps the result (or a [`MimeGlobs`]).
 pub fn mime_globs() -> MimeDb {
     read_globs(&globs2_paths())
 }
 
-/// [`mime_globs`] without those under home (`split_home`), for a caller that reads those off its
-/// loop.
+/// [`mime_globs`] outside home (`split_home`); a caller reads those under home off its loop.
 pub fn system_mime_globs() -> MimeDb {
     let (outside, _) = mime_dirs_split();
     let paths: Vec<PathBuf> = outside.iter().map(|d| d.join("globs2")).collect();
@@ -1447,8 +1358,7 @@ fn globs2_paths() -> Vec<PathBuf> {
     mime_dirs().into_iter().map(|d| d.join("globs2")).collect()
 }
 
-/// The shared-mime-info database folders, most important first: the user's, then each of
-/// `XDG_DATA_DIRS` in its order.
+/// Most important first: the user's, then each of `XDG_DATA_DIRS` in its order.
 pub(crate) fn mime_dirs() -> Vec<PathBuf> {
     (reprisexdg::data_home().into_iter())
         .chain(reprisexdg::data_dirs())
@@ -1460,9 +1370,8 @@ fn read_globs(paths: &[PathBuf]) -> MimeDb {
     MimeDb::from_texts(paths.iter().filter_map(|p| std::fs::read_to_string(p).ok()))
 }
 
-/// A [`MimeDb`] for a long-lived process: `current` stats the `globs2`
-/// files and parses them again only when one appeared, went away or got a
-/// new mtime (`update-mime-database` replaces them).
+/// A [`MimeDb`] for a long-lived process: `current` parses the `globs2` files again only when one
+/// appeared, went away or got a new mtime.
 #[derive(Debug)]
 pub struct MimeGlobs {
     paths: Vec<PathBuf>,
@@ -1531,15 +1440,12 @@ struct GlobRule {
     mime: Span,
     /// Lower-cased unless case-sensitive.
     pattern: Span,
-    /// The pattern as its line writes it.
     written: Span,
     suffix: bool,
     case_sensitive: bool,
 }
 
-/// One `globs2` file's rules, indexed so a lookup reads only the rules
-/// that can match: a name's own literal rules, the suffix rules ending in
-/// its last extension, and the few suffixes with no dot (`*~`).
+/// One `globs2` file's rules, indexed so a lookup reads only the rules that can match.
 #[derive(Debug, Default)]
 struct GlobTable {
     /// The file's text followed by the lower-cased patterns that differ
@@ -1653,7 +1559,6 @@ impl GlobTable {
         r.matches(self.str(r.pattern), subject)
     }
 
-    /// Whether `name` matches the pattern as written, without folding either.
     fn hits_exactly(&self, r: &GlobRule, name: &str) -> bool {
         r.matches(self.str(r.written), name)
     }
@@ -1671,8 +1576,7 @@ impl GlobTable {
 
 #[derive(Debug, Default)]
 pub struct MimeDb {
-    /// One list per `globs2` file, in lookup order; the first file with a
-    /// hit answers, as the spec's per-directory precedence says.
+    /// One per `globs2` file; the first with a hit answers, per the spec's directory precedence.
     tables: Vec<GlobTable>,
     descriptions: std::sync::Mutex<HashMap<String, Option<String>>>,
     /// Types the system's folders do not describe, while home's folders still could.
@@ -1701,10 +1605,8 @@ impl MimeDb {
         self.tables.is_empty()
     }
 
-    /// The type of a file called `name`: the highest weight wins, among
-    /// equal weights the longest pattern, then a pattern matching without
-    /// case folding (a `main.c` is `*.c`, not a plain `*.C` line folded to
-    /// it), and then the earlier line.
+    /// The highest weight wins, then the longest pattern, then a match without case folding
+    /// (`main.c` is `*.c`, not `*.C`), then the earlier line.
     pub fn mime_of_name(&self, name: &str) -> Option<String> {
         let lower = name.to_lowercase();
         self.tables.iter().find_map(|table| {
@@ -1739,8 +1641,7 @@ impl MimeDb {
         lock(&self.descriptions).get(mime).cloned()
     }
 
-    /// [`MimeDb::description`] from the memo or the system's folders only; None while only home's
-    /// folders could describe `mime`.
+    /// None while only home's folders could describe `mime`.
     pub fn description_outside_home(&self, mime: &str) -> Option<Option<String>> {
         if let Some(d) = self.memoised(mime) {
             return Some(d);
@@ -1763,9 +1664,8 @@ impl MimeDb {
         Some(settled)
     }
 
-    /// Each type's extension, as a file list names it (`.txt`): its
-    /// heaviest `*.ext` glob, the earlier file and line among equals. A
-    /// type with only literal names or wildcards has none.
+    /// Each type's extension with its dot: its heaviest `*.ext` glob, the earlier file and line
+    /// among equals. A type with only literal names or wildcards has none.
     pub fn extensions(&self) -> HashMap<String, String> {
         let mut best: HashMap<&str, (u32, usize, u32, &str)> = HashMap::new();
         for (t, table) in self.tables.iter().enumerate() {
@@ -1789,9 +1689,8 @@ pub fn mime_from_globs(text: &str, name: &str) -> Option<String> {
     MimeDb::parse([text]).mime_of_name(name)
 }
 
-/// The programs a right-click Open With submenu lists for `mime`: the pick that stands for
-/// `default` first, then the rest of the programs Choose Program recommends
-/// ([`chooser_groups_in`]).
+/// The pick that stands for `default` first, then the rest of the programs Choose Program
+/// recommends ([`chooser_groups_in`]).
 pub fn open_with_in(
     apps: &[AppEntry],
     tree: &MimeTree,
@@ -1807,9 +1706,8 @@ pub fn open_with_in(
     picks
 }
 
-/// Sorts `picks` (indices into `apps`) as every list of programs shows them: by name,
-/// case-insensitive, then as written; of a name Reprise's own first and what the user added last,
-/// then by id.
+/// `picks` are indices into `apps`. By name, case-insensitive, then as written; of one name
+/// Reprise's own first and what the user added last, then by id.
 pub fn sort_listed(apps: &[AppEntry], picks: &mut [usize]) {
     picks.sort_by_cached_key(|&i| listing_key(&apps[i]));
 }
@@ -1833,10 +1731,9 @@ const HOSTS: [&str; 8] = [
     "page.codeberg",
 ];
 
-/// Who made the program of `id`: Reprise for `reprise-*`, GNOME for `org.gnome.*`, KDE for
-/// `org.kde.*`, else a reverse-DNS id's second part capitalised (`org.mozilla.firefox`: Mozilla).
-/// None for an id of fewer than three parts, a code host's id, a Browse pick, an AppImage or an
-/// entry the user added.
+/// Reprise for `reprise-*`, else a reverse-DNS id's second part, capitalised. None for another id
+/// of fewer than three parts, a code host's id, a Browse pick, an AppImage or an entry the user
+/// added.
 pub fn maker(id: &DesktopId) -> Option<String> {
     let stem = id.stem();
     let own = crate::startentry::ID_PREFIX;
@@ -1870,15 +1767,12 @@ pub fn maker(id: &DesktopId) -> Option<String> {
     })
 }
 
-/// Whether a list of programs can show `a`.
 fn listable(a: &AppEntry) -> bool {
     a.shown || a.is_browsed()
 }
 
-/// What tells `app` from `peers` (the other programs of its name it is listed against), when one
-/// exists: its [`maker`], else its [`AppEntry::origin`], else the file name of an AppImage, else
-/// the folder, then the file an added entry came from, else its id's stem. Each but the last tells
-/// only when no peer has it too. The origin goes before the maker where one of them has no maker to
+/// What tells `app` from `peers`, the others of its name: the first of `tells` that no peer has
+/// too, else its id's stem. The origin goes before the maker where one of them has no maker to
 /// name: "(Snap)" stands beside "(Flatpak)". Reads no file, as the compositor asks on its loop.
 fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> Option<String> {
     let peers: Vec<&AppEntry> = peers.filter(|a| a.id != app.id).collect();
@@ -1905,15 +1799,12 @@ fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> 
     Some((tells.iter().find_map(own)).unwrap_or_else(|| app.id.stem().to_owned()))
 }
 
-/// The file name of the AppImage `app` opens.
 fn appimage_file(app: &AppEntry) -> Option<String> {
     let argv = (app.origin == Some(Origin::AppImage)).then(|| exec_argv(&app.exec_line))?;
     let name = Path::new(argv.last()?).file_name()?;
     Some(name.to_string_lossy().into_owned())
 }
 
-/// `app`'s name, [`tagged`](reprisekit::controls::openwith::tagged) with what tells it from
-/// `peers` ([`tell_among`]).
 fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> String {
     match tell_among(app, peers) {
         Some(tell) => reprisekit::controls::openwith::tagged(&app.name, &tell),
@@ -1921,8 +1812,7 @@ fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) ->
     }
 }
 
-/// What [`shown_name`] tags `app`'s name with, when it tags it: a launcher copied from it tags each
-/// of its names with this ([`with_tell`]).
+/// The tag [`shown_name`] adds, which a launcher copied from `app` wears too ([`with_tell`]).
 pub fn shown_tell(apps: &[AppEntry], app: &AppEntry) -> Option<String> {
     match listable(app) {
         true => tell_among(
@@ -1933,9 +1823,8 @@ pub fn shown_tell(apps: &[AppEntry], app: &AppEntry) -> Option<String> {
     }
 }
 
-/// The name `app` shows wherever programs are listed: tagged when another program in `apps` that
-/// a list can show has the name, else its own. One no list shows (a `NoDisplay` default) keeps its
-/// own name: its twins are listed without it.
+/// The name `app` shows wherever programs are listed: tagged when another listed one has it. A
+/// program no list shows (a `NoDisplay` default) keeps its own.
 pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
     match shown_tell(apps, app) {
         Some(tell) => reprisekit::controls::openwith::tagged(&app.name, &tell),
@@ -1943,11 +1832,10 @@ pub fn shown_name(apps: &[AppEntry], app: &AppEntry) -> String {
     }
 }
 
-/// The pick a list of `picks` (indices into `apps`) shows `apps[i]` as: for a program no list
-/// shows (a `NoDisplay` default), the first listable pick of its name that is not `removed` (one
-/// a mime-apps list takes off the list's type), its twin; else `i`. A list gives such a program
-/// no row of its own. Callers pass `picks` in [`sort_listed`]'s order, those declaring the type
-/// first, so every list picks the same twin.
+/// The pick a list of `picks` (indices into `apps`) shows `apps[i]` as: for a program no list shows
+/// (a `NoDisplay` default) its twin, the first listable pick of its name not `removed` (taken off
+/// the type by a mime-apps list); else `i`. Callers pass `picks` in [`sort_listed`]'s order, those
+/// declaring the type first, so every list picks the same twin.
 pub fn listed_as(
     apps: &[AppEntry],
     picks: &[usize],
@@ -1987,9 +1875,8 @@ impl StandIn {
     }
 }
 
-/// The names a list of `picks` (indices into `apps`) shows: [`shown_name`], except that a pick
-/// is also tagged against the other picks of its name, so a listed `NoDisplay` program with no
-/// twin to stand for it ([`listed_as`]) is told apart from the others listed with it.
+/// [`shown_name`] for each of `picks`, also tagged against the other picks of its name, which tells
+/// a `NoDisplay` program with no twin ([`listed_as`]) from them.
 pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
     let mut by_name: HashMap<&str, Vec<&AppEntry>> = HashMap::new();
     for a in apps.iter().filter(|a| listable(a)) {
@@ -2010,14 +1897,12 @@ pub fn shown_names(apps: &[AppEntry], picks: &[usize]) -> Vec<String> {
         .collect()
 }
 
-/// [`declares_in`] the system's MIME database.
 pub fn declares(apps: &[AppEntry], mime: &str) -> Vec<usize> {
     declares_in(apps, &MimeTree::shared(), mime)
 }
 
-/// Indices into `apps` of the shown programs declaring `mime` or an alias of it in `tree`; a
-/// `text/*` type also takes the `text/plain` editors. A Browse... entry
-/// ([`AppEntry::is_browsed`]) counts as shown here.
+/// The shown and browsed programs declaring `mime` or an alias of it in `tree`; a `text/*` type
+/// also takes the `text/plain` editors.
 pub fn declares_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
     let names = tree.names(mime);
     let text = mime.starts_with("text/") && !mime.eq_ignore_ascii_case("text/plain");
@@ -2032,8 +1917,7 @@ pub fn declares_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize>
         .collect()
 }
 
-/// The shown programs that open `mime` only as a kind of a parent type in `tree`
-/// ([`MimeTree::lineage`]) or as a `major/*` of the type or a parent.
+/// The shown programs that open `mime` only through a parent type or a `major/*`.
 fn related_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
     let kinds = tree.lineage(mime);
     let majors: Vec<&str> = kinds.iter().filter_map(|k| k.split('/').next()).collect();
@@ -2049,7 +1933,6 @@ fn related_in(apps: &[AppEntry], tree: &MimeTree, mime: &str) -> Vec<usize> {
         .collect()
 }
 
-/// [`chooser_groups_in`] the system's MIME database.
 pub fn chooser_groups(
     apps: &[AppEntry],
     mime: Option<&str>,
@@ -2059,12 +1942,10 @@ pub fn chooser_groups(
     chooser_groups_in(apps, &MimeTree::shared(), mime, default, removed)
 }
 
-/// The Open With chooser's two groups for `mime`, each in [`sort_listed`]'s order: the programs
-/// declaring it ([`declares_in`]) and the type's `default`; then the programs that open a parent
-/// type of it, followed by every other shown program. A default found only through a parent type
-/// leads the second group. Without a type nothing is recommended. Every listable entry is listed,
-/// so two of one name both show; a `NoDisplay` default with a shown twin `removed` leaves is
-/// listed as the twin ([`listed_as`]). Returns the two groups and the pick that stands for `default`.
+/// The Open With chooser's two groups, each in [`sort_listed`]'s order, and the pick that stands
+/// for `default`. First the programs declaring `mime` and the default, then those that open a
+/// parent type of it, followed by every other shown one. A default found only through a parent type
+/// leads the second group. A `NoDisplay` default is listed as its twin ([`listed_as`]).
 pub fn chooser_groups_in(
     apps: &[AppEntry],
     tree: &MimeTree,
@@ -2098,13 +1979,10 @@ pub fn chooser_groups_in(
     (recommended, related, default)
 }
 
-/// The argument vector that opens `path` with `entry`, run with no shell:
-/// the entry's `Exec` split by [`exec_argv`]'s rules, with the path's own
-/// bytes in the first `%f`/`%F` and its `file://` URI in a `%u`/`%U`. An
-/// entry with neither code takes no file, as the spec says. A
-/// `Terminal=true` entry runs under [`in_terminal`]. A field code fills a whole argument as
-/// exactly the path, never shell text; one inside quotes refuses the entry, and so does an
-/// AppImage's entry, whose question comes first ([`crate::appimage::open_in`]).
+/// The argument vector that opens `path` with `entry`, with no shell: the path's own bytes in the
+/// first `%f`/`%F`, its `file://` URI in a `%u`/`%U`. An entry with neither takes no file, as the
+/// spec says. Refuses a field code inside quotes, and an AppImage's entry, whose question comes
+/// first ([`crate::appimage::open_in`]).
 pub fn open_argv(
     entry: &AppEntry,
     terminal: &str,
@@ -2172,8 +2050,7 @@ pub fn reopen_argv(
     wrap(entry, terminal, argv)
 }
 
-/// The argument vector that starts `entry` with no file; refused as [`open_argv`] refuses. The
-/// terminal of a `Terminal=true` one waits after a short run ([`Held::Launcher`]).
+/// With no file. A `Terminal=true` one's terminal waits after a short run ([`Held::Launcher`]).
 pub fn launch_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, ExecRefused> {
     refuse_quoted_codes(entry)?;
     let argv = split_exec(&entry.exec_line, |code| entry_field(entry, code));
@@ -2201,9 +2078,7 @@ pub fn program_argv(entry: &AppEntry, terminal: &str) -> Result<Vec<OsString>, E
     }
 }
 
-/// The argument vector that runs `entry`'s `action` with no file: its `Exec` split as
-/// [`launch_argv`] splits the entry's, `%i` and `%c` naming the entry, under the entry's
-/// `Terminal=` as [`launch_argv`] runs it; refused as [`open_argv`] refuses.
+/// Runs `action` with no file as [`launch_argv`] runs the entry, `%i` and `%c` naming the entry.
 pub fn action_argv(
     entry: &AppEntry,
     action: &DesktopAction,
@@ -2214,8 +2089,7 @@ pub fn action_argv(
     wrap_as(entry, terminal, argv, Some(&action.name))
 }
 
-/// What the field code `code` stands for that names `entry` itself: `%i` is `--icon <Icon>`
-/// (nothing without an icon), `%c` the name. Any other code drops.
+/// `%i` is `--icon <Icon>` (nothing without an icon), `%c` the name. Any other code drops.
 fn entry_field(entry: &AppEntry, code: char) -> Vec<OsString> {
     match code {
         'i' => entry
@@ -2229,7 +2103,6 @@ fn entry_field(entry: &AppEntry, code: char) -> Vec<OsString> {
     }
 }
 
-/// What a document shortcut opens ([`document_file`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
     /// Its absolute path.
@@ -2247,11 +2120,10 @@ impl From<PathBuf> for Document {
     }
 }
 
-/// The document the command line `argv`, started in `dir`, hands to `xdg-open` ([`is_opener`]) as
-/// a path or a `file:` address; None for any other command line. A host opens the file as its own
-/// icon does, with its question for a program, and a folder in Explorer. It never hands `argv` on:
-/// `xdg-open` asks nothing, and reads an address with a host as a relative path. An address on
-/// another computer is refused.
+/// The document `argv`, started in `dir`, hands to `xdg-open` ([`is_opener`]); None for any other
+/// command line. A host opens it itself and never hands `argv` on: `xdg-open` asks nothing before a
+/// program, and reads an address with a host as a relative path. An address on another computer is
+/// refused.
 pub fn document_file(argv: &[OsString], dir: Option<&Path>) -> Result<Option<Document>, Refusal> {
     use std::os::unix::ffi::OsStringExt;
     let [open, file] = argv else {
@@ -2289,8 +2161,7 @@ const OPENERS: [&str; 3] = [
     "/usr/local/bin/xdg-open",
 ];
 
-/// Whether `program` is `xdg-open`: the bare name, or a path that leads to one of `system`,
-/// through whatever links. Only a path of that name is looked up.
+/// The bare name, or a path of that name that leads to one of `system`, through whatever links.
 fn is_opener(program: &Path, system: &[&str]) -> bool {
     if program == Path::new("xdg-open") {
         return true;
@@ -2318,7 +2189,6 @@ fn file_address(text: &str) -> Option<(&str, &str)> {
     })
 }
 
-/// Whether `host`, a `file:` address's, is this computer.
 fn is_this_computer(host: &str) -> bool {
     host.is_empty()
         || host.eq_ignore_ascii_case("localhost")
@@ -2336,8 +2206,7 @@ fn has_scheme(text: &str) -> bool {
         })
 }
 
-/// `argv` under `entry`'s `Terminal=`, refused as [`in_terminal`] and [`document_file`] refuse, the
-/// box naming the entry. A document shortcut runs outside it.
+/// `argv` in `terminal` for a `Terminal=true` entry. A document shortcut runs outside it.
 fn wrap(
     entry: &AppEntry,
     terminal: &str,
@@ -2371,8 +2240,8 @@ fn wrap_as(
     })
 }
 
-/// The app scope `terminal` runs in: the app of the desktop entry its program names, else the
-/// program's file name.
+/// The app scope `terminal` runs in: the app of the entry its program's file name finds, else that
+/// file name.
 pub fn terminal_app(terminal: &str, apps: &[AppEntry]) -> Option<AppId> {
     let argv = terminal_argv(terminal);
     let name = AppId::new(&Path::new(argv.first()?).file_name()?.to_string_lossy())?;
@@ -2393,8 +2262,7 @@ pub fn user_applications_dir() -> Option<PathBuf> {
     reprisexdg::data_home().map(|d| d.join("applications"))
 }
 
-/// Whether `folder` is one of `apps_dirs` or below one, with links and `..` resolved; false when
-/// it does not resolve. Blocks on a dead mount, so a host calls it off its event loop.
+/// Links and `..` are resolved. Blocks on a dead mount, so a host calls it off its event loop.
 pub fn under_apps_dirs(apps_dirs: &[PathBuf], folder: &Path) -> bool {
     let real = |d: &Path| std::fs::canonicalize(d).ok();
     real(folder).is_some_and(|f| {
@@ -2405,9 +2273,8 @@ pub fn under_apps_dirs(apps_dirs: &[PathBuf], folder: &Path) -> bool {
     })
 }
 
-/// What a copy of `src` into `dir` reads when it takes a program out of the menu (a launcher,
-/// [`crate::ops::put_in`]'s `is_app`): `src` with its folder resolved, so a link swapped after this
-/// check cannot change what is copied. None unless a `.desktop` file under `apps_dirs` goes outside.
+/// `src` with its folder resolved, so a link swapped after this check cannot change what is copied.
+/// None unless it is a `.desktop` file under `apps_dirs` that goes outside them.
 pub fn program_source(apps_dirs: &[PathBuf], src: &Path, dir: &Path) -> Option<PathBuf> {
     if src.extension()? != "desktop" {
         return None;
@@ -2418,9 +2285,7 @@ pub fn program_source(apps_dirs: &[PathBuf], src: &Path, dir: &Path) -> Option<P
         .then(|| parent.join(name))
 }
 
-/// The desktop-file id of `program`, a file [`program_source`] returned: its path below the first
-/// of `apps_dirs` holding it, folders joined with `-`. Blocks on a dead mount like
-/// [`under_apps_dirs`].
+/// `program` is a file [`program_source`] returned. Blocks on a dead mount.
 pub fn program_id(apps_dirs: &[PathBuf], program: &Path) -> Option<DesktopId> {
     let rel = (apps_dirs.iter())
         .filter_map(|d| std::fs::canonicalize(d).ok())
@@ -2432,18 +2297,15 @@ pub fn program_id(apps_dirs: &[PathBuf], program: &Path) -> Option<DesktopId> {
 /// Folder levels below an applications directory that [`scan`] reads.
 const MAX_DEPTH: usize = 8;
 
-/// The most folders of one applications directory [`entry_folders`] names, as each takes one of the
-/// user's inotify watches.
+/// Each folder takes one of the user's inotify watches.
 const MAX_WATCHED: usize = 256;
 
-/// The file of desktop-file id `id` in [`default_dirs`], as [`find_file_in`].
 pub fn find_file(id: &DesktopId) -> Option<PathBuf> {
     find_file_in(&default_dirs(), id)
 }
 
-/// The file [`scan`] reads for `id` over `dirs`: the first directory holding it wins, and in one
-/// directory `a-b.desktop` comes before `a/b.desktop`. Only the folders that begin `id` are walked
-/// (`a/` for `a-b.desktop`), a link among them as a scan reaches it.
+/// The file [`scan`] reads for `id`: the first directory holding it wins, and in one directory
+/// `a-b.desktop` comes before `a/b.desktop`. Only the folders that begin `id` are walked.
 pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
     let mounts = crate::ops::mount_points();
     let walking = Walking::Find(id.as_str());
@@ -2461,9 +2323,8 @@ pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
     })
 }
 
-/// `dir` and its folders down to [`MAX_DEPTH`], at most [`MAX_WATCHED`] with the upper ones first:
-/// the ones the app index watches. None below a link, as adding a watch through a mount that stopped answering
-/// blocks: [`linked`] lists those folders again instead.
+/// The folders the app index watches, the upper ones first. None below a link, as adding a watch
+/// through a mount that stopped answering blocks: [`linked`] lists those again instead.
 pub fn entry_folders(dir: &Path) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = (walk(dir).into_iter())
         .filter(|f| !f.linked)
@@ -2492,16 +2353,13 @@ impl Folder {
     }
 }
 
-/// A `.desktop` file's text as the walk found it.
 enum Text {
     /// A file neither below a link nor a link itself: the scan reads it.
     Unread,
-    /// Read on a thread of its own ([`linked::list`], [`linked::read_file`]), None where unreadable
-    /// or unanswered.
+    /// Read on a thread of its own ([`linked`]); None where unreadable or unanswered.
     Read(Option<String>),
 }
 
-/// What a folder entry that is no `.desktop` file is to the walk.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Below {
     Folder,
@@ -2563,7 +2421,6 @@ fn walk(dir: &Path) -> Vec<Folder> {
     out
 }
 
-/// How [`walk_from`] walks.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Walking<'a> {
     /// An applications directory, whose `.desktop` texts the scan reads.
@@ -2650,8 +2507,7 @@ fn walk_from(
     out
 }
 
-/// What a link's own thread found below it: each folder, named by its path below the link, with
-/// the names and texts of its `.desktop` files, all in name order.
+/// Each folder, by its path below the link, with its `.desktop` files, all in name order.
 #[derive(Clone)]
 struct Linked {
     folders: Vec<(Vec<String>, Vec<NamedText>)>,
@@ -2726,8 +2582,7 @@ where
         .collect()
 }
 
-/// The folders below `link` from its listing on a thread of its own ([`linked::list`]), with the
-/// links and mount points below it added to `reached`.
+/// Listed on a thread of its own ([`linked::list`]).
 fn linked_folders(
     link: &Path,
     prefix: &str,
@@ -2763,15 +2618,14 @@ fn linked_folders(
         .collect()
 }
 
-/// Earlier directories override later ones by desktop-file id, and a folder's own files override
-/// its subfolders'; result sorted by name, case-insensitive. An excluded entry in an earlier
-/// directory still shadows the same id in later directories, per the desktop-entry spec.
+/// An earlier directory overrides a later one by desktop-file id, and a folder's own files override
+/// its subfolders'. An excluded entry still shadows its id in later directories, per the
+/// desktop-entry spec.
 pub fn scan(dirs: &[PathBuf]) -> Vec<AppEntry> {
     scan_files(dirs).0
 }
 
-/// What a list shows of an indexed entry besides its [`AppEntry`], read with it by [`scan_files`]
-/// so a click or hover never reads the file.
+/// Read with the [`AppEntry`], so a click or hover never reads the file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryFile {
     /// The file [`find_file_in`] finds for the entry's id.
@@ -2780,20 +2634,16 @@ pub struct EntryFile {
     pub subtitle: Option<String>,
     /// `Comment` in the session's language ([`localized`]); empty without one.
     pub comment: String,
-    /// `Keywords` in the session's language ([`localized`]), then as written: Start search and the
-    /// launcher find the entry by them.
+    /// `Keywords`, [`localized`] and then as written: search finds the entry by them.
     pub keywords: Vec<String>,
-    /// `GenericName` in the session's language ([`localized`]), then as written when that
-    /// differs: search finds the entry by it like a keyword.
+    /// `GenericName`, localized and then as written: search finds the entry by it like a keyword.
     pub generic_names: Vec<String>,
-    /// Whether `path` is below a folder reached through a link, which only the walk's own thread
-    /// reads as its mount may stop answering.
+    /// Reached through a link, so only the walk's own thread reads it: its mount may not answer.
     pub linked: bool,
     /// Whether a later directory holds a shown entry of the id, which comes back when this one goes.
     pub covers: bool,
 }
 
-/// `GenericName` in `locales` ([`localized`]), then as written when that differs.
 fn generic_names_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let written = kv.get("GenericName").map(|v| v.as_ref());
@@ -2809,7 +2659,6 @@ fn generic_names_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec
     names
 }
 
-/// `Keywords` in `locales` ([`localized`]), then the ones as written it lacks.
 fn keywords_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<String> {
     let mut words = split_list(localized(kv, "Keywords", locales));
     for w in split_list(kv.get("Keywords").map(|v| v.as_ref())) {
@@ -2820,20 +2669,17 @@ fn keywords_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<Stri
     words
 }
 
-/// [`scan`], with each entry's [`EntryFile`] by id.
 pub fn scan_files(dirs: &[PathBuf]) -> (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) {
     let scans: Vec<DirApps> = dirs.iter().map(|d| scan_dir(d)).collect();
     merge_dirs(&scans)
 }
 
-/// One applications directory's entries by id. An excluded entry is kept as `None`, as it still
-/// shadows the same id in later directories ([`merge_dirs`]).
+/// By id. An excluded entry is `None`: it still shadows the id in later directories.
 #[derive(Debug)]
 pub struct DirApps(HashMap<DesktopId, Read>);
 
 type Read = Option<(AppEntry, EntryFile)>;
 
-/// `dir`'s entries, a folder's own files over its subfolders'.
 pub fn scan_dir(dir: &Path) -> DirApps {
     let locales = reprisekit::i18n::ui_locales();
     let mut seen: HashMap<DesktopId, Read> = HashMap::new();
@@ -2897,14 +2743,11 @@ pub fn merge_dirs<'a>(
 pub struct Group {
     pub name: String,
     pub apps: Vec<usize>,
-    /// The name each of `apps` shows ([`shown_names`]).
     pub names: Vec<String>,
 }
 
-/// Freedesktop main categories in filing priority, with their folder names.
-/// An application goes into the first folder here that its `Categories`
-/// mention, so a "Network;Utility" browser lands in Internet, not
-/// Accessories. Anything unmatched goes to "Other".
+/// Main categories with their folder names, in filing priority: a "Network;Utility" browser lands
+/// in Internet, not Accessories. Anything unmatched goes to "Other".
 const GROUPS: &[(&str, &str)] = &[
     ("Game", "Games"),
     ("AudioVideo", "Sound and Video"),
@@ -2923,15 +2766,13 @@ const GROUPS: &[(&str, &str)] = &[
 
 const OTHER: &str = "Other";
 
-/// Whether `a` is one of Reprise's own programs.
 pub fn is_own(a: &AppEntry) -> bool {
     crate::multicall::PROGRAMS.contains(&a.id.stem())
 }
 
-/// Which of `apps` lead their names: the shown entries, one per name. Of entries that share a
-/// name, Reprise's own program leads, else the one with the lowest id, one the user added only
-/// where there is no other. The menus list it first of
-/// its name, search puts it first and Run starts it.
+/// Which of `apps` lead their names: of the shown entries sharing one, Reprise's own program, else
+/// the lowest id, one the user added only where there is no other. The menus list it first of its
+/// name, search puts it first and Run starts it.
 pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
     let rank = listing_rank;
     let mut first: HashMap<&str, usize> = HashMap::new();
@@ -2946,10 +2787,8 @@ pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
         .collect()
 }
 
-/// The listed entry ([`one_per_name`]) whose whole name is `typed`, both
-/// [`reprisekit::completion::folded`]: Run starts a program by its Start menu name. A name in the
-/// session's language is matched before one as written, and of names alike once folded the
-/// listing's pick wins.
+/// The listed entry ([`one_per_name`]) Run starts for the whole name `typed`. A name in the
+/// session's language is matched before one as written.
 pub fn named(apps: &[AppEntry], typed: &str) -> Option<usize> {
     use reprisekit::completion::folded;
     let typed = folded(typed);
@@ -2966,8 +2805,7 @@ pub fn named(apps: &[AppEntry], typed: &str) -> Option<usize> {
         .or_else(|| pick(&|a| a.plain_name.as_deref().is_some_and(|n| folded(n) == typed)))
 }
 
-/// Of entries sharing a name, the lowest leads: Reprise's own program, else the lowest id, those
-/// the user added last.
+/// Of entries sharing a name, the lowest leads.
 fn listing_rank(a: &AppEntry) -> (bool, bool, DesktopId) {
     (!is_own(a), a.is_added(), a.id.clone())
 }
@@ -2986,11 +2824,10 @@ const TOOLKITS: &[&str] = &[
     "ConsoleOnly",
 ];
 
-/// The broad Settings subcategories: they file a program, but name no job of their own.
+/// They file a program, but name no job of their own.
 const BROAD: &[&str] = &["HardwareSettings", "DesktopSettings"];
 
-/// The categories of `a` that say what it does: those past the main categories of [`GROUPS`],
-/// [`TOOLKITS`] and the `X-` extensions.
+/// The categories of `a` that say what it does.
 fn jobs(a: &AppEntry) -> Vec<&str> {
     (a.categories.iter())
         .map(String::as_str)
@@ -2999,12 +2836,10 @@ fn jobs(a: &AppEntry) -> Vec<&str> {
         .collect()
 }
 
-/// The Control Panel's rows of `apps`: the shown `Settings` entries, less another program's entry
-/// that Reprise's program for its job stands in for. That entry has a job ([`jobs`]) other than a
-/// [`BROAD`] one, and every job it has is one of a Reprise program listed there: Volume Control
-/// (`Mixer`) stands in for another mixer, Printers (`HardwareSettings;Printing`) for a printer
-/// manager. A program that does more (`Printing;Scanning`, `Mixer;HardwareSettings`) or only a
-/// broad job stays.
+/// The shown `Settings` entries, less another program's entry that Reprise's program for its job
+/// stands in for: one with a job ([`jobs`]) other than a [`BROAD`] one, whose every job a Reprise
+/// program listed there has. Volume Control (`Mixer`) stands in for another mixer; a program that
+/// does more (`Mixer;HardwareSettings`) stays.
 pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
     let rows: Vec<usize> = (0..apps.len())
         .filter(|&i| apps[i].shown && apps[i].in_category("Settings"))
@@ -3023,8 +2858,7 @@ pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
         .collect()
 }
 
-/// The folder `app` is filed in: the first of [`GROUPS`] its `Categories` mention, except that
-/// Reprise's own programs go by the order of their own `Categories`.
+/// The first of [`GROUPS`] in `Categories`; Reprise's own programs go by the order of theirs.
 fn folder_of(app: &AppEntry) -> &'static str {
     let by_priority = || GROUPS.iter().find(|(cat, _)| app.in_category(cat));
     let own_first = || {
@@ -3047,7 +2881,6 @@ pub fn folder_for(categories: &[&str]) -> &'static str {
     (GROUPS.iter().find(|(cat, _)| categories.contains(cat))).map_or(OTHER, |(_, name)| *name)
 }
 
-/// The program folders of the menus, each with the shown entries filed in it in `apps`' order.
 pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     let shown: Vec<usize> = (0..apps.len()).filter(|&i| apps[i].shown).collect();
     let names = shown_names(apps, &shown);
@@ -3070,7 +2903,6 @@ pub fn group(apps: &[AppEntry]) -> Vec<Group> {
     folders
 }
 
-/// The icon of the entry [`entry_for_app_id`] finds among those with one.
 pub fn icon_for_app_id<'a>(entries: &'a [AppEntry], app_id: &AppId) -> Option<&'a str> {
     entry_for_app_id(entries, app_id, |e| e.icon.is_some()).and_then(|e| e.icon.as_deref())
 }

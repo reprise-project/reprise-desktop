@@ -34,13 +34,13 @@ use zbus::{Connection, MatchRule, MessageStream};
 pub const NAME: &str = "org.freedesktop.a11y.Manager";
 pub const PATH: &str = "/org/freedesktop/a11y/Manager";
 const IFACE: &str = "org.freedesktop.a11y.KeyboardMonitor";
-/// The name Orca's AT-SPI device takes before it watches (`<app id>.KeyboardMonitor`).
+/// The name Orca takes before it watches.
 pub const TRUSTED: &str = "org.gnome.Orca.KeyboardMonitor";
 
 /// The keys a reader may take as its own modifier: Insert, KP_Insert and Caps_Lock.
 pub const READER_KEYS: [u32; 3] = [0xff63, 0xff9e, 0xffe5];
 
-/// Reports waiting for the bus at most; a slow bus loses keys rather than holding them.
+/// A slow bus loses keys past this rather than holding them.
 pub const QUEUE: usize = 256;
 const MAX_MODIFIERS: usize = 16;
 /// Orca sets four masks of a few hundred commands.
@@ -49,7 +49,6 @@ const MAX_KEYSTROKES: usize = 16384;
 const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
 
-/// One key from the seat.
 #[derive(Clone, Copy, Debug)]
 pub struct Key {
     pub pressed: bool,
@@ -66,12 +65,12 @@ pub struct Key {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The key goes on as if no monitor ran.
+    /// As if no monitor ran.
     Pass,
     /// No program gets the key; the keyboard's state follows it.
     Grabbed,
-    /// A grabbed modifier's lone press, or the release of one: neither programs nor the
-    /// keyboard's state see it.
+    /// A grabbed modifier's lone press, or its release: the keyboard's state does not see it
+    /// either.
     Tapped,
 }
 
@@ -85,8 +84,8 @@ struct Client {
     keystrokes: Vec<(u32, u32)>,
 }
 
-/// A grabbed modifier's taps, by keycode: the last key and its time, whether the last was a
-/// tap's release soon after its press, and the keys whose press was tapped.
+/// By keycode: the last key and its time, whether it was a tap's release soon after its press, and
+/// the keys whose press was tapped.
 #[derive(Default)]
 struct Taps {
     last: Option<(u32, u32)>,
@@ -95,7 +94,7 @@ struct Taps {
 }
 
 impl Taps {
-    /// Whether the key is a grabbed modifier's lone press, or the release of a tapped press.
+    /// A grabbed modifier's lone press, or the release of a tapped press.
     fn lone(&mut self, k: &Key, grabbed_modifier: bool, repeat_delay: u32) -> bool {
         let again = (self.last)
             .is_some_and(|(code, t)| code == k.keycode && k.time_ms.wrapping_sub(t) < repeat_delay);
@@ -117,11 +116,10 @@ impl Taps {
     }
 }
 
-/// The clients and the grabbed keys held down.
 #[derive(Default)]
 pub struct Grabs {
     clients: Vec<Client>,
-    /// The keysym of each key whose press was grabbed, by keycode, until its release.
+    /// The keysym of each grabbed press, by keycode, until its release.
     held: HashMap<u32, u32>,
     taps: Taps,
     /// The keycodes pressed while private ([`Grabs::withheld`]), until their release.
@@ -156,7 +154,7 @@ impl Grabs {
         self.client(name).grab_all = on;
     }
 
-    /// Replace `name`'s grabs; modifiers outside [`READER_KEYS`] are dropped.
+    /// Drops modifiers outside [`READER_KEYS`].
     pub fn set_key_grabs(
         &mut self,
         name: &str,
@@ -173,7 +171,7 @@ impl Grabs {
         Ok(())
     }
 
-    /// Drop `name`'s watch and grabs; whether it had any.
+    /// Whether `name` had a watch or grabs.
     pub fn forget(&mut self, name: &str) -> bool {
         let before = self.clients.len();
         self.clients.retain(|c| c.name != name);
@@ -196,8 +194,8 @@ impl Grabs {
             || !self.hidden.is_empty()
     }
 
-    /// `k` stays private (the lock, a password prompt): forget the grabbed keys held down, and
-    /// keep its release from being told once the keys are no longer private.
+    /// `k` stays private (the lock, a password prompt), and so does its release once the keys are
+    /// no longer private. Forgets the grabbed keys held down.
     pub fn withheld(&mut self, k: &Key) {
         self.held.clear();
         self.taps = Taps::default();
@@ -246,13 +244,13 @@ impl Grabs {
     }
 }
 
-/// A key for one client, by its unique name.
+/// `to` is a unique name.
 pub struct Report {
     pub to: String,
     pub key: Key,
 }
 
-/// The compositor's side: the table the bus thread keeps and the queue to it.
+/// The compositor's side.
 #[derive(Clone)]
 pub struct KeyMonitor {
     grabs: Arc<Mutex<Grabs>>,
@@ -260,7 +258,7 @@ pub struct KeyMonitor {
 }
 
 impl KeyMonitor {
-    /// Serves the monitor on the session bus, or the bus at `address`, from threads of its own.
+    /// On the session bus or the bus at `address`, from threads of its own.
     pub fn spawn(address: Option<String>) -> KeyMonitor {
         KeyMonitor::judging(address, HostOnly::default())
     }
@@ -306,8 +304,8 @@ impl KeyMonitor {
         lock(&self.grabs).withheld(k);
     }
 
-    /// What becomes of `k`; the clients told are sent it without waiting. With the reports
-    /// thread gone no client would hear a grabbed key, so every grab ends.
+    /// Never waits. With the reports thread gone no client would hear a grabbed key, so every grab
+    /// ends.
     pub fn key(&self, k: Key, repeat_delay: u32) -> Verdict {
         let (verdict, tell) = lock(&self.grabs).key(&k, repeat_delay);
         for to in tell {
@@ -327,7 +325,7 @@ impl KeyMonitor {
     }
 }
 
-/// Serves the interface and follows the clients until the bus connection fails.
+/// Runs until the bus connection fails.
 fn serve(
     address: Option<&str>,
     grabs: &Arc<Mutex<Grabs>>,
@@ -420,9 +418,8 @@ enum Departed {
     Name,
 }
 
-/// Each connection giving up [`TRUSTED`] and [`NAME`] going to another, as the bus itself
-/// announces. Every client owns [`TRUSTED`] ([`Monitor::update`]), so one leaving the bus is among
-/// them, and no other program that comes or goes wakes this thread.
+/// Every client owns [`TRUSTED`] ([`Monitor::update`]), so one leaving the bus is among these, and
+/// no other program that comes or goes wakes this thread.
 async fn departures(
     conn: &Connection,
 ) -> zbus::Result<futures_util::stream::BoxStream<'static, Departed>> {
@@ -476,8 +473,8 @@ impl Monitor {
         Ok(sender)
     }
 
-    /// Runs `f` on the table for an admitted caller. A caller that gave up [`TRUSTED`] or left
-    /// before it was added is dropped again, since its NameOwnerChanged may have come first.
+    /// Runs `f` on the table for an admitted caller. One that left before it was added is dropped
+    /// again, since its NameOwnerChanged may have come first.
     async fn update(
         &self,
         hdr: &Header<'_>,
@@ -583,7 +580,7 @@ mod tests {
         }
     }
 
-    /// A reader watching every key, grabbing Insert as its key and Ctrl+S.
+    /// Watches every key and grabs Insert and Ctrl+S.
     fn reader() -> Grabs {
         let mut g = Grabs::default();
         g.watch(":1.7", true);
@@ -817,7 +814,6 @@ mod tests {
 
         type Heard = std::sync::mpsc::Receiver<(bool, u32, u32, u32, u16)>;
 
-        /// The KeyEvents `conn` hears.
         fn heard(conn: &Connection) -> Heard {
             let rule = MatchRule::builder()
                 .msg_type(zbus::message::Type::Signal)
@@ -838,7 +834,7 @@ mod tests {
         }
 
         /// A monitor on a private bus, a stranger's connection, and a reader holding [`TRUSTED`]
-        /// that watches, grabs Insert and Ctrl+S, and hears its KeyEvents.
+        /// that watches and grabs Insert and Ctrl+S.
         fn served() -> Option<(testbus::Bus, KeyMonitor, Connection, Connection, Heard)> {
             let Some(bus) = testbus::bus_with_no_services() else {
                 testbus::skipped("no dbus-daemon");

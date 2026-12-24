@@ -129,7 +129,6 @@ Exec=env WINEPREFIX="/home/u/.wine" wine-stable C:\\\\ProgramData\\\\Start\\ Men
     );
 }
 
-/// Every check of an entry reads the words its start runs.
 #[test]
 fn an_escaped_field_code_or_quote_hides_nothing_from_a_check() {
     let argv = |exec: &str| split_exec(exec, |code| vec![format!("<{code}>").into()]);
@@ -1503,7 +1502,6 @@ fn run_matches_a_translated_name_before_a_name_as_written() {
     assert_eq!(named(&apps, "bearbeiter"), Some(0));
 }
 
-/// The stems of the Control Panel's rows of `apps`.
 fn control_panel_stems(apps: &[AppEntry]) -> Vec<&str> {
     (control_panel(apps).into_iter())
         .map(|i| apps[i].id.stem())
@@ -1569,7 +1567,6 @@ fn control_panel_lists_settings_entries_only_and_every_one_of_a_name() {
     );
 }
 
-/// Control Panel candidates, sorted by name as the index is.
 fn control_panel_apps() -> Vec<AppEntry> {
     let app = |name: &str, id: &str, categories: &str| AppEntry {
         plain_name: None,
@@ -2541,7 +2538,6 @@ fn a_subtitle_is_the_generic_name_else_the_comment_never_the_name_again() {
     assert_eq!(subtitle(&entry("GenericName= \n")), None);
 }
 
-/// File names that break out of shell quoting or read as options.
 fn hostile_names(dir: &Path) -> Vec<PathBuf> {
     let pwned = dir.join("pwned");
     let p = pwned.display();

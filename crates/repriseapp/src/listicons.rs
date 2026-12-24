@@ -1,5 +1,4 @@
-//! The icons a folder listing wears, fetched again when its window draws at a new scale or text
-//! size.
+//! The icons a folder listing wears.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -14,10 +13,10 @@ use reprisekit::icontheme::{
 };
 use reprisekit::raster::Canvas;
 
-/// Icon files (and theme names) decoded at a scale, each at its sizes in logical px.
+/// Icon files and theme names, each at its sizes in logical px.
 type Art = Vec<(String, Vec<(i32, Option<Canvas>)>)>;
 
-/// Decodes `files` at each of `sizes` and `scale`; a theme name among them loads from `theme`.
+/// A theme name among `files` loads from `theme`.
 fn decode_art(files: Vec<String>, sizes: &[i32], scale: i32, theme: Option<&IconTheme>) -> Art {
     let load = |f: &str, px| match theme.filter(|_| !f.starts_with('/')) {
         Some(theme) => load_icon(theme, f, px, scale),
@@ -32,7 +31,7 @@ fn decode_art(files: Vec<String>, sizes: &[i32], scale: i32, theme: Option<&Icon
         .collect()
 }
 
-/// Puts `art`, decoded at `scale`, into `cache` in one batch; its theme names loaded from `theme`.
+/// `scale` and `theme` are what `art` was made with.
 fn put_art(cache: &mut IconCache, art: &Art, scale: i32, theme: Option<&Arc<IconTheme>>) {
     let (files, names): (Vec<_>, Vec<_>) = art
         .iter()
@@ -44,8 +43,7 @@ fn put_art(cache: &mut IconCache, art: &Art, scale: i32, theme: Option<&Arc<Icon
     }
 }
 
-/// Decodes `files` at `sizes` and `scale` (theme names from `theme`) on the icon file pool
-/// ([`crate::iconjobs::FILES`]), firing `wake` once the art is sent.
+/// On the icon file pool ([`crate::iconjobs::FILES`]); fires `wake` once the art is sent.
 fn spawn_decode(
     files: Vec<String>,
     sizes: Vec<i32>,
@@ -64,10 +62,9 @@ fn spawn_decode(
     rx
 }
 
-/// What a listing's thread reads for its rows' icons, beside the rows: each folder's own icon
-/// and picture (`reprisefs::icons::own_look`), and the icon files the rows name decoded at the
-/// listing's sizes. A subfolder may be a mount point, and an icon file may be anywhere, that never
-/// answers.
+/// What a listing's thread reads for its rows' icons: each folder's own icon and picture
+/// (`reprisefs::icons::own_look`) and the icon files the rows name, decoded. A subfolder may be a
+/// mount point that never answers, and an icon file may be anywhere.
 #[derive(Debug, Default)]
 pub struct ReadIcons {
     /// Row `i`'s own icon, for `reprisefs::icons::item_icon_with`.
@@ -79,8 +76,7 @@ pub struct ReadIcons {
 }
 
 impl ReadIcons {
-    /// Reads `items`' own icons and decodes the icon files they name at `sizes`
-    /// ([`ListingIcons::sizes`]) and `scale`.
+    /// `sizes` are [`ListingIcons::sizes`].
     pub fn read<'a>(
         items: impl IntoIterator<Item = &'a Item>,
         sizes: [i32; 4],
@@ -127,7 +123,7 @@ impl ReadIcons {
         }
     }
 
-    /// Hands `cache` the decoded icon files, so fetching the rows' icons reads none of them.
+    /// So fetching the rows' icons reads no icon files.
     pub fn put(&self, cache: &mut IconCache) {
         put_art(cache, &self.art, self.scale, None);
     }
@@ -141,15 +137,14 @@ pub struct ListIcons {
     icons: ListingIcons,
     scale: i32,
     files: Option<Receiver<Art>>,
-    /// Icon files (and theme names) [`ListIcons::fetch_held`] found missing at a scale, waiting for
-    /// [`ListIcons::decode_misses`].
+    /// What [`ListIcons::fetch_held`] found missing, for [`ListIcons::decode_misses`].
     misses: Vec<String>,
     /// The scale, theme and decoded art of the last [`ListIcons::decode_misses`].
     decoding: Option<(i32, Arc<IconTheme>, Receiver<Art>)>,
 }
 
 impl ListIcons {
-    /// A new listing wears `icons`, fetched from a cache at `scale`.
+    /// `icons` came from a cache at `scale`.
     pub fn listed(&mut self, icons: ListingIcons, scale: i32) {
         *self = ListIcons {
             icons,
@@ -158,15 +153,14 @@ impl ListIcons {
         };
     }
 
-    /// The theme name or icon file `worn`, an icon an entry wears, was fetched for.
+    /// The theme name or icon file `worn` was fetched for.
     pub fn name_of(&self, worn: &Rc<Canvas>) -> Option<&str> {
         self.icons.name_of(worn)
     }
 
-    /// `worn`, an icon an entry wears, at `px` for a drag image, drawn at a scale `cache` was set
-    /// to for the while: only as the cache holds it at that scale. None when the listing does not
-    /// know `worn` or the cache lacks it; a name never put at this scale is kept for
-    /// [`ListIcons::decode_misses`].
+    /// `worn` at `px` for a drag image, only as `cache` holds it at its present scale. None when
+    /// the listing does not know `worn` or the cache lacks it; a name never put at this scale is
+    /// kept for [`ListIcons::decode_misses`].
     pub fn fetch_held(&mut self, worn: &Rc<Canvas>, px: i32, cache: &IconCache) -> Option<Canvas> {
         let name = self.icons.name_of(worn)?;
         match cache.held(name, px) {
@@ -197,8 +191,7 @@ impl ListIcons {
         ));
     }
 
-    /// Hands `cache` what [`ListIcons::decode_misses`] decoded, at the scale it was decoded at:
-    /// true when it arrived.
+    /// Hands `cache` what [`ListIcons::decode_misses`] decoded; true when it arrived.
     pub fn take_misses(&mut self, cache: &mut IconCache) -> bool {
         let Some(art) = (self.decoding.as_ref()).and_then(|(_, _, rx)| rx.try_recv().ok()) else {
             return false;
@@ -246,7 +239,7 @@ impl ListIcons {
         }
         let (swaps, files) = self.icons.refetch(cache);
         shellview::swap_icons(entries, &swaps);
-        // Dropping the receiver drops what a thread for the old scale still sends.
+        // Drops what a thread for the old scale still sends.
         self.files = None;
         if files.is_empty() {
             return;
@@ -260,9 +253,8 @@ impl ListIcons {
         ));
     }
 
-    /// Hands `entries` the icon files decoded for the last scale change, and `cache` keeps them
-    /// at that scale: true when an entry changed. A file that no longer decodes keeps its old
-    /// icons.
+    /// Takes the icon files decoded for the last scale change; true when an entry changed. A file
+    /// that no longer decodes keeps its old icons.
     pub fn take(&mut self, entries: &mut [Entry], cache: &mut IconCache) -> bool {
         let Some(art) = self.files.as_ref().and_then(|rx| rx.try_recv().ok()) else {
             return false;

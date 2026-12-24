@@ -6,10 +6,9 @@ use super::{MAX_PICTURE, PICTURE_MAX_PIXELS, PICTURE_MAX_SIDE};
 
 const NOT_A_PICTURE: &str = "the picture is not a PNG, JPEG or BMP image the login screen can show";
 
-/// `bytes` decoded, with the orientation that turns them upright, when `reprise-login-settings`
-/// takes them: a PNG, JPEG or BMP of at most [`MAX_PICTURE`] bytes, [`PICTURE_MAX_SIDE`] a side
-/// and [`PICTURE_MAX_PIXELS`] pixels, within `image`'s default memory limit, that decodes whole.
-/// Settings runs it before asking for a password.
+/// The picture and the orientation that turns it upright, when `reprise-login-settings` takes it: a
+/// PNG, JPEG or BMP within [`MAX_PICTURE`], [`PICTURE_MAX_SIDE`] and [`PICTURE_MAX_PIXELS`] that
+/// decodes whole. Settings runs it before asking for a password.
 pub fn decode_picture(bytes: &[u8]) -> Result<(DynamicImage, Orientation), String> {
     if bytes.len() > MAX_PICTURE {
         return Err(format!("the picture is over {} MB", MAX_PICTURE >> 20));

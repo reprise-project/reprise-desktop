@@ -1,8 +1,6 @@
-//! A desktop entry's start handed to its running instance over D-Bus
-//! (`reprisebus::application`) in place of its `Exec`. Only a command line the entry's own `Exec`
-//! would give goes that way: the entry with no file (`Activate`), or with files and URIs in its
-//! file code (`Open`). Anything else, such as an action or a launcher's own arguments, runs by
-//! `Exec`.
+//! A desktop entry's start handed to its running instance over D-Bus in place of its `Exec`, only
+//! for a command line that `Exec` would give: with no file (`Activate`), or with files and URIs in
+//! its file code (`Open`). Anything else, such as an action, runs by `Exec`.
 
 use super::{AppEntry, AppId, launch_argv, open_args_argv};
 use std::ffi::OsString;
@@ -14,9 +12,8 @@ pub struct BusStart {
     pub uris: Vec<String>,
 }
 
-/// How command line `argv`, started as `entry`, reaches the entry's running instance, when the
-/// entry is `DBusActivatable=true` under a desktop id that is a bus name. May look the program up
-/// on `PATH`, so it runs off a loop.
+/// None unless `entry` is `DBusActivatable=true` under a desktop id that is a bus name. May look
+/// the program up on `PATH`, so it runs off a loop.
 pub fn bus_start(entry: &AppEntry, argv: &[OsString], terminal: &str) -> Option<BusStart> {
     if !entry.dbus_activatable {
         return None;
@@ -45,8 +42,7 @@ pub fn bus_start(entry: &AppEntry, argv: &[OsString], terminal: &str) -> Option<
     Some(BusStart { name, uris })
 }
 
-/// The entry in `apps` whose desktop id is `app`'s, exactly, when [`bus_start`] may take a start
-/// of it. Reads no file, unlike [`bus_start`].
+/// The entry [`bus_start`] may take a start of `app` to. Reads no file, unlike it.
 pub fn bus_entry<'a>(apps: &'a [AppEntry], app: &AppId) -> Option<&'a AppEntry> {
     let ids = app.desktop_ids();
     let entry = apps.iter().find(|e| ids.contains(&e.id))?;
@@ -75,8 +71,7 @@ fn file_code_at(entry: &AppEntry, terminal: &str) -> Option<usize> {
     marked.iter().position(|a| a == MARK)
 }
 
-/// `arg` as a URI: an absolute path as a `file://` one, a URI as written. None for anything
-/// else, such as an option.
+/// An absolute path as a `file://` URI, a URI as written; None for anything else.
 fn uri(arg: &OsString) -> Option<String> {
     use std::os::unix::ffi::OsStrExt;
     if arg.as_bytes().starts_with(b"/") {

@@ -67,7 +67,6 @@ impl Launcher {
         Launcher::parse_in(text, reprisekit::i18n::ui_locales())
     }
 
-    /// [`Launcher::parse`] with the comment in `locales` ([`crate::apps::localized`]).
     fn parse_in(text: &str, locales: &[String]) -> Option<Launcher> {
         let kv = desktop_entry_kv(text);
         let get = |k: &str| kv.get(k).map(|v| v.to_string()).unwrap_or_default();
@@ -102,8 +101,7 @@ impl Launcher {
         })
     }
 
-    /// The symlink at `link`, its target typed against `db`; None when
-    /// `link` is no symlink. A target that is gone has no type but "Not found".
+    /// None when `link` is no symlink. A target that is gone has the type "Not found".
     pub fn symlink(link: &Path, db: &crate::apps::MimeDb) -> Option<Launcher> {
         Launcher::symlink_typed(link, db, |to, is_dir, mime| {
             crate::listing::kind_text_in(db, to, is_dir, mime)
@@ -129,8 +127,7 @@ impl Launcher {
         })
     }
 
-    /// The values of the Shortcut tab's fields, in [`FIELDS`] order;
-    /// Start in and Comment are "" for a symlink and a web link.
+    /// In [`FIELDS`] order; Start in and Comment are "" for a symlink and a web link.
     pub fn fields(&self) -> [String; 3] {
         [self.target.clone(), self.path.clone(), self.comment.clone()]
     }
@@ -147,8 +144,7 @@ impl Launcher {
         })
     }
 
-    /// [`Launcher::at`] with the target type text of a symlink or a document's shortcut from
-    /// `kind` (path, is a folder, type).
+    /// `kind` gives a symlink's or document shortcut's target type text (path, is a folder, type).
     pub fn at_typed(
         path: &Path,
         db: &crate::apps::MimeDb,
@@ -264,8 +260,7 @@ fn resolve(link: &Path, target: &Path) -> PathBuf {
     }
 }
 
-/// The metadata of a shortcut's target `to` and its type text from `kind`: "Not found" when it is
-/// gone.
+/// The metadata of a shortcut's target and its type text from `kind`, "Not found" when it is gone.
 fn target_type(
     to: &Path,
     db: &crate::apps::MimeDb,
@@ -298,11 +293,10 @@ pub fn folder_name(path: &Path) -> String {
     }
 }
 
-/// Edits `text`'s `[Desktop Entry]` group; every other line stays byte for
-/// byte. An empty `Exec` or `URL` edit is dropped: a launcher without one opens
-/// nothing. A `Comment` edit drops the group's `Comment[xx]` lines, which would
-/// otherwise still show in their languages, and an `Icon` edit drops the
-/// [`crate::apps::OWN_ICON_KEY`] line, which would otherwise win over it.
+/// Edits `text`'s `[Desktop Entry]` group; every other line stays as it is. An empty `Exec` or
+/// `URL` edit is dropped: a launcher without one opens nothing. A `Comment` edit drops the
+/// `Comment[xx]` lines and an `Icon` edit the [`crate::apps::OWN_ICON_KEY`] line, which would win
+/// over it.
 pub fn with_keys<S: AsRef<str>>(text: &str, edits: &[(Key, S)]) -> String {
     let edits: Vec<(Key, &str)> = edits
         .iter()
@@ -398,8 +392,7 @@ pub fn with_keys<S: AsRef<str>>(text: &str, edits: &[(Key, S)]) -> String {
     out
 }
 
-/// Replaces the file in one rename, keeping its mode and trust marker; writes
-/// nothing when nothing changes.
+/// In one rename, keeping the file's mode and trust marker; writes nothing when nothing changes.
 pub fn write_keys<S: AsRef<str>>(path: &Path, edits: &[(Key, S)]) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
     if let Some((_, to)) = edits.iter().find(|(k, _)| *k == Key::Link) {
@@ -513,8 +506,6 @@ Exec=firefox --new-window %u
         );
     }
 
-    /// An edit changes only its own line in the entry group; a Comment edit also drops the
-    /// Comment translations.
     #[test]
     fn edits_keep_every_other_line() {
         let out = with_keys(

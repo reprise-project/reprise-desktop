@@ -4,9 +4,8 @@
 
 use reprisekit::raster::Rect;
 
-/// What one more pass of a program's draw costs, in the px (logical) of a list it could paint
-/// meanwhile: the walk over a window whose parts all lie outside the clip. A folder window
-/// 1900x1000 large walks in the time of 7000 px in Details, 10000 over icons and 40000 over
+/// What one more pass of a program's draw costs, in logical px of a list it could paint meanwhile:
+/// a 1900x1000 folder window walks in the time of 7000 px (Details), 10000 over icons, 40000 over
 /// icons at scale 2.
 const PASS: i64 = 20_000;
 
@@ -16,7 +15,6 @@ const PASSES: usize = 4;
 /// Past this many rects the two cheapest to draw as one join.
 const MOST: usize = 16;
 
-/// What a window's next frame has to show.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Due {
     Whole,
@@ -34,15 +32,14 @@ pub(crate) struct SlotChanged {
 }
 
 impl SlotChanged {
-    /// The program is about to hear an event. Pointer motion and ticks are `quiet`: an answer
-    /// that asks for nothing changed nothing. Other events often change what only the next
-    /// frame shows.
+    /// Pointer motion and ticks are `quiet`: an answer that asks for nothing changed nothing. Other
+    /// events often change what only the next frame shows.
     pub(crate) fn heard(&mut self, quiet: bool) {
         self.before = self.doubt;
         self.doubt |= !quiet;
     }
 
-    /// The answer to what the program heard last named all that changed.
+    /// The last answer named all that changed.
     pub(crate) fn named(&mut self) {
         self.doubt = self.before;
     }
@@ -64,19 +61,17 @@ impl SlotChanged {
         self.rects.is_empty()
     }
 
-    /// Whether the program may have changed something it did not name.
     pub(crate) fn doubts(&self) -> bool {
         self.doubt
     }
 
-    /// Takes the rects for a frame; `None` when it has to be whole.
+    /// `None` when the frame has to be whole.
     fn take(&mut self) -> Option<Vec<Rect>> {
         let rects = std::mem::take(&mut self.rects);
         (!self.doubt && !rects.is_empty()).then_some(rects)
     }
 
-    /// Takes all the window owes its next frame: the rects, or the whole of it when a plain redraw
-    /// left it `dirty`.
+    /// The whole window when a plain redraw left it `dirty`.
     pub(crate) fn due(&mut self, dirty: &mut bool) -> Due {
         let rects = self.take();
         match std::mem::take(dirty) {
@@ -85,15 +80,13 @@ impl SlotChanged {
         }
     }
 
-    /// A frame showed all that changed.
     pub(crate) fn drawn(&mut self) {
         *self = SlotChanged::default();
     }
 }
 
-/// The areas a frame that shows `rects` anew draws in a window `size` large, one pass of the
-/// program's draw for each; none when a whole frame costs no more, or nothing in the window
-/// changed.
+/// The areas a frame draws, one pass of the program's draw for each; none when a whole frame costs
+/// no more, or nothing in the window changed.
 pub(crate) fn areas(rects: impl IntoIterator<Item = Rect>, size: (i32, i32)) -> Vec<Rect> {
     let window = Rect::new(0, 0, size.0, size.1);
     let mut areas: Vec<Rect> = (rects.into_iter())
@@ -114,8 +107,7 @@ fn area(r: &Rect) -> i64 {
     i64::from(r.width) * i64::from(r.height)
 }
 
-/// Joins the two of `rects` whose join paints the fewest px more than they do apart, if that is
-/// at most `most`; whether it did.
+/// Joins the pair whose join adds the fewest px, if that is at most `most`; whether it did.
 fn join_cheapest(rects: &mut Vec<Rect>, most: i64) -> bool {
     let pairs = (0..rects.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
     let more = |(a, b): (usize, usize)| {

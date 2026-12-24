@@ -1,6 +1,5 @@
-//! Reprise's private `reprise_focus_v1` protocol, generated from the same XML the compositor
-//! builds its side from: while the magnifier zooms in and follows the focus, each window reports
-//! where its focused control sits, read off its access tree ([`Host::report_focus`]).
+//! Reprise's private `reprise_focus_v1` protocol: while the magnifier zooms in and follows the
+//! focus, each window reports where its focused control sits ([`Host::report_focus`]).
 
 use reprisekit::access::{Tree, accesskit};
 use reprisekit::raster::Rect;
@@ -17,8 +16,8 @@ use crate::Host;
     clippy::all
 )]
 pub(crate) mod proto {
-    // The scanner macros open the XML with File::open, which leaves cargo no
-    // dependency edge, so this keeps an edit to the protocol rebuilding us.
+    // The scanner macros leave cargo no dependency edge on the XML; this one rebuilds us on an
+    // edit.
     const _: &[u8] = include_bytes!("../../../protocols/reprise-focus-v1.xml");
 
     pub mod __interfaces {
@@ -34,14 +33,14 @@ pub(crate) mod proto {
 
 use proto::reprise_focus_v1::{self, RepriseFocusV1};
 
-/// The focused control in `tree`, in whole pixels covering it.
+/// In whole pixels covering the control.
 pub(crate) fn focus_rect(tree: &Tree) -> Option<Rect> {
     let accesskit::Rect { x0, y0, x1, y1 } = tree.focus_bounds()?;
     let (x, y) = (x0.floor() as i32, y0.floor() as i32);
     Some(Rect::new(x, y, x1.ceil() as i32 - x, y1.ceil() as i32 - y))
 }
 
-/// The manager's `follow`: start or stop reporting.
+/// The manager's `follow` event.
 pub(crate) struct Follow;
 
 impl Dispatch2<RepriseFocusV1, Host> for Follow {
@@ -70,8 +69,7 @@ impl Dispatch2<RepriseFocusV1, Host> for Follow {
 }
 
 impl Host {
-    /// Tells the compositor where window `i`'s focused control is, when that changed since the
-    /// last report.
+    /// Only when it changed since the last report.
     pub(crate) fn report_focus(&mut self, i: usize, rect: Option<Rect>) {
         let Some(m) = self.focus_reports.as_ref() else {
             return;

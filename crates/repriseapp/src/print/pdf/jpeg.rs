@@ -1,25 +1,23 @@
-//! A JPEG file held in a PDF as it is (DCTDecode), so printing a photo stores no second coding
-//! of it.
+//! A JPEG file held in a PDF as it is (DCTDecode).
 
 use image::metadata::Orientation;
 use std::sync::Arc;
 
-/// A JPEG a PDF reader draws as the picture decoder does: baseline or progressive, 8 bits a
-/// sample, grey or YCbCr colour, whole to its end of image.
+/// Baseline or progressive, 8 bits a sample, grey or YCbCr, complete: what a PDF reader draws as
+/// the picture decoder does.
 #[derive(Clone)]
 pub struct Jpeg {
     pub(super) data: Arc<Vec<u8>>,
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) gray: bool,
-    /// The file's Exif facing: mirrored left to right, then turned this many quarter turns
-    /// clockwise.
+    /// From Exif: mirrored left to right, then turned this many quarter turns clockwise.
     pub(super) mirror: bool,
     pub(super) turns: u8,
 }
 
 impl Jpeg {
-    /// `bytes` when they are such a JPEG, facing as the picture decoder reads its Exif.
+    /// `None` for a JPEG that a PDF reader may draw differently.
     pub fn of(bytes: Arc<Vec<u8>>) -> Option<Jpeg> {
         let Frame {
             width,
@@ -38,7 +36,7 @@ impl Jpeg {
         })
     }
 
-    /// Its size facing as its Exif says.
+    /// As its Exif turns it.
     pub fn size(&self) -> (u32, u32) {
         match self.turns % 2 {
             0 => (self.width, self.height),
@@ -66,14 +64,13 @@ struct Frame {
     width: u32,
     height: u32,
     gray: bool,
-    /// The Exif Orientation, 1 when it has none.
+    /// Orientation, 1 without one.
     exif: u8,
 }
 
-/// The frame header of `b` when a PDF reader decodes it as the picture decoder does and `b`
-/// ends in an end of image, past any zero bytes padding it. Three components stored as RGB (an
-/// Adobe segment saying so, or components named R, G and B) are left to the decoder, and the
-/// last Exif segment gives the orientation, as the decoder reads them.
+/// `None` leaves the picture to the decoder. That includes three components stored as RGB: an Adobe
+/// segment saying so, or components named R, G and B. The last Exif segment gives the orientation,
+/// as in the decoder.
 fn frame(b: &[u8]) -> Option<Frame> {
     if !b.starts_with(&[0xFF, 0xD8]) {
         return None;

@@ -40,8 +40,8 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// The choice `pairs` (locale.conf's or the environment's) hold: `LANG`, and the first
-    /// format variable's locale where it differs. None without `LANG`.
+    /// `pairs`' `LANG`, and the first format variable's locale where it differs. None without
+    /// `LANG`.
     pub fn of(pairs: &[(String, String)]) -> Option<Choice> {
         let get = |k: &str| {
             pairs
@@ -112,8 +112,7 @@ fn unquote(v: &str) -> &str {
         .unwrap_or(v)
 }
 
-/// locale.conf `text` rewritten for `choice`: `LANG` and the format variables first, then the
-/// lines it had besides them, comments and other variables kept.
+/// `LANG` and the format variables first, then the other lines `text` had, comments kept.
 pub fn rewrite(text: &str, choice: &Choice) -> String {
     let mut out: String = choice
         .merge(&[])
@@ -133,7 +132,6 @@ pub fn rewrite(text: &str, choice: &Choice) -> String {
     out
 }
 
-/// The user's locale.conf.
 pub fn user_conf() -> PathBuf {
     reprisexdg::config_home()
         .unwrap_or_default()
@@ -150,9 +148,8 @@ pub fn save(path: &Path, choice: &Choice) -> std::io::Result<()> {
     crate::ops::write_atomic(path, rewrite(&old, choice).as_bytes())
 }
 
-/// How the session's environment takes the user's locale.conf `text`: each of [`VARS`] with
-/// its value, or None to remove it. A file that sets nothing changes nothing; one without
-/// `LANG` keeps the inherited `LANG`.
+/// Each of [`VARS`] with its value, or None to remove it. A file that sets nothing changes nothing;
+/// one without `LANG` keeps the inherited `LANG`.
 pub fn session_env(text: &str) -> Vec<(&'static str, Option<String>)> {
     let set = parse(text);
     if set.is_empty() {
@@ -200,8 +197,7 @@ fn utf8_locales(listing: &str) -> Vec<String> {
     v
 }
 
-/// Whether the C library loads locale `code`: an installed one, or C.UTF-8 and POSIX, which it
-/// carries itself.
+/// Whether the C library loads `code`: an installed locale, or C.UTF-8 and POSIX, its own.
 pub fn loads(code: &str) -> bool {
     Loaded::new(libc::LC_ALL_MASK, code).is_some()
 }
@@ -264,8 +260,7 @@ const NL_PAPER_HEIGHT: libc::nl_item = 0x70000;
 const NL_PAPER_WIDTH: libc::nl_item = 0x70001;
 const NL_MEASUREMENT: libc::nl_item = 0xb0000;
 
-/// The locale's name in its own language, "Deutsch (Deutschland)"; the locale itself when it
-/// does not load or names neither.
+/// "Deutsch (Deutschland)"; the locale itself when it does not load or names neither.
 pub fn name(locale: &str) -> String {
     let Some(l) = Loaded::new(libc::LC_ADDRESS_MASK, locale) else {
         return locale.to_string();

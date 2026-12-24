@@ -12,15 +12,13 @@ use std::time::{Duration, Instant};
 
 const DAY: Duration = Duration::from_secs(86_400);
 
-/// Whether an item deleted at `deleted` (epoch seconds) is past `days` at `now`; never while
-/// `days` is 0.
+/// `deleted` and `now` are epoch seconds. Never while `days` is 0.
 pub fn expired(deleted: i64, now: i64, days: u16) -> bool {
     days > 0 && now.saturating_sub(deleted) >= i64::from(days) * DAY.as_secs() as i64
 }
 
-/// Erase each item of the trash at `root` that [`expired`] at `now`, returning how many went.
-/// An item whose `.trashinfo` has no readable `DeletionDate` stays. The trash is walked
-/// without following a link ([`crate::bindir::BinDir`]).
+/// Returns how many items went. One whose `.trashinfo` has no readable `DeletionDate` stays. No
+/// link is followed ([`crate::bindir::BinDir`]).
 pub fn purge_in(root: &Path, days: u16, now: i64) -> usize {
     if days == 0 {
         return 0;
@@ -47,8 +45,7 @@ fn old_in(bin: &BinDir, days: u16, now: i64) -> Vec<(OsString, Arrival)> {
     old
 }
 
-/// Erases what [`old_in`] found in `bin`, the trash at `root`, each item while it still is that
-/// arrival. Returns how many items went.
+/// Each item goes only while it still is that arrival. Returns how many went.
 fn erase_old(root: &Path, bin: &BinDir, old: &[(OsString, Arrival)]) -> usize {
     let mut count = 0;
     for (record, arrival) in old {
@@ -68,8 +65,7 @@ fn erase_old(root: &Path, bin: &BinDir, old: &[(OsString, Arrival)]) -> usize {
     count
 }
 
-/// The trashes of `bins`: the home trash, then each listed drive's, a drive that does not
-/// answer within `within` (a dead mount) left out.
+/// The home trash, then each listed drive's, less one that does not answer `within` (a dead mount).
 pub fn live_roots(bins: &Bins, within: Duration) -> Vec<PathBuf> {
     let b = bins.clone();
     live_roots_with(bins, |_| within, move |top| b.drive_roots(top))
@@ -90,9 +86,8 @@ fn live_roots_with(
     out
 }
 
-/// What `ask` answers for the top of each drive that `bins` lists, all asked at once, each on a
-/// thread of its own. The iterator waits for them; None for a drive that does not answer `within`
-/// its time from now (a dead mount).
+/// What `ask` answers for the top of each drive, each asked at once on a thread of its own. None
+/// for one that does not answer `within` its time from now (a dead mount).
 pub(crate) fn ask_drives<T: Send + 'static>(
     bins: &Bins,
     within: impl Fn(&Path) -> Duration,
@@ -121,7 +116,6 @@ pub(crate) fn ask_drives<T: Send + 'static>(
     })
 }
 
-/// One pass over every trash `bins` keeps, by its policy's `older_than_days`.
 pub fn purge(bins: &Bins, now: i64) -> usize {
     let days = bins.policy.older_than_days;
     if days == 0 {
@@ -150,7 +144,6 @@ struct Schedule {
 }
 
 impl Schedule {
-    /// Whether a wake at `now` (epoch seconds) with `days` set runs a pass.
     fn wake(&mut self, now: i64, days: u16) -> bool {
         let changed = self.days.is_some_and(|d| d != days);
         self.days = Some(days);
@@ -163,9 +156,8 @@ impl Schedule {
         changed
     }
 
-    /// How long to sleep from `now`: until the pass is due, but at most [`CHECK`], since a sleep's
-    /// clock stops while the machine is suspended. None, until the settings change, while the days
-    /// are 0.
+    /// At most [`CHECK`], since a sleep's clock stops while the machine is suspended. None, until
+    /// the settings change, while the days are 0.
     fn wait(&self, now: i64) -> Option<Duration> {
         let left = self.due.saturating_sub(now);
         (self.days != Some(0))
@@ -173,9 +165,8 @@ impl Schedule {
     }
 }
 
-/// One wake of the auto-empty at `now` (epoch seconds): the pass, if one is due, and how long to
-/// sleep after it (None: until the settings change). Settings that can't be read are tried again
-/// after [`CHECK`], since nothing tells when they can.
+/// The pass, if one is due, and how long to sleep after it (None: until the settings change).
+/// Settings that can't be read are tried again after [`CHECK`], since nothing tells when they can.
 fn wake(schedule: &mut Schedule, now: i64) -> Option<Duration> {
     let policy = Policy::read()
         .map_err(|e| log::warn!("recycle bin: the settings can't be read: {e}"))
@@ -196,8 +187,7 @@ fn wake(schedule: &mut Schedule, now: i64) -> Option<Duration> {
 const DAY_SECS: i64 = DAY.as_secs() as i64;
 const CHECK: Duration = Duration::from_secs(3600);
 
-/// Start the session's auto-empty on a thread of its own ([`Schedule`]); a [`poke`] makes it
-/// reread the settings.
+/// The session's auto-empty, on a thread of its own; [`poke`] makes it reread the settings.
 pub fn start() {
     let (tx, rx) = mpsc::channel();
     *lock(&POKE) = Some(tx);

@@ -1,8 +1,7 @@
-//! A folder's `.hidden` file: the names it hides, one per line, beside the leading dot that hides a
-//! name on its own. File managers read the same file.
+//! A folder's `.hidden` file: the names it hides, one per line. Other file managers read it too.
 //!
-//! Writes go through [`edit`]: the file is replaced atomically, untouched lines keep their text and
-//! order, and a file Reprise created (marked with the `user.reprise.created` xattr) is deleted once it lists nothing.
+//! Writes go through [`edit`]: atomic, with untouched lines left as they are, and a file Reprise
+//! created (xattr `user.reprise.created`) deleted once it lists nothing.
 
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, OsStr};
@@ -23,8 +22,7 @@ const CREATED_XATTR: &CStr = c"user.reprise.created";
 pub struct Listed(HashSet<Vec<u8>>);
 
 impl Listed {
-    /// What `dir`'s `.hidden` lists; nothing when it has none, cannot be read, is no regular file or
-    /// is over [`MAX`] bytes ([`crate::ops::read_regular`]).
+    /// Nothing when it has none, cannot be read, is no regular file or is over [`MAX`] bytes.
     pub fn read(dir: &Path) -> Listed {
         match crate::ops::read_regular(&dir.join(FILE), MAX) {
             Ok(text) => Listed::parse(&text),
@@ -64,8 +62,8 @@ pub fn is_hidden(path: &Path) -> bool {
         || is_listed(path)
 }
 
-/// Whether a name written for an item takes a leading dot with Hidden at `hidden`: the dot stands for
-/// Hidden, except on an item its folder's list hides without one (`listed` and not `dotted`), which keeps its name.
+/// The dot stands for Hidden, except on an item its folder's list hides without one, which keeps
+/// its name.
 pub fn wants_dot(hidden: bool, dotted: bool, listed: bool) -> bool {
     hidden && (dotted || !listed)
 }
@@ -77,9 +75,8 @@ pub fn unlist(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Rename or move `from` to `to` with [`crate::trash::move_to_free`], then [`carry`] its line in
-/// `.hidden`. Every user rename and move goes through here, so a listed item stays hidden under its
-/// new name. A list that cannot be written is logged: the item moved.
+/// Every user rename and move goes through here, so a listed item stays hidden under its new name.
+/// A list that cannot be written is only logged: the item moved.
 pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     crate::trash::move_to_free(from, to).map_err(|e| match (to.file_name(), to.parent()) {
         (Some(name), Some(dir)) => crate::ops::unfit::met(e, name, dir),
@@ -95,9 +92,8 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// After `from` was renamed or moved to `to`: when `from`'s folder lists its name, the line goes.
-/// Within one folder the new name takes its place; into another folder nothing is added, so a moved
-/// item shows unless its new folder's list names it. True when the list named `from`, so an undo can [`list`] it again.
+/// Drops `from`'s line after its move to `to`; within one folder the new name takes its place. True
+/// when the list named `from`, so an undo can [`list`] it again.
 pub fn carry(from: &Path, to: &Path) -> std::io::Result<bool> {
     let (Some(dir), Some(old)) = (from.parent(), from.file_name()) else {
         return Ok(false);
@@ -126,11 +122,10 @@ pub fn edit(dir: &Path, add: &[&OsStr], remove: &[&OsStr]) -> std::io::Result<()
     edit_at(&dir, &add, &remove)
 }
 
-/// Add the names `add` that the `.hidden` in the open folder `dir` does not list yet, at its end, and
-/// drop every line in `remove`. Other lines keep their text and order. The new text goes to a temporary
-/// file renamed over the old one; a list left with no name is deleted when Reprise created it and
-/// written empty otherwise. No change writes nothing, and no list is created with nothing to add. A
-/// `.hidden` that is a symlink is refused, so its target is never replaced. A name holding a newline is skipped.
+/// Appends the names in `add` not listed yet and drops the lines in `remove`, through a temporary
+/// file renamed over the old one. A list left empty is deleted when Reprise created it. A `.hidden`
+/// that is a symlink is refused, so its target is never replaced. A name holding a newline is
+/// skipped.
 pub(crate) fn edit_at(dir: &std::fs::File, add: &[&[u8]], remove: &[&[u8]]) -> std::io::Result<()> {
     let old = read_at(dir)?;
     let text = old.as_ref().map(|o| o.text.as_slice()).unwrap_or_default();
@@ -170,15 +165,13 @@ fn lines(text: &[u8]) -> Vec<&[u8]> {
     v
 }
 
-/// An existing `.hidden`: its text, permission bits and whether Reprise created it.
 struct Old {
     text: Vec<u8>,
     mode: u32,
     created: bool,
 }
 
-/// The `.hidden` in `dir`, or None when there is none. A link, non-regular file or one over [`MAX`]
-/// bytes is an error, opened without blocking and never read.
+/// A link, a non-regular file or one over [`MAX`] bytes is an error, opened without blocking.
 fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
     use std::os::unix::fs::PermissionsExt;
     let flags =
@@ -220,7 +213,6 @@ fn remove_at(dir: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Put `text` in `dir`'s `.hidden` through a temporary file with `mode`, marked Reprise's when `created`, renamed over the old one.
 fn replace_at(dir: &std::fs::File, text: &[u8], mode: u32, created: bool) -> std::io::Result<()> {
     let dfd = dir.as_raw_fd();
     let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
@@ -306,7 +298,6 @@ mod tests {
         assert!(!wants_dot(false, true, false), "showing takes the dot off");
     }
 
-    /// An edit keeps untouched lines in order, adds only names not listed yet and writes nothing when nothing moves.
     #[test]
     fn an_edit_keeps_other_lines_in_order() {
         let t = tempfile::tempdir().unwrap();
@@ -331,7 +322,6 @@ mod tests {
         assert_eq!(names.len(), 1, "no temporary file is left");
     }
 
-    /// A list the user made stays, emptied; one Reprise made goes once empty, and none is made for nothing.
     #[test]
     fn only_a_list_reprise_created_is_deleted_when_emptied() {
         use std::os::unix::fs::PermissionsExt;
@@ -379,7 +369,6 @@ mod tests {
         assert_eq!(mode & 0o7777, 0o644, "the rewritten list is 0o644");
     }
 
-    /// A `.hidden` that is a FIFO or a link to a device lists nothing and an edit of it fails; neither blocks nor streams.
     #[test]
     fn a_list_that_is_no_regular_file_lists_nothing_and_is_not_edited() {
         let t = tempfile::tempdir().unwrap();
@@ -412,7 +401,6 @@ mod tests {
         assert!(is_listed(&t.path().join("a")), "reading follows the link");
     }
 
-    /// A rename in the folder moves the line to the new name; a move to another folder drops it and lists nothing there.
     #[test]
     fn a_listed_item_stays_hidden_under_its_new_name() {
         let t = tempfile::tempdir().unwrap();

@@ -11,7 +11,7 @@ use crate::handover::HandOver;
 pub const FRONT_SOCKET: &str = "/run/reprise-login/front.sock";
 pub const FRONT_USER: &str = "reprise-login-rdp";
 /// The front's certificate fingerprint (SHA-256) and thumbprint (SHA-1), a line each, while it
-/// runs, in its runtime directory.
+/// runs.
 pub const FINGERPRINT: &str = "/run/reprise-login-rdp/fingerprint";
 
 /// `Password` came in the Client Info PDU over TLS; `Delegated` is the password CredSSP

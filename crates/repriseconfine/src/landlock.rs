@@ -81,7 +81,6 @@ struct PathBeneathAttr {
 pub struct Ruleset(OwnedFd);
 
 impl Ruleset {
-    /// A ruleset that refuses `handled`.
     pub fn new(handled: Handled) -> io::Result<Ruleset> {
         let attr = RulesetAttr {
             handled_access_fs: handled.fs,

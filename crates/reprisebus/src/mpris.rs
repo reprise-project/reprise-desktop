@@ -1,6 +1,5 @@
-//! The MPRIS media players on the session bus, followed on a thread: each player's state, its
-//! process and app, and what it says it can do. A thread follows every player's
-//! `PropertiesChanged` and the players coming and going, and sends the whole set on each change.
+//! The MPRIS media players on the session bus, followed on a thread that sends the whole set each
+//! time a player changes, comes or goes.
 
 use crate::bounded::{self, Dict, Value};
 use crate::follow::{Feed, Run, follow};
@@ -46,15 +45,12 @@ pub struct Player {
     pub artist: String,
     pub url: String,
     pub identity: String,
-    /// The desktop entry the player names itself by (`DesktopEntry`).
     pub desktop_entry: String,
     /// The unique bus name owning the player's name when it was found: the one its calls go to,
     /// so a name that changes hands takes no call meant for its last owner.
     pub owner: String,
-    /// The process owning the player's bus name.
     pub pid: Option<u32>,
-    /// The app that process runs as: its Flatpak or snap id, or the desktop id of the Reprise app
-    /// scope it runs in ([`crate::peer::app_identity`]).
+    /// Its Flatpak, snap or Reprise app scope's desktop id ([`crate::peer::app_identity`]).
     pub app: Option<String>,
     can_control: bool,
     can_previous: bool,
@@ -137,7 +133,6 @@ impl Player {
     }
 }
 
-/// Every player on the bus, by bus name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Players {
     players: BTreeMap<String, Player>,
@@ -197,8 +192,7 @@ impl Players {
             .or_else(|| newest(Status::Stopped))
     }
 
-    /// The [`target`](Players::target) while it plays or is paused: the player a control showing
-    /// a track shows.
+    /// The [`target`](Players::target) unless stopped: the player a control with a track shows.
     pub fn newest(&self) -> Option<(&str, &Player)> {
         self.target().filter(|(_, p)| p.status != Status::Stopped)
     }
@@ -248,7 +242,6 @@ async fn read(conn: &Connection, name: &str) -> Option<(Dict, String, String)> {
     Some((props, text("Identity").to_string(), entry))
 }
 
-/// A player and who it is, or None when it does not answer.
 async fn read_about(
     conn: &Connection,
     dbus: &zbus::fdo::DBusProxy<'_>,

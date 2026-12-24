@@ -18,9 +18,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// DRM_FORMAT_NV12.
 const NV12: u32 = u32::from_le_bytes(*b"NV12");
-/// DRM_FORMAT_ABGR8888: R, G, B, A in memory, the view planes' bytes four at a time.
+/// R, G, B, A in memory: the view planes' bytes four at a time.
 const ABGR8888: u32 = u32::from_le_bytes(*b"AB24");
 const MACROBLOCK: u32 = 16;
 
@@ -58,8 +57,7 @@ enum Route {
 }
 
 impl Views {
-    /// `layout` views of `size` pictures in DRM `fourcc` scaled to `target`, drawn on `devices`'
-    /// GPU (render node `node`), else on the CPU; VA-API and CUDA take them from the GPU.
+    /// Drawn on `devices`' GPU (render node `node`), else on the CPU.
     pub fn new(
         devices: Option<&Devices>,
         node: &Path,
@@ -134,7 +132,7 @@ impl Views {
         })
     }
 
-    /// The frames context the encoder's input comes from; None on the CPU.
+    /// `None` on the CPU.
     pub fn frames(&self) -> Option<*mut ffi::AVBufferRef> {
         match &self.route {
             Route::Gpu { mapped, .. } => Some(mapped.as_ptr()),
@@ -143,7 +141,6 @@ impl Views {
         }
     }
 
-    /// The encoder's pixel format.
     pub fn pixel(&self) -> Pixel {
         match &self.route {
             Route::Gpu { .. } => Pixel::VAAPI,
@@ -152,8 +149,8 @@ impl Views {
         }
     }
 
-    /// `frame`'s views, as new references to frames the next split overwrites. Clients read
-    /// the auxiliary view inside `read` only; outside it a V1 view repeats the main view.
+    /// New references to frames the next split overwrites. Clients read the auxiliary view inside
+    /// `read` only; outside it a V1 view repeats the main view.
     pub fn split(&mut self, frame: &Frame, read: Rect) -> Result<Split, EncodeError> {
         match &mut self.route {
             Route::Gpu {
@@ -193,7 +190,6 @@ impl Views {
     }
 }
 
-/// New references to `main` and `aux`, with `flat`.
 fn referenced(main: &frame::Video, aux: &frame::Video, flat: Flat) -> Result<Split, EncodeError> {
     Ok(Split {
         main: reference(main)?,
@@ -202,7 +198,6 @@ fn referenced(main: &frame::Video, aux: &frame::Video, flat: Flat) -> Result<Spl
     })
 }
 
-/// Views drawn into textures and copied on the GPU into CUDA frames, for NVENC.
 pub struct CudaViews {
     /// Unregistered before the split deletes its textures.
     textures: cuda::Textures,
@@ -213,9 +208,8 @@ pub struct CudaViews {
 }
 
 impl CudaViews {
-    /// Views of the `size` part of each frame from `origin` on, scaled to `target`, on render
-    /// node `node`, copied out at `coded` (at most the views' size) into CUDA device `cuda`'s
-    /// frames: both with an `aux` layout, else the main.
+    /// For the `size` part of each frame from `origin` on, scaled to `target` and copied out at
+    /// `coded` (at most the views' size): both views with an `aux` layout, else the main.
     pub fn new(
         node: &Path,
         cuda: &Ref,
@@ -250,7 +244,7 @@ impl CudaViews {
         self.frames.as_ptr()
     }
 
-    /// The main view of `frame` alone: its picture in 4:2:0.
+    /// The picture in 4:2:0.
     pub fn main(&mut self, frame: &Frame) -> Result<frame::Video, EncodeError> {
         self.split.draw_main(frame)?;
         let main = self.frame()?;
@@ -280,7 +274,6 @@ fn tag(f: &mut frame::Video) {
     f.set_color_space(ffmpeg::color::Space::BT709);
 }
 
-/// The planes of `f`, a writable NV12 frame in memory.
 fn nv12(f: &mut frame::Video) -> avc444::Nv12Mut<'_> {
     // SAFETY: `f` comes from av_frame_get_buffer with positive linesizes, so luma is `height`
     // rows of its stride and chroma, half as many, starts past its padded height; both borrow `f`.
@@ -311,7 +304,7 @@ pub(super) const FRAGMENT: &str = include_str!("split.frag");
 /// Luma, chroma and the flat macroblocks; see split.frag.
 pub(super) const PASSES: usize = 3;
 
-/// An NV12 view as GL textures of four bytes to a texel, one per plane.
+/// A texture per plane, four bytes to a texel.
 struct View {
     luma: Texture,
     chroma: Texture,
@@ -344,7 +337,6 @@ struct Layout {
 }
 
 impl Layout {
-    /// The buffer of a view of `size`.
     fn of((w, h): (u32, u32)) -> Layout {
         let luma_rows = h.next_multiple_of(TILE_ROWS);
         Layout {
@@ -354,7 +346,7 @@ impl Layout {
         }
     }
 
-    /// The planes in such a buffer whose rows are `stride` bytes apart, as its allocator reports.
+    /// `stride` is what the allocator reports.
     fn planes(self, stride: u32) -> Result<[Plane; 2], EncodeError> {
         if !stride.is_multiple_of(PITCH_ALIGN) {
             return Err(EncodeError(format!(
@@ -370,7 +362,6 @@ impl Layout {
     }
 }
 
-/// Where the views are drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Dmabufs,
@@ -383,8 +374,7 @@ struct Texture {
     texture: glow::Texture,
 }
 
-/// One GL context on the render node that draws the views of pictures of one size, scaled to
-/// another.
+/// Draws the views of pictures of one size, scaled to another.
 struct GpuSplit {
     programs: Vec<glow::Program>,
     /// Each pass's `read_rect`, in the passes that draw the auxiliary view.
@@ -408,8 +398,7 @@ struct GpuSplit {
 }
 
 impl GpuSplit {
-    /// The `source` part of each frame from `origin` on, scaled to `size`; only a frame read
-    /// from its top-left is scaled.
+    /// Only a frame read from its top-left is scaled.
     fn new(
         node: &Path,
         origin: (u32, u32),
@@ -477,8 +466,7 @@ impl GpuSplit {
         Ok(split)
     }
 
-    /// Draw `frame`'s views, the auxiliary one inside `read` only; the main view's flat
-    /// macroblocks come back.
+    /// The auxiliary view inside `read` only. Returns the main view's flat macroblocks.
     fn draw(&mut self, frame: &Frame, read: Rect) -> Result<Flat, EncodeError> {
         let texels = self.passes(frame, read, PASSES)?;
         Ok(Flat {
@@ -489,8 +477,7 @@ impl GpuSplit {
         })
     }
 
-    /// Draw `frame`'s views without the flags. The CUDA map waits for this GL work, so it
-    /// ends with a flush only.
+    /// Without the flags. The CUDA map waits for this GL work, so it ends with a flush only.
     fn draw_main(&mut self, frame: &Frame) -> Result<(), EncodeError> {
         self.passes(frame, Rect::full((0, 0)), PASSES - 1)
             .map(|_| ())
@@ -603,8 +590,7 @@ impl Drop for GpuSplit {
     }
 }
 
-/// The source of pass `pass` of split.frag drawing `layout`'s aux view, sampling a picture of
-/// another size if `scaled`.
+/// Pass `pass` of split.frag; `scaled` samples a picture of another size.
 pub(super) fn fragment(pass: usize, scaled: bool, layout: AuxLayout) -> String {
     let scaled = if scaled { "#define SCALED\n" } else { "" };
     let v2 = match layout {
@@ -665,7 +651,6 @@ unsafe fn linear(gl: &glow::Context) {
     }
 }
 
-/// A framebuffer drawing into `textures` in order, checked complete.
 unsafe fn framebuffer(
     gl: &glow::Context,
     textures: &[&Texture],
@@ -697,7 +682,6 @@ unsafe fn framebuffer(
     }
 }
 
-/// An RGBA texture of `size`.
 unsafe fn own_texture(gl: &glow::Context, size: (u32, u32)) -> Result<Texture, EncodeError> {
     // SAFETY: GL calls on the caller's current context.
     unsafe {
@@ -724,7 +708,6 @@ const I915_Y_TILED: u64 = 0x0100_0000_0000_0002;
 /// Rows of Y tiles, which the chroma plane starts on.
 const TILE_ROWS: u32 = 32;
 
-/// An NV12 view of `size` in a dma-buf, and its luma and chroma planes as GL textures.
 unsafe fn dmabuf_view(gl: &Gl, size: (u32, u32)) -> Result<View, EncodeError> {
     let (w, h) = size;
     let layout = Layout::of(size);
@@ -786,8 +769,7 @@ pub(crate) mod tests {
     use crate::testgpu::{Need, lacks};
     use std::fs::File;
 
-    /// A LINEAR XRGB8888 dma-buf of `size` holding `pixel`'s colours, as a stream frame; its
-    /// rows are a multiple of [`PITCH_ALIGN`] bytes, as the portal allocates them.
+    /// LINEAR XRGB8888, its rows a multiple of [`PITCH_ALIGN`] bytes, as the portal allocates them.
     pub(crate) fn dmabuf_frame(
         gbm: &gbm::Device<File>,
         size: (u32, u32),
@@ -836,7 +818,6 @@ pub(crate) mod tests {
         (frame, data, bo)
     }
 
-    /// A view read back from its dma-buf.
     fn read_back(view: &View, (w, h): (u32, u32)) -> avc444::Nv12 {
         let view = view.buffer.as_ref().expect("a dma-buf view");
         let layout = Layout::of((w, h));

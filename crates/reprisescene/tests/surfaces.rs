@@ -1,6 +1,4 @@
-//! Client surfaces in a scene, with a real client: hit testing through the
-//! surface's input region, `wl_surface.enter`/`leave` as the node moves,
-//! hides and goes, and frame callbacks only from the primary output.
+//! Client surfaces in a scene, with a real client.
 
 use std::{
     cell::Cell,
@@ -94,7 +92,6 @@ struct Peer {
     shm: Option<WlShm>,
     outputs: Vec<WlOutput>,
     events: Vec<String>,
-    /// Each `preferred_buffer_scale` heard.
     scales: Vec<i32>,
 }
 
@@ -351,7 +348,6 @@ impl World {
         (surface, server)
     }
 
-    /// A 100x100 shm buffer in `format`.
     fn buffer(&mut self, format: wl_shm::Format) -> WlBuffer {
         let qh = self.queue.handle();
         let mut file = tempfile::tempfile().unwrap();
@@ -361,8 +357,7 @@ impl World {
         pool.create_buffer(0, 100, 100, 400, format, &qh, ())
     }
 
-    /// Commit a new ARGB buffer on `surface` with `opaque` as its opaque region: the region
-    /// applies with a buffer.
+    /// Commits a new buffer too: the region applies with one.
     fn set_opaque(
         &mut self,
         surface: &wl_surface::WlSurface,
@@ -479,7 +474,7 @@ fn a_surface_enters_and_leaves_outputs_as_it_moves_hides_and_goes() {
     assert_eq!(w.events(), ["leave R"], "destroying the node leaves");
 }
 
-/// How many surfaces `o` holds as entered. Its `Debug` form is the only way to read them.
+/// The `Debug` form is the only way to read them.
 fn entered(o: &Output) -> usize {
     format!("{o:?}").matches("wl_surface@").count()
 }

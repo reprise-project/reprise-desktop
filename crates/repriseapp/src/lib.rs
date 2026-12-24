@@ -224,23 +224,21 @@ impl Activation {
     }
 }
 
-///
-/// Field order is drop order: the surface (`window`) goes before the
-/// `wl_buffer`s it still has attached, and `pool` after both. The layer,
-/// viewport and fractional-scale objects are destroyed before any field.
+/// Field order is drop order: the surface (`window`) goes before the `wl_buffer`s it still has
+/// attached, and `pool` after both. The layer, viewport and fractional-scale objects are destroyed
+/// before any field.
 struct Slot {
     id: WinId,
     window: Shell,
     scaling: Scaling,
-    /// Drawn into in turn: the compositor keeps the attached one until the next commit.
+    /// The compositor keeps the attached one until the next commit.
     buffers: [Option<Buffer>; 2],
     attached: usize,
-    /// What each of `buffers` lags `canvas` by; a buffer made anew copies whole.
+    /// What each buffer lags `canvas` by.
     stale: [draw::Stale; 2],
     canvas: Canvas,
-    /// One pool per slot, sized for one buffer (grown for the second) and
-    /// replaced on resize: a shared pool doubles on every busy-buffer miss
-    /// during a resize until `wl_shm_pool.resize` overflows.
+    /// Per slot, sized for one buffer and replaced on resize: a shared pool doubles on every
+    /// busy-buffer miss during a resize until `wl_shm_pool.resize` overflows.
     pool: Option<SlotPool>,
     title: String,
     size: (i32, i32),
@@ -253,45 +251,44 @@ struct Slot {
     /// The size the user or the compositor gave the window, and the text size it was given at,
     /// while its minimum or another text size holds it at another ([`sizing::Fit::refitted`]).
     given: Option<((i32, i32), u32)>,
-    /// The text size it is laid out at ([`sizing::Fit::text`]).
+    /// [`sizing::Fit::text`].
     text: u32,
-    /// The largest client size the compositor suggests (xdg-toplevel `configure_bounds`): its
-    /// work area less the frame. The window, its own sizes and its minimum stay inside it.
+    /// xdg-toplevel `configure_bounds`: the work area less the frame. The window, its own sizes and
+    /// its minimum stay inside it.
     bounds: Option<(i32, i32)>,
-    /// The size the program last asked for a child window ([`Child::size`]).
+    /// [`Child::size`], as last asked for.
     wanted: (i32, i32),
     /// The client size a property sheet in the child asked for ([`keys::sheet_input`]), standing
     /// in for its [`Child::size`] until that changes.
     sheet: Option<(i32, i32)>,
-    /// The size the program last gave the window: its opening size, a `Reply::size` or a refit.
+    /// The opening size, a `Reply::size` or a refit.
     picked: (i32, i32),
-    /// Which sides are `picked` held inside the bounds ([`sizing::Fit::held`]).
+    /// Per side ([`sizing::Fit::held`]).
     held: (bool, bool),
-    /// The last configure set a state that sizes the window ([`sizing::Fit::stated`]).
+    /// [`sizing::Fit::stated`].
     stated: bool,
-    /// The min and max size last told the compositor (`declare_limits`).
+    /// What `declare_limits` last told the compositor.
     declared: Option<windows::Limits>,
-    /// Whether the toplevel draws as active; a flyout goes by the keyboard.
+    /// A toplevel's; a flyout goes by the keyboard.
     activation: Activation,
-    /// The compositor marked the toplevel suspended: nothing of it is shown.
+    /// Nothing of the toplevel is shown.
     suspended: bool,
     fullscreen: bool,
     configured: bool,
-    /// The whole window has to draw again; `changed` holds the parts that do otherwise.
+    /// The whole window; `changed` holds the parts.
     dirty: bool,
     changed: changed::SlotChanged,
-    /// The outputs the surface is on; its text takes their subpixel order when they agree.
+    /// The text takes their subpixel order when they agree.
     outputs: Vec<wayland_client::protocol::wl_output::WlOutput>,
-    /// The last buffer is not shown yet; `draw` waits for its frame
-    /// callback so a lagging compositor cannot queue a pool per configure
-    /// (EMFILE).
+    /// `draw` waits for the last buffer's frame callback, so a lagging compositor cannot queue a
+    /// pool per configure (EMFILE).
     frame_pending: bool,
     motion: motion::SlotMotion,
     mapped: bool,
     modal: bool,
-    /// A child of one size ([`Child::fixed`]), such as a message box.
+    /// [`Child::fixed`].
     fixed: bool,
-    /// The child's xdg-dialog object, made the first time it is modal.
+    /// Made the first time the child is modal.
     dialog: Option<xdg_dialog_v1::XdgDialogV1>,
     caption: Caption,
     access: access::SlotAccess,
@@ -299,12 +296,12 @@ struct Slot {
     glass: Option<ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1>,
     blur: Vec<reprisekit::raster::Rect>,
     opaque: opaque::Opaque,
-    /// The window's [`Extended::layer`], made the first time it shows one.
+    /// Made the first time the window shows one.
     layer: Option<layer::Layer>,
-    /// The window's size when its layer's show failed: it draws without one until its scale or
-    /// size changes, so the program draws the rect into its canvas and its layout settles.
+    /// The window's size when its layer's show failed: it draws without one until its scale or size
+    /// changes, so its layout settles.
     layer_failed: Option<(i32, i32)>,
-    /// The window's keyboard cues; `keys` is drawn as `Theme::access_keys`.
+    /// `keys` is drawn as `Theme::access_keys`.
     cues: Cues,
     /// The window the host set as the toplevel's xdg parent: none for the main window, or while
     /// its [`Extended::parent`] has no window.
@@ -314,23 +311,22 @@ struct Slot {
     blink: motion::SlotBlink,
     /// Where the runtime drew a form's label tip on the last frame, for the frame it goes away.
     tip: Option<reprisekit::raster::Rect>,
-    /// What else the last frame told, for one that draws less than the window.
+    /// For a frame that draws less than the window.
     sides: motion::Sides,
     /// A form in the window waits to show a label tip, which counts caret blinks.
     tip_waits: bool,
-    /// The tip a list view's cut cell offered on the last frame, which counts caret blinks too.
+    /// Of a list view's cut cell; counts caret blinks too.
     offered: Option<reprisekit::controls::form::OfferedTip>,
-    /// The [`Extended::reopen`] argument last sent for it.
+    /// The argument last sent.
     reopen: Option<String>,
-    /// The [`Extended::bare_caption`] last asked for it.
+    /// As last asked for.
     bare: bool,
-    /// The [`Extended::window_icon`] last sent for it.
+    /// As last sent.
     icon: Option<&'static str>,
 }
 
 impl Slot {
-    /// Whether the window takes caret blinks while `focus` holds the keyboard
-    /// ([`deliver::takes_blinks`]).
+    /// [`deliver::takes_blinks`].
     fn blinks(&self, focus: Option<WinId>) -> bool {
         let offer = self.offered.as_ref().is_some_and(|o| o.waiting());
         let caret = self.spot.is_some() || self.blink.caret().is_some();
@@ -365,7 +361,6 @@ impl Slot {
         self.stated = fit.stated;
     }
 
-    /// Whether something waits for the window's next frame.
     fn owes_frame(&self) -> bool {
         self.dirty || !self.changed.is_empty()
     }
@@ -379,13 +374,12 @@ impl Slot {
         }
     }
 
-    /// Takes what the window's next frame has to show; none while it owes no frame or cannot
-    /// draw one yet.
+    /// None while the window owes no frame or cannot draw one yet.
     fn take_due(&mut self) -> Option<changed::Due> {
         (self.configured && self.owes_frame()).then(|| self.changed.due(&mut self.dirty))
     }
 
-    /// The look or its fonts changed: the window and its layer draw anew.
+    /// The look or its fonts changed.
     fn relooked(&mut self) {
         self.dirty = true;
         if let Some(layer) = &mut self.layer {
@@ -413,7 +407,7 @@ impl Drop for Slot {
 }
 
 struct Scaling {
-    /// The last `wp_fractional_scale_v1.preferred_scale`, in 120ths.
+    /// `preferred_scale`, in 120ths.
     fraction_120: Option<u32>,
     /// The outputs' largest scale until a `preferred_buffer_scale` arrives.
     buffer_scale: i32,
@@ -427,8 +421,7 @@ struct Scaling {
 }
 
 impl Scaling {
-    /// The scale a [`layer::Layer`] draws at: the compositor's preferred scale while it is not
-    /// whole and the host can show one.
+    /// The compositor's preferred scale while it is not whole and the host can show a layer.
     fn layer_scale(&self) -> Option<f64> {
         let n = self.fraction_120.filter(|n| n % 120 != 0)?;
         (self.layers && self.viewport.is_some()).then_some(f64::from(n) / 120.0)
@@ -470,9 +463,9 @@ struct Host {
     copy_source: Option<CopyPasteSource>,
     primary: primary::Primary,
     copy_text: Arc<[u8]>,
-    /// The copied files, as each type they are offered as.
+    /// The copied files, by the type they are offered as.
     copy_clip: Option<Vec<(&'static str, Vec<u8>)>>,
-    /// The clipboard offers the latest cut pastes read ([`Reply::cut_moved`]).
+    /// For [`Reply::cut_moved`].
     cut_reads: clipboard::CutReads<SelectionOffer>,
     drag_out: Option<Outgoing>,
     drag_in: Option<Incoming>,
@@ -481,46 +474,41 @@ struct Host {
     /// Drops on a drop form waiting for their data, by where each landed.
     field_landed: std::collections::HashMap<DropId, fielddrop::Landing>,
     edit_menu: editmenu::EditMenu,
-    /// The edit menu's popups while it is open.
     menu_popups: Option<menupopup::MenuPopups>,
     /// When the open menu's hovered row opens or closes a submenu, and the timer that wakes for it.
     menu_hover: Option<(std::time::Instant, RegistrationToken)>,
     asked_drop: Option<Asked>,
-    /// The id the next drop lands as.
     next_drop: u64,
     /// The file dialog's box ([`filebox`]) and the window of the dialog it is over.
     file_box: Option<(WinId, Child)>,
     ticking: Vec<WinId>,
-    /// Where a document portal call's thread sends what to do with its
-    /// answer (`reprisebus::filetransfer`).
+    /// For the threads of document portal calls (`reprisebus::filetransfer`).
     portal_done: Sender<OnLoop>,
-    /// Sandboxed drop checks running off the loop (`Host::off_loop`).
+    /// Running off the loop (`Host::off_loop`).
     drop_checks: usize,
-    /// The last pointer press's serial, which a drag must name.
+    /// The last pointer press's; a drag must name it.
     press_serial: u32,
-    /// The pointer buttons pressed on this program's surfaces and not yet released.
+    /// Pressed on this program's surfaces and not yet released.
     buttons_held: u32,
-    /// The last key or pointer press's serial, which a menu's grab names.
+    /// The last key or pointer press's; a menu's grab names it.
     input_serial: u32,
     /// The surface the keyboard is on and the window it counts for: a window's menu popups
     /// count for the window.
     kb_on: Option<(wl_surface::WlSurface, WinId)>,
-    /// The keyboard left a surface of a window whose menu is open: `settle_keyboard` decides
-    /// after the turn whether it went to the menu or away.
+    /// The keyboard left a window whose menu is open: `settle_keyboard` decides after the turn
+    /// where it went.
     kb_settle: bool,
     /// The last input was a key, not a pointer press, counting a start from the keyboard: a window
     /// opened now underlines its access keys.
     key_last: bool,
-    /// The activation token this process was started with, presented once for the first toplevel
-    /// before it maps (the main window, or another while that one stays hidden), so a launch opens in front.
+    /// Presented once, for the first toplevel before it maps, so a launch opens in front.
     start_token: Option<String>,
-    /// The tokens `Reply::handoffs` asked for, given as `Event::Handoff` ([`Host::hand`]).
+    /// For `Reply::handoffs` ([`Host::hand`]).
     hands: hands::Hands,
     down_syms: input::DownSyms,
     withheld: input::Withheld,
-    /// The time the last pointer press carried, real or a reader's
-    /// (`access_msg`): a reader's click is stamped a second past the
-    /// double-click time after it, so two never make a double click.
+    /// Of the last pointer press, real or a reader's (`access_msg`): a reader's click is stamped a
+    /// second past the double-click time after it, so two never make a double click.
     press_time: u32,
     compositor: CompositorState,
     xdg_shell: XdgShell,
@@ -548,33 +536,29 @@ struct Host {
     focus_reports: Option<focusreport::proto::reprise_focus_v1::RepriseFocusV1>,
     /// The compositor asks each window for its focused control (`focusreport`).
     focus_follow: bool,
-    /// Whether the compositor keeps the main window on top, as last asked or heard.
+    /// As last asked or heard.
     on_top: bool,
     outputs: Option<outputmgmt::Outputs>,
     inhibit_manager:
         Option<zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1>,
-    /// The seat the keyboard came from, which an inhibitor and a resize
-    /// from a size grip name.
+    /// An inhibitor and a resize from a size grip name it.
     seat: Option<wl_seat::WlSeat>,
-    /// The shortcuts inhibitor `Extended::shortcuts_inhibited` asked for, and
-    /// the window it is on.
+    /// For `Extended::shortcuts_inhibited`, with the window it is on.
     inhibitor: Option<(
         WinId,
         zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitorV1,
     )>,
     idle_manager: Option<zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1>,
-    /// The main window's idle inhibitor, held while `Extended::keeps_awake` says so and dropped
-    /// with the window (`sync_main`).
+    /// Held while `Extended::keeps_awake` says so, dropped with the window (`sync_main`).
     awake: Option<zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1>,
     wm_dialog: Option<xdg_wm_dialog_v1::XdgWmDialogV1>,
-    /// The main window's foreign parent, alive as long as the window:
-    /// set by `make_main`, dropped when `sync_main` hides it.
+    /// Set by `make_main`, dropped when `sync_main` hides the window.
     foreign: Option<Foreign>,
     output_scale: i32,
     /// `MAIN` is first whenever it exists; a hidden main window has no slot.
     slots: Vec<Slot>,
     focus: Option<WinId>,
-    /// The window the keyboard was last on, kept after it leaves.
+    /// Kept after the keyboard leaves.
     focus_last: Option<WinId>,
     /// The serial of the keyboard enter that gave `focus` the keyboard.
     focus_serial: u32,
@@ -599,12 +583,11 @@ struct Host {
     exit: bool,
     last_serial: u32,
     a11y: Sender<access::Msg>,
-    /// The accessibility bus answered: windows get adapters from then on.
+    /// The accessibility bus answered.
     a11y_bus: bool,
     key_echo: Option<reprisebus::a11y::KeyEcho>,
     look: Look,
-    /// [`reprisekit::text::fonts_landed`] when the last landing was taken; [`look::LANDED_AT_START`]
-    /// until the first.
+    /// [`reprisekit::text::fonts_landed`] when last taken; [`look::LANDED_AT_START`] until then.
     fonts_landed: u64,
     unclaimed_fonts: reprisekit::text::UnclaimedFonts,
     /// Ends the thread watching the icon theme's directories when replaced.
@@ -619,7 +602,6 @@ struct Host {
     /// A timer will retry the frames that found no shm buffer.
     shm_retry: bool,
     trims: heap::Trims,
-    /// The pastes out and the input waiting on them.
     paste_wait: pastewait::PasteWait,
 }
 

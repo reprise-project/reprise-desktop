@@ -1,7 +1,7 @@
-//! Text a program hands the compositor in a Wayland request. The compositor reads each request
-//! into a 4096-byte buffer and disconnects a client whose request does not fit.
+//! Text for Wayland requests. The compositor reads a request into a 4096-byte buffer and
+//! disconnects a client whose request does not fit.
 
-/// The most bytes of a title, app id or tag sent in one request.
+/// In bytes, for one title, app id or tag.
 pub(crate) const TEXT_MAX: usize = 1024;
 
 /// `s` cut at its first NUL, which a Wayland string cannot hold, and to [`TEXT_MAX`] bytes on a
@@ -15,8 +15,7 @@ pub(crate) fn text(s: &str) -> &str {
     &s[..end]
 }
 
-/// `token` when it fits one `xdg_activation_v1.activate`; a cut token is useless, so a longer one
-/// is dropped.
+/// Drops a token longer than [`TEXT_MAX`], as a cut one is useless.
 pub(crate) fn token(token: Option<String>) -> Option<String> {
     token.filter(|t| t.len() <= TEXT_MAX)
 }

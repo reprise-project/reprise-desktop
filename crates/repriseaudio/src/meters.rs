@@ -1,13 +1,9 @@
-//! Peak levels for a mixer's meters. Each metered node gets a `pw-record` that captures what the
-//! node plays (a sink's monitor, a playback stream's output, or a recording device the host asked
-//! for by name) as peak samples at a low rate; a thread per recorder keeps the loudest sample of
-//! each slice as a level the window reads.
+//! Peak levels for a mixer's meters. A `pw-record` per metered node captures peak samples at a low
+//! rate, and a thread keeps the loudest of each slice.
 //!
-//! A meter records a microphone only through [`Target::source`]: its stream names its target and
-//! sets `node.dont-fallback`, `node.dont-reconnect` and `node.dont-move`, so WirePlumber destroys
-//! it when the target is gone or not yet linkable instead of linking it to the default source,
-//! and never moves it later. `pw-record` then exits and [`Meters::keep`] restarts it after a
-//! backoff.
+//! A meter records a microphone only through [`Target::source`]: `node.dont-fallback`,
+//! `node.dont-reconnect` and `node.dont-move` keep WirePlumber from linking its stream to the
+//! default source when the target is gone. `pw-record` then exits and [`Meters::keep`] restarts it.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -23,31 +19,30 @@ use crate::{App, Device, Snapshot, Stream};
 
 const RECORDER: &str = "pw-record";
 const UNBUFFER: &str = "stdbuf";
-/// The capture's rate. With `resample.peaks` each sample is the loudest of the stretch it stands
-/// for, so five samples a slice lose no peak.
+/// With `resample.peaks` each sample is the loudest of the stretch it stands for, so five samples a
+/// slice lose no peak.
 const RATE: usize = 100;
 const CHANNELS: usize = 2;
-/// One level per slice: 20 a second.
+/// 20 levels a second.
 const SLICE_TIME: Duration = Duration::from_millis(50);
 const SLICE: usize = RATE / 20;
-/// The quietest level shown, in dB: the meter spans it to full scale.
+/// The quietest level shown, in dB.
 const FLOOR_DB: f64 = -60.0;
 /// A level falls at most this much per slice, so a meter sinks instead of flickering.
 const FALL: f64 = 0.06;
-/// At most this many recorders run; [`Meters::keep`] meters only the first targets it is handed.
+/// [`Meters::keep`] meters only the first targets it is handed.
 pub const MAX_METERS: usize = 16;
-/// A recorder that ends is restarted after this, doubled for each end in a row.
+/// Doubled for each end in a row.
 const RETRY_AFTER: Duration = Duration::from_millis(250);
-/// Ends in a row after which a target is no longer metered.
+/// Ends in a row before a target is given up.
 const RETRIES: u32 = 5;
 /// A level no slice refreshed for this long (a paused stream, a suspended sink) falls as silence.
 const STALE: Duration = Duration::from_millis(150);
-/// A target whose recorder keeps ending logs it at most this often.
+/// Per target.
 const LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// A node to meter by `object.serial`: a sink's monitor, a playback stream's output or a source.
-/// Only [`Target::monitor`], [`Target::stream`] and [`Target::source`] make one, from a snapshot's
-/// sinks, playback streams and sources. A bare serial makes none:
+/// A node by `object.serial`. Only [`Target::monitor`], [`Target::stream`] and [`Target::source`]
+/// make one, so no program meters a bare serial:
 ///
 /// ```compile_fail
 /// fn any(serial: u64) -> repriseaudio::meters::Target {
@@ -65,7 +60,7 @@ enum Kind {
 }
 
 impl Target {
-    /// `sink`'s monitor, when it is one of `snap`'s sinks (not a source) and has a serial.
+    /// `None` when `sink` is not one of `snap`'s sinks or has no serial.
     pub fn monitor(snap: &Snapshot, sink: &Device) -> Option<Target> {
         let serial = sink.serial?;
         (snap.sinks.iter())
@@ -81,16 +76,15 @@ impl Target {
             .then_some(Target(Kind::Stream(serial)))
     }
 
-    /// One of `app`'s streams standing for the program: a playing one before a paused one, the
-    /// newer of two alike.
+    /// The stream that stands for the program: a playing one before a paused one, then the newer.
     pub fn app(snap: &Snapshot, app: &App) -> Option<Target> {
         let pick =
             (app.streams.iter()).max_by_key(|s| (s.serial.is_some(), s.running, s.serial))?;
         Target::stream(snap, pick)
     }
 
-    /// `source` itself, when it is one of `snap`'s sources and has a serial (a listed monitor as
-    /// [`Target::monitor`]). Recording a microphone lights the taskbar's microphone indicator.
+    /// `None` when `source` is not one of `snap`'s sources or has no serial. Recording a microphone
+    /// lights the taskbar's microphone indicator.
     pub fn source(snap: &Snapshot, source: &Device) -> Option<Target> {
         let serial = source.serial?;
         let kind = match source.is_monitor() {
@@ -109,11 +103,11 @@ impl Target {
     }
 }
 
-/// What a recorder's reader thread hands [`Meters`].
+/// From a recorder's reader thread.
 #[derive(Default)]
 struct Shared {
     level: AtomicU32,
-    /// When the last slice landed, in ms since [`Meters::epoch`]; 0 before the first.
+    /// In ms since [`Meters::epoch`]; 0 before the first slice.
     read_at: AtomicU64,
     ended: AtomicBool,
 }
@@ -153,22 +147,20 @@ enum Slot {
     GaveUp,
 }
 
-/// The running recorders, by target. Dropping it stops them all.
+/// Dropping it stops the recorders.
 pub struct Meters {
     slots: HashMap<Target, Slot>,
     epoch: Instant,
     recorder: fn(Target, &str) -> Command,
-    /// The `application.name` the recorders' streams carry; empty leaves `pw-record`'s own.
+    /// The streams' `application.name`; empty leaves `pw-record`'s own.
     app: String,
-    /// No `pw-record` or `stdbuf` on `PATH`: nothing is metered.
+    /// No `pw-record` or `stdbuf` on `PATH`.
     missing: bool,
-    /// When each target's recorder last logged its end.
     logged: HashMap<Target, Instant>,
-    /// Called from a recorder's thread when its level rises from silence or it ends.
+    /// See [`Meters::waking`].
     wake: Option<Wake>,
 }
 
-/// What a recorder's thread calls to wake the host ([`Meters::waking`]).
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Default for Meters {
@@ -201,8 +193,8 @@ impl Meters {
         }
     }
 
-    /// These meters calling `wake` from a recorder's thread when its level rises from silence or
-    /// it ends, so a host may stop its ticks while every level is silent.
+    /// Calls `wake` from a recorder's thread when its level rises from silence or it ends, so a
+    /// host may stop its ticks while every level is silent.
     pub fn waking(self, wake: impl Fn() + Send + Sync + 'static) -> Meters {
         Meters {
             wake: Some(Arc::new(wake)),
@@ -210,14 +202,14 @@ impl Meters {
         }
     }
 
-    /// Whether an ended recorder waits for its restart: [`Meters::keep`] is due again.
+    /// [`Meters::keep`] is due again.
     pub fn retrying(&self) -> bool {
         self.slots
             .values()
             .any(|s| matches!(s, Slot::Waiting { .. }))
     }
 
-    /// These meters with their streams named `app`, as the microphone indicator names a recorder.
+    /// The microphone indicator names a recorder by `app`.
     pub fn named(self, app: &str) -> Meters {
         Meters {
             app: app.to_string(),
@@ -230,7 +222,6 @@ impl Meters {
         self.missing
     }
 
-    /// The targets a recorder runs or waits to restart for.
     #[cfg(test)]
     fn metered(&self) -> Vec<Target> {
         (self.slots.iter())
@@ -239,9 +230,8 @@ impl Meters {
             .collect()
     }
 
-    /// Meter the first [`MAX_METERS`] of `targets` and stop the rest. A recorder that ended is
-    /// reaped and restarted once its backoff is up, so a host calls this on every tick it reads
-    /// levels on.
+    /// Meters the first [`MAX_METERS`] of `targets` and stops the rest. Call it on every tick that
+    /// reads levels, as it also restarts recorders that ended.
     pub fn keep(&mut self, targets: &[Target], now: Instant) {
         let targets = &targets[..targets.len().min(MAX_METERS)];
         self.slots.retain(|t, _| targets.contains(t));
@@ -275,8 +265,7 @@ impl Meters {
         }
     }
 
-    /// Reaps `t`'s ended recorder, which ran after `tries` ends in a row: it restarts after a
-    /// backoff, or is given up past [`RETRIES`].
+    /// `tries` counts the ends in a row before this one. Past [`RETRIES`] the target is given up.
     fn reaped(&mut self, t: Target, mut meter: Meter, tries: u32, now: Instant) -> Slot {
         let status = meter.stop();
         // A recorder that read a slice was linked: its end starts a fresh count.
@@ -293,7 +282,7 @@ impl Meters {
         Slot::Waiting { until, tries }
     }
 
-    /// Whether `t`'s end is logged at `now`: its first, then one each [`LOG_EVERY`].
+    /// For the first end, then once each [`LOG_EVERY`].
     fn log_due(&mut self, t: Target, now: Instant) -> bool {
         let due = (self.logged.get(&t)).is_none_or(|&at| now.duration_since(at) >= LOG_EVERY);
         if due {
@@ -302,12 +291,12 @@ impl Meters {
         due
     }
 
-    /// Whether a recorder runs or waits to restart: levels can still move.
+    /// Whether levels can still move.
     pub fn active(&self) -> bool {
         self.slots.values().any(|s| !matches!(s, Slot::GaveUp))
     }
 
-    /// `t`'s level at `now`, 0 (silent) to 1 (full scale); `None` when `t` is not metered.
+    /// 0 (silent) to 1 (full scale); `None` when `t` is not metered.
     pub fn level(&self, t: Target, now: Instant) -> Option<f64> {
         Some(match self.slots.get(&t)? {
             Slot::Running { meter, .. } => {
@@ -321,9 +310,8 @@ impl Meters {
     }
 }
 
-/// The recorder for `t`: raw peak floats on stdout, its stream bound to `t` alone and named
-/// `app` unless that is empty. Only a microphone's recorder wakes its node: a passive link leaves
-/// a suspended source asleep, so its meter would read nothing.
+/// Writes raw peak floats to stdout. Only a microphone's recorder wakes its node: a passive link
+/// would leave a suspended source asleep.
 fn recorder(t: Target, app: &str) -> Command {
     let named = match app.is_empty() {
         true => String::new(),
@@ -339,8 +327,7 @@ fn recorder(t: Target, app: &str) -> Command {
         !matches!(t.0, Kind::Source(_)),
         matches!(t.0, Kind::Monitor(_))
     );
-    // pw-record writes through a stdio buffer, which at this rate would fill only every few
-    // seconds: stdbuf unbuffers it so each quantum arrives as it is captured.
+    // At this rate pw-record's stdio buffer would fill only every few seconds.
     let mut cmd = Command::new(UNBUFFER);
     cmd.args(["-o0", RECORDER])
         .args(["--raw", "--format", "f32", "--latency", "50ms"])
@@ -355,8 +342,7 @@ fn recorder(t: Target, app: &str) -> Command {
 }
 
 fn start(mut cmd: Command, epoch: Instant, wake: Option<Wake>) -> std::io::Result<Meter> {
-    // SAFETY: the closure runs in the forked child before exec and only calls prctl, which is
-    // async-signal-safe.
+    // SAFETY: only calls prctl before exec, which is async-signal-safe.
     unsafe {
         cmd.pre_exec(|| {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
@@ -385,10 +371,9 @@ fn start(mut cmd: Command, epoch: Instant, wake: Option<Wake>) -> std::io::Resul
     Ok(meter)
 }
 
-/// Reads slices of samples until the recorder ends, storing each slice's level and when it
-/// landed in `shared`; at the end the level drops to 0 and `ended` is set. `wake` hears a level
-/// rising from silence and the end. A gap over [`STALE`] (a paused stream) counts as silence, as
-/// [`Meters::level`] reads it, so the first loud slice after it wakes the host again.
+/// Stores each slice's level in `shared` until the recorder ends. `wake` hears a level rising from
+/// silence and the end. A gap over [`STALE`] counts as silence, so the first loud slice after it
+/// wakes the host again.
 fn follow_levels(
     mut out: impl Read,
     shared: &Shared,
@@ -425,7 +410,7 @@ fn follow_levels(
     }
 }
 
-/// The loudest sample of `buf` (native-endian floats) on the meter's scale.
+/// `buf` holds native-endian floats.
 fn slice_level(buf: &[u8]) -> f64 {
     let peak = buf
         .as_chunks::<4>()
@@ -437,7 +422,7 @@ fn slice_level(buf: &[u8]) -> f64 {
     meter_scale(f64::from(peak))
 }
 
-/// A peak amplitude (1 is full scale) as a meter position: decibels from [`FLOOR_DB`] up, 0 to 1.
+/// Decibels from [`FLOOR_DB`] up, as 0 to 1. An amplitude of 1 is full scale.
 fn meter_scale(peak: f64) -> f64 {
     if peak <= 0.0 {
         return 0.0;
@@ -445,12 +430,12 @@ fn meter_scale(peak: f64) -> f64 {
     (1.0 - 20.0 * peak.log10() / FLOOR_DB).clamp(0.0, 1.0)
 }
 
-/// The level after a slice reading `now`: up at once, down no faster than [`FALL`].
+/// Up at once, down no faster than [`FALL`].
 fn fallen(was: f64, now: f64) -> f64 {
     now.max(was - FALL)
 }
 
-/// A level last refreshed `since` ago: kept while fresh, then falling as silent slices would.
+/// Kept while fresh, then falling as silent slices would.
 fn decayed(level: f64, since: Duration) -> f64 {
     let Some(stale) = since.checked_sub(STALE) else {
         return level;
@@ -650,7 +635,7 @@ mod tests {
         );
     }
 
-    /// Sleeps for its duration once, then ends: chained between slices it stalls the stream.
+    /// Sleeps once, then ends: chained between slices it stalls the stream.
     struct Stall(Duration);
 
     impl Read for Stall {
@@ -690,7 +675,6 @@ mod tests {
         assert_eq!(f32::from_bits(shared.level.load(Ordering::Relaxed)), 0.0);
     }
 
-    /// Calls `keep` until the recorder for `t` ended and was reaped into a wait.
     fn until_reaped(m: &mut Meters, t: Target, now: Instant) -> (Instant, u32) {
         let give_up = Instant::now() + Duration::from_secs(10);
         loop {

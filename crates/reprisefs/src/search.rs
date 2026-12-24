@@ -53,20 +53,18 @@ pub mod terms;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Engine {
     Plocate(PathBuf),
-    /// `fd`, or `fdfind` where the distribution renames it.
+    /// Named `fdfind` on some distributions.
     Fd(PathBuf),
 }
 
-/// The kernel's and the runtime's trees, which a search from a folder above them never enters,
-/// [`RUN_MEDIA`] aside. /run holds gvfs's mounts, which may not answer.
+/// Never entered from a folder above them. /run holds gvfs's mounts, which may not answer.
 const PSEUDO_DIRS: [&str; 4] = ["/dev", "/proc", "/run", "/sys"];
 /// Where udisks mounts removable drives: searched though /run is not.
 const RUN_MEDIA: &str = "/run/media";
-/// The folder in home where snaps keep each program's own data. It is not hidden, but a search and
-/// a choice of who can open home's items ([`crate::rights::Picked`]) treat it as hidden.
+/// Snaps keep each program's data here. It is not hidden, but a search and a choice of who can open
+/// home's items ([`crate::rights::Picked`]) treat it as hidden.
 pub(crate) const SNAP_DATA: &str = "snap";
 
-/// Trees a [`Filter`] with `system` off leaves out.
 pub const SYSTEM_DIRS: [&str; 14] = [
     "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/run", "/sbin", "/srv",
     "/sys", "/usr", "/var",
@@ -79,18 +77,17 @@ pub enum Stamp {
     Accessed,
 }
 
-/// What a hit must be beyond its name. The default is a plain name search.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
     /// The `Stamp` time lies in `from..=to` (epoch seconds); files lacking it are left out.
     pub time: Option<(Stamp, i64, i64)>,
-    /// Size in `min..=max` bytes; folders are left out.
+    /// Bytes, both ends in. Folders fail.
     pub size: Option<(u64, u64)>,
     pub kind: Option<terms::KindIs>,
     pub hidden: bool,
     /// Match the name and `content` case-sensitively.
     pub case_sensitive: bool,
-    /// A phrase the file holds ([`holds`]); empty for any file. Folders never hold one.
+    /// A phrase the file must hold ([`holds`]); empty for any. Folders fail.
     pub content: String,
     /// Off leaves out [`SYSTEM_DIRS`] unless the search starts inside one.
     pub system: bool,
@@ -111,7 +108,7 @@ impl Default for Filter {
 }
 
 impl Filter {
-    /// Whether an entry passes the dates and sizes; `times` are modified, created, accessed.
+    /// `times` are modified, created, accessed.
     pub fn admits(&self, is_dir: bool, size: u64, times: [Option<i64>; 3]) -> bool {
         if let Some((min, max)) = self.size
             && (is_dir || size < min || size > max)
@@ -135,32 +132,30 @@ impl Filter {
         self.time.is_some() || self.size.is_some() || self.kind.is_some()
     }
 
-    /// Whether the filter narrows beyond the name, so an empty name still searches.
+    /// True also makes a search with an empty name run.
     pub fn narrows(&self) -> bool {
         self.reads_meta() || !self.content.is_empty()
     }
 }
 
-/// What to look for and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {
-    /// What the file name holds ([`name_matches`]); empty matches every name.
+    /// Matched by [`name_matches`]; empty matches every name.
     pub text: String,
     pub root: PathBuf,
-    /// Levels below `root` a hit may sit; `None` for any.
+    /// Levels below `root`.
     pub depth: Option<usize>,
     pub limit: usize,
     pub budget: Duration,
     pub filter: Filter,
-    /// The home folder, whose [`SNAP_DATA`] the search leaves out with the hidden entries.
+    /// Its [`SNAP_DATA`] is left out with the hidden entries.
     pub home: Option<PathBuf>,
-    /// Whether plocate also scans its whole database for accented names ([`plocate_passes`]),
-    /// a second or more on a large one.
+    /// Also scan plocate's whole database for accented names: a second or more on a large one.
     pub scan: bool,
 }
 
 impl Query {
-    /// The launcher's search: home, six levels deep, 300 ms. `limit` leaves the ranking spare candidates.
+    /// `limit` leaves the ranking spare candidates.
     pub fn launcher(text: &str, home: &Path) -> Query {
         Query {
             text: text.to_string(),
@@ -194,8 +189,7 @@ fn is_glob(text: &str) -> bool {
     reprisekit::glob::is_name_glob(text)
 }
 
-/// `text` as a glob whose only wildcards are its `*` and `?`: the other characters globs give a
-/// meaning (`[`, `]`, `{`, `}`, `\`) are escaped.
+/// Escapes what a glob gives a meaning, except `*` and `?`.
 fn glob_of(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -207,15 +201,13 @@ fn glob_of(text: &str) -> String {
     out
 }
 
-/// The chars [`word_regex`] spells out: every one past ASCII with a canonical or compatibility
-/// decomposition lies below U+30000.
+/// Holds every char past ASCII with a canonical or compatibility decomposition.
 const FOLDED: std::ops::RangeInclusive<char> = '\u{80}'..='\u{2ffff}';
 
-/// The chars of [`FOLDED`] by what [`fold`] gives for them.
 struct Folds {
     /// For each char, the others folded to it alone ("２" and "₂" for "2").
     letters: rustc_hash::FxHashMap<char, String>,
-    /// For each run of two or more chars, the chars folded to it ("ss" for ß and ẞ).
+    /// The chars that fold to a run of two or more (ß and ẞ for "ss").
     runs: Vec<(Vec<char>, String)>,
 }
 
@@ -239,11 +231,9 @@ fn folds() -> &'static Folds {
     })
 }
 
-/// The accents a letter of [`FOLDED`] decomposes into, as a regex. glibc refuses a range
-/// of the other [`reprisekit::names::ACCENTS`] blocks in a bracket.
+/// glibc refuses a range of the other [`reprisekit::names::ACCENTS`] blocks in a bracket.
 const DECOMPOSED_ACCENTS: &str = "[\u{300}-\u{36f}]*";
 
-/// The characters plocate's and fd's regexes take literally only escaped.
 const REGEX_META: &[u8] = b".[]\\()*+?{}|^$";
 
 fn regex_escape(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -255,17 +245,15 @@ fn regex_escape(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-/// A name search's text as fd and plocate take it. [`keep`] then checks each hit exactly.
 enum Pattern {
-    /// The whole text, a glob over the whole name.
+    /// Over the whole name.
     Glob(String),
-    /// Each word, literally.
     Words(Vec<String>),
     /// Each word as a [`word_regex`].
     Regexes(Vec<String>),
 }
 
-/// Regexes when a case-blind search has a letter that may carry accents, else the literal words.
+/// Regexes only when a case-blind search has a letter that may carry accents.
 fn pattern(q: &Query) -> Pattern {
     if is_glob(&q.text) {
         return Pattern::Glob(glob_of(&q.text));
@@ -285,8 +273,8 @@ fn pattern(q: &Query) -> Pattern {
     }
 }
 
-/// `word` [`fold`]ed, as a regex fd and plocate's POSIX extended syntax both read, matching
-/// every name that folds to it ([`letter_regex`], [`spellings`]).
+/// A regex that matches every name that folds to `word`, in the syntax that fd's regexes and
+/// plocate's POSIX extended ones share.
 fn word_regex(word: &str) -> String {
     let word: Vec<char> = fold(word).chars().collect();
     let mut out = String::new();
@@ -307,12 +295,12 @@ fn word_regex(word: &str) -> String {
     out
 }
 
-/// The most spellings [`spellings`] gives for one stretch of overlapping runs ("sss"). Past it
-/// the spellings with a run near the stretch's start are dropped, so those names go unfound.
+/// Per stretch of overlapping runs ("sss"). Past it the spellings with a run near the stretch's
+/// start are dropped, so those names go unfound.
 const MAX_SPELLINGS: usize = 16;
 
-/// The regexes for each way to spell `word`: letter by letter first, then with each run that
-/// fits as the one char folded to it (ß for "ss"). Past [`MAX_SPELLINGS`] the rest are dropped.
+/// The ways to spell `word`: letter by letter first, then with each run that fits as the one char
+/// that folds to it (ß for "ss").
 fn spellings(word: &[char]) -> Vec<String> {
     let mut from = vec![Vec::new(); word.len() + 1];
     from[word.len()] = vec![String::new()];
@@ -336,8 +324,8 @@ fn runs_at(word: &[char], i: usize) -> impl Iterator<Item = (usize, &'static str
         .map(|(run, letters)| (run.len(), letters.as_str()))
 }
 
-/// A char of a [`word_regex`]: it or any char folded to it, then accents. A letter of its own
-/// (й, ガ) also matches base then mark, each as any char folded to them (ｶﾞ).
+/// `c` or any char that folds to it, then accents. A letter of its own (й, ガ) also matches base
+/// then mark, each as any char that folds to them (ｶﾞ).
 fn letter_regex(c: char) -> String {
     let mut escaped = Vec::new();
     regex_escape(&mut escaped, c.encode_utf8(&mut [0; 4]).as_bytes());
@@ -389,7 +377,7 @@ fn covered(root: &Path, pruned: &[PathBuf]) -> bool {
     !pruned.iter().any(|p| root.starts_with(p))
 }
 
-/// The tools to try for `root`, in order: plocate if its database may cover `root`, then fd.
+/// The tools to try for `root`, in order.
 pub fn detect(root: &Path) -> Vec<Engine> {
     let mut engines = Vec::new();
     if let Some(p) = which("plocate")
@@ -404,8 +392,8 @@ pub fn detect(root: &Path) -> Vec<Engine> {
     engines
 }
 
-/// plocate's runs for `q` in order: the literal words through its index, then, for a
-/// [`Query::scan`] search whose words are regexes, a scan of the whole database.
+/// The literal words go through plocate's index. [`Query::scan`] adds a pass of regexes over the
+/// whole database.
 fn plocate_passes(bin: &Path, q: &Query) -> Vec<Vec<OsString>> {
     let mut passes = vec![plocate_argv(bin, q, false)];
     if q.scan && matches!(pattern(q), Pattern::Regexes(_)) {
@@ -445,7 +433,7 @@ fn plocate_argv(bin: &Path, q: &Query, scan: bool) -> Vec<OsString> {
     v
 }
 
-/// The mount table, which answers without waiting on any mount.
+/// Reading the table waits on no mount.
 fn mounts() -> Vec<u8> {
     std::fs::read("/proc/self/mounts").unwrap_or_default()
 }
@@ -494,7 +482,7 @@ fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
     } else {
         "--ignore-case"
     };
-    // A regex is fd's default, which every fd version reads without a flag.
+    // fd takes regexes by default.
     let (how, words) = match pattern(q) {
         Pattern::Glob(glob) => (Some("--glob"), vec![glob]),
         Pattern::Regexes(words) => (None, words),
@@ -564,7 +552,7 @@ pub fn keep(q: &Query, path: &Path) -> bool {
     depth > 0 && q.depth.is_none_or(|d| depth <= d)
 }
 
-/// Whether a `.hidden` between `root` and `path` lists a step down, `path`'s name included. Lists are cached in `lists`.
+/// Whether a `.hidden` file lists a step from `root` down to `path`, `path`'s own name included.
 fn listed_below(
     root: &Path,
     path: &Path,
@@ -586,22 +574,19 @@ fn listed_below(
     false
 }
 
-/// The home folder's [`SNAP_DATA`] when hidden entries are left out and it lies strictly below
-/// the root: a search from inside it still walks it.
+/// None when the search starts in [`SNAP_DATA`]: it then walks it.
 fn snap_data(q: &Query) -> Option<PathBuf> {
     let dir = q.home.as_ref()?.join(SNAP_DATA);
     (!q.filter.hidden && dir.starts_with(&q.root) && dir != q.root).then_some(dir)
 }
 
-/// [`PSEUDO_DIRS`] strictly below `root`.
 fn pseudo_below(root: &Path) -> impl Iterator<Item = &'static Path> {
     (PSEUDO_DIRS.iter())
         .map(Path::new)
         .filter(move |d| d.starts_with(root) && *d != root)
 }
 
-/// fd's exclude for `rel`, which fd takes as UTF-8: a byte that is not UTF-8 is a `?`, which
-/// fd matches against one byte.
+/// fd takes an exclude as UTF-8: any other byte becomes a `?`, which matches one byte.
 fn exclude_glob(rel: &Path) -> String {
     let mut out = String::new();
     for chunk in rel.as_os_str().as_bytes().utf8_chunks() {
@@ -611,8 +596,7 @@ fn exclude_glob(rel: &Path) -> String {
     out
 }
 
-/// `name` as a gitignore glob matching only itself; trailing spaces, which a gitignore line
-/// drops, are escaped.
+/// For a gitignore glob, whose line drops unescaped trailing spaces.
 fn glob_escape(name: &str) -> String {
     let body = name.trim_end_matches(' ');
     let mut out = String::with_capacity(name.len() + 8);
@@ -628,8 +612,8 @@ fn glob_escape(name: &str) -> String {
     out
 }
 
-/// The network mounts of `mounts` strictly below `root`, which may not answer, relative to it. A
-/// root reached through a link also holds the mounts below the folder it resolves to.
+/// The network mounts strictly below `root`, relative to it. A root reached through a link also
+/// holds the mounts below the folder it resolves to.
 fn network_below(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
     let real = std::fs::canonicalize(root).ok();
     let roots = [Some(root), real.as_deref()];
@@ -643,8 +627,8 @@ fn network_below(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The trees fd keeps out of a walk from `root`, relative to it: [`pseudo_below`], /run by its
-/// children but [`RUN_MEDIA`], and [`network_below`]. /run is a tmpfs, so listing it never blocks.
+/// The trees fd must not walk, relative to `root`. /run goes by its children, so that
+/// [`RUN_MEDIA`] stays in; it is a tmpfs, so listing it never blocks.
 fn fd_skips(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in pseudo_below(root) {
@@ -670,7 +654,7 @@ fn in_system(path: &Path) -> bool {
     SYSTEM_DIRS.iter().any(|d| path.starts_with(d))
 }
 
-/// Whether `path` passes the dates, sizes and kinds (links followed); unreadable entries fail.
+/// Follows links. An unreadable entry fails.
 fn keep_meta(f: &Filter, path: &Path) -> bool {
     if !f.reads_meta() {
         return true;
@@ -686,9 +670,7 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
     ) && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
 }
 
-/// Whether `path` holds the filter's phrase (always, when none). Only regular
-/// files are read; the open uses O_NONBLOCK and O_NOCTTY so a FIFO or
-/// terminal cannot hang it.
+/// O_NONBLOCK and O_NOCTTY keep a FIFO or a terminal from hanging the open.
 fn keep_content(f: &Filter, path: &Path, cancel: &AtomicBool) -> bool {
     use std::os::unix::fs::OpenOptionsExt;
     if f.content.is_empty() {
@@ -707,10 +689,8 @@ fn keep_content(f: &Filter, path: &Path, cancel: &AtomicBool) -> bool {
     holds(file.take(CONTENT_CAP), &f.content, f.case_sensitive, cancel)
 }
 
-/// Whether `reader` holds `phrase`, found across block boundaries. Case is
-/// folded with Unicode lowercase unless `case_sensitive`; invalid UTF-8
-/// matches no letter. A NUL in the first block marks a binary, which holds
-/// nothing, as does a read cancelled mid-way.
+/// False for a binary (a NUL in the first block) and for a read cancelled mid-way. Invalid UTF-8
+/// matches no letter.
 pub fn holds(
     mut reader: impl Read,
     phrase: &str,
@@ -794,7 +774,6 @@ pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Vec<PathBuf>> {
     ))
 }
 
-/// What the launcher and Explorer's Search say when [`try_run`] finds no tool.
 pub fn no_tool() -> String {
     tr!("search-no-tool")
 }
@@ -862,11 +841,9 @@ fn run_engines(
     found
 }
 
-/// The network mounts below the root whose own names match, which the walks leave out with
-/// everything under them. A filter that reads metadata or content would have to ask the mount,
-/// so finds none of them. A mount inside another is under it too, and its `.hidden` lists would
-/// be read off the outer mount outside the search's watchdog, so it is never a hit. Nothing
-/// once `cancel` is set.
+/// The network mounts below the root whose own names match; the walks leave them out. A filter that
+/// reads metadata or content would have to ask the mount, so it finds none. A mount inside another
+/// is left out: its `.hidden` lists would be read off the outer mount, outside the watchdog.
 fn network_hits<'a>(
     q: &'a Query,
     admit: &'a Admit,
@@ -916,11 +893,9 @@ fn collect_where(
     })
 }
 
-/// [`collect`] with `check` deciding each path [`keep`] passes. Checks run in
-/// order on their own thread, so one blocked in the file system (a stalled
-/// network mount) cannot hold the search: the budget and `cancel` still end it
-/// with what passed. `check`'s flag goes up when the search is over; a check
-/// still blocked then finishes alone and its answer is dropped.
+/// `check` decides each path that passes [`keep`], in order on its own thread, so one blocked on a
+/// stalled network mount cannot hold the search past the budget or `cancel`. Its flag goes up when
+/// the search is over.
 fn collect_with(
     mut cmd: Command,
     q: &Query,
@@ -1062,9 +1037,8 @@ fn without_end_slash(path: &[u8]) -> &[u8] {
     }
 }
 
-/// Kills `child` and reaps it on a thread of its own. A tool with a thread blocked on a stopped
-/// network mount stays a zombie past SIGKILL until the mount answers, so waiting here would keep
-/// the search's answer with it.
+/// Reaps on a thread of its own: a tool blocked on a stopped network mount stays a zombie past
+/// SIGKILL until the mount answers.
 fn abandon(mut child: std::process::Child) {
     let _ = child.kill();
     if let Ok(Some(_)) = child.try_wait() {
@@ -1131,8 +1105,8 @@ mod tests {
         assert!(!v.iter().any(|a| a == "--max-depth"), "no depth, no cap");
     }
 
-    /// An executable `dir/name` running `body`. A child shell writes it: a write handle opened
-    /// here would leak into a child a parallel test forks, failing the exec with ETXTBSY.
+    /// A child shell writes it: a write handle opened here would leak into a child a parallel test
+    /// forks, failing the exec with ETXTBSY.
     fn tool(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
         let ok = Command::new("sh")

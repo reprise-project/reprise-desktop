@@ -1,7 +1,6 @@
-//! The picture a drag out of a web page hands over beside its link: the offered type that holds
-//! it, whether its bytes are a whole picture, and the file it is kept in. All of it is a
-//! stranger's: the bytes, never the type or name offered, say what kind of picture it is, and
-//! anything else stays the link it came with.
+//! The picture a drag out of a web page hands over beside its link. All of it is a stranger's: the
+//! bytes, never the type or name offered, say what kind of picture it is, and anything else stays
+//! the link it came with.
 
 use crate::dropdata::{self, Dropped, MOZ_URL};
 use std::io::Write;
@@ -22,8 +21,7 @@ const EXTENSIONS: [&str; 12] = [
     "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "avif", "svg", "bmp", "tif", "tiff",
 ];
 
-/// The type to read the picture of a drag offering `offered` as, None when it holds none or no
-/// web link comes with it.
+/// None when there is no picture, or no web link comes with it.
 pub fn mime<S: AsRef<str>>(offered: &[S]) -> Option<&str> {
     let types = offered.iter().map(S::as_ref);
     if !types.clone().any(|m| m == MOZ_URL) {
@@ -49,8 +47,7 @@ pub fn dropped(mime: &str, bytes: Arc<[u8]>, items: &[Dropped]) -> Option<Droppe
     Some(Dropped::Picture { name, bytes })
 }
 
-/// Writes `bytes` into `dir` as a new file `name`, numbered past a taken one: to a temp file
-/// beside it first, which is gone again when the write fails.
+/// As `name`, numbered past a taken one. A failed write leaves nothing.
 pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let path = dir.join(name);
     let (mut file, tmp) = crate::ops::create_temp_beside(&path, None)?;

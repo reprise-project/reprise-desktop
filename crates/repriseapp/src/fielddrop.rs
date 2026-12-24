@@ -1,13 +1,10 @@
-//! A drag over a program's form ([`crate::Extended::drop_form`]): its single-line edit fields take
-//! text, and files as their paths on one line. The host shows the drop caret, scrolls a field
-//! while the drag rests at its edge, puts a drop in at the drop caret, and tells the program
-//! with `Event::FieldDropped`. A field that names one file takes the first file dropped in place of
-//! its text. A file dialog's File name field ([`crate::Extended::drop_file_dialog`])
-//! takes text the same way, and files as their names; its file list goes to a dropped folder or
-//! file, whose name it fills in. Neither the dialog nor a field that names one file takes a file out
-//! of a compressed folder: its path is a scratch copy's, which is deleted later and must not run.
-//! The field and its caret are picked where the drop lands and kept until the data arrives, which a
-//! second drag can come before.
+//! A drag over a program's form ([`crate::Extended::drop_form`]) or file dialog
+//! ([`crate::Extended::drop_file_dialog`]). The host shows the drop caret, puts the drop in there
+//! and tells the program with `Event::FieldDropped`. A form's field takes files as their paths, a
+//! dialog's File name as their names. Neither the dialog nor a field that names one file takes a
+//! file out of a compressed folder: its path is a scratch copy's, which is deleted later and must
+//! not run. The field and its caret are picked where the drop lands and kept until the data
+//! arrives, which a second drag can come before.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,15 +18,13 @@ use reprisekit::raster::Rect;
 use reprisekit::text::TextRenderer;
 use reprisekit::textedit::DropLine;
 
-/// A form whose edit fields take drops, and the font size it is drawn at when that is not the
-/// theme's at the text size the form was last drawn at.
+/// `px` is the font size when it is not the theme's at the text size the form was last drawn at.
 pub struct DropForm<'a> {
     pub form: &'a mut Form,
     pub px: Option<u32>,
 }
 
-/// A file dialog whose File name field takes drops, and the host that knows its open folder and
-/// decodes its pictures.
+/// A file dialog, and the host that knows its open folder.
 pub struct FileDrop<'a> {
     pub dlg: &'a mut FileDlg,
     pub host: &'a mut crate::filedlg::Host,
@@ -44,21 +39,20 @@ pub(crate) enum Held {
     Copies,
 }
 
-/// What takes a drag: a form's fields or a file dialog's File name.
+/// A form's fields or a file dialog's File name.
 pub(crate) trait Target {
-    /// Shows the drop caret at (`x`, `y`) when a field there takes the drag of `held`.
+    /// True when a field there takes the drag.
     fn drag_over(&mut self, held: Held, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool;
     fn drag_leave(&mut self) -> bool;
     /// The drag rests in a field's edge band with text hidden past it.
     fn scrolls(&self, text: &TextRenderer, px: u32) -> bool;
     fn drag_tick(&mut self, text: &TextRenderer, px: u32) -> bool;
-    /// The drag was dropped and ends: where its data goes, None when nothing takes it.
+    /// Where the dropped data goes, None when nothing takes it.
     fn land(&mut self, text: &TextRenderer, px: u32) -> Option<Landing>;
-    /// Puts `data` where its drop landed: `Changed` with the field's id, else `None`.
+    /// `Changed` with the field's id, else `None`.
     fn drop(&mut self, at: Landing, data: &Dropped) -> form::Event;
 }
 
-/// Where a drop on a form or a file dialog landed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Landing {
     Field(form::FieldLanding),
@@ -104,7 +98,7 @@ impl Target for Form {
     }
 }
 
-/// The id [`FileDrop`] reports a changed File name with.
+/// [`FileDrop`]'s field id.
 pub const FILE_NAME: &str = "filename";
 
 impl FileDrop<'_> {
@@ -167,8 +161,7 @@ impl Target for FileDrop<'_> {
     }
 }
 
-/// Dropped files as File name takes them: a file in the open folder `dir` by its name, any
-/// other by its full path.
+/// A file in the open folder `dir` by its name, any other by its full path.
 pub fn file_names(paths: &[std::path::PathBuf], dir: Option<&Path>) -> Vec<String> {
     paths
         .iter()
@@ -179,7 +172,6 @@ pub fn file_names(paths: &[std::path::PathBuf], dir: Option<&Path>) -> Vec<Strin
         .collect()
 }
 
-/// A drag over a window with a drop form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Hover {
     kind: Option<DropKind>,
@@ -191,8 +183,8 @@ pub(crate) struct Hover {
     at: (i32, i32),
 }
 
-/// What a field reads a drag as: a file manager's files as paths, anything else with text as
-/// its text (a browser's link included).
+/// A file manager's files as paths, anything else with text as its text (a browser's link
+/// included).
 pub fn kind_for(o: crate::Offered) -> Option<DropKind> {
     if o.files && !o.link {
         Some(DropKind::Files)
@@ -203,13 +195,11 @@ pub fn kind_for(o: crate::Offered) -> Option<DropKind> {
     }
 }
 
-/// What the field answers: a copy, or a move of text the source lets go; `Ask` is answered
-/// as a copy.
+/// A copy, or a move of text the source lets go; `Ask` is answered as a copy.
 fn accept(h: &Hover) -> Option<Accept> {
     Some(accept_as(h.kind?, h.source))
 }
 
-/// A field's answer to a drag read as `kind` from a source allowing `source`.
 pub fn accept_as(kind: DropKind, source: Actions) -> Accept {
     Accept {
         kind,
@@ -223,8 +213,7 @@ pub fn accept_as(kind: DropKind, source: Actions) -> Accept {
     }
 }
 
-/// The line a field takes for `data`: text as it came, files as their paths
-/// ([`reprisekit::textedit::paths_line`]).
+/// Files as their paths ([`reprisekit::textedit::paths_line`]).
 pub fn line(data: &Dropped) -> DropLine {
     match data {
         Dropped::Text(t) => DropLine::Text(t.clone()),
@@ -233,8 +222,7 @@ pub fn line(data: &Dropped) -> DropLine {
     }
 }
 
-/// The answer to a drag at `h.at`: taken where a field lies under it, a tick asked for while
-/// it rests in a field's edge band.
+/// A tick is asked for while the drag rests in a field's edge band.
 fn over(form: &mut dyn Target, h: &Hover, text: &TextRenderer, px: u32) -> Reply {
     let held = match h.kind {
         Some(DropKind::Files) if h.copies => Held::Copies,
@@ -249,9 +237,8 @@ fn over(form: &mut dyn Target, h: &Hover, text: &TextRenderer, px: u32) -> Reply
     }
 }
 
-/// One event of a drag over `form`, or a tick while one rests on it. The reply, and what a drop
-/// changed for the program to hear as `Event::FieldDropped`; None for an event this does not
-/// handle, which goes to the program. `landed` keeps the drops waiting for their data.
+/// The reply, and what a drop changed for `Event::FieldDropped`; None for an event the program
+/// gets. `landed` keeps the drops waiting for their data.
 pub(crate) fn event(
     form: &mut dyn Target,
     hover: &mut Option<Hover>,
@@ -342,8 +329,8 @@ pub(crate) fn event(
     Some((reply, form::Event::None))
 }
 
-/// A drag event for a window whose drop form or file dialog went away after a drop landed on it:
-/// that drop is let go and answered here, as nothing takes it; None sends `ev` to the program.
+/// For a window whose form or file dialog went away after a drop landed on it: the drop is let go.
+/// None sends `ev` to the program.
 pub(crate) fn orphan(
     landed: &mut HashMap<DropId, Landing>,
     ev: &Event,
@@ -424,7 +411,7 @@ mod tests {
         }
     }
 
-    /// `ev`, a drop's data, after its landing where the drag rests.
+    /// `ev` is a drop's data.
     fn landed_event(
         form: &mut dyn Target,
         h: &mut Option<Hover>,
@@ -790,13 +777,11 @@ mod tests {
         assert!(host.goes_to_dropped(), "the list goes to the folder");
     }
 
-    /// A file a compressed folder copies out for a drag.
     fn zip_copy() -> PathBuf {
         let cache = reprisexdg::cache_home().expect("a cache folder");
         cache.join("reprise/archives/copy-x/setup.sh")
     }
 
-    /// What a drag of `files` at (`x`, `y`) hears once they are named, and once it moves on there.
     fn named_over(
         form: &mut dyn Target,
         (x, y): (i32, i32),

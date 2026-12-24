@@ -30,8 +30,7 @@ impl OutputConfig {
     }
 }
 
-/// `adaptive_sync`: when an output runs at a variable refresh rate. `true` and `false` read as
-/// `On` and `Off`; `"fullscreen"` turns it on while the focused window fills the output.
+/// `adaptive_sync`: `Fullscreen` turns it on while the focused window fills the output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VrrPolicy {
     #[default]
@@ -70,10 +69,8 @@ impl OutputMode {
         })
     }
 
-    /// Index of the best match among `modes` (in the output's order): same
-    /// size, then the closest refresh when one was asked for, else the
-    /// preferred one, else the highest refresh. None when no mode has the
-    /// size.
+    /// Index of the best of `modes` (in the output's order) of the same size: the closest refresh
+    /// when one was asked for, else the preferred one, else the highest refresh.
     pub fn pick(&self, modes: &[OfferedMode]) -> Option<usize> {
         let same_size = modes
             .iter()
