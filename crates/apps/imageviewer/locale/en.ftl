@@ -167,6 +167,8 @@ turned-on-screen =
 ## Message boxes
 # Why Image Viewer holds off a log off, beside its window's title in the list of programs that must close.
 logout-turned = The picture is turned on screen only and not saved
+logout-saving = The picture is still being saved
+logout-save-unread = A message about saving the picture has not been read
 # Before leaving a picture turned on screen only. Yes opens Save As, No goes on without the turn.
 save-turn = { $name } is turned on screen only. Do you want to save the turned picture?
 # Before leaving a PNG turned on screen only that a save over its file keeps whole. Yes saves it

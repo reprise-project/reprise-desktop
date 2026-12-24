@@ -535,11 +535,26 @@ impl Viewer {
 
     fn save_failed(&mut self, path: &Path, error: String) {
         log::warn!("save {}: {error}", path.display());
-        self.fail(&tr!(
+        self.fail_save(&tr!(
             "save-failed",
             name = reprisefs::bincap::label(path),
             error = error
         ));
+    }
+
+    fn fail_save(&mut self, text: &str) {
+        self.save_unread = true;
+        self.fail(text);
+    }
+
+    pub(crate) fn holds_log_off(&self) -> Option<String> {
+        if self.saving.is_some() {
+            return Some(tr!("logout-saving"));
+        }
+        if self.save_unread {
+            return Some(tr!("logout-save-unread"));
+        }
+        self.turn_unsaved().then(|| tr!("logout-turned"))
     }
 
     /// `path` holds a crop or a resized copy of the picture shown, which stays, so Next goes on
@@ -555,10 +570,8 @@ impl Viewer {
         self.note = Some(tr!("saved-as", name = reprisefs::bincap::label(path)));
     }
 
-    /// Save As's file shows with its folder's pictures, unless it is a crop or a resized copy
-    /// ([`Viewer::saved_beside`]) or Save As was opened on leaving a turn. A close box pressed
-    /// meanwhile quits, unless the write failed with a turn on screen only or a box says what the
-    /// copy lost.
+    /// A close box pressed meanwhile quits once the write lands with nothing to say; after a failed
+    /// one the box shows and Save As stays.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
         let Saving {
@@ -626,7 +639,8 @@ impl Viewer {
                 }
             }
             Ok(Saved::Changed) => {
-                self.fail(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
+                close = false;
+                self.fail_save(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
                 if self.folder.current() == Some(path.as_path()) {
                     self.load_current();
                 }
@@ -637,18 +651,17 @@ impl Viewer {
                 {
                     p.over = Over::Never;
                 }
-                if close && self.turn_unsaved() {
-                    close = false;
-                    if let Some(s) = &mut self.saveas {
-                        s.then = Some(Leave::Quit);
-                    }
+                if std::mem::take(&mut close)
+                    && let Some(s) = &mut self.saveas
+                {
+                    s.then = Some(Leave::Quit);
                 }
                 self.save_failed(&path, e);
             }
         }
         if let Some(text) = missing {
             close = false;
-            self.fail(&text);
+            self.fail_save(&text);
         }
         Some(Reply {
             quit: close,
