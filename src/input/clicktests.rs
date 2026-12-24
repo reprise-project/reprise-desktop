@@ -570,6 +570,30 @@ fn a_program_gets_no_window_menu_on_an_old_press_or_under_a_prompt() {
 }
 
 #[test]
+fn a_program_that_answers_a_right_click_late_gets_no_window_menu_it_cannot_show() {
+    let (mut h, mut c, t) = one_window();
+    h.pointer_to(250.0, 250.0);
+    h.button(BTN_RIGHT, true);
+    h.button(BTN_RIGHT, false);
+    h.roundtrip(&mut c);
+    let serial = c.side.button_serial;
+    h.state.open_overview();
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), None, "the overview covers the window");
+    assert!(crate::popups::Popup::Overview.is_open(&h.state));
+    h.state.close_overview();
+
+    h.state.set_minimized(t.id, true);
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), None, "the window is minimized");
+    assert!(h.state.win(t.id).expect("the window").minimized);
+
+    h.state.set_minimized(t.id, false);
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), Some(t.id), "shown again, it gets the menu");
+}
+
+#[test]
 fn a_window_under_its_modal_dialog_gets_the_dialog_in_place_of_its_menu() {
     let (mut h, mut c, t) = one_window();
     let dialog = h.map_modal_of(&mut c, "test.dialog", Some(t), (100, 60));

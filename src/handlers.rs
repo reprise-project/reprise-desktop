@@ -52,6 +52,7 @@ use smithay::{
 
 use crate::compositor::{ClientState, State};
 use crate::popupgrab::PopupPointer;
+use crate::popups::Popup;
 use crate::window::WindowId;
 
 /// How many levels of subsurfaces, and of popups, one surface tree may nest. Smithay walks both
@@ -420,7 +421,8 @@ impl XdgShellHandler for State {
     }
 
     /// The right click on a title bar the program draws. Refused where a popup's grab is: under a
-    /// lock, under another program's prompt, and without a press or the keys behind it.
+    /// lock, under another program's prompt, and without a press or the keys behind it. Refused too
+    /// for a hidden window and under what covers the windows, which a late answer can meet.
     fn show_window_menu(
         &mut self,
         surface: ToplevelSurface,
@@ -431,7 +433,7 @@ impl XdgShellHandler for State {
         let root = surface.wl_surface();
         let Some(win) = (self.window_for_surface(root))
             .and_then(|w| self.win(w))
-            .filter(|w| w.mapped)
+            .filter(|w| w.mapped && !w.hidden())
         else {
             return;
         };
@@ -443,6 +445,8 @@ impl XdgShellHandler for State {
             (y.saturating_add(location.y)).clamp(frame.y, frame.y.max(frame.bottom() - 1)),
         );
         if self.desktop_locked()
+            || self.panels.takes_pointer()
+            || Popup::open(self).any(Popup::owns_pointer)
             || crate::layer::under_console_lock(self, root)
             || self.prompt_bars_menu(root)
             || !self.client_heard(root, serial)

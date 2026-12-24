@@ -102,7 +102,7 @@ pub struct OverviewView {
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
     assist: Option<(WindowId, Vec<(usize, Rect)>)>,
-    /// The windows snap assist's close buttons asked to close.
+    /// The windows snap assist's close buttons asked to close, on this zone or one before.
     closing: Vec<WindowId>,
     /// Snap assist's outlines of the empty zones after the grid's, on the overlay layer.
     outlines: Vec<TreeId>,
@@ -525,9 +525,11 @@ impl State {
     /// A managed window `w` maps, or End Program opens over it: snap assist waiting on a card it
     /// asked to close of `w`'s program goes, so the program's question gets the keyboard.
     pub(crate) fn snap_assist_answered(&mut self, w: WindowId) {
-        let answered = self.overview.view.as_ref().is_some_and(|v| {
-            (v.windows.iter()).any(|&c| v.closing.contains(&c) && self.same_program_as(w, c))
-        });
+        let answered = self
+            .overview
+            .view
+            .as_ref()
+            .is_some_and(|v| (v.closing.iter()).any(|&c| self.same_program_as(w, c)));
         if answered {
             self.close_overview();
         }
@@ -928,11 +930,15 @@ impl State {
         };
         let w = v.windows.get(i).copied();
         let assist = v.assist.clone();
+        let closing = std::mem::take(&mut v.closing);
         self.input_to_reprise();
         self.overview_hold_pictures();
         self.close_overview();
         if let Some(w) = w {
             self.overview_bring_up(w, assist);
+            if let Some(v) = self.overview.view.as_mut() {
+                v.closing = closing;
+            }
         }
         self.overview_drop_held();
     }
