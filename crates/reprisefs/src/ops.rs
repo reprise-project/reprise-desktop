@@ -17,7 +17,8 @@ pub mod unfit;
 pub(crate) use copy::BEFORE_READ;
 pub use copy::copy_dir_all;
 pub(crate) use copy::{
-    Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, open_source,
+    Declined, Ident, Top, build_dir, copy_dir_until, copy_new, copy_read, in_tree, of_entry,
+    open_source,
 };
 #[cfg(test)]
 pub(crate) use cut::LOST;

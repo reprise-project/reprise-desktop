@@ -1036,6 +1036,18 @@ attr-change-index = { $on ->
     [yes] set index
    *[no] unset index
 }
+# After "Cannot change Reports: ", when several items in the folder kept what they had, $count of them,
+# and $path is the first. $own is yes when the folder itself is the first; $count leaves it out.
+attr-items-unchanged = { $own ->
+    [yes] it and { $count ->
+        [one] 1 item
+       *[other] { NUMBER($count, useGrouping: "false") } items
+    } in it could not be changed: { $why }
+   *[no] { $count ->
+        [one] it and 1 item
+       *[other] { NUMBER($count, useGrouping: "false") } items
+    } in it could not be changed, the first of them { $path }: { $why }
+}
 # Several of them on one line: $line holds the ones before $next.
 attr-changes = { $line }, { $next }
 # $type is the shared type's name.

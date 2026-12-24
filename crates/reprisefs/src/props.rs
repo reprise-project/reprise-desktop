@@ -7,8 +7,12 @@ use crate::stillfile::StillKind;
 use reprisekit::controls::filesheet::Fixed;
 pub use reprisekit::i18n::{short_size, short_size_floor};
 use reprisekit::tr;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{CStr, CString, OsStr};
+use std::os::fd::{AsFd, AsRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
@@ -607,34 +611,77 @@ fn can_set_hidden(path: &Path, owner: u32, listed: bool) -> bool {
         || Mount::by_statfs(dir).remote
 }
 
-/// `set_read_only` down a whole tree. The walk goes by directory fd and never follows a link, so an entry swapped for a symlink mid-walk is skipped; a symlink at `path` gets only [`set_read_only`]. A folder on another device (a drive or share mounted inside) is left alone, its own mode included. A folder whose listing fails keeps what is in it, and the first such error is returned, naming the folder.
+/// [`set_read_only`] down a whole tree ([`walk_tree`]); a symlink at `path` gets only
+/// [`set_read_only`]. Every write is tried; the error tells what [`Unchanged`] does.
 pub fn set_read_only_tree(path: &Path, on: bool) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let top = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)
-    {
-        Ok(top) => top,
-        Err(e) if not_a_dir(&e) => return set_read_only(path, on),
-        Err(e) => return Err(e),
-    };
-    crate::readonly::set(&top, on)?;
-    let dev = device_of(&top)?;
-    let mut pending = Vec::new();
-    let mut first = push_tree_entries(TreeDir::top(top), on, &mut pending).err();
-    while let Some((parent, name)) = pending.pop() {
-        let Some(dir) = open_sub_dir(&parent, &name, dev) else {
-            continue;
-        };
-        if let Err(e) = crate::readonly::set(&dir.fd, on) {
-            log::warn!("properties: could not set read-only: {e}");
+    let mut left = Unchanged::default();
+    read_only_tree(path, on, &mut left);
+    left.told()
+}
+
+fn read_only_tree(path: &Path, on: bool, left: &mut Unchanged) {
+    match open_top(path) {
+        Ok(None) => left.note(Path::new(""), set_read_only(path, on)),
+        Ok(Some(top)) => {
+            left.note(Path::new(""), crate::readonly::set(&top, on));
+            write_inside(top, left, |held| crate::readonly::set(held, on));
         }
-        if let Err(e) = push_tree_entries(dir, on, &mut pending) {
-            first.get_or_insert(e);
-        }
+        Err(e) => left.note(Path::new(""), Err(e)),
     }
-    first.map_or(Ok(()), Err)
+}
+
+/// What a write to an item and to everything in it could not change.
+#[derive(Default)]
+struct Unchanged {
+    first: Option<(PathBuf, std::io::Error)>,
+    /// Every one of them, by its path under the item: one that keeps two attributes counts once.
+    items: HashSet<PathBuf>,
+}
+
+impl Unchanged {
+    /// `rel` is empty for the item itself. What went since its folder was listed is left out.
+    fn note(&mut self, rel: &Path, done: std::io::Result<()>) {
+        let Err(e) = done else { return };
+        if !rel.as_os_str().is_empty() && e.kind() == std::io::ErrorKind::NotFound {
+            return;
+        }
+        log::warn!("properties: could not change an item: {e}");
+        self.items.insert(rel.to_path_buf());
+        self.first.get_or_insert_with(|| (rel.to_path_buf(), e));
+    }
+
+    /// The first failure, naming its item by its path; with more than one, how many there are too.
+    fn told(self) -> std::io::Result<()> {
+        let Some((rel, e)) = self.first else {
+            return Ok(());
+        };
+        if self.items.len() < 2 {
+            return Err(crate::ops::in_tree(&rel, e));
+        }
+        let own = self.items.contains(Path::new(""));
+        let text = tr!(
+            "attr-items-unchanged",
+            own = if rel.as_os_str().is_empty() {
+                "yes"
+            } else {
+                "no"
+            },
+            count = self.items.len() - usize::from(own),
+            path = crate::ops::on_a_line(&rel.to_string_lossy()),
+            why = reprisekit::ioerr::why(&e)
+        );
+        Err(crate::ops::of_entry(e.kind(), text))
+    }
+}
+
+/// The folder at `path`, held open; None for anything else, a link to a folder too.
+fn open_top(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use crate::ops::at::{c_path, cwd, open_dir};
+    match open_dir(cwd(), &c_path(path)?, false) {
+        Ok(fd) => Ok(Some(fd.into())),
+        Err(e) if not_a_dir(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// `O_DIRECTORY | O_NOFOLLOW` answers a symlink with `ENOTDIR` or `ELOOP`.
@@ -652,179 +699,124 @@ struct TreeDir {
     fd: std::fs::File,
     /// Its path under the top, empty for the top itself.
     rel: PathBuf,
+    /// The top's.
+    dev: u64,
 }
 
 impl TreeDir {
-    fn top(fd: std::fs::File) -> TreeDir {
-        TreeDir {
-            fd,
-            rel: PathBuf::new(),
+    /// `name` in it, held open; None for a link and what lies on another drive. A `folder` is open
+    /// for listing.
+    fn entry(&self, name: &CStr, folder: bool) -> std::io::Result<Option<std::fs::File>> {
+        use crate::ops::at::{open_at, open_dir};
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(test)]
+        if let Some(mut hook) = BEFORE_ENTRY.take() {
+            hook(name);
+            BEFORE_ENTRY.set(Some(hook));
         }
-    }
-
-    /// The folder at `path`, `top` or below it; None when that is no folder or cannot be opened.
-    fn below(top: &Path, path: &Path) -> Option<TreeDir> {
-        use crate::ops::at::{c_path, cwd, open_dir};
-        let fd = open_dir(cwd(), &c_path(path).ok()?, false).ok()?;
-        Some(TreeDir {
-            fd: fd.into(),
-            rel: path.strip_prefix(top).ok()?.to_path_buf(),
-        })
-    }
-
-    /// The names in it; the error of a listing that fails names the folder.
-    fn names(&self) -> std::io::Result<Vec<std::ffi::CString>> {
-        use std::os::fd::AsFd;
-        let entries = crate::ops::entries_at(self.fd.as_fd())
-            .map_err(|e| crate::ops::in_tree(&self.rel, e))?;
-        Ok(entries.into_iter().map(|(name, _)| name).collect())
-    }
-}
-
-type PendingDir = (std::rc::Rc<TreeDir>, std::ffi::CString);
-
-fn push_tree_entries(dir: TreeDir, on: bool, pending: &mut Vec<PendingDir>) -> std::io::Result<()> {
-    let names = dir.names()?;
-    let dir = std::rc::Rc::new(dir);
-    for name in names {
-        let Ok(mode) = mode_at(&dir.fd, &name) else {
-            continue;
+        let held = match folder {
+            true => open_dir(self.fd.as_fd(), name, false),
+            false => open_at(self.fd.as_fd(), name, libc::O_PATH | libc::O_NOFOLLOW),
         };
-        match mode & libc::S_IFMT {
-            libc::S_IFDIR => pending.push((dir.clone(), name)),
-            libc::S_IFLNK => {}
-            _ => {
-                if let Err(e) = set_read_only_at(&dir.fd, &name, on) {
-                    log::warn!("properties: could not set read-only: {e}");
-                }
-            }
-        }
+        let held = match held {
+            Err(e) if not_a_dir(&e) => return Ok(None),
+            held => std::fs::File::from(held?),
+        };
+        let meta = held.metadata()?;
+        Ok((!meta.is_symlink() && meta.dev() == self.dev).then_some(held))
     }
-    Ok(())
 }
 
-fn device_of(file: &std::fs::File) -> std::io::Result<u64> {
+#[cfg(test)]
+type EntryHook = Box<dyn FnMut(&CStr)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: runs with each name of a listed folder a tree walk is about to open.
+    static BEFORE_ENTRY: std::cell::Cell<Option<EntryHook>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `visit` with `top` and each folder in it, and goes into the folders `visit` leaves in the
+/// list, never through a link or onto another drive. One that cannot be read is noted in `left`.
+fn walk_tree(
+    top: std::fs::File,
+    left: &mut Unchanged,
+    mut visit: impl FnMut(&TreeDir, &mut Vec<(CString, bool)>, &mut Unchanged),
+) {
     use std::os::unix::fs::MetadataExt;
-    Ok(file.metadata()?.dev())
-}
-
-/// None (logged) when it cannot be opened or is not on device `dev`.
-fn open_sub_dir(dir: &TreeDir, name: &std::ffi::CStr, dev: u64) -> Option<TreeDir> {
-    use std::os::unix::ffi::OsStrExt;
-    let sub = open_dir_at(&dir.fd, name)
-        .inspect_err(|e| log::warn!("properties: could not open {name:?}: {e}"))
-        .ok()?;
-    match device_of(&sub) {
-        Ok(d) if d == dev => Some(TreeDir {
-            fd: sub,
-            rel: dir.rel.join(std::ffi::OsStr::from_bytes(name.to_bytes())),
-        }),
-        Ok(_) => {
-            log::info!("properties: {name:?} is another drive, left alone");
-            None
-        }
-        Err(e) => {
-            log::warn!("properties: could not read {name:?}: {e}");
-            None
-        }
-    }
-}
-
-fn open_dir_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<std::fs::File> {
-    use std::os::fd::{AsRawFd, FromRawFd};
-    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: `dir` is an open fd and `name` is NUL-terminated.
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `openat` returned a fresh fd that nothing else owns.
-    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
-}
-
-fn mode_at(dir: &std::fs::File, name: &std::ffi::CStr) -> std::io::Result<u32> {
-    use std::os::fd::AsRawFd;
-    let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: `dir` is an open fd, `name` NUL-terminated, and `st` has room for one `stat`.
-    let rc = unsafe {
-        libc::fstatat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            st.as_mut_ptr(),
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
+    let dev = match top.metadata() {
+        Ok(meta) => meta.dev(),
+        Err(e) => return left.note(Path::new(""), Err(e)),
     };
-    if rc != 0 {
-        return Err(std::io::Error::last_os_error());
+    let rel = PathBuf::new();
+    let mut next = Some(TreeDir { fd: top, rel, dev });
+    let mut pending: Vec<(Rc<TreeDir>, CString)> = Vec::new();
+    loop {
+        if let Some(dir) = next.take() {
+            let mut entries = crate::ops::entries_at(dir.fd.as_fd()).unwrap_or_else(|e| {
+                left.note(&dir.rel, Err(e));
+                Vec::new()
+            });
+            visit(&dir, &mut entries, left);
+            let dir = Rc::new(dir);
+            let folders = entries.into_iter().filter(|(_, is_dir)| *is_dir);
+            pending.extend(folders.map(|(name, _)| (dir.clone(), name)));
+        }
+        let Some((parent, name)) = pending.pop() else {
+            return;
+        };
+        let rel = parent.rel.join(OsStr::from_bytes(name.to_bytes()));
+        match parent.entry(&name, true) {
+            Ok(fd) => next = fd.map(|fd| TreeDir { fd, rel, dev }),
+            Err(e) => left.note(&rel, Err(e)),
+        }
     }
-    // SAFETY: `fstatat` returned 0, so it filled `st`.
-    Ok(unsafe { st.assume_init() }.st_mode)
 }
 
-/// Write the Read-only attribute of `name` in `dir`, unless a link took its place since [`mode_at`].
-fn set_read_only_at(dir: &std::fs::File, name: &std::ffi::CStr, on: bool) -> std::io::Result<()> {
-    use std::os::fd::AsFd;
-    let held = crate::ops::at::open_at(dir.as_fd(), name, libc::O_PATH | libc::O_NOFOLLOW)?;
-    let held = std::fs::File::from(held);
-    match held.metadata()?.is_symlink() {
-        true => Err(std::io::Error::from_raw_os_error(libc::ELOOP)),
-        false => crate::readonly::set(&held, on),
-    }
+/// Runs `write` with every file and folder in `top`, not with `top` itself.
+fn write_inside(
+    top: std::fs::File,
+    left: &mut Unchanged,
+    write: impl Fn(&std::fs::File) -> std::io::Result<()>,
+) {
+    walk_tree(top, left, |dir, entries, left| {
+        if !dir.rel.as_os_str().is_empty() {
+            left.note(&dir.rel, write(&dir.fd));
+        }
+        for (name, _) in entries.iter().filter(|(_, is_dir)| !is_dir) {
+            let done = (dir.entry(name, false)).and_then(|held| held.map_or(Ok(()), |h| write(&h)));
+            left.note(&dir.rel.join(OsStr::from_bytes(name.to_bytes())), done);
+        }
+    });
 }
 
-/// Hides down a whole tree through `.hidden` lists, never a rename: dotfiles are left alone and
-/// dotted folders not entered, so `.git` keeps what it had. Goes by directory fd, never through a
-/// link or off `path`'s device.
+/// Hides down a whole tree through `.hidden` lists, never a rename. Dotfiles are left alone and
+/// dotted folders not entered, so `.git` keeps what it had.
 pub fn set_hidden_tree(path: &Path, hide: bool) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let top = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)
-    {
-        Ok(top) => top,
-        Err(e) if not_a_dir(&e) => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let dev = device_of(&top)?;
-    let mut pending = Vec::new();
-    let mut first = list_entries(TreeDir::top(top), hide, &mut pending).err();
-    while let Some((parent, name)) = pending.pop() {
-        if let Some(dir) = open_sub_dir(&parent, &name, dev)
-            && let Err(e) = list_entries(dir, hide, &mut pending)
-        {
-            first.get_or_insert(e);
-        }
-    }
-    first.map_or(Ok(()), Err)
+    let mut left = Unchanged::default();
+    hidden_tree(path, hide, &mut left);
+    left.told()
 }
 
-fn list_entries(dir: TreeDir, hide: bool, pending: &mut Vec<PendingDir>) -> std::io::Result<()> {
-    let names = dir.names()?;
-    let dir = std::rc::Rc::new(dir);
-    let mut shown: Vec<&std::ffi::CStr> = names
-        .iter()
-        .filter(|n| !n.to_bytes().starts_with(b"."))
-        .map(|n| n.as_c_str())
-        .collect();
-    shown.sort();
-    let bytes: Vec<&[u8]> = shown.iter().map(|n| n.to_bytes()).collect();
-    let (add, remove) = if hide {
-        (&bytes[..], &[][..])
-    } else {
-        (&[][..], &bytes[..])
+fn hidden_tree(path: &Path, hide: bool, left: &mut Unchanged) {
+    let top = match open_top(path) {
+        Ok(Some(top)) => top,
+        Ok(None) => return,
+        Err(e) => return left.note(Path::new(""), Err(e)),
     };
-    let written = crate::hidden::edit_at(&dir.fd, add, remove)
-        .inspect_err(|e| log::warn!("properties: could not write a folder's .hidden: {e}"));
-    for name in shown {
-        if mode_at(&dir.fd, name).is_ok_and(|m| m & libc::S_IFMT == libc::S_IFDIR) {
-            pending.push((dir.clone(), name.to_owned()));
-        }
-    }
-    written
+    walk_tree(top, left, |dir, entries, left| {
+        entries.retain(|(name, _)| !name.to_bytes().starts_with(b"."));
+        entries.sort();
+        let names: Vec<&[u8]> = entries.iter().map(|(n, _)| n.to_bytes()).collect();
+        let (add, remove) = match hide {
+            true => (&names[..], &[][..]),
+            false => (&[][..], &names[..]),
+        };
+        left.note(&dir.rel, crate::hidden::edit_at(&dir.fd, add, remove));
+    });
 }
 
-/// The attribute changes besides Hidden ([`write_hidden`]); None leaves one as it is.
+/// The attribute changes besides Hidden ([`write_item`]); None leaves one as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttrMoves {
     pub read_only: Option<bool>,
@@ -884,63 +876,57 @@ impl AttrMoves {
     }
 }
 
-/// Writes `moves` to `path`, and with `tree` to everything under it on its device, links not
-/// followed. Every write is tried; the first failure is returned.
+/// Writes `moves` to `path`, and with `tree` to everything under it ([`walk_tree`]). Every write is
+/// tried; the error tells what [`Unchanged`] does.
 pub fn write_attrs(path: &Path, moves: &AttrMoves, tree: bool) -> std::io::Result<()> {
-    let mut first = None;
-    let mut note = |r: std::io::Result<()>| {
-        if let Err(e) = r {
-            log::warn!("properties: could not write an attribute: {e}");
-            first.get_or_insert(e);
-        }
-    };
-    if let Some(on) = moves.read_only {
-        note(if tree {
-            set_read_only_tree(path, on)
-        } else {
-            set_read_only(path, on)
-        });
+    let mut left = Unchanged::default();
+    attrs_to(path, moves, tree, &mut left);
+    left.told()
+}
+
+fn attrs_to(path: &Path, moves: &AttrMoves, tree: bool, left: &mut Unchanged) {
+    let own = Path::new("");
+    match moves.read_only {
+        Some(on) if tree => read_only_tree(path, on, left),
+        Some(on) => left.note(own, set_read_only(path, on)),
+        None => {}
     }
     if let Some(on) = moves.executable {
-        note(set_executable(path, on));
+        left.note(own, set_executable(path, on));
     }
     if let Some(picked) = moves.alone(path) {
-        note(crate::rights::allow(path, picked));
+        left.note(own, crate::rights::allow(path, picked));
     }
     let robots = [
         (crate::meta::BACKUP, moves.backup),
         (crate::meta::INDEX, moves.index),
     ];
-    if robots.iter().any(|(_, m)| m.is_some()) {
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::MetadataExt;
-        let dev = std::fs::metadata(path).map(|m| m.dev());
-        let mut todo = vec![path.to_path_buf()];
-        while let Some(p) = todo.pop() {
-            for (name, on) in robots {
-                if let Some(on) = on {
-                    note(crate::meta::set_robots(&p, name, on));
-                }
-            }
-            if !tree {
-                continue;
-            }
-            let names = TreeDir::below(path, &p).map_or(Ok(Vec::new()), |dir| dir.names());
-            for name in names.unwrap_or_else(|e| {
-                note(Err(e));
-                Vec::new()
-            }) {
-                let child = p.join(std::ffi::OsStr::from_bytes(name.to_bytes()));
-                let here = std::fs::symlink_metadata(&child).is_ok_and(|m| {
-                    !m.file_type().is_symlink() && dev.as_ref().is_ok_and(|&d| m.dev() == d)
-                });
-                if here {
-                    todo.push(child);
-                }
-            }
-        }
+    let robots: Vec<_> = (robots.iter())
+        .filter_map(|&(name, on)| Some((name, on?)))
+        .collect();
+    for &(name, on) in &robots {
+        left.note(own, crate::meta::set_robots(path, name, on));
     }
-    first.map_or(Ok(()), Err)
+    if robots.is_empty() || !tree {
+        return;
+    }
+    match open_top(path) {
+        Ok(Some(top)) => write_inside(top, left, |held| {
+            let kind = held.metadata()?.file_type();
+            // A pipe, a socket or a device takes no `user.` attribute.
+            if !kind.is_file() && !kind.is_dir() {
+                return Ok(());
+            }
+            let at = PathBuf::from(format!("/proc/self/fd/{}", held.as_raw_fd()));
+            let mut done = Ok(());
+            for &(name, on) in &robots {
+                done = done.and(crate::meta::set_robots(&at, name, on));
+            }
+            done
+        }),
+        Ok(None) => {}
+        Err(e) => left.note(own, Err(e)),
+    }
 }
 
 /// Where each item is now, the renames Hidden made (old path, new path, the item's
@@ -1023,20 +1009,17 @@ pub fn write_set(
 
 /// Hidden's writes besides the item's own rename: a shown item leaves its folder's `.hidden`, and
 /// `tree` lists the names under a folder ([`set_hidden_tree`]).
-pub fn write_hidden(path: &Path, hide: bool, tree: bool) -> std::io::Result<()> {
-    let mut first = None;
-    if !hide && let Err(e) = crate::hidden::unlist(path) {
-        log::warn!("properties: could not show {}: {e}", path.display());
-        first = Some(e);
+fn hidden_to(path: &Path, hide: bool, tree: bool, left: &mut Unchanged) {
+    if !hide {
+        left.note(Path::new(""), crate::hidden::unlist(path));
     }
-    if tree && let Err(e) = set_hidden_tree(path, hide) {
-        log::warn!("properties: could not hide under {}: {e}", path.display());
-        first.get_or_insert(e);
+    if tree {
+        hidden_tree(path, hide, left);
     }
-    first.map_or(Ok(()), Err)
 }
 
-/// `tree` reaches under a real folder only, never through a symlink.
+/// `tree` reaches under a real folder only, never through a symlink. The error tells what
+/// [`Unchanged`] does.
 pub fn write_item(
     path: &Path,
     moves: &AttrMoves,
@@ -1049,22 +1032,19 @@ pub fn write_item(
         read_only: moves.read_only.filter(|_| !lock),
         ..moves.clone()
     };
-    let mut first = write_attrs(path, &before, tree).err();
-    if let Some(h) = hidden
-        && let Err(e) = write_hidden(path, h, tree)
-    {
-        first.get_or_insert(e);
+    let mut left = Unchanged::default();
+    attrs_to(path, &before, tree, &mut left);
+    if let Some(hide) = hidden {
+        hidden_to(path, hide, tree, &mut left);
     }
     if lock {
         let last = AttrMoves {
             read_only: Some(true),
             ..Default::default()
         };
-        if let Err(e) = write_attrs(path, &last, tree) {
-            first.get_or_insert(e);
-        }
+        attrs_to(path, &last, tree, &mut left);
     }
-    first.map_or(Ok(()), Err)
+    left.told()
 }
 
 /// The name OK gives `path`: its Name field at `typed` (`ext` left off), Hidden at `hidden`,
