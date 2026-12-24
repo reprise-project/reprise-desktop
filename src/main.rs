@@ -126,6 +126,7 @@ mod privacy;
 mod projection;
 mod projectorview;
 mod promptnotice;
+mod promptqueue;
 mod proxywatch;
 mod quickwatch;
 mod readback;

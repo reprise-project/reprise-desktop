@@ -874,7 +874,8 @@ impl State {
                 .flatten()
         });
         let prompt = self.keyboard_prompt(w);
-        let trusted = ask.is_some_and(|a| a.hold.holds(turns, prompt));
+        let trusted =
+            ask.is_some_and(|a| a.hold.holds(turns, prompt)) && !(mapped && self.queues_behind(w));
         let Some(win) = self.win_mut(w) else {
             return;
         };

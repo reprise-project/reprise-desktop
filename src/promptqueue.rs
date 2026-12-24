@@ -1,0 +1,663 @@
+//! One prompt at a time: a prompt that maps while another one has the keyboard waits behind it, so
+//! a key or a password meant for one never reaches the other.
+//!
+//! - The prompts are the windows [`crate::mapfocus::is_prompt_window`] names, a `[focus] prompts`
+//!   box and the keyring prompt a grant focused, each with the boxes it owns. The location prompt,
+//!   a dialog of Reprise's own, is held back unopened (`dialogs.held`); a consent form with the
+//!   keyboard makes the windows wait as a prompt window does.
+//! - Not held back: a box the prompt with the keyboard owns, the password box the unlock of the
+//!   passphrase box with the keyboard waits for ([`State::answers_unlock`]), and the keyring prompt,
+//!   which goes by its grant ([`crate::mapfocus::KeyringGrant`]).
+//! - The prompt in front closing brings the oldest waiting one shown here up with the keyboard, as
+//!   if it had just mapped: its wait starts as the keyboard enters. So does the front prompt going
+//!   out of sight, at the end of the turn.
+//! - While one waits, all prompt windows share `layers.prompts`, the waiting ones at the bottom and
+//!   the oldest of them on top.
+//! - A pick by the person (a press, a switcher, the taskbar) goes to any prompt.
+
+use crate::compositor::State;
+use crate::window::WindowId;
+
+impl State {
+    /// Whether `w` is a window prompts queue with.
+    pub(crate) fn queues(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| x.asks) || self.keyring_grant.arm_ref(w).is_some()
+    }
+
+    /// The prompt `w` is or belongs to: the outermost up its owner chain.
+    pub(crate) fn prompt_of(&self, w: WindowId) -> Option<WindowId> {
+        let chain = self.with_owners(w);
+        chain.into_iter().rev().find(|&x| self.queues(x))
+    }
+
+    /// The prompt whose family has the keyboard, or gets it back from the lock or a menu.
+    pub(crate) fn front_prompt(&self) -> Option<WindowId> {
+        (self.focused)
+            .filter(|&f| self.win(f).is_some_and(|x| x.mapped && !x.hidden()))
+            .and_then(|f| self.prompt_of(f))
+    }
+
+    /// Whether `w` is a prompt and the keyboard is in another one that neither owns it nor waits
+    /// for its answer.
+    pub(crate) fn queues_behind(&self, w: WindowId) -> bool {
+        self.queues(w) && self.barred_by_prompt(w)
+    }
+
+    fn barred_by_prompt(&self, w: WindowId) -> bool {
+        self.consent_form_has_keyboard()
+            || (self.front_prompt())
+                .is_some_and(|p| self.prompt_of(w) != Some(p) && !self.answers_unlock(w, p))
+    }
+
+    /// Whether `w` is the password box the unlock of passphrase box `p` waits for.
+    fn answers_unlock(&self, w: WindowId, p: WindowId) -> bool {
+        let asker = (self.win(w).and_then(|x| x.asked_by))
+            .filter(|_| (self.prompt_pid(w)).is_some_and(crate::mapfocus::names_asker));
+        let unlocks = (self.prompt_pid(p)).filter(|&p| crate::mapfocus::asks_passphrases(p));
+        asker.is_some() && asker == unlocks
+    }
+
+    /// Whether `w`, mapping, waits behind the prompt with the keyboard. The session end's box lets
+    /// an answer to its close (`answers`) by.
+    pub(crate) fn gives_way(&self, w: WindowId, answers: bool) -> bool {
+        if answers && crate::sessionend::box_has_keys(self) {
+            return false;
+        }
+        let listed = || !self.reprise_types() && self.listed_prompt(w, std::time::Instant::now());
+        self.barred_by_prompt(w) && (self.win(w).is_some_and(|x| x.asks) || listed())
+    }
+
+    /// `w`, mapping, waits. A `[focus] prompts` box gets the arm it would have taken the keyboard
+    /// with.
+    pub(crate) fn start_waiting(&mut self, w: WindowId) {
+        if let Some(win) = self.win_mut(w) {
+            win.waits = true;
+        }
+        if !self.queues(w) {
+            self.keyring_grant.arm_window(w);
+        }
+    }
+
+    /// Puts waiting `w` under the prompt in front and next after it in `focus_order`.
+    pub(crate) fn place_waiting(&mut self, w: WindowId) {
+        if let Some(tree) = self.win(w).map(|x| x.tree) {
+            self.scene.raise_to_top(tree);
+            self.raise_children(w);
+        }
+        self.queue_focus(w, self.focused);
+        self.stack_prompts();
+    }
+
+    /// The keyboard goes to `w`: its prompt's family waits no more.
+    pub(crate) fn end_wait(&mut self, w: WindowId) {
+        let Some(p) = self.prompt_of(w) else {
+            return;
+        };
+        for k in self.with_chain_below(p) {
+            if let Some(win) = self.win_mut(k) {
+                win.waits = false;
+            }
+        }
+    }
+
+    /// The prompts waiting in sight, the oldest first.
+    fn waiting_prompts(&self) -> Vec<WindowId> {
+        let mut waiting: Vec<_> = (self.windows.iter())
+            .filter(|x| x.waits && self.shown_here(x.id) && self.prompt_of(x.id) == Some(x.id))
+            .map(|x| (x.map_seq, x.id))
+            .collect();
+        waiting.sort_unstable_by_key(|&(seq, _)| seq);
+        waiting.into_iter().map(|(_, w)| w).collect()
+    }
+
+    /// Whether a prompt waits in sight, so prompts share a layer.
+    pub(crate) fn prompts_queue(&self) -> bool {
+        (self.windows.iter()).any(|x| x.waits && self.shown_here(x.id))
+    }
+
+    /// Whether mapped `w` is a prompt that does not wait.
+    pub(crate) fn is_front_prompt(&self, w: WindowId) -> bool {
+        self.win(w).is_some_and(|x| x.mapped && !x.waits) && self.prompt_of(w) == Some(w)
+    }
+
+    /// While prompts wait, orders each layer's prompt windows in the slots they hold: the newest
+    /// waiting one lowest, then those that do not wait as they stand, the one in front on top.
+    pub(crate) fn stack_prompts(&mut self) {
+        let waiting = self.waiting_prompts();
+        if waiting.is_empty() {
+            return;
+        }
+        let front = self.front_prompt();
+        let place = |w: WindowId| {
+            let p = self.prompt_of(w)?;
+            Some(match waiting.iter().position(|&x| x == p) {
+                Some(i) => (0, waiting.len() - i),
+                None if Some(p) == front => (2, 0),
+                None => (1, 0),
+            })
+        };
+        let ordered = |layer| {
+            let mut nodes: Vec<_> = (self.scene.children(layer).iter())
+                .filter_map(|&n| {
+                    let w = self.windows.iter().find(|x| x.tree.node() == n)?.id;
+                    Some((place(w)?, n))
+                })
+                .collect();
+            nodes.sort_by_key(|&(at, _)| at);
+            nodes.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
+        };
+        let layers = [
+            self.layers.prompts,
+            self.layers.fullscreen,
+            self.layers.menu,
+        ];
+        for nodes in layers.map(ordered) {
+            self.scene.reorder_in_place(&nodes);
+        }
+    }
+
+    /// The window that takes the keyboard where `w` is next for it with nobody's pick: the oldest
+    /// waiting prompt in place of another waiting one, or of a window that is no prompt's while
+    /// none is in front.
+    pub(crate) fn waiting_over(&self, w: WindowId) -> WindowId {
+        let next = self.prompt_of(self.modal_target(w));
+        let yields = match next {
+            Some(p) => self.win(p).is_some_and(|x| x.waits),
+            None => !self.front_prompt_shown(),
+        };
+        let oldest = self.waiting_prompts().first().copied();
+        oldest.filter(|_| yields).unwrap_or(w)
+    }
+
+    fn front_prompt_shown(&self) -> bool {
+        let forms = || {
+            (self.dialogs.views.iter())
+                .any(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
+        };
+        (self.windows.iter()).any(|x| self.is_front_prompt(x.id) && self.shown_here(x.id))
+            || forms()
+    }
+
+    /// The prompt in front closed, with the keyboard when `had_keyboard`: the oldest waiting one
+    /// takes it, unless another prompt that did not wait has it or gets it back. Whether one did.
+    pub(crate) fn next_prompt(&mut self, had_keyboard: bool) -> bool {
+        if self.desktop_locked() && !had_keyboard || self.consent_form_has_keyboard() {
+            return false;
+        }
+        let holder = match had_keyboard {
+            true => (self.focus_order.iter().rev().copied())
+                .find(|&p| self.falls_to(p))
+                .map(|p| self.modal_target(p)),
+            false => self.focused,
+        };
+        if (holder.and_then(|h| self.prompt_of(h)))
+            .is_some_and(|p| self.win(p).is_some_and(|x| !x.waits))
+        {
+            return false;
+        }
+        let window = self.waiting_prompts().first().copied();
+        let mapped = window.and_then(|w| self.win(w)).map(|x| x.map_seq);
+        let form = crate::location::held_since(self).filter(|_| !self.desktop_locked());
+        if let Some(asked) = form
+            && mapped.is_none_or(|m| asked < m)
+        {
+            self.raise_held(true);
+            return self.consent_form_has_keyboard();
+        }
+        if let Some(w) = window {
+            log::info!("window {w:?}, a prompt that waited, takes the keyboard");
+            self.focus_window(w);
+        }
+        window.is_some()
+    }
+
+    /// With no prompt waiting any more, takes the windows only the queue put into
+    /// `layers.prompts` back to their own layers, the focused window's family on top.
+    fn leave_prompts_layer(&mut self) {
+        let up = |x: &crate::window::Window| self.scene.parent(x.tree) == Some(self.layers.prompts);
+        if !self.windows.iter().any(|x| !x.consent && up(x)) {
+            return;
+        }
+        self.redraw_changed(|s| {
+            s.restack();
+            if let Some((f, tree)) = s.focused.and_then(|f| Some((f, s.win(f)?.tree))) {
+                s.scene.raise_to_top(tree);
+                s.raise_children(f);
+            }
+        });
+    }
+
+    /// Brings up the next prompt where one still waits and none is in front any more: the one it
+    /// waited for was minimized, moved to another desktop or closed under the lock.
+    pub(crate) fn settle_prompts(&mut self) {
+        let waits = self.prompts_queue() || crate::location::held_since(self).is_some();
+        if waits && !self.desktop_locked() && !self.front_prompt_shown() {
+            self.next_prompt(false);
+        }
+        if !self.prompts_queue() {
+            self.leave_prompts_layer();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::backend::input::InputTime;
+
+    use crate::harness::{Harness, TestClient, Toplevel};
+    use crate::inputproto::InputSource;
+    use crate::mapfocus::{
+        CONSENT_APP_ID, TEST_DRIVES_PID, TEST_LISTED_PROMPT_PID, TEST_PROMPT_PID,
+    };
+    use crate::window::WindowId;
+
+    const POLKIT: &str = "reprise.polkit";
+    const DRIVES: &str = "reprise.drives";
+    const KEY_ALT: u32 = 56;
+    const KEY_D: u32 = 32;
+    const KEY_ENTER: u32 = 28;
+
+    fn desk() -> Harness {
+        let mut h = Harness::new();
+        h.state.config.remember_windows = false;
+        h.output("o", 1024, 768);
+        h
+    }
+
+    fn prompt(h: &mut Harness, app_id: &str) -> (TestClient, Toplevel) {
+        let mut c = h.connect_as(TEST_PROMPT_PID);
+        let t = h.map_toplevel(&mut c, app_id, 300, 150);
+        (c, t)
+    }
+
+    fn app(h: &mut Harness) -> (TestClient, Toplevel) {
+        let mut c = h.connect();
+        let t = h.map_toplevel(&mut c, "app", 400, 300);
+        (c, t)
+    }
+
+    fn key(h: &mut Harness, code: u32, down: bool) {
+        h.from(InputSource::Physical, |s| {
+            s.handle_key((code + 8).into(), down, InputTime::now())
+        });
+    }
+
+    fn close(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
+        c.destroy(t);
+        h.roundtrip(c);
+    }
+
+    /// The prompts' windows, bottom first.
+    fn stacked(h: &Harness) -> Vec<WindowId> {
+        let window = |n| h.state.windows.iter().find(|w| w.tree.node() == n);
+        (h.state.scene.children(h.state.layers.prompts).iter())
+            .filter_map(|&n| window(n).map(|w| w.id))
+            .collect()
+    }
+
+    #[test]
+    fn a_prompt_that_maps_while_another_has_the_keyboard_waits_under_it() {
+        for (first, second) in [
+            (CONSENT_APP_ID, CONSENT_APP_ID),
+            (CONSENT_APP_ID, POLKIT),
+            (POLKIT, CONSENT_APP_ID),
+            (POLKIT, POLKIT),
+        ] {
+            let mut h = desk();
+            let (mut a, one) = prompt(&mut h, first);
+            let (mut b, two) = prompt(&mut h, second);
+            assert_eq!(h.state.focused, Some(one.id), "{first} before {second}");
+            assert_eq!(stacked(&h), [two.id, one.id], "{first} before {second}");
+            for down in [true, false] {
+                key(&mut h, KEY_D, down);
+            }
+            h.roundtrip(&mut a);
+            h.roundtrip(&mut b);
+            assert_eq!(a.side.keys, [(KEY_D, true), (KEY_D, false)]);
+            assert_eq!((b.side.enters, b.side.keys.len()), (0, 0));
+        }
+    }
+
+    #[test]
+    fn a_second_prompt_of_the_same_program_waits_too() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let two = h.map_toplevel(&mut a, POLKIT, 300, 150);
+        assert_eq!(h.state.focused, Some(one.id));
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn prompts_come_up_the_oldest_first_and_get_the_keyboard_once_each() {
+        let mut h = desk();
+        let (mut a, _) = app(&mut h);
+        let (mut p1, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut p2, two) = prompt(&mut h, POLKIT);
+        let (mut p3, three) = prompt(&mut h, CONSENT_APP_ID);
+        assert_eq!(stacked(&h), [three.id, two.id, one.id]);
+        h.roundtrip(&mut a);
+        let enters = a.side.enters;
+        close(&mut h, &mut p1, one);
+        h.roundtrip(&mut p2);
+        assert_eq!(h.state.focused, Some(two.id));
+        assert_eq!(p2.side.enters, 1, "its wait starts as it comes up");
+        assert_eq!(stacked(&h), [three.id, two.id]);
+        close(&mut h, &mut p2, two);
+        h.roundtrip(&mut p3);
+        assert_eq!(h.state.focused, Some(three.id));
+        assert_eq!(p3.side.enters, 1);
+        h.roundtrip(&mut a);
+        assert_eq!(a.side.enters, enters, "the app gets no key in between");
+    }
+
+    #[test]
+    fn a_key_held_from_the_first_answer_is_no_press_in_the_next_prompt() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        key(&mut h, KEY_ALT, true);
+        key(&mut h, KEY_D, true);
+        close(&mut h, &mut a, one);
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.focused, Some(two.id));
+        key(&mut h, KEY_D, false);
+        key(&mut h, KEY_ALT, false);
+        h.roundtrip(&mut b);
+        assert!(
+            b.side.keys.iter().all(|&(_, down)| !down),
+            "{:?}",
+            b.side.keys
+        );
+    }
+
+    #[test]
+    fn a_box_the_prompt_owns_takes_the_keyboard_and_gives_it_back() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (_b, two) = prompt(&mut h, CONSENT_APP_ID);
+        let picker = h.map_modal(&mut a, CONSENT_APP_ID, one, (200, 100));
+        assert_eq!(h.state.focused, Some(picker.id));
+        assert_eq!(stacked(&h), [two.id, one.id, picker.id]);
+        close(&mut h, &mut a, picker);
+        assert_eq!(h.state.focused, Some(one.id), "not to the waiting one");
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn a_waiting_prompt_comes_up_with_the_box_it_owns() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        let picker = h.map_modal(&mut b, CONSENT_APP_ID, two, (200, 100));
+        assert_eq!(h.state.focused, Some(one.id));
+        assert_eq!(stacked(&h), [two.id, picker.id, one.id]);
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(picker.id));
+        close(&mut h, &mut b, picker);
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn a_prompt_takes_the_keyboard_from_an_app_while_another_is_left_open() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        let (_a, one) = prompt(&mut h, CONSENT_APP_ID);
+        h.state.focus_window(w.id);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        assert_eq!(h.state.focused, Some(two.id));
+        let (_d, three) = prompt(&mut h, CONSENT_APP_ID);
+        assert_eq!(stacked(&h), [three.id, one.id, two.id]);
+        close(&mut h, &mut b, two);
+        assert_eq!(
+            h.state.focused,
+            Some(three.id),
+            "the one left open does not keep the next from the person"
+        );
+    }
+
+    #[test]
+    fn a_prompt_withdrawn_without_the_keyboard_brings_the_next() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let (_b, two) = prompt(&mut h, POLKIT);
+        h.state.focus_window(w.id);
+        assert_eq!(h.state.focused, Some(w.id), "leaving brings nothing up");
+        assert_eq!(stacked(&h), [two.id, one.id]);
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(two.id));
+        assert_eq!(stacked(&h), [], "no prompt waits");
+    }
+
+    #[test]
+    fn a_waiting_prompt_that_is_withdrawn_changes_nothing() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let (mut b, two) = prompt(&mut h, POLKIT);
+        h.roundtrip(&mut a);
+        let enters = a.side.enters;
+        close(&mut h, &mut b, two);
+        h.roundtrip(&mut a);
+        assert_eq!(h.state.focused, Some(one.id));
+        assert_eq!((a.side.enters, a.side.leaves), (enters, 0));
+        h.dispatch();
+        assert_eq!(stacked(&h), [], "the first is back among the windows");
+    }
+
+    #[test]
+    fn a_click_picks_a_waiting_prompt_and_its_answer_goes_back_to_the_first() {
+        let mut h = desk();
+        let (_a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        let r = h.state.win(one.id).unwrap().frame_rect();
+        h.state.move_to(two.id, r.right(), r.y);
+        h.click_into(&mut b, two);
+        assert_eq!(h.state.focused, Some(two.id));
+        assert_eq!(stacked(&h).last(), Some(&two.id));
+        close(&mut h, &mut b, two);
+        assert_eq!(h.state.focused, Some(one.id));
+    }
+
+    #[test]
+    fn a_token_does_not_raise_a_prompt_over_the_one_with_the_keyboard() {
+        let mut h = desk();
+        let (_a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        let token = h.state.new_activation_token();
+        b.activate(&token, two);
+        h.roundtrip(&mut b);
+        assert_eq!(h.state.focused, Some(one.id));
+        let token = h.state.new_activation_token();
+        let mut c = h.connect_as(TEST_PROMPT_PID);
+        h.map_toplevel_after(&mut c, CONSENT_APP_ID, 300, 150, |h, c, t| {
+            c.activate(&token, t);
+            h.roundtrip(c);
+        });
+        assert_eq!(h.state.focused, Some(one.id), "nor as it maps");
+    }
+
+    /// A password box that says it is for a request of process `by`.
+    fn password_box(h: &mut Harness, by: i32) -> (TestClient, Toplevel) {
+        let mut c = h.connect_as(TEST_PROMPT_PID);
+        let tag = format!("{}{by}", crate::window::ASKED_BY_TAG);
+        let t = h.map_dialog(&mut c, POLKIT, None, &tag, (300, 150));
+        (c, t)
+    }
+
+    #[test]
+    fn only_the_password_box_a_passphrase_box_waits_for_takes_the_keyboard_from_it() {
+        for (front, by, takes) in [
+            (TEST_DRIVES_PID, TEST_DRIVES_PID, true),
+            (TEST_DRIVES_PID, 1, false),
+            // A permission prompt's or a password box's own process named as the asker.
+            (TEST_PROMPT_PID, TEST_PROMPT_PID, false),
+            (TEST_PROMPT_PID, TEST_DRIVES_PID, false),
+        ] {
+            let mut h = desk();
+            let mut a = h.connect_as(front);
+            let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
+            let (_b, two) = password_box(&mut h, by);
+            let focused = if takes { two.id } else { one.id };
+            assert_eq!(h.state.focused, Some(focused), "{front} {by}");
+        }
+    }
+
+    #[test]
+    fn a_program_that_is_not_the_password_agent_names_no_asker() {
+        let mut h = desk();
+        let mut a = h.connect_as(TEST_DRIVES_PID);
+        let one = h.map_toplevel(&mut a, DRIVES, 300, 150);
+        let tag = format!("{}{TEST_DRIVES_PID}", crate::window::ASKED_BY_TAG);
+        let _two = h.map_dialog(&mut a, DRIVES, None, &tag, (300, 150));
+        assert_eq!(h.state.focused, Some(one.id));
+    }
+
+    #[test]
+    fn a_password_box_that_waited_comes_up_before_the_passphrase_box_that_needs_it() {
+        let mut h = desk();
+        let mut d = h.connect_as(TEST_DRIVES_PID);
+        let drive = h.map_toplevel(&mut d, DRIVES, 300, 150);
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        h.state.focus_window(one.id);
+        let (mut b, password) = password_box(&mut h, TEST_DRIVES_PID);
+        assert_eq!(h.state.focused, Some(one.id));
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(password.id));
+        close(&mut h, &mut b, password);
+        assert_eq!(h.state.focused, Some(drive.id));
+    }
+
+    #[test]
+    fn a_listed_programs_password_box_waits_with_its_arm() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        h.click_into(&mut a, one);
+        let mut kio = h.connect_as(TEST_LISTED_PROMPT_PID);
+        let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
+        assert_eq!(h.state.focused, Some(one.id));
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(login.id));
+        key(&mut h, KEY_D, true);
+        key(&mut h, KEY_D, false);
+        h.roundtrip(&mut kio);
+        assert!(!kio.side.keys.contains(&(KEY_D, true)), "its wait runs");
+    }
+
+    #[test]
+    fn a_prompt_waits_behind_the_keyring_prompt_and_gets_no_key_once_that_is_withdrawn() {
+        let mut h = desk();
+        let (mut k, keyring) = crate::consent::tests::granted_prompt(&mut h);
+        assert_eq!(h.state.focused, Some(keyring.id));
+        let (_b, two) = prompt(&mut h, POLKIT);
+        assert_eq!(h.state.focused, Some(keyring.id));
+        assert_eq!(stacked(&h), [two.id, keyring.id]);
+        h.state.keyring_grant.closed = Some(keyring.id);
+        close(&mut h, &mut k, keyring);
+        h.dispatch();
+        assert_eq!(h.state.focused, None, "half a password goes nowhere");
+        assert!(h.state.win(two.id).is_some_and(|w| w.mapped));
+    }
+
+    #[test]
+    fn a_location_prompt_opens_without_the_keyboard_once_the_keyring_prompt_is_withdrawn() {
+        let mut h = desk();
+        let (mut k, keyring) = crate::consent::tests::granted_prompt(&mut h);
+        let reply = crate::location::wait_on(&mut h.state, "org.example.Maps");
+        crate::consent::tests::open_location_prompt(&mut h);
+        assert!(h.state.dialogs.views.is_empty(), "held");
+        h.state.keyring_grant.closed = Some(keyring.id);
+        close(&mut h, &mut k, keyring);
+        h.dispatch();
+        assert_eq!(h.state.dialogs.views.len(), 1, "in view");
+        assert!(!h.state.dialogs.active);
+        assert_eq!(h.state.focused, None);
+        for code in [KEY_D, KEY_ENTER] {
+            key(&mut h, code, true);
+            key(&mut h, code, false);
+        }
+        h.dispatch();
+        assert_eq!(h.state.dialogs.views.len(), 1);
+        assert!(reply.is_empty() && !reply.is_closed(), "not answered");
+    }
+
+    #[test]
+    fn under_the_lock_a_prompt_waits_and_comes_up_with_the_unlock_once_the_first_is_gone() {
+        let mut h = desk();
+        let (_c, w) = app(&mut h);
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        h.state.focus_window(w.id);
+        h.state.focus_window(one.id);
+        crate::lockview::lock(&mut h.state);
+        let (mut b, two) = prompt(&mut h, CONSENT_APP_ID);
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(one.id), "the first has it back");
+        h.state.focus_window(w.id);
+        crate::lockview::lock(&mut h.state);
+        close(&mut h, &mut a, one);
+        h.roundtrip(&mut b);
+        assert_eq!(b.side.enters, 0, "nothing enters it under the lock");
+        crate::lockview::unlock(&mut h.state);
+        h.dispatch();
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn a_wake_rearms_the_front_prompt_and_leaves_the_waiting_one_alone() {
+        let mut h = desk();
+        let (mut a, _) = prompt(&mut h, CONSENT_APP_ID);
+        let (mut b, _) = prompt(&mut h, CONSENT_APP_ID);
+        h.roundtrip(&mut a);
+        let enters = a.side.enters;
+        h.state.rearm_consent();
+        h.roundtrip(&mut a);
+        h.roundtrip(&mut b);
+        assert_eq!((a.side.enters, b.side.enters), (enters + 1, 0));
+    }
+
+    #[test]
+    fn a_prompt_comes_up_where_the_first_goes_out_of_sight() {
+        let mut h = desk();
+        let (_a, one) = prompt(&mut h, POLKIT);
+        let (_b, two) = prompt(&mut h, POLKIT);
+        h.state.set_all_desktops(two.id, true);
+        h.state.switch_desktop(1);
+        h.dispatch();
+        assert!(!h.state.shown_here(one.id));
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn the_location_prompt_is_held_back_while_a_prompt_has_the_keyboard() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let _reply = crate::location::wait_on(&mut h.state, "org.example.Maps");
+        crate::consent::tests::open_location_prompt(&mut h);
+        assert_eq!(h.state.focused, Some(one.id));
+        assert!(h.state.dialogs.views.is_empty());
+        close(&mut h, &mut a, one);
+        assert!(h.state.consent_form_has_keyboard());
+
+        let (mut b, two) = prompt(&mut h, POLKIT);
+        h.roundtrip(&mut b);
+        assert!(h.state.consent_form_has_keyboard(), "a window waits for it");
+        assert_eq!(b.side.enters, 0);
+        h.state.close_dialog_at(0);
+        assert_eq!(h.state.focused, Some(two.id));
+    }
+
+    #[test]
+    fn a_location_prompt_nobody_waits_for_any_more_never_opens() {
+        let mut h = desk();
+        let (mut a, one) = prompt(&mut h, CONSENT_APP_ID);
+        let reply = crate::location::wait_on(&mut h.state, "org.example.Maps");
+        crate::consent::tests::open_location_prompt(&mut h);
+        drop(reply);
+        crate::location::expired(&mut h.state, "org.example.Maps");
+        close(&mut h, &mut a, one);
+        h.dispatch();
+        assert!(h.state.dialogs.views.is_empty());
+    }
+}

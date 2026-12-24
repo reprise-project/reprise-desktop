@@ -557,7 +557,23 @@ pub fn is_prompt(pid: i32) -> bool {
     PROMPTS.iter().any(|p| runs_installed(pid, p))
 }
 
-/// In tests, the pid [`is_prompt`] takes for an installed prompt program.
+/// Whether process `pid` is the password agent, which may name the process its box is for
+/// ([`crate::window::ASKED_BY_TAG`]).
+pub fn names_asker(pid: i32) -> bool {
+    #[cfg(test)]
+    if pid == TEST_PROMPT_PID {
+        return true;
+    }
+    runs_installed(pid, "reprise-polkit")
+}
+
+/// Whether process `pid` is the drives applet, whose passphrase box waits for the password box its
+/// unlock may need.
+pub fn asks_passphrases(pid: i32) -> bool {
+    runs_installed(pid, "reprise-drives")
+}
+
+/// In tests, the pid [`is_prompt`] and [`names_asker`] take for an installed prompt program.
 #[cfg(test)]
 pub const TEST_PROMPT_PID: i32 = i32::MAX - 1;
 
@@ -822,6 +838,7 @@ fn runs_installed(pid: i32, program: &str) -> bool {
     match pid {
         TEST_BLUETOOTH_PID => return program == "reprise-bluetooth",
         TEST_NETWORK_PID => return program == "reprise-network",
+        TEST_DRIVES_PID => return program == "reprise-drives",
         TEST_NETAGENT_PID => return program == "reprise-netagent",
         _ => {}
     }
@@ -836,6 +853,9 @@ pub const TEST_BLUETOOTH_PID: i32 = i32::MAX - 2;
 /// reprise-netagent and the keyring's prompter.
 #[cfg(test)]
 pub const TEST_NETWORK_PID: i32 = i32::MAX - 4;
+/// In tests, the pid taken for the installed reprise-drives.
+#[cfg(test)]
+pub const TEST_DRIVES_PID: i32 = i32::MAX - 9;
 #[cfg(test)]
 pub const TEST_NETAGENT_PID: i32 = i32::MAX - 6;
 #[cfg(test)]
@@ -2182,7 +2202,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listed_programs_box_over_a_granted_keyring_prompt_leaves_its_arm() {
+    fn a_listed_programs_box_behind_a_granted_keyring_prompt_leaves_its_arm() {
         let mut h = crate::harness::Harness::new();
         h.output("o", 800, 600);
         let mut net = h.connect_as(TEST_NETWORK_PID);
@@ -2201,8 +2221,8 @@ mod tests {
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         assert_eq!(
             h.state.focused,
-            Some(login.id),
-            "the login box has the keyboard"
+            Some(prompt.id),
+            "the login box waits for the keyboard"
         );
         assert!(
             h.state.keyring_grant.arm_of(prompt.id).is_some(),

@@ -872,7 +872,7 @@ pub(crate) mod tests {
     fn a_menu_on_a_press_before_a_prompt_took_the_keyboard_from_its_programs_window_closes() {
         type MapPrompt = fn(&mut Harness, &mut TestClient, Toplevel) -> Toplevel;
         let consent: MapPrompt =
-            |h, p, _| h.map_toplevel(p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+            |h, p, main| h.map_modal(p, crate::mapfocus::CONSENT_APP_ID, main, (300, 150));
         let key_box: MapPrompt = |h, p, main| h.map_modal(p, "reprise.network", main, (200, 100));
         let cases: [(&str, i32, MapPrompt); 2] = [
             ("portal", crate::mapfocus::TEST_PROMPT_PID, consent),
@@ -1263,7 +1263,10 @@ pub(crate) mod tests {
             };
             let from = h.map_toplevel(source, "source.app", 300, 200);
             press_and_drag(&mut h, source, from);
-            let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+            // A window of the prompt program's gives way only to a box it owns.
+            let owner = (programs != "another program's").then_some(from);
+            let id = crate::mapfocus::CONSENT_APP_ID;
+            let prompt = h.map_modal_of(&mut p, id, owner, (300, 150));
             let window = p.side.shells[prompt.shell].surface.clone();
             assert_eq!(
                 h.state.focused,
