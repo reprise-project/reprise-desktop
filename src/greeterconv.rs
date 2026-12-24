@@ -12,6 +12,8 @@ pub enum Step {
     Ask(Prompt),
     Note(String),
     Fail(Failure),
+    /// The login ended at a question before anything was answered: the form is as it was.
+    Reset,
     /// The password was right and the session is starting.
     Starting,
     /// The session started: the greeter has done its job.
@@ -66,6 +68,8 @@ pub struct Conversation {
     password: Option<Zeroizing<String>>,
     /// A `CreateSession` or `PostAuthResponse` went out and its reply has not come.
     asked: bool,
+    /// This login sent PAM a password or another answer.
+    responded: bool,
     /// Requests held while `asked`: a cancel sent then could not be told from the reply it
     /// crosses, since both may be `Success`.
     held: Vec<GreeterRequest>,
@@ -97,6 +101,7 @@ impl Conversation {
         self.phase = Phase::Authenticating;
         self.password = Some(password).filter(|p| !p.is_empty());
         self.asked = true;
+        self.responded = false;
         self.notes.clear();
         self.recent.clear();
         match purpose {
@@ -141,6 +146,7 @@ impl Conversation {
             return None;
         }
         self.asked = true;
+        self.responded = true;
         self.recent.clear();
         Some(GreeterRequest::PostAuthResponse {
             response: Some(text),
@@ -212,6 +218,7 @@ impl Conversation {
                     match password {
                         Some(p) => {
                             self.asked = true;
+                            self.responded = true;
                             self.recent.clear();
                             vec![Step::Send(GreeterRequest::PostAuthResponse {
                                 response: Some(p),
@@ -248,6 +255,17 @@ impl Conversation {
             (Phase::Starting, GreeterReply::Success) => {
                 self.phase = Phase::Idle;
                 vec![Step::Started]
+            }
+            // The daemon's time limit, most often after an Enter that only woke the screen.
+            (
+                Phase::Authenticating,
+                GreeterReply::Error {
+                    kind: ErrorKind::Failed,
+                    ..
+                },
+            ) if !answered && !self.responded => {
+                self.phase = Phase::Idle;
+                vec![Step::Reset]
             }
             (Phase::Authenticating | Phase::Starting, GreeterReply::Error { kind, text }) => {
                 self.phase = Phase::Idle;
@@ -318,6 +336,7 @@ pub fn show(m: &mut Logon, step: Step) {
             Failure::Backoff => logon::text::backoff(),
             Failure::Checking => logon::text::checking(),
         }),
+        Step::Reset => m.reset(),
         Step::Starting => m.starting(),
         Step::Idle => m.set_busy(false),
         Step::Admin(action) => m.admin(action),
@@ -974,5 +993,37 @@ mod tests {
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "New password: "));
         assert_eq!(s.m.message.as_deref(), Some(WHY));
+    }
+
+    #[test]
+    fn a_question_nobody_answered_ends_without_a_failure() {
+        let mut s = Screen::new();
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "Password:"));
+        s.typed("hun");
+        assert_eq!(s.reply(error(ErrorKind::Failed, "timed out")), vec![]);
+        assert_eq!(s.m.message, None);
+        assert_eq!(s.m.prompt, None);
+        assert_eq!(s.m.password.text(), "");
+        assert!(!s.m.busy && s.c.idle());
+
+        s.typed("hunter2");
+        s.key(LogonKey::Enter);
+        s.reply(prompt(AuthKind::Secret, "Password:"));
+        s.reply(prompt(AuthKind::Secret, "Token:"));
+        s.reply(error(ErrorKind::Failed, "timed out"));
+        assert_eq!(
+            s.m.message,
+            Some(logon::text::failed()),
+            "a login past its password says that it ended"
+        );
+
+        s.key(LogonKey::Enter);
+        s.reply(error(ErrorKind::Failed, "no worker"));
+        assert_eq!(
+            s.m.message,
+            Some(logon::text::failed()),
+            "so does one that could not start"
+        );
     }
 }
