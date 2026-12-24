@@ -270,6 +270,29 @@ pub struct Profile {
     pub generated: bool,
 }
 
+/// Of an `ipv4` or `ipv6` group. `dns-data` also holds servers `dns` cannot, such as one with a DoT
+/// server name.
+pub fn name_servers(g: &Props) -> Vec<String> {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    if let Some(v) = g.get("dns-data") {
+        return Vec::try_from(v.clone()).unwrap_or_default();
+    }
+    let Some(v) = g.get("dns") else {
+        return vec![];
+    };
+    // An address is its octets as they sit in memory: a u32 for IPv4, 16 bytes for IPv6.
+    if let Ok(v4) = Vec::<u32>::try_from(v.clone()) {
+        return (v4.iter())
+            .map(|n| Ipv4Addr::from(n.to_ne_bytes()).to_string())
+            .collect();
+    }
+    let v6 = Vec::<Vec<u8>>::try_from(v.clone()).unwrap_or_default();
+    (v6.into_iter())
+        .filter_map(|b| <[u8; 16]>::try_from(b).ok())
+        .map(|o| Ipv6Addr::from(o).to_string())
+        .collect()
+}
+
 /// As the TCP/IP Properties sheet edits it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileIp4 {
@@ -299,16 +322,6 @@ impl ProfileIp4 {
             .into_iter()
             .next()
             .filter(|_| manual);
-        // `dns-data` also holds servers `dns` cannot, such as one with a DoT server name.
-        let dns = match g.get("dns-data") {
-            Some(v) => Vec::<String>::try_from(v.clone()).unwrap_or_default(),
-            None => (g.get("dns"))
-                .and_then(|v| Vec::<u32>::try_from(v.clone()).ok())
-                .unwrap_or_default()
-                .iter()
-                .map(|n| std::net::Ipv4Addr::from(n.to_ne_bytes()).to_string())
-                .collect(),
-        };
         Some(ProfileIp4 {
             manual,
             addr: first
@@ -323,7 +336,7 @@ impl ProfileIp4 {
             } else {
                 String::new()
             },
-            dns,
+            dns: name_servers(g),
             own_dns: manual || flag(g, "ignore-auto-dns"),
         })
     }

@@ -40,6 +40,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
 use repriseapp::keys::{form_clipboard, form_holds_back, form_input, sheet_input};
+use repriseapp::listjob::Job;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, FileDrop, PointerInput, ReaderForm, Reply, WinId,
@@ -58,6 +59,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
+use zeroize::Zeroizing;
 
 /// One Status sheet and one VPN sheet at a time: opening another replaces it, except a VPN sheet
 /// with unsaved edits, which comes forward instead.
@@ -132,6 +134,20 @@ impl VpnWin {
     fn is_new(&self) -> bool {
         matches!(self, VpnWin::WireGuard(s) if s.conn_path.is_none())
     }
+}
+
+const IMPORT_MAX: usize = 1 << 20;
+
+/// None past [`IMPORT_MAX`].
+type ReadFile = std::io::Result<Option<Zeroizing<Vec<u8>>>>;
+
+/// The buffer never grows, which would leave a copy of a private key behind.
+fn read_import(path: &std::path::Path) -> ReadFile {
+    use std::io::Read;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(IMPORT_MAX + 1));
+    let file = std::fs::File::open(path)?;
+    file.take(IMPORT_MAX as u64 + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() <= IMPORT_MAX).then_some(bytes))
 }
 
 /// Whether a sheet waiting for its save takes `ev`: a change made then would close with the sheet,
@@ -268,6 +284,8 @@ struct NetApp {
     vpn_opened_with: Option<VpnValues>,
     import: Option<FileDlg>,
     import_host: Host,
+    /// The file being read ([`NetApp::import_file`]).
+    importing: Option<(PathBuf, Job<ReadFile>)>,
     /// The file dialog is a Browse... for this field, not Import.
     browse_for: Option<Browse>,
     hotspot: Option<hotspot::HotspotDialog>,
@@ -682,10 +700,38 @@ impl NetApp {
         }
     }
 
+    /// The interface names in use: those of the saved VPNs and the kernel's, whose bridges and
+    /// tunnels are not in the snapshot.
+    fn ifaces(&self) -> Vec<String> {
+        let kernel = std::fs::read_dir("/sys/class/net").into_iter().flatten();
+        let kernel = kernel
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned());
+        let saved = self.snapshot.vpns.iter().map(|v| v.iface.clone());
+        saved.chain(kernel).collect()
+    }
+
+    /// Read on a thread, as the file can be on a drive that does not answer.
+    fn import_file(&mut self, path: PathBuf) {
+        let file = path.clone();
+        let read = Job::spawn(self.waker.as_ref(), move || read_import(&file));
+        self.importing = Some((path, read));
+    }
+
     /// Comes back with the window to raise, as [`NetApp::show_vpn`] does.
-    fn import_file(&mut self, path: PathBuf) -> Option<WinId> {
-        let text = match std::fs::read(&path) {
-            Ok(bytes) => String::from_utf8(bytes).ok(),
+    fn imported(&mut self) -> Option<WinId> {
+        let read = self.importing.as_ref()?.1.take()?;
+        let (path, _) = self.importing.take()?;
+        let bytes = match read {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                let path = path.display().to_string();
+                self.tell(
+                    &tr!("network-import-title"),
+                    &tr!("network-import-too-big", path = path),
+                );
+                return None;
+            }
             Err(e) => {
                 self.tell(
                     &tr!("network-import-title"),
@@ -698,10 +744,22 @@ impl NetApp {
                 return None;
             }
         };
-        match import::plan(&path, text.as_deref(), &import::installed_plugins()) {
-            Ok(import::Plan::WireGuard(mut cfg)) => {
-                cfg.iface = wg::free_iface(&cfg.iface, &self.snapshot.vpns);
-                return self.show_vpn(VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, None)));
+        match import::plan(
+            &path,
+            std::str::from_utf8(&bytes).ok(),
+            &import::installed_plugins(),
+        ) {
+            Ok(import::Plan::WireGuard(mut cfg, skipped)) => {
+                cfg.iface = wg::free_iface(&cfg.iface, &self.ifaces());
+                let raise = self.show_vpn(VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, None)));
+                if raise.is_none() && !skipped.is_empty() {
+                    let lines = skipped.join(", ");
+                    self.tell_from_sheet(
+                        &tr!("network-import-title"),
+                        &tr!("network-import-commands", lines = lines),
+                    );
+                }
+                return raise;
             }
             Ok(import::Plan::Plugins(kinds)) => self.send(nm::Cmd::Import { path, kinds }),
             Err(why) => self.tell(&tr!("network-import-title"), &why),
@@ -790,7 +848,7 @@ impl NetApp {
                 s.counters(at, c);
             }
         }
-        let (mut latest, mut raise) = (None, None);
+        let (mut latest, mut raise) = (None, self.imported());
         while let Some(msg) = self.nm_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match msg {
                 nm::NmMsg::Snapshot(s) => {
@@ -1071,7 +1129,7 @@ impl NetApp {
                 Reply::redraw_all()
             }
             folder::Outcome::NewWireGuard => {
-                let fresh = vpnsheet::WgSheet::fresh(&self.snapshot.vpns);
+                let fresh = vpnsheet::WgSheet::fresh(&self.snapshot.vpns, &self.ifaces());
                 Reply {
                     raise: self.show_vpn(VpnWin::WireGuard(fresh)),
                     ..Reply::redraw_all()
@@ -1500,14 +1558,11 @@ impl NetApp {
             Driven::Cancelled => None,
             Driven::Picked(path) => Some(path),
         };
-        Reply {
-            raise: self.picked(picked),
-            ..Reply::redraw_all()
-        }
+        self.picked(picked);
+        Reply::redraw_all()
     }
 
-    /// Comes back with the window to raise, as [`NetApp::import_file`] does.
-    fn picked(&mut self, picked: Option<PathBuf>) -> Option<WinId> {
+    fn picked(&mut self, picked: Option<PathBuf>) {
         self.import = None;
         match (picked, self.browse_for.take()) {
             (Some(path), Some(Browse::Ovpn { field, sheet })) => {
@@ -1522,10 +1577,9 @@ impl NetApp {
                     d.set_path(field, &path);
                 }
             }
-            (Some(path), None) => return self.import_file(path),
+            (Some(path), None) => self.import_file(path),
             (None, _) => {}
         }
-        None
     }
 
     fn notice_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -2724,6 +2778,45 @@ mod tests {
         };
         tx.send(nm::NmMsg::Vpn(edit)).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT))
+    }
+
+    #[test]
+    fn an_imported_wireguard_file_gets_a_free_interface_and_its_commands_are_named() {
+        let dir = testdir::TestDir::new();
+        let conf = "[Interface]\nPostUp = a\nPreDown = b\n";
+        let file = dir.file("wg0.conf", conf, 0o600);
+        let mut app = NetApp::default();
+        app.snapshot.vpns.push(nm::Vpn {
+            iface: "wg0".into(),
+            ..nm::Vpn::default()
+        });
+        let import = |app: &mut NetApp, file| {
+            app.import_file(file);
+            let start = std::time::Instant::now();
+            while app.importing.is_some() && start.elapsed() < std::time::Duration::from_secs(10) {
+                app.event(repriseapp::MAIN, Event::Wake, &mut test_ctx(folder::CLIENT));
+            }
+        };
+        let big = dir.file("big.conf", &"#".repeat(IMPORT_MAX + 1), 0o600);
+        import(&mut app, big);
+        let (text, win) = shown(&app).expect("a file too large is told");
+        assert!(text.contains("too large"), "{text}");
+        assert!(app.vpn.is_none());
+        app.event(win, enter(), &mut test_ctx(folder::CLIENT));
+        import(&mut app, file);
+        match &app.vpn {
+            Some(VpnWin::WireGuard(s)) => assert_eq!(s.config().iface, "wg1"),
+            _ => panic!("the sheet is open"),
+        }
+        let (text, win) = shown(&app).expect("the skipped lines are told");
+        assert!(text.contains("PostUp, PreDown"), "{text}");
+        assert_eq!(app.parent(win), Some(VPN));
+    }
+
+    #[test]
+    fn a_name_the_kernel_uses_is_no_free_interface() {
+        let app = NetApp::default();
+        assert_ne!(wg::free_iface("lo", &app.ifaces()), "lo");
     }
 
     #[test]

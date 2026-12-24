@@ -4,13 +4,13 @@
 mod x25519;
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use reprisekit::tr;
 use zbus::Variant;
 use zeroize::Zeroizing;
 
-use crate::nm::{AGENT_FLAGS, Props, Psk, Vpn, agent_flags};
+use crate::nm::{AGENT_FLAGS, Props, Psk, agent_flags, name_servers};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Peer {
@@ -42,6 +42,11 @@ pub struct Config {
     pub dns: Vec<String>,
     pub listen_port: Option<u16>,
     pub mtu: Option<u32>,
+    /// `false`: the peers' allowed IPs add no routes. This and the two below come from an import
+    /// alone; [`merge`] keeps what a saved profile has.
+    pub peer_routes: Option<bool>,
+    pub route_table: Option<u32>,
+    pub fwmark: Option<u32>,
     pub peers: Vec<Peer>,
     /// As [`Peer::stored_psk`].
     pub stored_key: bool,
@@ -174,9 +179,22 @@ pub fn public_key(private: &str) -> Option<String> {
     decode_key(private).map(|k| b64_encode(&x25519::public_key(&k)))
 }
 
-/// wg-quick's own lines (Table, PreUp, PostDown, SaveConfig, FwMark) have no place in the profile
-/// and are skipped; anything else unknown is an error naming its line.
-pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
+const HOOKS: [&str; 4] = ["PreUp", "PostUp", "PreDown", "PostDown"];
+
+/// `off` is 0, which NetworkManager takes for no mark.
+fn parse_fwmark(value: &str) -> Option<u32> {
+    if value.eq_ignore_ascii_case("off") {
+        return Some(0);
+    }
+    match value.strip_prefix("0x").or(value.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => value.parse().ok(),
+    }
+}
+
+/// Also names the file's [`HOOKS`], which NetworkManager cannot run. SaveConfig is skipped, and
+/// anything else unknown is an error naming its line.
+pub fn parse_conf(text: &str, name: &str) -> Result<(Config, Vec<&'static str>), String> {
     #[derive(PartialEq)]
     enum Section {
         None,
@@ -188,6 +206,7 @@ pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
         iface: iface_for(name),
         ..Config::default()
     };
+    let mut hooks = Vec::new();
     let mut section = Section::None;
     let mut seen_interface = false;
     for (n, raw) in text.lines().enumerate() {
@@ -229,10 +248,22 @@ pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
                 )
             }
             (Section::Interface, "mtu") => cfg.mtu = Some(number("MTU")?),
-            (
-                Section::Interface,
-                "table" | "preup" | "postup" | "predown" | "postdown" | "saveconfig" | "fwmark",
-            ) => {}
+            (Section::Interface, "table") if value.eq_ignore_ascii_case("auto") => {}
+            (Section::Interface, "table") if value.eq_ignore_ascii_case("off") => {
+                cfg.peer_routes = Some(false)
+            }
+            (Section::Interface, "table") => {
+                cfg.route_table = Some(number("Table")?).filter(|&t| t != 0)
+            }
+            (Section::Interface, "fwmark") => {
+                let mark = parse_fwmark(value)
+                    .ok_or_else(|| at(&tr!("wg-parse-number", what = "FwMark")))?;
+                cfg.fwmark = Some(mark).filter(|&m| m != 0)
+            }
+            (Section::Interface, "saveconfig") => {}
+            (Section::Interface, k) if HOOKS.iter().any(|h| h.eq_ignore_ascii_case(k)) => {
+                hooks.push(key)
+            }
             (Section::Peer, _) => {
                 let Some(peer) = cfg.peers.last_mut() else {
                     continue;
@@ -261,7 +292,10 @@ pub fn parse_conf(text: &str, name: &str) -> Result<Config, String> {
     if !seen_interface {
         return Err(tr!("wg-parse-no-interface"));
     }
-    Ok(cfg)
+    let skipped = (HOOKS.into_iter())
+        .filter(|h| hooks.iter().any(|k| h.eq_ignore_ascii_case(k)))
+        .collect();
+    Ok((cfg, skipped))
 }
 
 /// `name`'s letters, digits, `-` and `_`, cut to the kernel's 15, or `wg0` when nothing is left.
@@ -274,10 +308,10 @@ pub fn iface_for(name: &str) -> String {
     if s.is_empty() { "wg0".into() } else { s }
 }
 
-/// `wanted`, or the first free `wg0`, `wg1`... when one of `taken` uses it: NetworkManager runs one
+/// `wanted`, or the first free `wg0`, `wg1`... when `taken` holds it: NetworkManager runs one
 /// connection per interface, so connecting one of two on the same name ends the other.
-pub fn free_iface(wanted: &str, taken: &[Vpn]) -> String {
-    let free = |name: &str| !taken.iter().any(|v| v.iface == name);
+pub fn free_iface(wanted: &str, taken: &[String]) -> String {
+    let free = |name: &str| !taken.iter().any(|t| t == name);
     if free(wanted) {
         return wanted.to_string();
     }
@@ -491,7 +525,25 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     if let Some(mtu) = cfg.mtu {
         wireguard.insert("mtu".into(), Variant::from(mtu));
     }
-    let (ipv4, ipv6) = ip_groups(cfg);
+    if let Some(routes) = cfg.peer_routes {
+        wireguard.insert("peer-routes".into(), Variant::from(routes));
+    }
+    // Left at their default, NetworkManager sends everything into the tunnel for a peer of
+    // 0.0.0.0/0, whatever the two above say.
+    if cfg.peer_routes == Some(false) || cfg.route_table.is_some() {
+        for key in ["ip4-auto-default-route", "ip6-auto-default-route"] {
+            wireguard.insert(key.into(), Variant::from(0i32));
+        }
+    }
+    if let Some(mark) = cfg.fwmark {
+        wireguard.insert("fwmark".into(), Variant::from(mark));
+    }
+    let (mut ipv4, mut ipv6) = ip_groups(cfg);
+    if let Some(table) = cfg.route_table {
+        for group in [&mut ipv4, &mut ipv6] {
+            group.insert("route-table".into(), Variant::from(table));
+        }
+    }
     HashMap::from([
         ("connection".to_string(), connection),
         ("wireguard".to_string(), wireguard),
@@ -542,6 +594,18 @@ pub fn typed_keys(cfg: &Config) -> Vec<(&'static str, String, &str)> {
         .collect()
 }
 
+/// The address in a `dns-data` entry (`1.1.1.1`, `1.1.1.1#one.example`, `dns+tls://1.1.1.1:853`);
+/// None for a search domain.
+fn server_ip(entry: &str) -> Option<IpAddr> {
+    let s = entry.split('#').next()?;
+    let s = s.split_once("://").map_or(s, |(_, rest)| rest);
+    if let Ok(at) = s.parse::<SocketAddr>() {
+        return Some(at.ip());
+    }
+    let s = s.trim_start_matches('[').trim_end_matches(']');
+    s.split('%').next()?.parse().ok()
+}
+
 /// A family with no addresses is `disabled`; the search domains go on ipv4.
 fn ip_groups(
     cfg: &Config,
@@ -564,14 +628,29 @@ fn ip_groups(
         }
     }
     let (mut dns4, mut dns6, mut search) = (Vec::<u32>::new(), Vec::<Vec<u8>>::new(), Vec::new());
+    let (mut named4, mut named6) = (Vec::new(), Vec::new());
     for d in &cfg.dns {
-        match d.parse::<IpAddr>() {
+        match server_ip(d) {
             // A u32 in network byte order: the octets as they sit in memory.
-            Ok(IpAddr::V4(ip)) => dns4.push(u32::from_ne_bytes(ip.octets())),
-            Ok(IpAddr::V6(ip)) => dns6.push(ip.octets().to_vec()),
-            Err(_) => search.push(d.clone()),
+            Some(IpAddr::V4(ip)) => {
+                dns4.push(u32::from_ne_bytes(ip.octets()));
+                named4.push(d.clone());
+            }
+            Some(IpAddr::V6(ip)) => {
+                dns6.push(ip.octets().to_vec());
+                named6.push(d.clone());
+            }
+            None => search.push(d.clone()),
         }
     }
+    // `dns` holds bare addresses only.
+    let servers = |bare: Variant<'static>, named: Vec<String>| match named
+        .iter()
+        .all(|s| s.parse::<IpAddr>().is_ok())
+    {
+        true => ("dns".to_string(), bare),
+        false => ("dns-data".to_string(), Variant::from(named)),
+    };
     let group = |addrs: Vec<HashMap<String, Variant<'static>>>| {
         let mut g: HashMap<String, Variant<'static>> = HashMap::new();
         if addrs.is_empty() {
@@ -584,9 +663,9 @@ fn ip_groups(
     };
     let mut ipv4 = group(v4);
     let mut ipv6 = group(v6);
-    ipv4.insert("dns".into(), Variant::from(dns4));
+    ipv4.extend([servers(Variant::from(dns4), named4)]);
     ipv4.insert("dns-search".into(), Variant::from(search));
-    ipv6.insert("dns".into(), Variant::from(dns6));
+    ipv6.extend([servers(Variant::from(dns6), named6)]);
     (ipv4, ipv6)
 }
 
@@ -614,17 +693,18 @@ const OWNED: &[(&str, &[&str])] = &[
             "addresses",
             "address-data",
             "dns",
+            "dns-data",
             "dns-search",
-            "gateway",
         ],
     ),
     (
         "ipv6",
-        &["method", "addresses", "address-data", "dns", "gateway"],
+        &["method", "addresses", "address-data", "dns", "dns-data"],
     ),
 ];
 
-/// `connection.autoconnect` and `permissions` stay: the editor shows neither.
+/// `connection.autoconnect` and `permissions` stay: the editor shows neither. The name servers keep
+/// the form the profile holds, `dns-data` or `dns`.
 pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
     let mut out = crate::nm::owned_to_values(current);
     if let Some(c) = new.get_mut("connection") {
@@ -632,16 +712,26 @@ pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
         c.remove("permissions");
     }
     for (group, keys) in OWNED {
-        let Some(fresh) = new.remove(*group) else {
+        let Some(mut fresh) = new.remove(*group) else {
             continue;
         };
         let g = out.entry(group.to_string()).or_default();
+        if g.contains_key("dns-data")
+            && let Some(Ok(bare)) = fresh.remove("dns").map(|v| v.try_to_owned())
+        {
+            let servers = name_servers(&Props::from([("dns".to_string(), bare)]));
+            fresh.insert("dns-data".into(), Variant::from(servers));
+        }
         for k in *keys {
             if !matches!(*k, "autoconnect" | "permissions") {
                 g.remove(*k);
             }
         }
         g.extend(fresh);
+        // NetworkManager refuses a gateway without an address.
+        if g.get("method") == Some(&Variant::from("disabled")) {
+            g.remove("gateway");
+        }
     }
     out
 }
@@ -732,20 +822,7 @@ pub fn from_settings(
                 uint(&a, "prefix").unwrap_or(0)
             ));
         }
-        if let Some(v) = g.get("dns") {
-            if let Ok(v4) = Vec::<u32>::try_from(v.clone()) {
-                dns.extend(
-                    v4.iter()
-                        .map(|n| std::net::Ipv4Addr::from(n.to_ne_bytes()).to_string()),
-                );
-            } else if let Ok(v6) = Vec::<Vec<u8>>::try_from(v.clone()) {
-                dns.extend(v6.iter().filter_map(|b| {
-                    <[u8; 16]>::try_from(b.as_slice())
-                        .ok()
-                        .map(|o| std::net::Ipv6Addr::from(o).to_string())
-                }));
-            }
-        }
+        dns.extend(name_servers(g));
     }
     dns.extend(strings(group("ipv4"), "dns-search"));
     let private_key = Psk::new(&secret.map(|s| text(s, "private-key")).unwrap_or_default());
@@ -764,6 +841,9 @@ pub fn from_settings(
             .filter(|&p| p != 0)
             .and_then(|p| u16::try_from(p).ok()),
         mtu: uint(wg, "mtu").filter(|&m| m != 0),
+        peer_routes: None,
+        route_table: None,
+        fwmark: None,
         peers,
         stored_key: secrets.is_none() && key_flags == 0,
         key_flags,
@@ -818,7 +898,12 @@ Address = 10.192.122.3/24, fd00::3/64
 Address = 10.10.0.1/16
 DNS = 10.192.122.1, home.lan
 ListenPort = 51820
+Table = 1234
+FwMark = 0xca6c
+SaveConfig = true
+PreDown = iptables -D FORWARD -i %i -j ACCEPT
 PostUp = iptables -A FORWARD -i %i -j ACCEPT
+PostUp = iptables -A OUTPUT ! -o %i -j REJECT
 
 [Peer]
 PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
@@ -834,7 +919,8 @@ AllowedIPs = 0.0.0.0/0
 
     #[test]
     fn a_conf_file_reads_into_a_connection() {
-        let c = parse_conf(CONF, "home tunnel").unwrap();
+        let (c, skipped) = parse_conf(CONF, "home tunnel").unwrap();
+        assert_eq!(skipped, ["PostUp", "PreDown"]);
         assert_eq!(c.name, "home tunnel");
         assert_eq!(c.iface, "hometunnel");
         assert_eq!(&*c.private_key, KEY_A);
@@ -855,6 +941,64 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(&*c.peers[1].preshared_key, KEY_A);
         assert_eq!(c.peers[1].endpoint, "");
         assert_eq!(check(&c), None);
+    }
+
+    #[test]
+    fn a_conf_files_routing_lines_go_into_the_profile() {
+        let read = |lines: &str| {
+            let text = format!("[Interface]\nAddress = 10.0.0.2/24\n{lines}\n");
+            let s = settings(&parse_conf(&text, "away").unwrap().0, None);
+            let of = |group: &str, key: &str| s[group].get(key).cloned();
+            (
+                of("wireguard", "peer-routes"),
+                of("wireguard", "fwmark"),
+                [of("ipv4", "route-table"), of("ipv6", "route-table")],
+                ["ip4-auto-default-route", "ip6-auto-default-route"].map(|k| of("wireguard", k)),
+            )
+        };
+        let none = (None, None, [None, None], [None, None]);
+        let off = || [Some(Variant::from(0i32)), Some(Variant::from(0i32))];
+        assert_eq!(read(""), none);
+        assert_eq!(read("Table = auto\nFwMark = off"), none);
+        let table = Some(Variant::from(1234u32));
+        assert_eq!(
+            read("Table = 1234\nFwMark = 0xca6c"),
+            (
+                None,
+                Some(Variant::from(0xca6cu32)),
+                [table.clone(), table],
+                off()
+            )
+        );
+        assert_eq!(
+            read("Table = OFF\nFwMark = 51820"),
+            (
+                Some(Variant::from(false)),
+                Some(Variant::from(51820u32)),
+                [None, None],
+                off()
+            )
+        );
+        let imported = parse_conf("[Interface]\nTable = 1234\n", "away").unwrap().0;
+        let saved: HashMap<String, Props> = (settings(&imported, None).into_iter())
+            .map(|(group, keys)| {
+                let keys = keys
+                    .into_iter()
+                    .map(|(k, v)| (k, v.try_to_owned().unwrap()));
+                (group, keys.collect())
+            })
+            .collect();
+        let edited = settings(&from_settings(&saved, None), None);
+        let wg = &merge(saved, edited)["wireguard"];
+        assert_eq!(
+            ["ip4-auto-default-route", "ip6-auto-default-route"].map(|k| wg.get(k).cloned()),
+            off(),
+            "an edit keeps them"
+        );
+        for bad in ["Table = main", "FwMark = 0xzz"] {
+            let text = format!("[Interface]\n{bad}\n");
+            assert!(parse_conf(&text, "away").is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1221,6 +1365,57 @@ AllowedIPs = 0.0.0.0/0
         let given = from_settings(&profile(None), Some(&HashMap::new()));
         assert!(!given.stored_key, "secrets given out leave nothing hidden");
         assert!(given.peers.iter().all(|p| !p.stored_psk));
+    }
+
+    #[test]
+    fn an_edit_keeps_the_name_servers_and_the_gateway_as_they_were() {
+        let v = |x: Variant<'static>| x.try_to_owned().unwrap();
+        let address = |a: &str| {
+            Variant::from(vec![HashMap::from([
+                ("address".to_string(), Variant::from(a.to_string())),
+                ("prefix".to_string(), Variant::from(24u32)),
+            ])])
+        };
+        let servers =
+            |list: &[&str]| Variant::from(list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let named = servers(&["1.1.1.1#one.example", "dns+tls://9.9.9.9:853#nine.example"]);
+        let named6 = servers(&["2606:4700::1111#one.example", "[2620:fe::fe]:853"]);
+        let group = |a: &str, dns: Variant<'static>, gateway: &str| {
+            Props::from([
+                ("method".to_string(), v(Variant::from("manual"))),
+                ("address-data".to_string(), v(address(a))),
+                ("dns-data".to_string(), v(dns)),
+                ("gateway".to_string(), v(Variant::from(gateway.to_string()))),
+            ])
+        };
+        let current = HashMap::from([
+            (
+                "ipv4".to_string(),
+                group("10.0.0.2", named.clone(), "10.0.0.1"),
+            ),
+            (
+                "ipv6".to_string(),
+                group("fd00::2", named6.clone(), "fd00::1"),
+            ),
+        ]);
+        let mut c = from_settings(&current, None);
+        assert_eq!(c.dns.len(), 4);
+        let m = merge(current.clone(), settings(&c, None));
+        assert_eq!(
+            (&m["ipv4"]["dns-data"], &m["ipv6"]["dns-data"]),
+            (&named, &named6)
+        );
+        assert_eq!(m["ipv4"]["gateway"], Variant::from("10.0.0.1"));
+        assert_eq!(m["ipv4"]["dns-search"], servers(&[]));
+
+        c.dns = vec!["8.8.8.8".into(), "corp".into()];
+        c.addresses = vec!["10.0.0.2/24".into()];
+        let m = merge(current, settings(&c, None));
+        assert_eq!(m["ipv4"]["dns-data"], servers(&["8.8.8.8"]));
+        assert_eq!(m["ipv4"]["dns-search"], servers(&["corp"]));
+        assert_eq!(m["ipv6"]["dns-data"], servers(&[]));
+        assert!(["ipv4", "ipv6"].iter().all(|g| !m[*g].contains_key("dns")));
+        assert!(!m["ipv6"].contains_key("gateway"), "no address, no gateway");
     }
 
     #[test]
