@@ -7,6 +7,7 @@ pub mod census;
 mod claims;
 mod desktops;
 mod frames;
+mod guard;
 mod helper;
 pub mod menus;
 mod scale;
@@ -18,6 +19,7 @@ pub use claims::Offered;
 
 use std::os::fd::{AsFd, OwnedFd};
 use std::process::Stdio;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use reprisekit::frame::{Chrome, Edges};
@@ -89,6 +91,8 @@ pub struct Xwayland {
     pid: i32,
     /// The Xwayland server's pidfd, through which `stop` signals it.
     pidfd: Option<OwnedFd>,
+    /// Ends the running server once the main loop has waited for it too long.
+    guard: Option<Rc<guard::Guard>>,
     /// The display, held from `start` to the end of the session.
     sockets: Option<sockets::Sockets>,
     /// The display's cookie, None once X11 programs cannot run.
@@ -171,6 +175,7 @@ impl Xwayland {
             look: None,
             pid: 0,
             pidfd: None,
+            guard: None,
             sockets: None,
             cookie: None,
             watches: Vec::new(),
@@ -222,6 +227,13 @@ impl Xwayland {
 
     pub fn census(&self) -> Option<&census::Census<Asked>> {
         self.helper.as_ref().map(|h| h.census())
+    }
+
+    /// The guard counts the waits for the server by turns of the main loop.
+    pub fn turn_end(&self) {
+        if let Some(guard) = &self.guard {
+            guard.turn_end();
+        }
     }
 }
 
@@ -382,11 +394,12 @@ fn spawn(state: &mut State) {
                 x11_socket,
                 display_number,
             } => {
+                state.xwayland.pidfd = server_pidfd(&client);
+                state.xwayland.guard = start_guard(state.xwayland.pidfd.as_ref());
                 match X11Wm::start_wm(state.handle.clone(), &state.dh, x11_socket, client.clone()) {
                     Ok(wm) => {
                         log::info!("xwayland ready on DISPLAY=:{display_number}");
                         state.xwayland.wm = Some(wm);
-                        state.xwayland.pidfd = server_pidfd(&client);
                         state.xwayland.pid = (state.xwayland.pidfd.as_ref())
                             .and_then(|fd| reprisebus::pidfd::pid_of(fd).ok().flatten())
                             .and_then(|p| i32::try_from(p).ok())
@@ -402,7 +415,11 @@ fn spawn(state: &mut State) {
                         state.sync_x11_dpi();
                         state.selections_to_new_x11();
                     }
-                    Err(e) => log::warn!("X11 window manager: {e}"),
+                    Err(e) => {
+                        log::warn!("X11 window manager: {e}");
+                        state.xwayland.pidfd = None;
+                        state.handle.insert_idle(restart);
+                    }
                 }
             }
             XWaylandEvent::Error => {
@@ -444,6 +461,14 @@ fn restart(state: &mut State) {
         state.handle.remove(token);
     }
     state.xwayland.client = None;
+    if state.xwayland.guard.take().is_some_and(|g| g.stop()) {
+        crate::notifyview::notice(
+            state,
+            crate::notifyview::Own::Session,
+            &tr!("misc-xwayland-ended-title"),
+            &tr!("misc-xwayland-ended-body"),
+        );
+    }
     if !state.xwayland.watches.is_empty() || state.xwayland.cookie.is_none() {
         return;
     }
@@ -487,6 +512,13 @@ fn server_pidfd(client: &Client) -> Option<OwnedFd> {
     let fd = client.get_data::<XWaylandClientData>()?.pidfd()?;
     fd.try_clone_to_owned()
         .map_err(|e| log::warn!("Xwayland pidfd: {e}"))
+        .ok()
+}
+
+fn start_guard(server: Option<&OwnedFd>) -> Option<Rc<guard::Guard>> {
+    (server?.try_clone())
+        .and_then(guard::Guard::start)
+        .map_err(|e| log::warn!("X11 guard: {e}"))
         .ok()
 }
 
@@ -1820,6 +1852,68 @@ mod tests {
                 s.xwayland.wm_id().is_none()
             });
         }
+    }
+
+    #[test]
+    fn an_x_client_that_keeps_the_server_busy_costs_the_server_and_not_the_desktop() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::sync::ConnectionExt as _;
+        use x11rb::protocol::xproto::{ConnectionExt as _, CreateGCAux, Rectangle, WindowClass};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        h.map_x11(&x, "app", 300, 200);
+        let guard = h.state.xwayland.guard.as_ref().expect("the guard");
+        guard.limit.set(Duration::from_secs(1));
+        let (display, cookie) = h.state.xwayland.display().expect("the display");
+        let flood = std::thread::spawn(move || {
+            let c = helper::connect(display, cookie).expect("a second client");
+            let root = c.setup().roots[0].root;
+            let (pixmap, gc) = (c.generate_id().unwrap(), c.generate_id().unwrap());
+            c.create_pixmap(24, pixmap, root, 1000, 1000).unwrap();
+            c.create_gc(gc, pixmap, &CreateGCAux::new()).unwrap();
+            c.sync_initialize(3, 1).unwrap().reply().unwrap();
+            // Its own priority: the server serves it before all others from here on.
+            c.sync_set_priority(x11rb::NONE, 1000).unwrap();
+            c.create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                c.generate_id().unwrap(),
+                root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &Default::default(),
+            )
+            .unwrap();
+            let whole = Rectangle {
+                x: 0,
+                y: 0,
+                width: 1000,
+                height: 1000,
+            };
+            while c.poly_fill_rectangle(pixmap, gc, &[whole; 100]).is_ok() {}
+        });
+        h.until("the server is ended", |s| s.xwayland.wm_id().is_none());
+        let told = (
+            tr!("misc-xwayland-ended-title"),
+            tr!("misc-xwayland-ended-body"),
+        );
+        h.until("a notice says so", |s| {
+            crate::notifyview::last_own_text(s).as_ref() == Some(&told)
+        });
+        assert!(h.state.windows.iter().all(|w| w.x11().is_none()));
+        flood.join().expect("the flood ends with its server");
+        drop(x);
+
+        let x = h.connect_x11().expect("a new server");
+        h.map_x11(&x, "next", 300, 200);
     }
 
     const TOKEN_PROPERTY: bool = false;

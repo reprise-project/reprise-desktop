@@ -1178,6 +1178,7 @@ impl State {
         if self.idles_owed > 0 {
             self.idle_wake.ping();
         }
+        self.xwayland.turn_end();
     }
 
     /// `insert_idle` for work that must not wait for an unrelated event. calloop runs an idle
