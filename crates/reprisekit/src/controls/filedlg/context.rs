@@ -78,6 +78,13 @@ pub(super) struct Context {
     pub(super) menu: Option<Menu>,
 }
 
+impl Context {
+    /// Its rows act on the selected entries.
+    pub(super) fn on_selection(&self) -> bool {
+        self.on_item || self.menu == Some(Menu::Organize)
+    }
+}
+
 /// One level as the dialog lays it out: its rect in the client and its rows.
 pub(super) struct Level {
     pub(super) rect: Rect,
@@ -217,6 +224,13 @@ impl FileDlg {
             ));
         }
         levels
+    }
+
+    /// What each open level's rows do, root first.
+    pub(super) fn context_cmds(&self, c: &Context) -> Vec<Vec<Option<Cmd>>> {
+        (self.context_items(c).into_iter())
+            .map(|(_, cmds)| cmds)
+            .collect()
     }
 
     /// Whether the one selected entry is a folder the menu can pin, and if so whether it is

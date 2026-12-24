@@ -831,10 +831,8 @@ impl FileDlg {
         dlg
     }
 
-    /// Replaces the listing, pushing the outgoing folder onto history (onto
-    /// forward after Back) and resetting selection and scroll. A relist of the
-    /// folder shown keeps them instead, by name ([`FileDlg::kept_view`]), and while search results
-    /// show it waits behind them.
+    /// The outgoing folder goes onto history (forward after Back). A relist of the folder shown
+    /// keeps the view and a menu whose rows still do the same; it waits behind search results.
     pub fn set_listing(&mut self, folder: Folder) {
         self.land(folder, false);
     }
@@ -853,6 +851,10 @@ impl FileDlg {
             return;
         }
         let kept = (same && !self.shell.entries.is_empty()).then(|| self.kept_view());
+        let menu = (self.context.take().filter(|_| same)).map(|c| {
+            let cmds = self.context_cmds(&c);
+            (c, cmds, self.shell.selection.len())
+        });
         if !same {
             self.expected = None;
             self.end_found();
@@ -889,7 +891,6 @@ impl FileDlg {
         }
         shellview::sort(&mut self.shell);
         self.narrow_listing(same);
-        self.context = None;
         self.marquee = None;
         self.shell.marquee = None;
         match kept {
@@ -923,6 +924,11 @@ impl FileDlg {
             }
         }
         self.chrome_listed(same);
+        // A press aimed at a row must not land on the files under it, nor on another row.
+        self.context = menu.and_then(|(c, cmds, chosen)| {
+            let holds = !c.on_selection() || self.shell.selection.len() == chosen;
+            (holds && self.context_cmds(&c) == cmds).then_some(c)
+        });
         if let Some((name, rename)) = self.expected.take()
             && !self.take_expected(&name, rename)
         {
@@ -947,6 +953,7 @@ impl FileDlg {
         if !self.select_named(name) {
             return false;
         }
+        self.context = None;
         self.focus = Focus::Shell;
         if let Some(i) = self.shell.selection.focus {
             self.scroll_to(i);
@@ -1380,20 +1387,26 @@ impl FileDlg {
     /// Replaces the tiles (the pinned folders changed) and names their folders as
     /// [`FileDlg::set_place_folders`] does.
     pub fn set_places(&mut self, places: Vec<Place>, folders: Vec<Option<FolderId>>) {
+        let menu = self.context.as_ref().and_then(|c| c.place);
+        let was = menu.and_then(|i| self.pinned_folder(i));
         let pb = &mut self.places;
         if pb.top >= places.len() {
             pb.top = 0;
         }
         (pb.places, pb.hot, pb.pressed, pb.cursor) = (places, None, None, None);
         self.build_pane();
-        if let Some(c) = &self.context
-            && c.place
-                .is_some_and(|i| !self.places.places.get(i).is_some_and(|p| p.pinned))
-        {
+        self.set_place_folders(folders);
+        // The menu acts on whichever folder has its tile, and two that are not there look alike.
+        if menu.is_some_and(|i| was.is_none() || self.pinned_folder(i) != was) {
             self.context = None;
         }
-        self.set_place_folders(folders);
         self.refit();
+    }
+
+    /// `None` for a built-in tile and for a pinned folder that is not there.
+    fn pinned_folder(&self, i: usize) -> Option<FolderId> {
+        self.places.places.get(i).filter(|p| p.pinned)?;
+        self.place_folders.get(i).copied().flatten()
     }
 
     pub fn places(&self) -> &[Place] {
