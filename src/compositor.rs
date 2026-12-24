@@ -441,6 +441,8 @@ pub struct State {
     pub quick_read: bool,
     /// A read of the trust key for the Quick Launch bar is out (`startread::quick_unkeyed`).
     pub quick_key_asked: bool,
+    /// Counts the reads asked for by `startread::reread_quick`.
+    pub quick_reads: u64,
     /// The state file as read at start; None while that read waits on home (`startread`).
     pub persisted: Option<crate::state::Persisted>,
     /// The reads [`State::persisted`] and [`State::quick_read`] wait on, until
@@ -999,6 +1001,7 @@ impl State {
             quicklaunch,
             quick_read,
             quick_key_asked: false,
+            quick_reads: 0,
             menus: Vec::new(),
             start_drag: None,
             start_rows_stale: false,

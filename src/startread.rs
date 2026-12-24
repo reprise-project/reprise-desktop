@@ -252,8 +252,20 @@ impl Late for QuickChanged {
 
 /// Landing it opens the order's saves.
 pub fn reread_quick(state: &mut State) {
-    let answer = QUICK.send(QuickChanged::read(&state.config));
-    wait_on(state, answer, RETRY);
+    state.quick_reads += 1;
+    let (mine, answer) = (
+        state.quick_reads,
+        QUICK.send(QuickChanged::read(&state.config)),
+    );
+    state.spawn_fs_job(move || {
+        let read = answer.recv();
+        Box::new(move |state: &mut State| {
+            // Each read lands from a thread of its own, so an older one may come last.
+            if mine == state.quick_reads {
+                took(state, read, RETRY);
+            }
+        })
+    });
 }
 
 /// For a scan that read a button before the trust key: reads the key on the state folder's worker,
