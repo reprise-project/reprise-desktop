@@ -302,7 +302,7 @@ impl PropsSheet {
     }
 
     pub fn window_title(&self) -> String {
-        format!("{} Properties", self.printer)
+        tr!("properties-title", name = self.printer.as_str())
     }
 
     pub fn open_tab(&mut self, i: usize) {
@@ -375,19 +375,39 @@ impl PropsSheet {
         self.sheet.set_apply_enabled(dirty);
     }
 
+    /// A setting with an edit pending keeps it, while the printer offers that choice. An Apply not
+    /// answered yet gets a reading of its own, so this one changes nothing.
     pub fn set_options(&mut self, o: Options, p: &Printer) {
-        self.applied.media = default_of(&o.media);
-        self.applied.sides = default_of(&o.sides);
-        self.applied.color = default_of(&o.color);
-        self.applied.quality = default_of(&o.quality);
-        self.pending.media = self.applied.media.clone();
-        self.pending.sides = self.applied.sides.clone();
-        self.pending.color = self.applied.color.clone();
-        self.pending.quality = self.applied.quality.clone();
-        self.sheet.set_page(DEVICE, device(Some(&o)));
+        if self.sent.iter().any(|s| !s.change.defaults.is_empty()) {
+            return;
+        }
+        let offers_the_same =
+            |was: &Options| (Kind::ALL.into_iter()).all(|k| was.get(k).choices == o.get(k).choices);
+        // A new page closes an open list and drops the focus.
+        if !self.options.as_ref().is_some_and(offers_the_same) {
+            self.sheet.set_page(DEVICE, device(Some(&o)));
+        }
+        let page = &mut self.sheet.pages[DEVICE];
+        let (applied, pending) = (&mut self.applied, &mut self.pending);
+        for (k, applied, pending) in [
+            (Kind::Media, &mut applied.media, &mut pending.media),
+            (Kind::Sides, &mut applied.sides, &mut pending.sides),
+            (Kind::Color, &mut applied.color, &mut pending.color),
+            (Kind::Quality, &mut applied.quality, &mut pending.quality),
+        ] {
+            let s = o.get(k);
+            let was = std::mem::replace(applied, default_of(s));
+            let row = |v: &Option<String>| s.choices.iter().position(|c| Some(c) == v.as_ref());
+            if *pending == was || row(pending).is_none() {
+                pending.clone_from(applied);
+            }
+            page.set_combo(k.id(), row(pending).unwrap_or(0));
+        }
         self.options = Some(o);
         let f = features(p, self.options.as_ref());
         self.sheet.pages[GENERAL].set_lines(FEATURES, &f);
+        let dirty = self.dirty();
+        self.sheet.set_apply_enabled(dirty);
     }
 
     pub fn options_failed(&mut self, why: &str) {
@@ -805,6 +825,80 @@ mod tests {
             ),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn after_apply_the_sheet_shows_the_defaults_the_printer_took_and_keeps_a_newer_edit() {
+        let mut p = PropsSheet::new(&laser(), None);
+        p.set_options(options(), &laser());
+        let pick = |p: &mut PropsSheet, id, row| {
+            p.sheet.pages[DEVICE].set_combo(id, row);
+            p.read(id);
+        };
+        let reading = |media: &str, quality: &str| {
+            let mut o = options();
+            o.media.default = Some(media.into());
+            o.quality.default = Some(quality.into());
+            o
+        };
+        let shown = |p: &PropsSheet, id| p.sheet.pages[DEVICE].combo_selected(id);
+        pick(&mut p, MEDIA, 1);
+        pick(&mut p, QUALITY, 2);
+        let change = applied(&mut p);
+        p.modified(&change, true);
+        pick(&mut p, SIDES, 1);
+        p.set_options(reading("na_letter_8.5x11in", "4"), &laser());
+        let Some(Control::Lines(lines)) = p.sheet.pages[GENERAL].item(FEATURES).map(|i| &i.control)
+        else {
+            panic!("General lists the features");
+        };
+        assert!(
+            lines.iter().any(|l| l.starts_with("Paper: Letter")),
+            "{lines:?}"
+        );
+        assert_eq!(shown(&p, MEDIA), Some(1));
+        assert_eq!(shown(&p, QUALITY), Some(1), "Normal, which it settled on");
+        assert_eq!(shown(&p, SIDES), Some(1), "picked since");
+        let sides = applied(&mut p);
+        assert_eq!(
+            sides.defaults,
+            [(
+                "sides-default".to_string(),
+                Value::keyword("two-sided-long-edge")
+            )]
+        );
+        p.modified(&sides, true);
+
+        pick(&mut p, SIDES, 0);
+        let mut one_sided = reading("na_letter_8.5x11in", "4");
+        one_sided.sides = Setting {
+            choices: vec!["two-sided-long-edge".into()],
+            default: Some("two-sided-long-edge".into()),
+        };
+        p.set_options(one_sided, &laser());
+        assert!(!p.dirty(), "an edit the printer no longer offers goes");
+    }
+
+    #[test]
+    fn the_reading_after_an_apply_leaves_what_a_newer_apply_sent() {
+        let mut p = PropsSheet::new(&laser(), None);
+        p.set_options(options(), &laser());
+        let apply = |p: &mut PropsSheet, row| {
+            p.sheet.pages[DEVICE].set_combo(MEDIA, row);
+            p.read(MEDIA);
+            applied(p)
+        };
+        let shown = |p: &PropsSheet| (p.sheet.pages[DEVICE].combo_selected(MEDIA), p.dirty());
+        let mut letter = options();
+        letter.media.default = Some("na_letter_8.5x11in".into());
+
+        let (first, second) = (apply(&mut p, 1), apply(&mut p, 0));
+        p.modified(&first, true);
+        p.set_options(letter.clone(), &laser());
+        assert_eq!(shown(&p), (Some(0), false));
+        p.modified(&second, false);
+        p.set_options(letter, &laser());
+        assert_eq!(shown(&p), (Some(0), true), "the printer has Letter");
     }
 
     #[test]

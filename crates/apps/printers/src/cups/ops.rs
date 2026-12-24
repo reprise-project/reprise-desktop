@@ -228,7 +228,10 @@ pub fn test_page(c: &Client, name: &str) -> Result<i32> {
     })?;
     let req = Request::new(PRINT_JOB)
         .op_attr("printer-uri", Value::uri(&printer_uri(name)))
-        .op_attr("job-name", Value::name("Test Page"))
+        .op_attr(
+            "job-name",
+            Value::name(&print::ipp_name(&tr!("test-page-job"))),
+        )
         .op_attr("document-format", Value::mime(format))
         .with_data(data);
     let r = c.call(&format!("/printers/{}", escape(name)), req)?;

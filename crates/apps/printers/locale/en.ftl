@@ -48,7 +48,8 @@ folder-scanner-maker = Manufacturer: { $value }
 folder-scanner-model = Model: { $value }
 folder-scanner-kind = Type: { $value }
 folder-scanner-device = Device: { $value }
-scanner-properties-title = { $name } Properties
+# The title of a printer's or a scanner's Properties.
+properties-title = { $name } Properties
 
 ## Printers folder under Glass: the command bar, then the details pane's facts
 folder-cmd-organize = &Organize
@@ -186,6 +187,8 @@ cups-add-skipped =
     }
 cups-refused-status = CUPS refused the request (status 0x{ $code }).
 cups-test-page-unreadable = The test page could not be read ({ $path }: { $why }).
+# The test page's name in the print queue.
+test-page-job = Test Page
 cups-no-home = There is no home folder to keep the setting in.
 cups-default-not-saved = Could not save the default printer: { $why }.
 cups-file-unreadable = { $path } could not be read: { $why }.
