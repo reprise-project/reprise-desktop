@@ -1973,6 +1973,12 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
         "accept|Laser|move-jobs|Office|Laser|default|Laser|delete|Office",
         "a failed rename leaves the old queue as it was"
     );
+    s.jobs.clear();
+    let verbs = pkexec_rename_verbs("Laser", "Office", None, &s, true, &[], &settings);
+    assert!(
+        (verbs.expect("verbs")).contains(&Verb::MoveJobs("Laser".into(), "Office".into())),
+        "a document sent while the password is asked moves along"
+    );
     s.printers[0].device_uri = "file:/dev/null".into();
     assert!(
         matches!(

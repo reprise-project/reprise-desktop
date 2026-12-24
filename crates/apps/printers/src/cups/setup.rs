@@ -549,9 +549,8 @@ pub(super) fn pkexec_rename_verbs(
     if accepting {
         verbs.push(Verb::Reject(old.into()));
     }
-    if s.jobs_of(old).next().is_some() {
-        verbs.push(Verb::MoveJobs(old.into(), n()));
-    }
+    // Always: a document can arrive while the password is asked, and `Delete` would take it.
+    verbs.push(Verb::MoveJobs(old.into(), n()));
     if s.server_default.as_deref() == Some(old) {
         verbs.push(Verb::Default(n()));
     }
