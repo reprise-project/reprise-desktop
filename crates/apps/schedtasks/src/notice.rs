@@ -52,6 +52,9 @@ pub fn text(name: &str, result: &str, code: &str, status: &str) -> Option<String
         ("exit-code", "") => tr!("failed-not-started", name = name),
         ("signal" | "core-dump", _) => tr!("failed-signal", name = name, signal = status),
         ("timeout", _) => tr!("failed-timeout", name = name),
+        ("oom-kill", _) => tr!("failed-no-memory", name = name),
+        ("resources", _) => tr!("failed-resources", name = name),
+        ("start-limit-hit", _) => tr!("failed-too-often", name = name),
         (result, _) => tr!("failed-other", name = name, result = result),
     })
 }
@@ -425,7 +428,15 @@ mod tests {
                 "'Back up' was ended by signal SEGV.",
             ),
             ("timeout", "killed", "TERM", "'Back up' ran out of time."),
-            ("oom-kill", "killed", "KILL", "'Back up' failed: oom-kill."),
+            ("oom-kill", "killed", "KILL", "'Back up' ran out of memory."),
+            ("resources", "", "", "'Back up' could not be started."),
+            (
+                "start-limit-hit",
+                "",
+                "",
+                "'Back up' was started too often.",
+            ),
+            ("watchdog", "killed", "ABRT", "'Back up' failed: watchdog."),
         ] {
             assert_eq!(
                 text("Back up", result, code, status),

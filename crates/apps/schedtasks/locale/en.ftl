@@ -92,10 +92,15 @@ when-never = Never
 # The next run of such a task: it starts as soon as the desktop is up if its last date was missed.
 when-missed = Shortly if missed
 result-not-run = Not run yet
+result-running = Not finished yet
 result-success = Succeeded
 result-exit = Exited with status { $status }
 result-signal = Ended by a signal
 result-timeout = Timed out
+# This and the next two say what failed-no-memory, failed-resources and failed-too-often say.
+result-no-memory = Ran out of memory
+result-resources = Could not be started
+result-too-often = Started too often
 result-skipped = Skipped, as it already ran since startup
 result-not-started = Failed before the program started
 # The run has a start and no end, as when the power went.
@@ -274,6 +279,10 @@ failed-exit = '{ $name }' exited with status { $status }.
 # $signal is the signal's name, KILL.
 failed-signal = '{ $name }' was ended by signal { $signal }.
 failed-timeout = '{ $name }' ran out of time.
+failed-no-memory = '{ $name }' ran out of memory.
+# The service manager could not set up what the program runs in.
+failed-resources = '{ $name }' could not be started.
+failed-too-often = '{ $name }' was started too often.
 failed-not-started = '{ $name }' failed before the program started.
 # $result is how systemd says the run ended.
 failed-other = '{ $name }' failed: { $result }.

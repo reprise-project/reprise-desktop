@@ -202,7 +202,7 @@ mod tests {
     fn the_rows_show_the_schedule_runs_and_command() {
         let p = Props::new(&sample(), None, false);
         assert_eq!(p.title(), "Copy the photos Properties");
-        assert_eq!(text(&p, SCHEDULE), "Every day at 3:00");
+        assert_eq!(text(&p, SCHEDULE), "Every day at 03:00");
         assert_eq!(text(&p, SETTINGS), "OnCalendar=*-*-* 03:00:00");
         assert_eq!(text(&p, NEXT), "-");
         assert_eq!(text(&p, RESULT), "Succeeded");
