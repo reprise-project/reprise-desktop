@@ -197,6 +197,7 @@ pub(super) fn mount_under(
     };
     let mut dirs = vec![(root.to_path_buf(), dev_of(root)?)];
     while let Some((dir, dev)) = dirs.pop() {
+        crate::progress::step();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };

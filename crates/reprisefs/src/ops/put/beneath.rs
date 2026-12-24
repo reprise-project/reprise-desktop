@@ -106,7 +106,14 @@ impl Walk<'_> {
             let name = PathBuf::from(os(entry));
             let (from, under) = (src.path.join(&name), rel.join(&name));
             let one = |run: &mut Merging| self.one(src, dest, entry, &under, run);
-            match merge_entry(run, self.stop, &from, &name, one) {
+            let merged = merge_entry(run, self.stop, &from, &name, one);
+            // One that lands steps as it is looked at there ([`landed_at`]).
+            if matches!(&merged, Entry::Merged(_, true) | Entry::Skipped(_)) {
+                crate::progress::step();
+            }
+            #[cfg(test)]
+            crate::testfs::slow::crawl(&from);
+            match merged {
                 Entry::Merged(out, stays) => {
                     left.absorb(&name, out);
                     kept |= stays;
