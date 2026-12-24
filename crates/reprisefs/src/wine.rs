@@ -4,6 +4,7 @@
 //! without a question.
 
 use crate::apps::{self, AppEntry};
+use crate::rights::only_ours;
 use std::path::{Path, PathBuf};
 
 /// The entry's desktop-file id, which no file has.
@@ -128,6 +129,40 @@ fn absent(dir: &Path, steps: &[String]) -> bool {
 /// can't tell. Reads the prefix, so off the event loop.
 pub fn lacks_shortcut(entry: &AppEntry) -> bool {
     Shortcut::of(entry).is_some_and(|s| s.is_gone())
+}
+
+/// `dir` with drive C of the person's own Wine prefix written as the folder it is:
+/// `PREFIX/dosdevices/c:` as `PREFIX/drive_c`. None for any other path. Only the link Wine makes
+/// counts, and only where nobody else can replace it: every folder from the prefix up to the home
+/// folder is the person's alone ([`only_ours`]). Stats them, so off the event loop.
+pub(crate) fn real_drive_c(dir: &Path) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    // SAFETY: geteuid takes no argument and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    real_drive_c_in(dir, &home, |folder| only_ours(folder, uid))
+}
+
+/// [`real_drive_c`] below the folder `home`, `ours` telling the person's own folders.
+fn real_drive_c_in(dir: &Path, home: &Path, ours: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let link = (dir.ancestors())
+        .filter(|d| d.ends_with("dosdevices/c:"))
+        .last()?;
+    let prefix = link.parent()?.parent()?;
+    if std::fs::read_link(link).ok()? != Path::new("../drive_c") {
+        return None;
+    }
+    let real = std::fs::canonicalize(prefix).ok()?;
+    let home = std::fs::canonicalize(home).ok()?;
+    let drive = real.join("drive_c");
+    let holds = real != home
+        && real.starts_with(&home)
+        && (real.ancestors().take_while(|d| d.starts_with(&home))).all(&ours)
+        && ours(&real.join("dosdevices"))
+        && ours(&drive)
+        && std::fs::symlink_metadata(drive.join("windows")).is_ok_and(|m| m.is_dir());
+    let below = dir.strip_prefix(link).ok()?;
+    // As written, so a link on the way to the prefix is still there to be judged.
+    holds.then(|| prefix.join("drive_c").join(below).components().collect())
 }
 
 /// The folder right below `Programs` that holds the entry the menu builder wrote in `file`. None for
@@ -370,6 +405,209 @@ mod tests {
         };
         assert_eq!(names(0), ["a", "b"]);
         assert_eq!(names(3), [""; 0], "an entry Wine did not write");
+    }
+
+    fn mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn link(to: impl AsRef<Path>, at: &Path) {
+        let _ = std::fs::remove_file(at);
+        std::os::unix::fs::symlink(to, at).unwrap();
+    }
+
+    /// `home/.wine` as Wine makes it, with `Program Files/App` on drive C, and whose user that is.
+    fn wine_in(home: &Path) -> (PathBuf, u32) {
+        use std::os::unix::fs::MetadataExt;
+        let wine = home.join(".wine");
+        for folder in ["dosdevices", "drive_c/windows", "drive_c/Program Files/App"] {
+            std::fs::create_dir_all(wine.join(folder)).unwrap();
+        }
+        for folder in ["", ".wine", ".wine/dosdevices", ".wine/drive_c"] {
+            mode(&home.join(folder), 0o755);
+        }
+        link("../drive_c", &wine.join("dosdevices/c:"));
+        link("/", &wine.join("dosdevices/z:"));
+        (wine, std::fs::metadata(home).unwrap().uid())
+    }
+
+    #[test]
+    fn drive_c_is_its_real_folder_only_where_the_person_alone_can_replace_the_link() {
+        let t = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(t.path()).unwrap();
+        let (wine, uid) = wine_in(&home);
+        let c = wine.join("dosdevices/c:");
+        let app = c.join("Program Files/App");
+        let read = |dir: &Path| real_drive_c_in(dir, &home, |f| only_ours(f, uid));
+        let real = Some(wine.join("drive_c/Program Files/App"));
+        assert_eq!(read(&app), real);
+        assert_eq!(read(&c), Some(wine.join("drive_c")), "the drive itself");
+
+        link("../drive_c", &wine.join("dosdevices/d:"));
+        for other in ["z:/srv", "d:/Program Files/App", "C:/Program Files/App"] {
+            assert_eq!(read(&wine.join("dosdevices").join(other)), None, "{other}");
+        }
+        assert_eq!(read(&wine.join("drive_c/Program Files/App")), None);
+
+        let someone_else = |f: &Path| only_ours(f, uid + 1);
+        assert_eq!(real_drive_c_in(&app, &home, someone_else), None);
+        for folder in ["", ".wine", ".wine/dosdevices", ".wine/drive_c"] {
+            // Joined to nothing, a path would end in a slash.
+            let folder: PathBuf = home.join(folder).components().collect();
+            let but_one = |f: &Path| f != folder && only_ours(f, uid);
+            assert_eq!(real_drive_c_in(&app, &home, but_one), None, "{folder:?}");
+            for open in [0o757, 0o777, 0o1777] {
+                mode(&folder, open);
+                assert_eq!(read(&app), None, "{folder:?} {open:o}");
+            }
+            mode(&folder, 0o755);
+        }
+        for home in [wine.as_path(), &wine.join("drive_c"), Path::new("/usr")] {
+            let below = real_drive_c_in(&app, home, |f| only_ours(f, uid));
+            assert_eq!(below, None, "not below {home:?}");
+        }
+
+        std::fs::create_dir(home.join("other")).unwrap();
+        for to in [
+            Path::new("/"),
+            Path::new("../../other"),
+            Path::new("../drive_c/windows/.."),
+            &wine.join("drive_c"),
+        ] {
+            link(to, &c);
+            assert_eq!(read(&app), None, "c: leads to {to:?}");
+        }
+        link("../drive_c", &c);
+        assert_eq!(read(&app), real);
+
+        std::fs::rename(wine.join("drive_c/windows"), wine.join("drive_c/w")).unwrap();
+        assert_eq!(read(&app), None, "no Wine prefix");
+        std::fs::rename(wine.join("drive_c/w"), wine.join("drive_c/windows")).unwrap();
+        std::fs::rename(wine.join("drive_c"), home.join("moved")).unwrap();
+        link("../moved", &wine.join("drive_c"));
+        assert_eq!(read(&app), None, "drive C is a link itself");
+    }
+
+    /// Runs again in a process of its own, as the rule reads `$HOME`.
+    #[test]
+    fn a_desktop_icon_wine_wrote_asks_once_and_starts_in_the_real_folder() {
+        use crate::apps::{LaunchPlan, Launchable, Refusal, Shortcut};
+        use crate::program::LauncherAsk;
+        const NAME: &str =
+            "wine::tests::a_desktop_icon_wine_wrote_asks_once_and_starts_in_the_real_folder";
+        const INSIDE: &str = "REPRISE_WINE_HOME_TEST";
+        if std::env::var_os(INSIDE).is_none() {
+            let home = tempfile::tempdir().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAME, "--quiet", "--nocapture"])
+                .envs([(INSIDE, "1".as_ref()), ("HOME", home.path().as_os_str())])
+                .status()
+                .unwrap();
+            assert!(status.success(), "passes with a home of its own");
+            return;
+        }
+        let home = std::fs::canonicalize(std::env::var_os("HOME").unwrap()).unwrap();
+        let (wine, _) = wine_in(&home);
+        let c = wine.join("dosdevices/c:");
+        let real = wine.join("drive_c/Program Files/App");
+        let planned = |exec: &str, dir: &Path| {
+            let text = format!(
+                "[Desktop Entry]\nType=Application\nName=App\nExec={exec}\nPath={}\n",
+                dir.display()
+            );
+            let entry = apps::parse_desktop(&text, &"App.desktop".parse().unwrap()).unwrap();
+            LaunchPlan::of(&entry, "xterm")
+        };
+        let started_in = |dir: &Path| planned("env true", dir).map(|p| p.dir);
+
+        let below = wine.join("drive_c/Program Files/elsewhere");
+        link(&home, &below);
+        let (alias, z) = (home.join("alias"), wine.join("dosdevices/z:"));
+        link(&wine, &alias);
+        for (dir, why) in [
+            (z.join("usr"), Refusal::Link(z)),
+            (c.join("Program Files/elsewhere"), Refusal::Link(below)),
+            (alias.join("dosdevices/c:/windows"), Refusal::Link(alias)),
+            (c.join("Program Files/../windows"), Refusal::Dots),
+            (c.join("gone"), Refusal::Folder(wine.join("drive_c/gone"))),
+        ] {
+            assert_eq!(started_in(&dir), Err(why), "{dir:?}");
+        }
+        for open in [&wine, &home] {
+            mode(open, 0o777);
+            assert_eq!(started_in(&c), Err(Refusal::Link(c.clone())), "{open:?}");
+            mode(open, 0o755);
+        }
+
+        let tool = real.join("tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        mode(&tool, 0o755);
+        let through = c.join("Program Files/App/tool");
+        assert_eq!(
+            planned(&format!("\"{}\"", through.display()), &home).map(|p| p.main.program),
+            Err(Refusal::Link(c.clone())),
+            "a program is not run through the drive"
+        );
+        assert_eq!(
+            planned("./tool", through.parent().unwrap()).map(|p| p.main.program),
+            Ok(tool),
+            "but by its real path in a folder on it"
+        );
+
+        let icon = home.join("App.desktop");
+        let text = format!(
+            "[Desktop Entry]\nName=Notepad++\nExec=env WINEPREFIX=\"{}\" wine \
+             C:\\\\\\\\users\\\\\\\\Public\\\\\\\\Desktop\\\\\\\\Notepad++.lnk\n\
+             Type=Application\nStartupNotify=true\nPath={}\nIcon=1BC2_notepad++.0\n",
+            wine.display(),
+            through.parent().unwrap().display()
+        );
+        std::fs::write(&icon, text).unwrap();
+        mode(&icon, 0o755);
+        let ask = || match apps::launchable(&icon) {
+            Launchable::Asks(found) => LauncherAsk::new(&icon, &found, "xterm"),
+            other => panic!("not allowed yet: {other:?}"),
+        };
+        let shown = ask();
+        assert!(
+            shown.text.contains(real.to_str().unwrap()),
+            "{}",
+            shown.text
+        );
+        assert!(!shown.text.contains("dosdevices"), "{}", shown.text);
+
+        std::fs::create_dir(home.join("other")).unwrap();
+        link("../../other", &c);
+        let plan = shown.plan.expect("Allow Launching");
+        assert_eq!(
+            plan.opening().dir.as_ref(),
+            Some(&real),
+            "as the box showed"
+        );
+        assert!(!ask().allows(), "and nothing to allow in a box after that");
+        link("../drive_c", &c);
+
+        if let Err(e) = apps::allow_shown(&icon, &shown.digest) {
+            assert_eq!(e.raw_os_error(), Some(libc::EOPNOTSUPP));
+            eprintln!("SKIPPED: {} takes no user xattrs", home.display());
+            return;
+        }
+        let launcher = || {
+            let meta = std::fs::metadata(&icon).unwrap();
+            apps::shortcut_at(&icon, &meta).expect("allowed")
+        };
+        let opened = || launcher().opening("xterm");
+        assert!(matches!(launcher(), Shortcut::App(_)));
+        assert_eq!(launcher().name(), "Notepad++");
+        assert_eq!(launcher().icon(), "1BC2_notepad++.0");
+        assert_eq!(apps::launchable(&icon), Launchable::No, "it asks no more");
+        assert_eq!(opened().unwrap().dir.as_ref(), Some(&real));
+        link("../../other", &c);
+        let refused = opened().expect_err("the drive leads elsewhere");
+        assert_eq!(*refused.why, Refusal::Link(c.clone()));
+        link("../drive_c", &c);
+        assert_eq!(opened().unwrap().dir.as_ref(), Some(&real));
     }
 
     #[test]

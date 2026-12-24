@@ -90,6 +90,23 @@ fn give_list(p: &Path, named: u8, mask: u8) -> bool {
     rc == 0
 }
 
+#[test]
+fn a_folder_its_group_can_write_is_the_users_alone_only_by_a_private_group_and_no_acl() {
+    use crate::rights::only_ours;
+    let t = tempfile::tempdir().unwrap();
+    let meta = std::fs::metadata(t.path()).unwrap();
+    let (uid, gid) = (meta.uid(), meta.gid());
+    assert!(only_ours(t.path(), uid));
+    chmod(t.path(), 0o775);
+    let private = crate::sysinfo::is_private_group(uid, gid);
+    assert_eq!(only_ours(t.path(), uid), private);
+    if give_list(t.path(), 7, 7) {
+        assert!(!only_ours(t.path(), uid), "account 12345 can write too");
+        assert!(give_list(t.path(), 7, 5));
+        assert!(only_ours(t.path(), uid), "nobody past a mask without write");
+    }
+}
+
 fn undone(undo: &Undoable) -> crate::undo::Reversed {
     let mut out = Default::default();
     undo.reverse(None, false, Since::Copied, &mut out).unwrap();

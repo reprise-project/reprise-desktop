@@ -8,6 +8,9 @@
 //! - `Path=` is an absolute path to an existing folder. The launch starts there or fails.
 //! - A symlink along the program's path or `Path=` is followed only when only root can retarget
 //!   it ([`root_fixed`]).
+//! - Drive C of the person's own Wine prefix in `Path=` (`dosdevices/c:`, a link) is read as the
+//!   folder Wine keeps it in, where the launch then starts ([`crate::wine::real_drive_c`]). Wine's
+//!   menu builder writes `Path=` through the link.
 //! - No argument holds a control character or whitespace other than a space.
 //! - The first argument holds no field code but `%c`, which is the untranslated `Name=`.
 //! - `Terminal=true` needs a terminal whose command form Reprise knows ([`super::command_form`]).
@@ -128,7 +131,7 @@ pub struct LaunchPlan {
     name: String,
     icon: Option<String>,
     pub main: PlannedCommand,
-    /// `Path=`, the folder the program starts in.
+    /// The folder the program starts in: `Path=`, checked ([`checked_folder`]).
     pub dir: Option<PathBuf>,
     /// The terminal command line, its program found, a `Terminal=true` launcher runs in.
     pub terminal: Option<Vec<OsString>>,
@@ -425,7 +428,7 @@ fn no_dots(path: &str) -> Result<(), Refusal> {
 }
 
 /// `dir`, `Path=`, as an absolute path to an existing folder along which every link is one only
-/// root can change.
+/// root can change, Wine's drive C as its real folder.
 fn checked_folder(dir: &Path) -> Result<PathBuf, Refusal> {
     let written = dir.to_string_lossy();
     if !plain(&written) {
@@ -436,6 +439,7 @@ fn checked_folder(dir: &Path) -> Result<PathBuf, Refusal> {
     }
     no_dots(&written)?;
     let dir: PathBuf = dir.components().collect();
+    let dir = crate::wine::real_drive_c(&dir).unwrap_or(dir);
     let (real, _) = walk(&dir)?;
     match std::fs::metadata(&real).is_ok_and(|m| m.is_dir()) {
         true => Ok(dir),

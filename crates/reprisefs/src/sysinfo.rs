@@ -454,6 +454,37 @@ pub fn group_name(gid: u32) -> Option<String> {
     }
 }
 
+/// Whether `gid` is the group of `uid` alone: named as the user, with no other member, and nobody
+/// else's login group. By `/etc/passwd` and `/etc/group`, which no server answers for; an account
+/// they do not hold has none.
+pub(crate) fn is_private_group(uid: u32, gid: u32) -> bool {
+    let read = |file| std::fs::read(file).unwrap_or_default();
+    let (passwd, group) = (read("/etc/passwd"), read("/etc/group"));
+    private_group_in(
+        &String::from_utf8_lossy(&passwd),
+        &String::from_utf8_lossy(&group),
+        (uid, gid),
+    )
+}
+
+/// [`is_private_group`] by the text of the two files.
+fn private_group_in(passwd: &str, group: &str, (uid, gid): (u32, u32)) -> bool {
+    let of_gid = |line: &str, at: usize| {
+        let fields: Vec<String> = line.split(':').map(String::from).collect();
+        (fields.get(at)?.parse() == Ok(gid)).then_some(fields)
+    };
+    let users: Vec<_> = passwd.lines().filter_map(|l| of_gid(l, 3)).collect();
+    let groups: Vec<_> = group.lines().filter_map(|l| of_gid(l, 2)).collect();
+    let ([user], [group]) = (users.as_slice(), groups.as_slice()) else {
+        return false;
+    };
+    let login = &user[0];
+    let members = group.get(3).map_or("", String::as_str);
+    user[2].parse() == Ok(uid)
+        && group[0] == *login
+        && (members.split(',')).all(|m| m.is_empty() || m == login)
+}
+
 /// The home folder of `uid` through NSS. None for an unknown uid.
 pub fn home(uid: u32) -> Option<std::path::PathBuf> {
     passwd(uid)?.dir.map(Into::into)
@@ -515,6 +546,33 @@ pub fn display_name(login: &str, gecos: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_group_is_named_as_its_user_and_holds_nobody_else() {
+        let passwd = "root:x:0:0::/root:/bin/sh\nann:x:1000:1000:Ann,,,:/home/ann:/bin/sh\n\
+                      sam:x:1001:100::/home/sam:/bin/sh\n";
+        let group = "root:x:0:\nusers:x:100:\nann:x:1000:\n";
+        let ann = (1000, 1000);
+        assert!(private_group_in(passwd, group, ann));
+        assert!(private_group_in(passwd, "ann:x:1000:ann", ann));
+        for (group, why) in [
+            ("ann:x:1000:sam\n", "a member"),
+            ("ann:x:1000:ann,sam\n", "a member beside the user"),
+            ("staff:x:1000:\n", "another name"),
+            (
+                "ann:x:1000:\nstaff:x:1000:sam\n",
+                "a second group of the number",
+            ),
+            ("ann:x:1001:\n", "not in the file"),
+        ] {
+            assert!(!private_group_in(passwd, group, ann), "{why}");
+        }
+        let shared = format!("{passwd}jan:x:1002:1000::/home/jan:/bin/sh\n");
+        assert!(!private_group_in(&shared, group, ann), "jan's login group");
+        assert!(!private_group_in(passwd, group, (1001, 100)), "sam's users");
+        assert!(!private_group_in(passwd, group, (1001, 1000)), "ann's");
+        assert!(!private_group_in("", group, ann), "an unknown account");
+    }
 
     #[test]
     fn the_package_family_comes_from_id_and_id_like() {
