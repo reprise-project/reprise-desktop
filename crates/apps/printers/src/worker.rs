@@ -1,9 +1,10 @@
 //! The thread that owns the conversation with cupsd: it reads printers and jobs (`schedule`
 //! says when), runs what the windows ask one request at a time, and reads again after.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use repriseapp::print::cups as print;
@@ -17,11 +18,10 @@ use crate::lpwatch;
 use crate::notifier::{self, Lease};
 use crate::pdfout;
 
-/// While a window is up or a job waits with no notifier, or with another program's heard.
+/// While a window is up or a job can move with no notifier, or with another program's heard.
 const FAST: Duration = Duration::from_secs(2);
-/// While a window is up or a job waits with the notifier, for events this program's notifier
-/// dropped while another one held cupsd's lock unseen (see `notifier`). Longer than cupsd's 60 s
-/// idle exit, so an open window lets it exit.
+/// As [`FAST`] with the notifier, for events it dropped while another one held cupsd's lock unseen
+/// (see `notifier`). Longer than cupsd's 60 s idle exit, so an open window lets it exit.
 const SAFETY: Duration = Duration::from_secs(5 * 60);
 /// Idle with no notifier: enough for the tray icon to come up for a job a program sent.
 const SLOW: Duration = Duration::from_secs(20);
@@ -39,6 +39,9 @@ const LEASE_CHECK: Duration = Duration::from_secs(10 * 60);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 /// A burst of events reads once.
 const SETTLE: Duration = Duration::from_millis(200);
+/// How long a drop waits for the one before it on the printer, whose files may sit on a mount that
+/// stopped answering.
+const DROP_WAIT: Duration = Duration::from_secs(60);
 /// How long the backends get to find devices.
 const DISCOVERY_SECS: i32 = 6;
 
@@ -128,7 +131,7 @@ pub enum Msg {
     Ppds(cups::Result<Vec<Ppd>>),
     Added(cups::Result<String>),
     TestPage(String),
-    /// Dropped files that did not read: the title and body of the box that names them and the
+    /// Dropped files that did not print: the title and body of the box that names them and the
     /// files that went. It covers the folder and takes the keyboard from the drag's source.
     DropRefused {
         title: String,
@@ -170,8 +173,25 @@ pub fn start(waker: repriseapp::Waker) -> (Receiver<Msg>, Handle) {
     (rx, Handle(cmd_tx))
 }
 
+/// How often Cancel All ended each printer's documents. Locked while one runs, so that a drop
+/// learns whether its next file still prints before it sends it.
+#[derive(Clone, Default)]
+struct Cancels(Arc<Mutex<HashMap<String, u32>>>);
+
+impl Cancels {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, u32>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn of(&self, printer: &str) -> u32 {
+        self.lock().get(printer).copied().unwrap_or(0)
+    }
+}
+
 struct State {
     client: Client,
+    /// For the threads that ask for a read once they are done.
+    cmds: Sender<Cmd>,
     poster: Poster,
     last: Option<Snapshot>,
     jobs: Jobs,
@@ -199,10 +219,13 @@ struct State {
     missed: bool,
     /// The socket cupsd makes when it starts is watched ([`Cmd::Socket`]).
     socket_watched: bool,
+    cancels: Cancels,
+    /// The last drop on each printer, disconnected once it is through.
+    drops: HashMap<String, Receiver<()>>,
 }
 
 fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
-    let (lp, bus) = (tx.clone(), tx.clone());
+    let (lp, bus, cmds) = (tx.clone(), tx.clone(), tx.clone());
     let listening = notifier::listen(
         move |s| {
             let _ = tx.send(Cmd::Signal(s));
@@ -229,6 +252,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
     });
     let mut st = State {
         client: Client::new(),
+        cmds,
         poster,
         last: None,
         jobs: Jobs::default(),
@@ -245,6 +269,8 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         unreachable: false,
         missed: false,
         socket_watched,
+        cancels: Cancels::default(),
+        drops: HashMap::new(),
     };
     st.keep_subscribed();
     st.refresh();
@@ -303,9 +329,6 @@ fn title(cmd: &Cmd) -> String {
         Cmd::Rename { .. } => tr!("fail-rename"),
         Cmd::Modify { .. } => tr!("fail-modify"),
         Cmd::TestPage(_) => tr!("fail-test-page"),
-        Cmd::PrintFiles { paths, .. } => paths
-            .first()
-            .map_or_else(|| tr!("fail-generic"), |p| print::failed_title(p, 1)),
         Cmd::Job {
             op: JobOp::Cancel | JobOp::Remove,
             ..
@@ -326,6 +349,7 @@ fn title(cmd: &Cmd) -> String {
         | Cmd::Signal(_)
         | Cmd::Services
         | Cmd::Watching(_)
+        | Cmd::PrintFiles { .. }
         | Cmd::Options(_)
         | Cmd::Devices { .. }
         | Cmd::Network(_)
@@ -354,7 +378,11 @@ fn schedule(watching: bool, heard: Heard, last: &Snapshot) -> (Duration, bool) {
         Heard::Ours | Heard::Other | Heard::OtherKeeps if !last.running => Heard::Nothing,
         heard => heard,
     };
-    let busy = !last.jobs.is_empty();
+    // A held document, or one on a stopped printer, waits for someone, and that raises an event.
+    let busy = last.jobs.iter().any(|j| {
+        matches!(j.state, cups::JobState::Pending | cups::JobState::Printing)
+            && (last.printer(&j.printer)).is_none_or(|p| p.state != cups::PrinterState::Stopped)
+    });
     match (watching || busy, heard) {
         (true, Heard::Ours) => (SAFETY, true),
         (true, _) => (FAST, true),
@@ -581,7 +609,14 @@ impl State {
             }
             Cmd::Pause(p) => cups::pause(c, p),
             Cmd::Resume(p) => cups::resume(c, p),
-            Cmd::CancelAll(p) => cups::cancel_all(c, p),
+            Cmd::CancelAll(p) => {
+                let mut cancels = self.cancels.lock();
+                let r = cups::cancel_all(c, p);
+                if r.is_ok() {
+                    *cancels.entry(p.clone()).or_default() += 1;
+                }
+                r
+            }
             Cmd::SetDefault(p) => cups::set_default(c, p),
             Cmd::AskDelete(p) => match cups::may_change(c) {
                 Err(e @ cups::Error::NeedsHelper) => Err(e),
@@ -643,8 +678,23 @@ impl State {
                 self.poster.post(Msg::TestPage(p.clone()));
             }),
             Cmd::PrintFiles { printer, paths } => {
-                self.print_files(printer, paths);
-                return true;
+                let (c, poster, cmds) = (c.clone(), self.poster.clone(), self.cmds.clone());
+                let (printer, paths) = (printer.clone(), paths.clone());
+                let (through, last) = channel();
+                let before = self.drops.insert(printer.clone(), last);
+                let cancels = self.cancels.clone();
+                let at = cancels.of(&printer);
+                // The files may sit on a mount that stops answering.
+                std::thread::spawn(move || {
+                    if let Some(before) = before {
+                        let _ = before.recv_timeout(DROP_WAIT);
+                    }
+                    let cancelled = || cancels.of(&printer) != at;
+                    print_files(&c, &poster, &printer, &paths, cancelled);
+                    drop(through);
+                    let _ = cmds.send(Cmd::Refresh);
+                });
+                return false;
             }
             Cmd::Job { id, op } => cups::job_op(c, *id, *op),
             Cmd::Options(p) => {
@@ -747,46 +797,75 @@ impl State {
             }
         }
     }
+}
 
-    /// A file cupsd refuses gets a box of its own; those that do not read share one
-    /// ([`Msg::DropRefused`]).
-    fn print_files(&self, printer: &str, paths: &[PathBuf]) {
-        let mut refused = Vec::new();
-        let mut sent = Vec::new();
-        for path in paths {
-            let data = match print::document(path) {
-                Ok(data) => data,
-                Err(why) => {
-                    refused.push((path, why));
-                    continue;
-                }
-            };
-            match cups::print_document(&self.client, printer, path, &data) {
-                Ok(_) => sent.push(path.clone()),
-                Err(e) => {
-                    log::warn!("printing {path:?} on {printer}: {e:?}");
-                    let one = Cmd::PrintFiles {
-                        printer: printer.to_owned(),
-                        paths: vec![path.clone()],
-                    };
-                    if let Some(m) = failed(&one, Some(printer), &e) {
-                        self.poster.post(m);
-                    }
-                }
+/// `cancelled` is asked before and after each file is sent: Cancel All lists no job sent while it
+/// runs.
+fn print_files(
+    c: &Client,
+    poster: &Poster,
+    printer: &str,
+    paths: &[PathBuf],
+    cancelled: impl Fn() -> bool,
+) {
+    let mut refused = Vec::new();
+    let mut sent = Vec::new();
+    for path in paths {
+        let read = print::document(path);
+        if cancelled() {
+            break;
+        }
+        let data = match read {
+            Ok(data) => data,
+            Err(why) => {
+                refused.push((path, print::refusal_text(&why, path)));
+                continue;
+            }
+        };
+        match cups::print_document(c, printer, path, &data) {
+            Ok(id) if cancelled() => {
+                cancel_sent(c, poster, printer, id);
+                break;
+            }
+            Ok(_) => sent.push(path.clone()),
+            Err(e) => {
+                log::warn!("printing a dropped file on {printer}: {e:?}");
+                let why = match e {
+                    cups::Error::Denied => tr!("cups-print-denied"),
+                    e => e.text(),
+                };
+                let file = print::file_name(path);
+                refused.push((path, tr!("drop-refused", file = file, why = why)));
             }
         }
-        let Some((first, _)) = refused.first() else {
-            return;
-        };
-        let title = print::failed_title(first, refused.len());
-        let lines: Vec<String> = (refused.iter())
-            .map(|(p, why)| print::refusal_text(why, p))
-            .collect();
-        let body = Message::list(&lines, 0).within(|lines| match sent.is_empty() {
-            true => lines.to_string(),
-            false => format!("{lines}\n{}", print::sent_text(&sent, printer)),
-        });
-        self.poster.post(Msg::DropRefused { title, body });
+    }
+    let Some((first, _)) = refused.first() else {
+        return;
+    };
+    let title = print::failed_title(first, refused.len());
+    let lines: Vec<String> = refused.into_iter().map(|(_, line)| line).collect();
+    let body = Message::list(&lines, 0).within(|lines| match sent.is_empty() {
+        true => lines.to_string(),
+        false => format!("{lines}\n{}", print::sent_text(&sent, printer)),
+    });
+    poster.post(Msg::DropRefused { title, body });
+}
+
+/// Cancels job `id`, unless Cancel All did.
+fn cancel_sent(c: &Client, poster: &Poster, printer: &str, id: i32) {
+    let cancel = Cmd::Job {
+        id,
+        op: JobOp::Cancel,
+    };
+    let Err(e) = cups::job_op(c, id, JobOp::Cancel) else {
+        return;
+    };
+    if cups::job(c, id).is_ok_and(|j| j.is_none_or(|j| j.state.done())) {
+        return;
+    }
+    log::warn!("{cancel:?}: {e:?}");
+    if let Some(m) = failed(&cancel, Some(printer), &e) {
+        poster.post(m);
     }
 }
 
@@ -819,9 +898,7 @@ fn failed(cmd: &Cmd, about: Option<&str>, e: &cups::Error) -> Option<Msg> {
 /// admin group's refusal of printer changes that [`cups::Error::text`] words.
 fn body(cmd: &Cmd, e: &cups::Error) -> String {
     match (cmd, e) {
-        (Cmd::TestPage(_) | Cmd::PrintFiles { .. }, cups::Error::Denied) => {
-            tr!("cups-print-denied")
-        }
+        (Cmd::TestPage(_), cups::Error::Denied) => tr!("cups-print-denied"),
         (Cmd::Job { .. }, cups::Error::NeedsHelper) => {
             tr!("cups-needs-helper", denied = tr!("cups-job-denied"))
         }
@@ -839,7 +916,6 @@ fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
         | Cmd::AskDelete(p)
         | Cmd::Delete(p)
         | Cmd::TestPage(p)
-        | Cmd::PrintFiles { printer: p, .. }
         | Cmd::Rename { old: p, .. }
         | Cmd::Modify { printer: p, .. } => Some(p),
         Cmd::Job { id, .. } => last?.jobs.iter().find(|j| j.id == *id).map(|j| &*j.printer),
@@ -1231,6 +1307,43 @@ mod tests {
     }
 
     #[test]
+    fn a_document_nothing_moves_until_someone_acts_leaves_the_worker_idle() {
+        use cups::{JobState, PrinterState};
+        for (state, printer, moves) in [
+            (JobState::Pending, Some(PrinterState::Idle), true),
+            (JobState::Printing, Some(PrinterState::Printing), true),
+            (JobState::Pending, None, true),
+            (JobState::Held, Some(PrinterState::Idle), false),
+            (JobState::Pending, Some(PrinterState::Stopped), false),
+        ] {
+            let snap = Snapshot {
+                running: true,
+                printers: (printer.into_iter())
+                    .map(|state| cups::Printer {
+                        name: "Laser".into(),
+                        state,
+                        ..Default::default()
+                    })
+                    .collect(),
+                jobs: vec![Job {
+                    printer: "Laser".into(),
+                    state,
+                    ..Job::default()
+                }],
+                ..Snapshot::default()
+            };
+            for (heard, idle) in [(Heard::Nothing, SLOW), (Heard::Other, CONTEST)] {
+                let want = if moves { FAST } else { idle };
+                assert_eq!(
+                    schedule(false, heard, &snap),
+                    (want, true),
+                    "{state:?} on {printer:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn with_a_notifier_heard_no_tick_reads_cupsd_before_it_may_idle_exit() {
         // cupsd's default IdleExitTimeout under socket activation.
         const CUPSD_IDLE_EXIT: Duration = Duration::from_secs(60);
@@ -1531,6 +1644,7 @@ mod tests {
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
         let st = State {
             client,
+            cmds: channel().0,
             poster,
             last: None,
             jobs: Jobs::default(),
@@ -1547,6 +1661,8 @@ mod tests {
             unreachable: false,
             missed: false,
             socket_watched: false,
+            cancels: Cancels::default(),
+            drops: HashMap::new(),
         };
         (st, rx)
     }
@@ -1643,6 +1759,17 @@ mod tests {
         assert_eq!(asked(), 2, "a read a minute later asks");
     }
 
+    /// The title and body of the one box that dropping `paths` on Laser gives.
+    fn dropped(c: &Client, paths: &[PathBuf]) -> (String, Message) {
+        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        print_files(c, &poster, "Laser", paths, || false);
+        let mut posted: Vec<Msg> = rx.try_iter().collect();
+        match (posted.pop(), posted.as_slice()) {
+            (Some(Msg::DropRefused { title, body }), []) => (title, body),
+            other => panic!("one box tells it, got {other:?}"),
+        }
+    }
+
     #[test]
     fn a_fifo_among_dropped_files_is_named_in_one_box_and_the_rest_print() {
         use crate::cups::tests::{FakeCupsd, fifo, ok};
@@ -1650,17 +1777,9 @@ mod tests {
         let (dir, pipe) = fifo("drop");
         let file = dir.join("a.pdf");
         std::fs::write(&file, b"%PDF-1.4\n").unwrap();
-        let (mut st, rx) = state(cupsd.client());
-        st.handle(Cmd::PrintFiles {
-            printer: "Laser".into(),
-            paths: vec![file, pipe],
-        });
+        let (title, body) = dropped(&cupsd.client(), &[file, pipe]);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(cupsd.requests(), ["print a.pdf on Laser"]);
-        let posted: Vec<Msg> = rx.try_iter().collect();
-        let [Msg::DropRefused { title, body }] = posted.as_slice() else {
-            panic!("one box tells it, got {posted:?}");
-        };
         assert_eq!(title, "Could not print drop");
         assert_eq!(
             body,
@@ -1675,74 +1794,120 @@ mod tests {
         let dir = std::env::temp_dir();
         let missing = std::path::Path::new("/nonexistent/Report.txt");
         for path in [&*dir, std::path::Path::new("/dev/zero"), missing] {
-            let (mut st, rx) = state(cupsd.client());
-            st.handle(Cmd::PrintFiles {
-                printer: "Laser".into(),
-                paths: vec![path.to_owned()],
-            });
-            let posted: Vec<Msg> = rx.try_iter().collect();
-            let [Msg::DropRefused { title, body }] = posted.as_slice() else {
-                panic!("{path:?}: one box tells it, got {posted:?}");
-            };
-            assert_eq!(*title, print::failed_title(path, 1), "{path:?}");
+            let (title, body) = dropped(&cupsd.client(), &[path.to_owned()]);
+            assert_eq!(title, print::failed_title(path, 1), "{path:?}");
             assert!(!body.contains("was sent"), "{path:?}: {body}");
         }
         assert!(cupsd.requests().is_empty(), "cupsd is never asked");
     }
 
     #[test]
-    fn a_file_dropped_on_a_printer_deleted_before_it_arrived_is_told_in_a_box() {
-        use crate::cups::tests::FakeCupsd;
-        use crate::ipp::{Request, Value};
-        let cupsd = FakeCupsd::start(|_| {
-            Request::new(0x0406).op_attr(
-                "status-message",
-                Value::text("The printer or class does not exist."),
-            )
-        });
-        let dir = std::env::temp_dir().join(format!("reprise-drop-gone-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("Report.txt");
-        std::fs::write(&path, b"text\n").unwrap();
-        let (mut st, rx) = state(cupsd.client());
-        st.handle(Cmd::PrintFiles {
-            printer: "Laser".into(),
-            paths: vec![path],
-        });
-        std::fs::remove_dir_all(&dir).ok();
-        let posted: Vec<Msg> = rx.try_iter().collect();
-        let [
-            Msg::Failed {
-                title,
-                body,
-                printer,
-            },
-        ] = posted.as_slice()
-        else {
-            panic!("one box tells it, got {posted:?}");
-        };
-        assert_eq!(title, "Could not print Report.txt");
-        assert_eq!(body, "The printer or class does not exist.");
-        assert_eq!(printer.as_deref(), Some("Laser"));
+    fn every_dropped_file_cupsd_refuses_is_a_line_of_one_box() {
+        use crate::cups::tests::{FakeCupsd, refused};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
+        for p in &paths {
+            std::fs::write(p, b"text\n").unwrap();
+        }
+        let not_found = FakeCupsd::start(|_| refused(0x0406));
+        let (title, body) = dropped(&not_found.client(), &paths);
+        assert_eq!(title, "Could not print 3 files");
+        assert_eq!(body, "a.txt: Refused.\nb.txt: Refused.\nc.txt: Refused.");
+
+        let forbidden = FakeCupsd::start(|_| refused(0x0403));
+        let (_, body) = dropped(&forbidden.client(), &paths[..1]);
+        assert_eq!(body, format!("a.txt: {}", tr!("cups-print-denied")));
     }
 
     #[test]
-    fn a_dropped_file_cupsd_refuses_names_the_file_and_is_told_as_a_print_refusal() {
-        let print = Cmd::PrintFiles {
-            printer: "Office".into(),
-            paths: vec!["/home/ann/Report.pdf".into()],
-        };
-        let Some(Msg::Failed {
-            title,
-            body,
-            printer,
-        }) = failed(&print, printer(&print, None), &cups::Error::Denied)
-        else {
-            panic!("a refused print is told");
-        };
-        assert_eq!(title, "Could not print Report.pdf");
-        assert_eq!(body, tr!("cups-print-denied"));
-        assert_eq!(printer.as_deref(), Some("Office"));
+    fn a_drop_that_takes_long_holds_up_no_other_command_and_a_read_follows_it() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        const PRINT_JOB: u16 = 0x0002;
+        const LONG: Duration = Duration::from_secs(60);
+        let (release, held) = channel::<()>();
+        let slow = FakeCupsd::start(move |r| {
+            if r.status == PRINT_JOB {
+                held.recv().ok();
+            }
+            ok()
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, b"text\n").unwrap();
+        let (mut st, _rx) = state(slow.client());
+        let (cmds, asked) = channel();
+        st.cmds = cmds;
+        let read = st.handle(Cmd::PrintFiles {
+            printer: "Laser".into(),
+            paths: vec![path],
+        });
+        assert!(!read, "nothing to read before the drop is through");
+        assert!(asked.try_recv().is_err());
+        let quick = FakeCupsd::start(|_| ok());
+        st.client = quick.client();
+        st.handle(Cmd::Job {
+            id: 7,
+            op: JobOp::Cancel,
+        });
+        assert_eq!(quick.requests().len(), 1);
+        drop(release);
+        assert!(matches!(asked.recv_timeout(LONG), Ok(Cmd::Refresh)));
+        assert_eq!(slow.requests(), ["print a.txt on Laser"]);
+    }
+
+    #[test]
+    fn drops_on_a_printer_print_in_their_order_until_cancel_all_ends_them() {
+        use crate::cups::tests::{FakeCupsd, ok, refused};
+        use crate::ipp::{JOB, Value};
+        const PRINT_JOB: u16 = 0x0002;
+        const LONG: Duration = Duration::from_secs(60);
+        let dir = tempfile::tempdir().unwrap();
+        let [a, b, c] = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
+        for p in [&a, &b, &c] {
+            std::fs::write(p, b"text\n").unwrap();
+        }
+        let all = [
+            "print a.txt on Laser",
+            "print b.txt on Laser",
+            "print c.txt on Laser",
+        ];
+        let ended = ["print a.txt on Laser", "0x0008"];
+        for (cancelled, status, prints) in [
+            ("Laser", 0, &ended[..]),
+            ("Laser", 0x0400, &all[..]),
+            ("Inkjet", 0, &all[..]),
+        ] {
+            let (release, held) = channel::<()>();
+            let (sending, first) = channel();
+            let slow = FakeCupsd::start(move |r| {
+                if r.status == PRINT_JOB {
+                    sending.send(()).ok();
+                    held.recv().ok();
+                }
+                ok().add(JOB, "job-id", vec![Value::Int(5)])
+            });
+            let (mut st, _rx) = state(slow.client());
+            let (cmds, through) = channel();
+            st.cmds = cmds;
+            for paths in [vec![a.clone(), b.clone()], vec![c.clone()]] {
+                st.handle(Cmd::PrintFiles {
+                    printer: "Laser".into(),
+                    paths,
+                });
+            }
+            first.recv_timeout(LONG).expect("a.txt is on its way");
+            let quick = FakeCupsd::start(move |_| match status {
+                0 => ok(),
+                s => refused(s),
+            });
+            st.client = quick.client();
+            st.handle(Cmd::CancelAll(cancelled.into()));
+            drop(release);
+            for _ in 0..2 {
+                assert!(matches!(through.recv_timeout(LONG), Ok(Cmd::Refresh)));
+            }
+            assert_eq!(slow.requests(), prints, "{cancelled} 0x{status:04x}");
+        }
     }
 
     #[test]
